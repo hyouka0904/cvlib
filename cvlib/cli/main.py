@@ -68,6 +68,58 @@ def cmd_eval(args: argparse.Namespace) -> int:
     metrics = COCOEvaluator(str(val["ann_file"]), dataset.cat_ids).evaluate(det, loader, device, amp)
     print(metrics.pop("_summary", ""))
     print(json.dumps(metrics, indent=2))
+    if args.save:
+        from cvlib.engine.bench import count_flops, count_params
+        from cvlib.engine.provenance import provenance
+        from cvlib.engine.report import save_record
+
+        size = recipe["data"].get("img_size", 640)
+        record = {
+            "kind": "eval", "name": args.name or Path(args.recipe).stem, "recipe": str(args.recipe),
+            "weights": args.weights, "dataset": Path(str(val["ann_file"])).stem, "metrics": metrics,
+            "size": {"params": count_params(det.model), "gflops": round(count_flops(det, size) / 1e9, 2),
+                     "input": size},
+            "provenance": provenance(recipe, args.recipe),
+        }
+        print(f"saved {save_record(args.save, record)}", file=sys.stderr)
+    return 0
+
+
+def cmd_bench(args: argparse.Namespace) -> int:
+    import torch
+
+    from cvlib.api import detector_from_recipe, load_pretrained
+    from cvlib.core.config import load_recipe
+    from cvlib.engine.bench import count_flops, count_params, measure_speed
+    from cvlib.engine.provenance import provenance
+    from cvlib.engine.report import save_record
+
+    recipe = load_recipe(args.recipe, args.set)
+    recipe.pop("pretrained", None)
+    recipe.setdefault("num_classes", 80)
+    device = torch.device(args.device or ("cuda" if torch.cuda.is_available() else "cpu"))
+    det = detector_from_recipe(recipe, with_criterion=False).to(device).eval()
+    if args.weights:  # weights do not change speed, but a real model makes score-dependent NMS realistic
+        print(f"weights: {load_pretrained(det, _weights_arg(args.weights)).summary()}", file=sys.stderr)
+    size = args.size or (recipe.get("data") or {}).get("img_size", 640)
+    stats = {"params": count_params(det.model), "gflops": round(count_flops(det, size) / 1e9, 2), "input": size}
+    speed = measure_speed(det, size, args.warmup, args.iters, half=args.half).to_dict() if args.iters > 0 else None
+    record = {"kind": "bench", "name": args.name or Path(args.recipe).stem, "recipe": str(args.recipe),
+              "weights": args.weights, "size": stats, "speed": speed, "provenance": provenance(recipe, args.recipe)}
+    print(json.dumps({"size": stats, "speed": speed}, indent=2))
+    if args.save:
+        print(f"saved {save_record(args.save, record)}", file=sys.stderr)
+    return 0
+
+
+def cmd_report(args: argparse.Namespace) -> int:
+    from cvlib.engine.report import build_tables, load_records
+
+    text = build_tables(load_records(args.paths))
+    if args.output:
+        Path(args.output).write_text(text, encoding="utf-8")
+    else:
+        print(text)
     return 0
 
 
@@ -182,7 +234,27 @@ def build_parser() -> argparse.ArgumentParser:
     e.add_argument("--workers", type=int, default=2)
     e.add_argument("--amp", default="auto")
     e.add_argument("--set", nargs="*")
+    e.add_argument("--save", help="write a result record (JSON) here, for `cvlib report`")
+    e.add_argument("--name", help="model name in the result record (default: recipe file name)")
     e.set_defaults(func=cmd_eval)
+
+    b = sub.add_parser("bench", help="measure parameters, GFLOPs and batch-1 latency (postprocess included)")
+    b.add_argument("recipe")
+    b.add_argument("--weights", help="optional weights; speed does not depend on them")
+    b.add_argument("--size", type=int, help="square input size (default: recipe data.img_size)")
+    b.add_argument("--device")
+    b.add_argument("--half", action="store_true", help="FP16 on CUDA")
+    b.add_argument("--warmup", type=int, default=100)
+    b.add_argument("--iters", type=int, default=1000, help="timed iterations; 0 measures size only")
+    b.add_argument("--save")
+    b.add_argument("--name")
+    b.add_argument("--set", nargs="*")
+    b.set_defaults(func=cmd_bench)
+
+    rp = sub.add_parser("report", help="build benchmark tables (Markdown) from result records")
+    rp.add_argument("paths", nargs="+", help="result JSON files or directories")
+    rp.add_argument("--output")
+    rp.set_defaults(func=cmd_report)
 
     pr = sub.add_parser("predict", help="run inference on an image or video")
     pr.add_argument("recipe")

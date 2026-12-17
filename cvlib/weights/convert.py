@@ -91,7 +91,7 @@ def read_state_dict(path: str | Path) -> dict[str, torch.Tensor]:
     """Load a checkpoint and return its model state dict (EMA weights when present)."""
     ckpt = torch.load(path, map_location="cpu", weights_only=True)
     while isinstance(ckpt, dict):
-        for key in ("model", "ema", "state_dict", "module"):
+        for key in ("ema", "model", "state_dict", "module"):  # prefer EMA weights
             if isinstance(ckpt.get(key), dict):
                 ckpt = ckpt[key]
                 break

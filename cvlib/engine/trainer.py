@@ -204,8 +204,27 @@ class Trainer:
             self.load_checkpoint(resume)
         self.logger = logger or (build_logger(self.work_dir, bool(tcfg.get("tensorboard", True)))
                                  if dist.is_main() else None)
+        if dist.is_main():
+            self._write_run_info(resume)
 
     # ------------------------------------------------------------------ utils
+    def _write_run_info(self, resume: str | Path | None) -> None:
+        """Record provenance (git commit, recipe hash, hardware, versions, seed) next to the run."""
+        import json
+
+        import yaml
+
+        from cvlib.engine.provenance import provenance
+
+        self.work_dir.mkdir(parents=True, exist_ok=True)
+        info = provenance(self.recipe, seed=self.seed)
+        info.update({"world_size": self.world, "device": str(self.device), "effective_batch": self.effective_batch,
+                     "device_batch": self.device_batch, "accumulate": self.accumulate,
+                     "amp": str(self.amp_dtype), "resumed_from": str(resume) if resume else None})
+        name = "run_info.json" if resume is None else f"run_info_resume_{self.epoch}.json"
+        (self.work_dir / name).write_text(json.dumps(info, indent=2) + "\n", encoding="utf-8")
+        (self.work_dir / "recipe.yaml").write_text(yaml.safe_dump(self.recipe, sort_keys=False), encoding="utf-8")
+
     def _print(self, msg: str) -> None:
         if dist.is_main():
             print(msg, flush=True)

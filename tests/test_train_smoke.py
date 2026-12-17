@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import pytest
@@ -39,6 +40,9 @@ def test_train_eval_and_resume(synthetic_dataset, tmp_path):
     assert set(["AP", "AP50"]) <= set(metrics)
     assert (tmp_path / "run" / "last.pt").exists()
     assert (tmp_path / "run" / "metrics.jsonl").read_text().strip()
+    info = json.loads((tmp_path / "run" / "run_info.json").read_text())
+    assert {"env", "recipe_sha256", "seed", "effective_batch"} <= set(info)
+    assert (tmp_path / "run" / "recipe.yaml").exists()
     steps = t.step
     assert steps == 2 * t.steps_per_epoch
 
