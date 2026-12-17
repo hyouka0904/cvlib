@@ -1,0 +1,209 @@
+"""Command-line interface: ``cvlib <command> ...``."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+
+
+def cmd_graph(args: argparse.Namespace) -> int:
+    import cvlib.modules  # noqa: F401
+    from cvlib.graph import GraphError, build_graph_model, load_graph_spec, resolve
+
+    spec = load_graph_spec(args.model).with_scale(args.scale)
+    try:
+        graph = resolve(spec)
+    except GraphError as e:
+        print(e, file=sys.stderr)
+        return 1
+    if args.summary:
+        model = build_graph_model(spec)
+        print(f"{spec.name}: {len(graph.order)} nodes")
+        for node in graph.order:
+            n = sum(p.numel() for p in model.nodes[node.spec.id].parameters())
+            outs = ", ".join(str(s) for s in node.out_shapes)
+            print(f"  {node.spec.id:<16} {node.spec.type:<14} {outs:<26} params={n:,}")
+        total = sum(p.numel() for p in model.parameters())
+        print(f"total params: {total / 1e6:.2f}M")
+    else:
+        print(f"{spec.name}: OK ({len(graph.order)} nodes)")
+    return 0
+
+
+def cmd_train(args: argparse.Namespace) -> int:
+    from cvlib.core.config import load_recipe
+    from cvlib.engine.trainer import Trainer
+
+    recipe = load_recipe(args.recipe, args.set)
+    work_dir = Path(args.work_dir or Path("runs") / Path(args.recipe).stem)
+    trainer = Trainer(recipe, work_dir, device=args.device, resume=args.resume)
+    metrics = trainer.train()
+    if metrics:
+        print(json.dumps(metrics, indent=2))
+    return 0
+
+
+def cmd_eval(args: argparse.Namespace) -> int:
+    import torch
+
+    from cvlib.api import detector_from_recipe, load_pretrained
+    from cvlib.core.config import load_recipe
+    from cvlib.data import COCODetection, ValTransform, build_loader
+    from cvlib.engine.evaluator import COCOEvaluator
+    from cvlib.engine.precision import resolve_amp
+
+    recipe = load_recipe(args.recipe, args.set)
+    val = recipe["data"]["val"]
+    dataset = COCODetection(val["ann_file"], val["img_dir"], ValTransform(recipe["data"].get("img_size", 640)))
+    recipe.setdefault("num_classes", dataset.num_classes)
+    device = torch.device(args.device or ("cuda" if torch.cuda.is_available() else "cpu"))
+    det = detector_from_recipe(recipe, with_criterion=False).to(device)
+    report = load_pretrained(det, _weights_arg(args.weights))
+    print(f"weights: {report.summary()}")
+    loader = build_loader(dataset, args.batch, shuffle=False, num_workers=args.workers)
+    amp = resolve_amp(args.amp, device)
+    metrics = COCOEvaluator(str(val["ann_file"]), dataset.cat_ids).evaluate(det, loader, device, amp)
+    print(metrics.pop("_summary", ""))
+    print(json.dumps(metrics, indent=2))
+    return 0
+
+
+def _weights_arg(value: str) -> dict:
+    from cvlib.weights.download import SOURCES
+
+    if value in SOURCES:
+        return {"source": value}
+    if ":" in value and not Path(value).exists():
+        path, converter = value.rsplit(":", 1)
+        return {"path": path, "converter": converter}
+    return {"path": value}
+
+
+def cmd_predict(args: argparse.Namespace) -> int:
+    import cv2
+    import torch
+
+    from cvlib.api import detector_from_recipe, load_pretrained
+    from cvlib.core.config import load_recipe
+    from cvlib.data.transforms import letterbox
+    from cvlib.viz import draw_detections
+
+    recipe = load_recipe(args.recipe, args.set)
+    recipe.setdefault("num_classes", args.num_classes)
+    recipe["postprocess"] = {**recipe.get("postprocess", {}), "score_thr": args.conf}
+    device = torch.device(args.device or ("cuda" if torch.cuda.is_available() else "cpu"))
+    det = detector_from_recipe(recipe, with_criterion=False).to(device).eval()
+    print(f"weights: {load_pretrained(det, _weights_arg(args.weights)).summary()}", file=sys.stderr)
+    size = recipe["data"].get("img_size", 640) if "data" in recipe else 640
+    size = (size, size) if isinstance(size, int) else tuple(size)
+
+    def run(frame):
+        img, r = letterbox(frame, size)
+        x = torch.from_numpy(img).permute(2, 0, 1).float()[None].to(device)
+        return det.predict(x)[0].to("cpu").scale_boxes(1 / r)
+
+    src = Path(args.source)
+    out = Path(args.output) if args.output else None
+    if src.suffix.lower() in {".mp4", ".avi", ".mov", ".mkv", ".webm"}:
+        cap = cv2.VideoCapture(str(src))
+        writer = None
+        idx = 0
+        while True:
+            ok, frame = cap.read()
+            if not ok:
+                break
+            d = run(frame)
+            if out:
+                if writer is None:
+                    fps = cap.get(cv2.CAP_PROP_FPS) or 30
+                    writer = cv2.VideoWriter(str(out), cv2.VideoWriter_fourcc(*"mp4v"), fps,
+                                             (frame.shape[1], frame.shape[0]))
+                writer.write(draw_detections(frame, d))
+            print(json.dumps({"frame": idx, "detections": _det_json(d)}))
+            idx += 1
+        cap.release()
+        if writer:
+            writer.release()
+    else:
+        frame = cv2.imread(str(src))
+        if frame is None:
+            print(f"cannot read {src}", file=sys.stderr)
+            return 1
+        d = run(frame)
+        if out:
+            cv2.imwrite(str(out), draw_detections(frame, d))
+        print(json.dumps({"detections": _det_json(d)}, indent=2))
+    return 0
+
+
+def _det_json(d) -> list[dict]:
+    return [{"box": [round(v, 1) for v in b], "score": round(s, 4), "label": int(l)}
+            for b, s, l in zip(d.boxes.tolist(), d.scores.tolist(), d.labels.tolist())]
+
+
+def cmd_weights(args: argparse.Namespace) -> int:
+    from cvlib.weights.download import SOURCES, fetch
+
+    if args.action == "list":
+        for s in SOURCES.values():
+            print(f"{s.name:<12} {s.license:<12} {s.url}")
+        return 0
+    print(fetch(args.name))
+    return 0
+
+
+def build_parser() -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(prog="cvlib", description="Object detection reproduction and benchmark toolkit")
+    sub = p.add_subparsers(dest="command", required=True)
+
+    g = sub.add_parser("graph", help="validate a model graph and print its structure")
+    g.add_argument("model")
+    g.add_argument("--scale", default=None, help="scale preset, e.g. s / m / l")
+    g.add_argument("--summary", action="store_true")
+    g.set_defaults(func=cmd_graph)
+
+    t = sub.add_parser("train", help="train from a recipe")
+    t.add_argument("recipe")
+    t.add_argument("--work-dir")
+    t.add_argument("--device")
+    t.add_argument("--resume")
+    t.add_argument("--set", nargs="*", help="override recipe values, e.g. train.batch=16")
+    t.set_defaults(func=cmd_train)
+
+    e = sub.add_parser("eval", help="evaluate weights on the recipe's validation set")
+    e.add_argument("recipe")
+    e.add_argument("--weights", required=True, help="source name (e.g. yolox_s), cvlib checkpoint, or path:converter")
+    e.add_argument("--device")
+    e.add_argument("--batch", type=int, default=8)
+    e.add_argument("--workers", type=int, default=2)
+    e.add_argument("--amp", default="auto")
+    e.add_argument("--set", nargs="*")
+    e.set_defaults(func=cmd_eval)
+
+    pr = sub.add_parser("predict", help="run inference on an image or video")
+    pr.add_argument("recipe")
+    pr.add_argument("source")
+    pr.add_argument("--weights", required=True)
+    pr.add_argument("--output")
+    pr.add_argument("--conf", type=float, default=0.3)
+    pr.add_argument("--num-classes", type=int, default=80)
+    pr.add_argument("--device")
+    pr.add_argument("--set", nargs="*")
+    pr.set_defaults(func=cmd_predict)
+
+    w = sub.add_parser("weights", help="list or download official weights")
+    w.add_argument("action", choices=["list", "fetch"])
+    w.add_argument("name", nargs="?")
+    w.set_defaults(func=cmd_weights)
+    return p
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = build_parser().parse_args(argv)
+    return int(args.func(args) or 0)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

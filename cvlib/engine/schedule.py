@@ -1,0 +1,27 @@
+"""Learning-rate schedules, evaluated per optimizer step."""
+
+from __future__ import annotations
+
+import math
+
+
+class WarmupCosine:
+    """Quadratic warmup, cosine decay, then a constant tail at the minimum
+    learning rate for the final no-augmentation steps (YOLOX "yoloxwarmcos")."""
+
+    def __init__(self, base_lr: float, total_steps: int, warmup_steps: int, no_aug_steps: int = 0,
+                 min_lr_ratio: float = 0.05, warmup_lr_start: float = 0.0) -> None:
+        self.base_lr = base_lr
+        self.total = max(total_steps, 1)
+        self.warmup = warmup_steps
+        self.no_aug = no_aug_steps
+        self.min_lr = base_lr * min_lr_ratio
+        self.warmup_start = warmup_lr_start
+
+    def __call__(self, step: int) -> float:
+        if step < self.warmup:
+            return (self.base_lr - self.warmup_start) * (step / max(self.warmup, 1)) ** 2 + self.warmup_start
+        if step >= self.total - self.no_aug:
+            return self.min_lr
+        span = max(self.total - self.warmup - self.no_aug, 1)
+        return self.min_lr + 0.5 * (self.base_lr - self.min_lr) * (1 + math.cos(math.pi * (step - self.warmup) / span))

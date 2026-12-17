@@ -1,0 +1,286 @@
+"""Trainer: AMP, EMA, gradient accumulation, checkpoint / resume, DDP.
+
+The recipe sets an *effective* batch size (``train.batch``). The per-device
+batch (``train.device_batch``) and the number of accumulation steps are derived
+from it and the number of processes, so the same recipe gives comparable
+results on one small GPU and on a multi-GPU machine.
+"""
+
+from __future__ import annotations
+
+import math
+import random
+import time
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+import torch
+from torch import nn
+from torch.nn.parallel import DistributedDataParallel as DDP
+
+from cvlib.api import detector_from_recipe, load_pretrained
+from cvlib.data.coco import COCODetection
+from cvlib.data.loader import build_loader
+from cvlib.data.transforms import AugmentConfig, MosaicDataset, TrainTransform, ValTransform
+from cvlib.engine import dist
+from cvlib.engine.ema import ModelEMA
+from cvlib.engine.evaluator import COCOEvaluator
+from cvlib.engine.logger import MetricLogger, build_logger
+from cvlib.engine.precision import autocast, resolve_amp
+from cvlib.engine.schedule import WarmupCosine
+
+
+def seed_everything(seed: int) -> None:
+    random.seed(seed)
+    np.random.seed(seed)
+    torch.manual_seed(seed)
+
+
+def build_param_groups(model: nn.Module, weight_decay: float) -> list[dict[str, Any]]:
+    """No weight decay on normalisation layers and biases."""
+    decay, no_decay = [], []
+    for module in model.modules():
+        for name, p in module.named_parameters(recurse=False):
+            if not p.requires_grad:
+                continue
+            if isinstance(module, (nn.BatchNorm2d, nn.GroupNorm, nn.LayerNorm)) or name == "bias":
+                no_decay.append(p)
+            else:
+                decay.append(p)
+    return [{"params": decay, "weight_decay": weight_decay}, {"params": no_decay, "weight_decay": 0.0}]
+
+
+def plan_batches(total: int, device_batch: int | None, world: int) -> tuple[int, int]:
+    """Return ``(device_batch, accumulate)`` so device_batch * world * accumulate ~= total."""
+    per_device = device_batch or max(total // world, 1)
+    per_device = min(per_device, max(total // world, 1))
+    accumulate = max(1, round(total / (per_device * world)))
+    return per_device, accumulate
+
+
+class Trainer:
+    def __init__(self, recipe: dict[str, Any], work_dir: str | Path, device: str | None = None,
+                 resume: str | Path | None = None, logger: MetricLogger | None = None) -> None:
+        self.recipe = recipe
+        self.work_dir = Path(work_dir)
+        self.rank, local_rank = dist.init_from_env()
+        self.world = dist.world_size()
+        if device is None:
+            device = f"cuda:{local_rank}" if torch.cuda.is_available() else "cpu"
+        self.device = torch.device(device)
+        tcfg = recipe.get("train", {})
+        self.seed = int(tcfg.get("seed", 0))
+        seed_everything(self.seed + self.rank)
+
+        # data
+        dcfg = recipe["data"]
+        self.img_size = dcfg.get("img_size", 640)
+        size = (self.img_size, self.img_size) if isinstance(self.img_size, int) else tuple(self.img_size)
+        self.aug = AugmentConfig.from_cfg(recipe.get("augment"))
+        self.train_set = COCODetection(dcfg["train"]["ann_file"], dcfg["train"]["img_dir"])
+        self.train_data = MosaicDataset(self.train_set, size, self.aug, TrainTransform(size, self.aug))
+        val_cfg = dcfg.get("val")
+        self.val_set = COCODetection(val_cfg["ann_file"], val_cfg["img_dir"], ValTransform(size)) if val_cfg else None
+        if recipe.get("num_classes") is None:
+            recipe["num_classes"] = self.train_set.num_classes
+        self.num_workers = int(dcfg.get("num_workers", 2))
+
+        # batch plan
+        self.total_batch = int(tcfg.get("batch", 16))
+        self.device_batch, self.accumulate = plan_batches(self.total_batch, tcfg.get("device_batch"), self.world)
+        self.effective_batch = self.device_batch * self.world * self.accumulate
+
+        # model
+        self.detector = detector_from_recipe(recipe).to(self.device)
+        if recipe.get("pretrained") and resume is None:
+            report = load_pretrained(self.detector, recipe["pretrained"])
+            self._print(f"pretrained: {report.summary()}")
+        self.model: nn.Module = self.detector
+        if self.world > 1:
+            self.model = DDP(self.detector, device_ids=[self.device.index] if self.device.type == "cuda" else None)
+
+        # optimisation
+        ocfg = dict(recipe.get("optim", {}))
+        base_batch = ocfg.pop("base_batch", 64)
+        lr = float(ocfg.pop("lr", 0.01)) * self.effective_batch / base_batch
+        wd = float(ocfg.pop("weight_decay", 5e-4))
+        kind = ocfg.pop("type", "SGD")
+        groups = build_param_groups(self.detector, wd)
+        if kind == "SGD":
+            self.optimizer = torch.optim.SGD(groups, lr=lr, momentum=ocfg.get("momentum", 0.9),
+                                             nesterov=ocfg.get("nesterov", True))
+        elif kind == "AdamW":
+            self.optimizer = torch.optim.AdamW(groups, lr=lr, betas=tuple(ocfg.get("betas", (0.9, 0.999))))
+        else:
+            raise ValueError(f"unknown optimizer '{kind}'")
+        scfg = recipe.get("schedule", {})
+        self.epochs = int(scfg.get("epochs", 300))
+        self.no_aug_epochs = int(scfg.get("no_aug_epochs", 15))
+        self.steps_per_epoch = max(1, math.ceil(len(self.train_data) / self.effective_batch))
+        self.lr_schedule = WarmupCosine(
+            lr, self.epochs * self.steps_per_epoch, int(scfg.get("warmup_epochs", 5)) * self.steps_per_epoch,
+            self.no_aug_epochs * self.steps_per_epoch, float(scfg.get("min_lr_ratio", 0.05)))
+
+        self.amp_dtype = resolve_amp(str(tcfg.get("amp", "auto")), self.device)
+        self.scaler = torch.amp.GradScaler("cuda", enabled=self.amp_dtype == torch.float16)
+        self.ema = ModelEMA(self.detector, float(tcfg.get("ema_decay", 0.9999))) if tcfg.get("ema", True) else None
+        self.clip_grad = tcfg.get("clip_grad")
+        self.eval_interval = int(tcfg.get("eval_interval", 10))
+        self.save_interval = int(tcfg.get("save_interval", 10))
+        self.log_interval = int(tcfg.get("log_interval", 20))
+        self.max_steps = tcfg.get("max_steps")  # cap optimizer steps (smoke tests)
+
+        self.epoch = 0
+        self.step = 0
+        self.best_ap = -1.0
+        if resume is not None:
+            self.load_checkpoint(resume)
+        self.logger = logger or (build_logger(self.work_dir, bool(tcfg.get("tensorboard", True)))
+                                 if dist.is_main() else None)
+
+    # ------------------------------------------------------------------ utils
+    def _print(self, msg: str) -> None:
+        if dist.is_main():
+            print(msg, flush=True)
+
+    def _train_loader(self):
+        return build_loader(self.train_data, self.device_batch, shuffle=True, num_workers=self.num_workers,
+                            distributed=self.world > 1, drop_last=len(self.train_data) >= self.device_batch,
+                            seed=self.seed + self.epoch)
+
+    def _set_lr(self) -> float:
+        lr = self.lr_schedule(self.step)
+        for g in self.optimizer.param_groups:
+            g["lr"] = lr
+        return lr
+
+    def eval_model(self) -> nn.Module:
+        return self.ema.ema if self.ema else self.detector
+
+    # ------------------------------------------------------------------ checkpoint
+    def checkpoint_state(self) -> dict[str, Any]:
+        return {
+            "model": self.detector.state_dict(),
+            "ema": self.ema.ema.state_dict() if self.ema else None,
+            "ema_updates": self.ema.updates if self.ema else 0,
+            "optimizer": self.optimizer.state_dict(),
+            "scaler": self.scaler.state_dict(),
+            "epoch": self.epoch,
+            "step": self.step,
+            "best_ap": self.best_ap,
+            "rng": {
+                "torch": torch.get_rng_state(),
+                "numpy": [int(x) for x in np.random.get_state()[1]],
+                "python": random.getstate()[1],
+            },
+        }
+
+    def save_checkpoint(self, name: str) -> Path | None:
+        if not dist.is_main():
+            return None
+        self.work_dir.mkdir(parents=True, exist_ok=True)
+        path = self.work_dir / name
+        tmp = path.with_suffix(".tmp")
+        torch.save(self.checkpoint_state(), tmp)
+        tmp.replace(path)
+        return path
+
+    def load_checkpoint(self, path: str | Path) -> None:
+        ckpt = torch.load(path, map_location="cpu", weights_only=True)
+        self.detector.load_state_dict(ckpt["model"])
+        if self.ema and ckpt.get("ema") is not None:
+            self.ema.ema.load_state_dict(ckpt["ema"])
+            self.ema.updates = int(ckpt.get("ema_updates", 0))
+        self.optimizer.load_state_dict(ckpt["optimizer"])
+        self.scaler.load_state_dict(ckpt["scaler"])
+        self.epoch = int(ckpt["epoch"])
+        self.step = int(ckpt["step"])
+        self.best_ap = float(ckpt.get("best_ap", -1.0))
+        rng = ckpt.get("rng") or {}
+        if "torch" in rng:
+            torch.set_rng_state(rng["torch"])
+        if "numpy" in rng:
+            np.random.seed(None)
+            st = np.random.get_state()
+            np.random.set_state((st[0], np.asarray(rng["numpy"], dtype=np.uint32), 624, 0, 0.0))
+        if "python" in rng:
+            random.setstate((3, tuple(rng["python"]), None))
+        self._print(f"resumed from {path} at epoch {self.epoch}, step {self.step}")
+
+    # ------------------------------------------------------------------ loop
+    def evaluate(self) -> dict[str, float]:
+        if self.val_set is None:
+            return {}
+        loader = build_loader(self.val_set, self.device_batch, shuffle=False, num_workers=self.num_workers,
+                              distributed=self.world > 1)
+        evaluator = COCOEvaluator(self.val_set.ann_file.as_posix(), self.val_set.cat_ids)
+        return evaluator.evaluate(self.eval_model(), loader, self.device, self.amp_dtype)
+
+    def _no_aug_phase(self) -> bool:
+        return self.epoch >= self.epochs - self.no_aug_epochs
+
+    def train(self) -> dict[str, float]:
+        self._print(f"device={self.device} world={self.world} batch: effective={self.effective_batch} "
+                    f"(device {self.device_batch} x {self.world} proc x accumulate {self.accumulate}) "
+                    f"amp={self.amp_dtype} steps/epoch={self.steps_per_epoch}")
+        last_metrics: dict[str, float] = {}
+        stop = False
+        while self.epoch < self.epochs and not stop:
+            no_aug = self._no_aug_phase()
+            self.train_data.enable_mosaic = not no_aug
+            loader = self._train_loader()  # rebuilt each epoch so worker processes see the augmentation phase
+            if self.world > 1 and hasattr(loader.sampler, "set_epoch"):
+                loader.sampler.set_epoch(self.epoch)
+            self.model.train()
+            t0 = time.time()
+            micro = 0
+            for images, targets, _ in loader:
+                images = images.to(self.device, non_blocking=True)
+                targets = [{k: v.to(self.device) for k, v in t.items()} for t in targets]
+                lr = self._set_lr()
+                with autocast(self.device, self.amp_dtype):
+                    losses = self.model(images, targets, use_l1=no_aug)
+                loss = losses["loss"] / self.accumulate
+                self.scaler.scale(loss).backward()
+                micro += 1
+                if micro % self.accumulate != 0:
+                    continue
+                if self.clip_grad:
+                    self.scaler.unscale_(self.optimizer)
+                    nn.utils.clip_grad_norm_(self.detector.parameters(), float(self.clip_grad))
+                self.scaler.step(self.optimizer)
+                self.scaler.update()
+                self.optimizer.zero_grad(set_to_none=True)
+                if self.ema:
+                    self.ema.update(self.detector)
+                self.step += 1
+                if self.step % self.log_interval == 0 or self.step == 1:
+                    vals = {k: float(dist.all_reduce_mean(v.detach().float())) for k, v in losses.items()}
+                    vals["lr"] = lr
+                    if self.logger:
+                        self.logger.log(self.step, vals, "train")
+                    self._print(f"epoch {self.epoch + 1}/{self.epochs} step {self.step} "
+                                + " ".join(f"{k}={v:.4f}" for k, v in vals.items()))
+                if self.max_steps and self.step >= int(self.max_steps):
+                    stop = True
+                    break
+            self.epoch += 1
+            self._print(f"epoch {self.epoch} done in {time.time() - t0:.1f}s")
+            self.save_checkpoint("last.pt")
+            if self.save_interval and self.epoch % self.save_interval == 0:
+                self.save_checkpoint(f"epoch_{self.epoch}.pt")
+            if self.val_set is not None and (self.epoch % self.eval_interval == 0 or self.epoch == self.epochs or stop):
+                metrics = self.evaluate()
+                if dist.is_main() and metrics:
+                    summary = metrics.pop("_summary", "")
+                    last_metrics = metrics
+                    if self.logger:
+                        self.logger.log(self.step, metrics, "val")
+                    self._print(f"val AP={metrics['AP']:.4f} AP50={metrics['AP50']:.4f}\n{summary}")
+                    if metrics["AP"] > self.best_ap:
+                        self.best_ap = metrics["AP"]
+                        self.save_checkpoint("best.pt")
+        if self.logger:
+            self.logger.close()
+        return last_metrics
