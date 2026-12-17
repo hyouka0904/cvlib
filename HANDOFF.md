@@ -18,11 +18,14 @@ Build cvlib: an object-detection paper-reproduction and benchmark framework (pur
   - YOLOX-Nano (depthwise graph `configs/models/yolox_nano.yaml`) and weight sources / COCO recipes for every official YOLOX size (nano, tiny, s, m, l, x).
   - Benchmark tooling: `cvlib bench` (params, GFLOPs via `FlopCounterMode`, batch-1 latency including postprocess), provenance records (git commit / dirty, recipe hash, GPU / driver / CUDA / torch), `cvlib eval --save`, `cvlib report` builds `benchmarks/TABLE.md`; size records for 11 models in `benchmarks/results/size/`.
   - ONNX export: `cvlib export <recipe> --weights ... -o m.onnx --check` (`cvlib/export/onnx.py`, extra `export`). Postprocess classes expose a traceable `deploy()`; normalisation is inside the graph.
+  - D-FINE N / S / M / L / X: HGNetv2 nodes (`HGStem`, `HGStage`), `RepNCSPELAN4`, `SCDown`, `DFINEDecoder` (FDR, LQE, gated cross-attention, per-level sampling points) — `cvlib/modules/dfine.py`; `DFINECriterion` (GO-LSD union matching, FGL, DDF) — `cvlib/detectors/dfine.py`; converters `dfine_official`, `hgnetv2_imagenet`; weight sources `dfine_{n,s,m,l,x}` and `hgnetv2_{b0,b2,b4,b5}_imagenet`; graphs and COCO recipes generated from the official configs (generator scripts are not in the repo: regenerate by editing the YAML directly or rewrite the script), `dfine_synthetic_smoke`.
+  - Two-stage DETR schedule in the trainer: `train.no_aug_reload_best`, `train.ema_restart_decay`, `train.multi_scale_in_no_aug`, `train.ema_ramp`; the DETR pipeline disables photometric / zoom-out / IoU crop in the no-aug phase.
   - Scripts: synthetic dataset, VOC to COCO, COCO subset.
   - CI: GitHub Actions, Ubuntu (py3.10, 3.12) and Windows (py3.12), ruff + pytest with CPU PyTorch.
 
 ## Unfinished items
-- D-FINE, RTMDet, FCOS (P2).
+- RTMDet, FCOS (P2).
+- D-FINE Objects365 checkpoints are not registered; `layer_scale` > 1 (wider auxiliary decoder layers) is not implemented (no official COCO model uses it).
 - COCO val2017 weight verification for YOLOX-S and the RT-DETR variants (needs images.cocodataset.org, or a GPU machine with COCO).
 - RT-DETR full-schedule reproduction (72 epochs on COCO; GPU required).
 - RT-DETR Objects365-pretrained checkpoints are not registered (not needed for the COCO-only benchmark).
@@ -42,12 +45,16 @@ Build cvlib: an object-detection paper-reproduction and benchmark framework (pur
 - RT-DETR follows the v1 code (`rtdetr_pytorch`): eval input is stretched to 640x640 (no letterbox), RGB / 255, no mean / std. Our resize uses OpenCV bilinear; the official code uses PIL bilinear with antialiasing, which may shift COCO AP by a small amount. Check this first if AP is off.
 - The RT-DETR hybrid encoder is expressed as graph nodes (proj / aifi / lat / fpn / down / pan) so the GUI can edit it; the backbone is split into one node per stage.
 - Third-party reference code is read, not executed.
+- D-FINE's RepNCSPELAN4 / SCDown follow D-FINE's Apache-2.0 code; the original YOLOv9 repository is GPL-3.0, so never copy code from it (or from Ultralytics, AGPL-3.0).
+- D-FINE optimizer: backbone learning rate via `group_lr_mult` (official per-regex groups). cvlib exempts every norm and bias (including HGNetv2's learnable-affine parameters) from weight decay; the official code applies decay to backbone biases. Small difference, noted in case a reproduction falls short.
 
 ## Test commands and results
 - `uv run --no-sync ruff check .` — passes.
-- `uv run --no-sync pytest` — 76 passed (CPU; export tests skip without onnxruntime).
+- `uv run --no-sync pytest` — 101 passed (CPU; export tests skip without onnxruntime).
 - Official YOLOX nano / tiny / m / l / x checkpoints load fully (642 / 462 / 606 / 750 / 894 tensors).
 - GFLOPs at 640 (measured vs official): YOLOX-Nano 1.05 vs 1.08 (416), Tiny 6.41 vs 6.45 (416), S 26.69 vs 26.8, L 155.3 vs 155.6; RT-DETR R18 61.5 vs 60, R50 137.8 vs 136, R101 260.6 vs 259.
+- Official D-FINE checkpoints: N / S / M / L / X load 670 / 790 / 1049 / 1169 / 1437 tensors, none missing or unexpected; parameters 3.78 / 10.32 / 19.59 / 31.24 / 62.62M (paper 4 / 10 / 19 / 31 / 62M); GFLOPs at 640 7.3 / 25.7 / 58.4 / 93.6 / 207.5 (official 7 / 25 / 57 / 91 / 202). On `dog.jpg` every size finds dog (0.96), bicycle (0.93-0.97) and truck (0.73-0.92).
+- D-FINE-S ONNX on `dog.jpg`: identical top-10 labels and scores, boxes within 0.0014 px over 261 detections (noise inputs give near-tied scores, so use `--check-image`).
 - ONNX (opset 18, dynamo exporter) with official weights at 640: YOLOX-S max abs diff 0.0055 px; RT-DETR-R18 boxes 0.001 px, labels identical.
 - Official YOLOX-S checkpoint: 462 / 462 tensors loaded; detections on YOLOX's `assets/dog.jpg` match the official demo (bicycle 0.95, dog 0.91, truck 0.61).
 - Official RT-DETR-R18 checkpoint: 464 / 464 tensors loaded (missing 0, unexpected 0); 20,184,464 parameters; on `dog.jpg`: dog 0.93, bicycle 0.93, truck 0.61. ImageNet ResNet-18-vd: 115 / 115 backbone tensors loaded.
@@ -56,7 +63,7 @@ Build cvlib: an object-detection paper-reproduction and benchmark framework (pur
 - RT-DETR fine-tuning from the COCO weights on the synthetic set (40 epochs, CPU, evaluated on the train split as an overfit check): AP 0.32 at epoch 10, 0.95 at 20, 0.99 at 40.
 
 ## Next steps
-- Run on COCO val2017 once COCO is reachable: `cvlib eval configs/recipes/yolox_s_coco.yaml --weights yolox_s` (target AP 40.5 ± 0.3) and `cvlib eval configs/recipes/rtdetr_r18vd_coco.yaml --weights rtdetr_r18vd` (target AP 46.4 ± 0.3); likewise R34 48.9, R50-M 51.3, R50 53.1, R101 54.3.
+- Run on COCO val2017 once COCO is reachable: `cvlib eval configs/recipes/yolox_s_coco.yaml --weights yolox_s` (target AP 40.5 ± 0.3) and `cvlib eval configs/recipes/rtdetr_r18vd_coco.yaml --weights rtdetr_r18vd` (target AP 46.4 ± 0.3); likewise R34 48.9, R50-M 51.3, R50 53.1, R101 54.3; D-FINE N 42.8, S 48.5, M 52.3, L 54.0, X 55.8 (`cvlib eval configs/recipes/dfine_s_coco.yaml --weights dfine_s`).
 - Then P2 models (D-FINE, RTMDet, FCOS), the scheduler, server and GUI.
 - On a GPU machine: `cvlib bench <recipe> --save benchmarks/results/<gpu>` then `cvlib report benchmarks/results -o benchmarks/TABLE.md`.
 - Open a PR from `feat/p1-core-framework` to `main` when P1 is done.
