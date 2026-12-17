@@ -15,6 +15,9 @@ Build cvlib: an object-detection paper-reproduction and benchmark framework (pur
   - RT-DETR-R18: `ResNetStem` / `ResStage` (ResNet-vd), `ConvNorm`, `CSPRepLayer`, `AIFI`, `RTDETRDecoder` (pure-PyTorch deformable attention via `grid_sample`, query selection, contrastive denoising) — `cvlib/modules/resnet.py`, `cvlib/modules/rtdetr.py`; Hungarian matcher, VFL + L1 + GIoU criterion, top-k postprocess — `cvlib/detectors/rtdetr.py`; converters `rtdetr_official`, `presnet_imagenet`; weight sources `rtdetr_r18vd`, `resnet18_vd_imagenet`; `configs/models/rtdetr_r18vd.yaml`; recipes `rtdetr_r18vd_coco` (paper "6x" setting), `rtdetr_r18vd_voc`, `rtdetr_synthetic_smoke`.
   - RT-DETR R34 / R50 / R50-M / R101: graphs generated from the R18 layout (`configs/models/rtdetr_*.yaml`), `freeze_norm` (FrozenBatchNorm2d) on ResNet nodes, weight sources for every official COCO checkpoint and ImageNet ResNet-vd backbone, COCO recipes for each variant and `rtdetr_r50vd_voc`.
   - Engine features added for DETR training: nodes with `uses_targets = True` receive `targets` and `image_size`; `input.resize: letterbox | stretch`; `augment.pipeline: yolox | detr` (photometric distort, zoom-out, IoU crop, flip); `optim.group_lr_mult` per graph node group; `schedule.type: cosine | constant`; `train.multi_scale` (batch-level resize); `train.freeze_nodes` (official `freeze_at: 0` freezes the stem); `train.find_unused_parameters` for DDP; the trainer rejects a recipe `num_classes` that differs from the training set.
+  - YOLOX-Nano (depthwise graph `configs/models/yolox_nano.yaml`) and weight sources / COCO recipes for every official YOLOX size (nano, tiny, s, m, l, x).
+  - Benchmark tooling: `cvlib bench` (params, GFLOPs via `FlopCounterMode`, batch-1 latency including postprocess), provenance records (git commit / dirty, recipe hash, GPU / driver / CUDA / torch), `cvlib eval --save`, `cvlib report` builds `benchmarks/TABLE.md`; size records for 11 models in `benchmarks/results/size/`.
+  - ONNX export: `cvlib export <recipe> --weights ... -o m.onnx --check` (`cvlib/export/onnx.py`, extra `export`). Postprocess classes expose a traceable `deploy()`; normalisation is inside the graph.
   - Scripts: synthetic dataset, VOC to COCO, COCO subset.
   - CI: GitHub Actions, Ubuntu (py3.10, 3.12) and Windows (py3.12), ruff + pytest with CPU PyTorch.
 
@@ -23,8 +26,7 @@ Build cvlib: an object-detection paper-reproduction and benchmark framework (pur
 - COCO val2017 weight verification for YOLOX-S and the RT-DETR variants (needs images.cocodataset.org, or a GPU machine with COCO).
 - RT-DETR full-schedule reproduction (72 epochs on COCO; GPU required).
 - RT-DETR Objects365-pretrained checkpoints are not registered (not needed for the COCO-only benchmark).
-- YOLOX-nano (needs depthwise variants of the graph YAML).
-- Speed / FLOPs measurement tooling.
+- GPU speed numbers (this container has no GPU); TensorRT export not attempted.
 - Server, scheduler, web GUI, annotation tool (P3+).
 
 ## Key decisions
@@ -43,7 +45,10 @@ Build cvlib: an object-detection paper-reproduction and benchmark framework (pur
 
 ## Test commands and results
 - `uv run --no-sync ruff check .` — passes.
-- `uv run --no-sync pytest` — 61 passed (CPU).
+- `uv run --no-sync pytest` — 76 passed (CPU; export tests skip without onnxruntime).
+- Official YOLOX nano / tiny / m / l / x checkpoints load fully (642 / 462 / 606 / 750 / 894 tensors).
+- GFLOPs at 640 (measured vs official): YOLOX-Nano 1.05 vs 1.08 (416), Tiny 6.41 vs 6.45 (416), S 26.69 vs 26.8, L 155.3 vs 155.6; RT-DETR R18 61.5 vs 60, R50 137.8 vs 136, R101 260.6 vs 259.
+- ONNX (opset 18, dynamo exporter) with official weights at 640: YOLOX-S max abs diff 0.0055 px; RT-DETR-R18 boxes 0.001 px, labels identical.
 - Official YOLOX-S checkpoint: 462 / 462 tensors loaded; detections on YOLOX's `assets/dog.jpg` match the official demo (bicycle 0.95, dog 0.91, truck 0.61).
 - Official RT-DETR-R18 checkpoint: 464 / 464 tensors loaded (missing 0, unexpected 0); 20,184,464 parameters; on `dog.jpg`: dog 0.93, bicycle 0.93, truck 0.61. ImageNet ResNet-18-vd: 115 / 115 backbone tensors loaded.
 - Official RT-DETR R34 / R50 / R50-M / R101 checkpoints: 574 / 736 / 714 / 991 tensors loaded, none missing or unexpected; learnable parameters 31.4M / 42.9M / 36.6M / 76.6M (paper: 31 / 42 / 36 / 76M). ImageNet R34 / R50 / R101 backbones load fully. On `dog.jpg` every variant finds dog, bicycle and truck (truck 0.84 for R34, 0.92 for R50 and R101).
@@ -52,5 +57,6 @@ Build cvlib: an object-detection paper-reproduction and benchmark framework (pur
 
 ## Next steps
 - Run on COCO val2017 once COCO is reachable: `cvlib eval configs/recipes/yolox_s_coco.yaml --weights yolox_s` (target AP 40.5 ± 0.3) and `cvlib eval configs/recipes/rtdetr_r18vd_coco.yaml --weights rtdetr_r18vd` (target AP 46.4 ± 0.3); likewise R34 48.9, R50-M 51.3, R50 53.1, R101 54.3.
-- Then P2 models (D-FINE, RTMDet, FCOS) or speed / FLOPs tooling.
+- Then P2 models (D-FINE, RTMDet, FCOS), the scheduler, server and GUI.
+- On a GPU machine: `cvlib bench <recipe> --save benchmarks/results/<gpu>` then `cvlib report benchmarks/results -o benchmarks/TABLE.md`.
 - Open a PR from `feat/p1-core-framework` to `main` when P1 is done.
