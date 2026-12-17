@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
 import torch
 
 from cvlib.engine.trainer import Trainer
@@ -76,3 +77,10 @@ def test_rtdetr_train_eval(synthetic_dataset, tmp_path):
     assert "AP" in metrics and t.step == t.steps_per_epoch
     for g in t.optimizer.param_groups:
         assert abs(g["lr"] - 1e-4 * g["lr_mult"]) < 1e-12
+
+
+def test_num_classes_mismatch_is_reported(synthetic_dataset, tmp_path):
+    r = recipe(synthetic_dataset)
+    r["num_classes"] = 99
+    with pytest.raises(ValueError, match="num_classes"):
+        Trainer(r, tmp_path / "run", device="cpu")

@@ -16,6 +16,7 @@ augment: {pipeline: detr}
 optim: {type: AdamW, lr: 1.0e-4, base_batch: 16, weight_decay: 1.0e-4, group_lr_mult: {backbone: 0.1}}
 schedule: {type: constant, epochs: 50, warmup_steps: 500, no_aug_epochs: 0}
 train:
+  find_unused_parameters: true
   batch: 16
   device_batch: 8
   amp: auto

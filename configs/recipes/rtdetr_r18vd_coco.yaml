@@ -23,6 +23,7 @@ augment: {pipeline: detr, photometric_prob: 0.5, zoom_out_prob: 0.5, iou_crop_pr
 optim: {type: AdamW, lr: 1.0e-4, base_batch: 16, weight_decay: 1.0e-4, group_lr_mult: {backbone: 0.1}}
 schedule: {type: constant, epochs: 72, warmup_steps: 0, no_aug_epochs: 0}
 train:
+  find_unused_parameters: true
   batch: 16
   amp: auto
   ema: true

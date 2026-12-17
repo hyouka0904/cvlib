@@ -77,6 +77,18 @@ def node_group_lr_mult(detector: nn.Module, group_mult: dict[str, float]) -> dic
     return out
 
 
+def freeze_nodes(detector: nn.Module, node_ids: list[str]) -> list[str]:
+    """Stop gradient updates for the parameters of the given graph nodes."""
+    nodes = detector.model.nodes
+    unknown = [n for n in node_ids if n not in nodes]
+    if unknown:
+        raise KeyError(f"freeze_nodes: unknown node(s) {unknown}")
+    for n in node_ids:
+        for p in nodes[n].parameters():
+            p.requires_grad_(False)
+    return list(node_ids)
+
+
 def plan_batches(total: int, device_batch: int | None, world: int) -> tuple[int, int]:
     """Return ``(device_batch, accumulate)`` so device_batch * world * accumulate ~= total."""
     per_device = device_batch or max(total // world, 1)
@@ -122,6 +134,9 @@ class Trainer:
                         if val_cfg else None)
         if recipe.get("num_classes") is None:
             recipe["num_classes"] = self.train_set.num_classes
+        elif int(recipe["num_classes"]) != self.train_set.num_classes:
+            raise ValueError(f"recipe num_classes={recipe['num_classes']} but the training set has "
+                             f"{self.train_set.num_classes} categories; fix num_classes or the dataset")
         self.num_workers = int(dcfg.get("num_workers", 2))
 
         # batch plan
@@ -134,9 +149,12 @@ class Trainer:
         if recipe.get("pretrained") and resume is None:
             report = load_pretrained(self.detector, recipe["pretrained"])
             self._print(f"pretrained: {report.summary()}")
+        self.frozen_nodes = freeze_nodes(self.detector, tcfg.get("freeze_nodes") or [])
         self.model: nn.Module = self.detector
         if self.world > 1:
-            self.model = DDP(self.detector, device_ids=[self.device.index] if self.device.type == "cuda" else None)
+            # DETR heads skip their denoising embedding on batches without objects
+            self.model = DDP(self.detector, device_ids=[self.device.index] if self.device.type == "cuda" else None,
+                             find_unused_parameters=bool(tcfg.get("find_unused_parameters", False)))
 
         # optimisation
         ocfg = dict(recipe.get("optim", {}))
@@ -318,7 +336,7 @@ class Trainer:
                     if self.logger:
                         self.logger.log(self.step, vals, "train")
                     self._print(f"epoch {self.epoch + 1}/{self.epochs} step {self.step} "
-                                + " ".join(f"{k}={v:.4f}" for k, v in vals.items()))
+                                + " ".join(f"{k}={v:.4g}" for k, v in vals.items()))
                 if self.max_steps and self.step >= int(self.max_steps):
                     stop = True
                     break
