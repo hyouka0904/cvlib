@@ -26,6 +26,8 @@ class ModelEMA:
         self.updates += 1
         d = self.current_decay()
         msd = model.state_dict()
+        seen: set[int] = set()  # a tensor shared by several modules appears under several names
         for k, v in self.ema.state_dict().items():
-            if v.dtype.is_floating_point:
+            if v.dtype.is_floating_point and v.data_ptr() not in seen:
+                seen.add(v.data_ptr())
                 v.mul_(d).add_(msd[k].detach(), alpha=1 - d)
