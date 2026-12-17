@@ -24,9 +24,11 @@ from pydantic import BaseModel, ConfigDict, Field
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.websockets import WebSocketDisconnect
 
+from cvlib.annotate import AnnotationStore
 from cvlib.scheduler import JOB_KINDS, Scheduler
 from cvlib.scheduler.scheduler import ACTIVE, SchedulerConfig
 from cvlib.server import catalog
+from cvlib.server.annotate_api import annotate_router
 from cvlib.server.inference import InferenceService
 from cvlib.server.system import gpu_status, system_info
 from cvlib.weights.download import cvlib_home
@@ -45,6 +47,7 @@ class ServerConfig:
     infer_device: str | None = None
     static_dir: Path | None = None  # built web GUI; default cvlib/server/static
     paper_file: Path | None = None  # published results; default <repo>/benchmarks/paper.yaml
+    annotate_dir: Path | None = None  # uploads, thumbnails, snapshots; default $CVLIB_HOME/annotate
 
 
 # ---------------------------------------------------------------------------- auth hook
@@ -311,6 +314,9 @@ def create_app(cfg: ServerConfig | None = None) -> FastAPI:
             shutil.copyfileobj(file.file, f, 1 << 20)
         return {"path": str(dest), "size": dest.stat().st_size, "name": name}
 
+    store = AnnotationStore(sch.Session, cfg.annotate_dir)
+    app.state.annotations = store
+    api.include_router(annotate_router(store, sch, _recipe_path, _job))
     app.include_router(api)
 
     # ------------------------------------------------------------------ live updates

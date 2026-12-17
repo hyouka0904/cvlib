@@ -174,6 +174,51 @@ def _video_writer(path: Path, fps: float, size: tuple[int, int]):
     raise RuntimeError(f"cannot write video {path}")
 
 
+def cmd_prelabel(args: argparse.Namespace) -> int:
+    from cvlib.annotate import AnnotationStore
+    from cvlib.annotate.prelabel import prelabel, progress_writer
+
+    store = AnnotationStore(args.db)
+    out = prelabel(store, args.dataset, args.recipe, args.weights, args.conf, args.mode, args.iou, args.device,
+                   args.set, progress_writer(args.progress))
+    text = json.dumps(out, indent=2)
+    if args.save:
+        Path(args.save).write_text(text, encoding="utf-8")
+    print(text)
+    return 0
+
+
+def cmd_annotate(args: argparse.Namespace) -> int:
+    from cvlib.annotate import AnnotationStore
+    from cvlib.annotate.formats import export, import_annotations, read_bundle
+
+    store = AnnotationStore(args.db)
+    if args.action == "ls":
+        for p in store.list_projects():
+            print(f"project {p['id']}: {p['name']} ({len(p['labels'])} labels, {p['items']} items)")
+            for d in p["datasets"]:
+                print(f"  dataset {d['id']}: {d['name']}")
+    elif args.action == "new":
+        p = store.create_project(args.name, args.labels)
+        d = store.create_dataset(p["id"], args.dataset)
+        print(f"project {p['id']}, dataset {d['id']}")
+    elif args.action == "add-images":
+        print(f"added {store.import_folder(args.dataset, args.folder)} images")
+    elif args.action == "import":
+        res = import_annotations(store, args.dataset, args.format, read_bundle(args.path),
+                                 mode="append" if args.append else "replace")
+        print(json.dumps(res, indent=2))
+    elif args.action == "export":
+        data, _ = export(store, args.dataset, args.format, statuses=None if args.all else ("done", "reviewed"))
+        Path(args.output).write_bytes(data)
+        print(f"wrote {args.output}")
+    elif args.action == "snapshot":
+        snap = store.snapshot(args.dataset, args.name, args.val, args.seed)
+        print(json.dumps(snap, indent=2))
+        print("train on it with: --set " + " ".join(store.snapshot_overrides(snap["id"])))
+    return 0
+
+
 def cmd_predict(args: argparse.Namespace) -> int:
     import time
 
@@ -370,6 +415,8 @@ def cmd_serve(args: argparse.Namespace) -> int:
 
 
 def build_parser() -> argparse.ArgumentParser:
+    from cvlib.scheduler.scheduler import JOB_KINDS
+
     p = argparse.ArgumentParser(prog="cvlib", description="Object detection reproduction and benchmark toolkit")
     sub = p.add_subparsers(dest="command", required=True)
 
@@ -441,6 +488,49 @@ def build_parser() -> argparse.ArgumentParser:
     pr.add_argument("--set", nargs="*")
     pr.set_defaults(func=cmd_predict)
 
+    pl = sub.add_parser("prelabel", help="pre-label a dataset with a model, or analyse its errors")
+    pl.add_argument("recipe")
+    pl.add_argument("--dataset", type=int, required=True)
+    pl.add_argument("--db", help="database file or SQLAlchemy URL (default $CVLIB_HOME/cvlib.db)")
+    pl.add_argument("--weights")
+    pl.add_argument("--conf", type=float, default=0.3)
+    pl.add_argument("--mode", default="unlabeled", choices=["unlabeled", "all", "analyze"],
+                    help="unlabeled / all unfinished items get pending boxes; analyze marks FP / FN on finished items")
+    pl.add_argument("--iou", type=float, default=0.5, help="IoU for matching in analyze mode")
+    pl.add_argument("--device")
+    pl.add_argument("--progress", help="append progress lines to this metrics.jsonl")
+    pl.add_argument("--save", help="write the summary (JSON) here")
+    pl.add_argument("--set", nargs="*")
+    pl.set_defaults(func=cmd_prelabel)
+
+    an = sub.add_parser("annotate", help="annotation projects from the command line")
+    ans = an.add_subparsers(dest="action", required=True)
+    an.add_argument("--db", help="database file or SQLAlchemy URL (default $CVLIB_HOME/cvlib.db)")
+    ans.add_parser("ls", help="list projects and datasets")
+    a = ans.add_parser("new", help="create a project with a first dataset")
+    a.add_argument("name")
+    a.add_argument("--labels", nargs="+", required=True)
+    a.add_argument("--dataset", default="default")
+    a = ans.add_parser("add-images", help="register the images of a folder (files are not copied)")
+    a.add_argument("dataset", type=int)
+    a.add_argument("folder")
+    a = ans.add_parser("import", help="import COCO / YOLO / VOC annotations into existing items")
+    a.add_argument("dataset", type=int)
+    a.add_argument("path", help="file, folder or zip")
+    a.add_argument("--format", required=True, choices=["coco", "yolo", "voc"])
+    a.add_argument("--append", action="store_true")
+    a = ans.add_parser("export", help="export finished items")
+    a.add_argument("dataset", type=int)
+    a.add_argument("output")
+    a.add_argument("--format", default="coco", choices=["coco", "yolo", "voc"])
+    a.add_argument("--all", action="store_true", help="every item, not only done / reviewed ones")
+    a = ans.add_parser("snapshot", help="freeze finished items into train / val COCO files")
+    a.add_argument("dataset", type=int)
+    a.add_argument("--name")
+    a.add_argument("--val", type=float, default=0.2)
+    a.add_argument("--seed", type=int, default=0)
+    an.set_defaults(func=cmd_annotate)
+
     w = sub.add_parser("weights", help="list or download official weights")
     w.add_argument("action", choices=["list", "fetch"])
     w.add_argument("name", nargs="?")
@@ -456,7 +546,7 @@ def build_parser() -> argparse.ArgumentParser:
     for name in ("add", "sweep"):
         a = qs.add_parser(name, help="queue a job" if name == "add" else "queue one job per grid point")
         a.add_argument("recipe")
-        a.add_argument("--kind", default="train", choices=["train", "eval", "bench", "predict", "export"])
+        a.add_argument("--kind", default="train", choices=list(JOB_KINDS))
         a.add_argument("--name")
         a.add_argument("--gpus", type=int, help="GPUs for the job (default 1 if the machine has any, else 0)")
         a.add_argument("--priority", type=int, help="higher runs first (default: train 0, others 10)")

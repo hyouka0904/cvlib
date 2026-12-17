@@ -92,5 +92,7 @@ def open_db(url_or_path: str | Path | None = None) -> sessionmaker:
     engine: Engine = create_engine(url)
     if engine.dialect.name == "sqlite":
         event.listen(engine, "connect", _sqlite_pragmas)
+    import cvlib.annotate.db  # noqa: F401  (annotation tables live in the same database)
+
     Base.metadata.create_all(engine)
     return sessionmaker(engine, expire_on_commit=False)

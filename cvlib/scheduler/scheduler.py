@@ -22,8 +22,8 @@ from sqlalchemy.orm import Session, sessionmaker
 from cvlib.scheduler.db import Job, Metric, Sweep, open_db
 from cvlib.scheduler.proc import EXIT_NAME, is_locked, popen_kwargs, terminate_tree
 
-JOB_KINDS = ("train", "eval", "bench", "predict", "export")
-DEFAULT_PRIORITY = {"train": 0, "eval": 10, "bench": 10, "predict": 10, "export": 10}
+JOB_KINDS = ("train", "eval", "bench", "predict", "export", "prelabel")
+DEFAULT_PRIORITY = {"train": 0, "eval": 10, "bench": 10, "predict": 10, "export": 10, "prelabel": 10}
 ACTIVE = ("running", "pausing", "cancelling")
 FINAL = ("done", "failed", "cancelled")
 
@@ -314,6 +314,9 @@ class Scheduler:
             video = suffix in (".mp4", ".avi", ".mov", ".mkv", ".webm", ".m4v")
             args += ["--output", str(wd / ("output.mp4" if video else f"output{suffix or '.jpg'}")),
                      "--save", str(wd / "detections.json")]
+        elif job.kind == "prelabel":
+            url = self.Session.kw["bind"].url.render_as_string(hide_password=False)
+            args += ["--db", url, "--progress", str(wd / "metrics.jsonl"), "--save", str(wd / "result.json")]
         if job.gpus == 0 and job.kind != "export":
             args += ["--device", "cpu"]
         args += list(job.extra_args or [])

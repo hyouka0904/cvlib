@@ -1,0 +1,520 @@
+"""Annotation store: the operations the GUI and the CLI share."""
+
+from __future__ import annotations
+
+import json
+import random
+import time
+from collections import Counter
+from collections.abc import Iterable, Sequence
+from pathlib import Path
+from typing import Any
+
+from sqlalchemy import delete, func, or_, select, update
+from sqlalchemy.orm import Session, sessionmaker
+
+from cvlib.annotate.db import ITEM_STATUSES, SHAPE_TYPES, Annotation, Dataset, Item, Project, Snapshot
+from cvlib.scheduler.db import open_db
+
+IMAGE_SUFFIXES = (".jpg", ".jpeg", ".png", ".bmp", ".webp", ".tif", ".tiff")
+PALETTE = ("#4fd1c5", "#f6ad55", "#63b3ed", "#fc8181", "#b794f4", "#68d391", "#f687b3", "#faf089",
+           "#76e4f7", "#fbb6ce", "#9ae6b4", "#d6bcfa")
+DONE = ("done", "reviewed")
+
+
+def image_size(path: str | Path) -> tuple[int, int]:
+    """Width and height from the file header (no full decode); (0, 0) if unreadable."""
+    from PIL import Image
+
+    try:
+        with Image.open(path) as im:
+            w, h = im.size
+            # EXIF orientation 5-8 swaps the sides once the image is shown upright
+            if im.getexif().get(0x0112, 1) in (5, 6, 7, 8):
+                w, h = h, w
+            return int(w), int(h)
+    except Exception:  # noqa: BLE001  (a broken file must not stop an import)
+        return 0, 0
+
+
+def box_iou(a: Sequence[float], b: Sequence[float]) -> float:
+    """IoU of two ``[x, y, w, h]`` boxes."""
+    ax2, ay2, bx2, by2 = a[0] + a[2], a[1] + a[3], b[0] + b[2], b[1] + b[3]
+    iw = max(0.0, min(ax2, bx2) - max(a[0], b[0]))
+    ih = max(0.0, min(ay2, by2) - max(a[1], b[1]))
+    inter = iw * ih
+    union = a[2] * a[3] + b[2] * b[3] - inter
+    return inter / union if union > 0 else 0.0
+
+
+def _with_ids(entries: Iterable[dict[str, Any]], colours: bool) -> list[dict[str, Any]]:
+    """Give label / tag entries stable integer ids (kept when present) and default colours."""
+    out: list[dict[str, Any]] = []
+    entries = [dict(e) for e in entries]
+    next_id = max([int(e["id"]) for e in entries if e.get("id") is not None] or [0]) + 1
+    seen: set[int] = set()
+    for e in entries:
+        name = str(e.get("name", "")).strip()
+        if not name:
+            raise ValueError("every label needs a name")
+        if e.get("id") is None or int(e["id"]) in seen:
+            e["id"], next_id = next_id, next_id + 1
+        e["id"], e["name"] = int(e["id"]), name
+        seen.add(e["id"])
+        if colours:
+            e.setdefault("color", PALETTE[(e["id"] - 1) % len(PALETTE)])
+            e.setdefault("attributes", [])
+            for a in e["attributes"]:
+                if a.get("type", "bool") not in ("bool", "select", "text"):
+                    raise ValueError(f"attribute type must be bool, select or text, not {a.get('type')!r}")
+        out.append(e)
+    names = [e["name"] for e in out]
+    if len(set(names)) != len(names):
+        raise ValueError("label names must be unique")
+    return out
+
+
+class AnnotationStore:
+    def __init__(self, db: sessionmaker | str | Path | None = None, files_dir: str | Path | None = None) -> None:
+        self.Session = db if isinstance(db, sessionmaker) else open_db(db)
+        if files_dir is None:
+            from cvlib.weights.download import cvlib_home
+
+            files_dir = cvlib_home() / "annotate"
+        self.files_dir = Path(files_dir)
+
+    # ------------------------------------------------------------------ projects
+    def create_project(self, name: str, labels: Iterable[dict[str, Any] | str] = (),
+                       tags: Iterable[dict[str, Any] | str] = (), task: str = "detect") -> dict[str, Any]:
+        if task != "detect":
+            raise ValueError("only detection projects are supported for now")
+        labels = _with_ids([{"name": x} if isinstance(x, str) else x for x in labels], colours=True)
+        tags = _with_ids([{"name": x} if isinstance(x, str) else x for x in tags], colours=False)
+        with self.Session.begin() as s:
+            p = Project(name=name.strip() or "project", task=task, labels=labels, tags=tags)
+            s.add(p)
+            s.flush()
+            return p.to_dict()
+
+    def update_project(self, project_id: int, name: str | None = None, labels: Iterable[dict[str, Any]] | None = None,
+                       tags: Iterable[dict[str, Any]] | None = None) -> dict[str, Any]:
+        with self.Session.begin() as s:
+            p = self._project(s, project_id)
+            if name is not None:
+                p.name = name.strip() or p.name
+            if labels is not None:
+                p.labels = _with_ids(labels, colours=True)
+            if tags is not None:
+                p.tags = _with_ids(tags, colours=False)
+            return p.to_dict()
+
+    def get_project(self, project_id: int) -> dict[str, Any]:
+        with self.Session() as s:
+            return self._project(s, project_id).to_dict()
+
+    def list_projects(self) -> list[dict[str, Any]]:
+        with self.Session() as s:
+            counts = dict(s.execute(select(Dataset.project_id, func.count(Item.id))
+                                    .join(Item, Item.dataset_id == Dataset.id, isouter=True)
+                                    .group_by(Dataset.project_id)).all())
+            out = []
+            for p in s.scalars(select(Project).order_by(Project.id.desc())):
+                d = p.to_dict()
+                d["items"] = int(counts.get(p.id, 0))
+                d["datasets"] = [x.to_dict() for x in s.scalars(select(Dataset).where(Dataset.project_id == p.id))]
+                out.append(d)
+            return out
+
+    def delete_project(self, project_id: int) -> None:
+        with self.Session.begin() as s:
+            s.delete(self._project(s, project_id))
+
+    # ------------------------------------------------------------------ datasets
+    def create_dataset(self, project_id: int, name: str) -> dict[str, Any]:
+        with self.Session.begin() as s:
+            self._project(s, project_id)
+            d = Dataset(project_id=project_id, name=name.strip() or "dataset")
+            s.add(d)
+            s.flush()
+            return d.to_dict()
+
+    def get_dataset(self, dataset_id: int) -> dict[str, Any]:
+        with self.Session() as s:
+            d = self._dataset(s, dataset_id)
+            out = d.to_dict()
+            out["project"] = self._project(s, d.project_id).to_dict()
+            rows = s.execute(select(Item.status, func.count()).where(Item.dataset_id == dataset_id)
+                             .group_by(Item.status)).all()
+            out["status_counts"] = {k: 0 for k in ITEM_STATUSES} | {k: int(v) for k, v in rows}
+            out["items"] = sum(out["status_counts"].values())
+            out["pending"] = int(s.scalar(select(func.coalesce(func.sum(Item.n_pending), 0))
+                                          .where(Item.dataset_id == dataset_id)) or 0)
+            out["errors"] = int(s.scalar(select(func.count()).where(Item.dataset_id == dataset_id,
+                                                                    Item.fp + Item.fn > 0)) or 0)
+            out["snapshots"] = [x.to_dict() for x in s.scalars(
+                select(Snapshot).where(Snapshot.dataset_id == dataset_id).order_by(Snapshot.id.desc()))]
+            return out
+
+    def delete_dataset(self, dataset_id: int) -> None:
+        with self.Session.begin() as s:
+            s.delete(self._dataset(s, dataset_id))
+
+    # ------------------------------------------------------------------ items
+    def add_files(self, dataset_id: int, paths: Iterable[str | Path], root: str | Path | None = None,
+                  batch: int = 2000) -> int:
+        """Register image files (not copied). Already registered paths are skipped. Returns the number added."""
+        root_p = Path(root).resolve() if root else None
+        added = 0
+        with self.Session() as s:
+            self._dataset(s, dataset_id)
+            existing = set(s.scalars(select(Item.path).where(Item.dataset_id == dataset_id)))
+        chunk: list[Item] = []
+
+        def flush() -> None:
+            nonlocal chunk
+            if chunk:
+                with self.Session.begin() as s:
+                    s.add_all(chunk)
+                chunk = []
+
+        for p in paths:
+            p = Path(p).resolve()
+            key = str(p)
+            if key in existing or p.suffix.lower() not in IMAGE_SUFFIXES or not p.is_file():
+                continue
+            existing.add(key)
+            w, h = image_size(p)
+            try:
+                name = p.relative_to(root_p).as_posix() if root_p else p.name
+            except ValueError:
+                name = p.name
+            chunk.append(Item(dataset_id=dataset_id, kind="image", path=key, name=name, width=w, height=h))
+            added += 1
+            if len(chunk) >= batch:
+                flush()
+        flush()
+        return added
+
+    def import_folder(self, dataset_id: int, folder: str | Path, recursive: bool = True) -> int:
+        folder = Path(folder).expanduser()
+        if not folder.is_dir():
+            raise ValueError(f"not a folder: {folder}")
+        files = folder.rglob("*") if recursive else folder.iterdir()
+        return self.add_files(dataset_id, sorted(f for f in files if f.suffix.lower() in IMAGE_SUFFIXES),
+                              root=folder)
+
+    def list_items(self, dataset_id: int, status: str | None = None, after: int | None = None, limit: int = 200,
+                   order: str = "id", q: str | None = None) -> dict[str, Any]:
+        """One page of items. ``order``: id (cursor = last id), errors / pending (cursor = offset)."""
+        limit = max(1, min(int(limit), 1000))
+        with self.Session() as s:
+            stmt = select(Item).where(Item.dataset_id == dataset_id)
+            if status:
+                stmt = stmt.where(Item.status.in_(status.split(",")))
+            if q:
+                stmt = stmt.where(Item.name.contains(q))
+            if order == "id":
+                if after is not None:
+                    stmt = stmt.where(Item.id > after)
+                rows = list(s.scalars(stmt.order_by(Item.id).limit(limit + 1)))
+                more = len(rows) > limit
+                rows = rows[:limit]
+                nxt = rows[-1].id if more and rows else None
+            else:
+                key = (Item.fp + Item.fn) if order == "errors" else Item.n_pending
+                stmt = stmt.where(key > 0).order_by(key.desc(), Item.id)
+                offset = int(after or 0)
+                rows = list(s.scalars(stmt.offset(offset).limit(limit + 1)))
+                more = len(rows) > limit
+                rows = rows[:limit]
+                nxt = offset + limit if more else None
+            return {"items": [r.to_dict() for r in rows], "next": nxt}
+
+    def get_item(self, item_id: int) -> dict[str, Any]:
+        with self.Session() as s:
+            return self._item(s, item_id).to_dict()
+
+    def neighbours(self, item_id: int, status: str | None = None) -> dict[str, int | None]:
+        """Previous / next item ids in id order, optionally among items with the given statuses."""
+        with self.Session() as s:
+            it = self._item(s, item_id)
+            base = select(Item.id).where(Item.dataset_id == it.dataset_id)
+            if status:
+                base = base.where(Item.status.in_(status.split(",")))
+            prev = s.scalar(base.where(Item.id < item_id).order_by(Item.id.desc()).limit(1))
+            nxt = s.scalar(base.where(Item.id > item_id).order_by(Item.id).limit(1))
+            return {"prev": prev, "next": nxt}
+
+    def set_status(self, item_ids: Sequence[int], status: str) -> int:
+        if status not in ITEM_STATUSES:
+            raise ValueError(f"status must be one of {', '.join(ITEM_STATUSES)}")
+        with self.Session.begin() as s:
+            res = s.execute(update(Item).where(Item.id.in_(list(item_ids)))
+                            .values(status=status, updated_at=time.time()))
+            return int(res.rowcount or 0)
+
+    def delete_items(self, item_ids: Sequence[int]) -> int:
+        with self.Session.begin() as s:
+            s.execute(delete(Annotation).where(Annotation.item_id.in_(list(item_ids))))
+            return int(s.execute(delete(Item).where(Item.id.in_(list(item_ids)))).rowcount or 0)
+
+    # ------------------------------------------------------------------ annotations
+    def get_annotations(self, item_id: int, frame: int | None = None) -> list[dict[str, Any]]:
+        with self.Session() as s:
+            self._item(s, item_id)
+            stmt = select(Annotation).where(Annotation.item_id == item_id)
+            if frame is not None:
+                stmt = stmt.where(Annotation.frame == frame)
+            return [a.to_dict() for a in s.scalars(stmt.order_by(Annotation.id))]
+
+    def save_annotations(self, item_id: int, annotations: Iterable[dict[str, Any]],
+                         status: str | None = None) -> dict[str, Any]:
+        """Replace all annotations of an item (what the editor's autosave sends) and update its counters."""
+        if status is not None and status not in ITEM_STATUSES:
+            raise ValueError(f"status must be one of {', '.join(ITEM_STATUSES)}")
+        now = time.time()
+        with self.Session.begin() as s:
+            it = self._item(s, item_id)
+            project = self._project(s, self._dataset(s, it.dataset_id).project_id)
+            valid = {"tag": {t["id"] for t in project.tags}, "box": {lb["id"] for lb in project.labels}}
+            rows = []
+            for a in annotations:
+                shape = a.get("shape_type", "bbox")
+                if shape not in SHAPE_TYPES:
+                    raise ValueError(f"unknown shape_type {shape!r}")
+                label = int(a["label_id"])
+                if label not in valid["tag" if shape == "tag" else "box"]:
+                    raise ValueError(f"label {label} is not defined in the project")
+                geom = [float(v) for v in a.get("geometry", [])]
+                if shape == "bbox" and (len(geom) != 4 or geom[2] <= 0 or geom[3] <= 0):
+                    raise ValueError("a bbox needs [x, y, w, h] with positive width and height")
+                rows.append(Annotation(
+                    item_id=item_id, frame=int(a.get("frame", 0)), shape_type=shape, geometry=geom, label_id=label,
+                    attributes=dict(a.get("attributes") or {}), track_id=a.get("track_id"),
+                    source=a.get("source", "manual"), status=a.get("status", "accepted"),
+                    confidence=a.get("confidence"), flag=a.get("flag", "") or "",
+                    created_by=int(a.get("created_by", 1)), updated_at=float(a.get("updated_at") or now)))
+            s.execute(delete(Annotation).where(Annotation.item_id == item_id))
+            s.add_all(rows)
+            it.n_ann = sum(1 for r in rows if r.status == "accepted" and r.shape_type != "tag")
+            it.n_pending = sum(1 for r in rows if r.status == "pending")
+            if status is not None:
+                it.status = status
+            elif it.status == "unlabeled" and rows:
+                it.status = "in_progress"
+            it.updated_at = now
+            if not any(r.flag for r in rows):
+                it.fp = it.fn = 0
+            s.flush()
+            return {"item": it.to_dict(), "annotations": [r.to_dict() for r in rows]}
+
+    def resolve_pending(self, dataset_id: int, accept: bool, min_confidence: float = 0.0,
+                        label_ids: Sequence[int] | None = None) -> int:
+        """Accept (or delete) pending predictions at or above a confidence, optionally for some labels only."""
+        with self.Session.begin() as s:
+            items = select(Item.id).where(Item.dataset_id == dataset_id).scalar_subquery()
+            cond = [Annotation.item_id.in_(items), Annotation.status == "pending",
+                    or_(Annotation.confidence.is_(None), Annotation.confidence >= min_confidence)]
+            if label_ids:
+                cond.append(Annotation.label_id.in_(list(label_ids)))
+            touched = set(s.scalars(select(Annotation.item_id).where(*cond).distinct()))
+            if accept:
+                n = s.execute(update(Annotation).where(*cond).values(status="accepted", updated_at=time.time()))
+            else:
+                n = s.execute(delete(Annotation).where(*cond))
+            self._recount(s, touched)
+            return int(n.rowcount or 0)
+
+    def _recount(self, s: Session, item_ids: Iterable[int]) -> None:
+        for iid in item_ids:
+            it = s.get(Item, iid)
+            if it is None:
+                continue
+            anns = list(s.scalars(select(Annotation).where(Annotation.item_id == iid)))
+            it.n_ann = sum(1 for a in anns if a.status == "accepted" and a.shape_type != "tag")
+            it.n_pending = sum(1 for a in anns if a.status == "pending")
+            if it.status == "unlabeled" and anns:
+                it.status = "in_progress"
+            it.updated_at = time.time()
+
+    def iter_annotations(self, dataset_id: int, statuses: Sequence[str] | None = None,
+                         include_pending: bool = False):
+        """Yield ``(item_dict, [annotation dicts])`` for every item, in id order, without loading all at once."""
+        with self.Session() as s:
+            stmt = select(Item).where(Item.dataset_id == dataset_id).order_by(Item.id)
+            if statuses:
+                stmt = stmt.where(Item.status.in_(list(statuses)))
+            for it in s.scalars(stmt).yield_per(500):
+                q = select(Annotation).where(Annotation.item_id == it.id).order_by(Annotation.id)
+                if not include_pending:
+                    q = q.where(Annotation.status == "accepted")
+                yield it.to_dict(), [a.to_dict() for a in s.scalars(q)]
+
+    # ------------------------------------------------------------------ quality
+    def stats(self, dataset_id: int) -> dict[str, Any]:
+        """Per-label counts, box-size distribution and an imbalance warning."""
+        ds = self.get_dataset(dataset_id)
+        labels = {lb["id"]: lb["name"] for lb in ds["project"]["labels"]}
+        tags = {t["id"]: t["name"] for t in ds["project"]["tags"]}
+        per_label: Counter[int] = Counter()
+        per_tag: Counter[int] = Counter()
+        sizes = {"small": 0, "medium": 0, "large": 0}  # COCO area thresholds 32² / 96²
+        hist = [0] * 10  # sqrt(area) / max side of the image, in tenths
+        for it, anns in self.iter_annotations(dataset_id):
+            for a in anns:
+                if a["shape_type"] == "tag":
+                    per_tag[a["label_id"]] += 1
+                    continue
+                if a["shape_type"] != "bbox":
+                    continue
+                per_label[a["label_id"]] += 1
+                area = a["geometry"][2] * a["geometry"][3]
+                sizes["small" if area < 32 ** 2 else "medium" if area < 96 ** 2 else "large"] += 1
+                side = max(it["width"], it["height"], 1)
+                hist[min(9, int(area ** 0.5 / side * 10))] += 1
+        counts = [{"label_id": k, "name": v, "count": per_label.get(k, 0)} for k, v in labels.items()]
+        used = [c["count"] for c in counts if c["count"] > 0]
+        warn = None
+        if len(used) > 1 and max(used) >= 10 * min(used):
+            lo = min(counts, key=lambda c: c["count"] if c["count"] else float("inf"))
+            hi = max(counts, key=lambda c: c["count"])
+            warn = {"most": hi["name"], "least": lo["name"], "ratio": round(hi["count"] / lo["count"], 1)}
+        return {"labels": counts, "tags": [{"label_id": k, "name": v, "count": per_tag.get(k, 0)}
+                                           for k, v in tags.items()],
+                "boxes": sum(per_label.values()), "sizes": sizes, "size_hist": hist, "imbalance": warn,
+                "status_counts": ds["status_counts"]}
+
+    def checks(self, dataset_id: int, min_size: float = 4.0, dup_iou: float = 0.9,
+               limit: int = 1000) -> dict[str, Any]:
+        """Automatic checks: tiny boxes, boxes outside the image, near-duplicates, unknown labels,
+        finished images that still hold pending predictions."""
+        ds = self.get_dataset(dataset_id)
+        labels = {lb["id"] for lb in ds["project"]["labels"]}
+        tags = {t["id"] for t in ds["project"]["tags"]}
+        issues: list[dict[str, Any]] = []
+        totals: Counter[str] = Counter()
+
+        def add(kind: str, it: dict[str, Any], ann: dict[str, Any] | None = None, **extra: Any) -> None:
+            totals[kind] += 1
+            if len(issues) < limit:
+                issues.append({"kind": kind, "item_id": it["id"], "item": it["name"],
+                               "annotation_id": ann["id"] if ann else None, **extra})
+
+        for it, anns in self.iter_annotations(dataset_id, include_pending=True):
+            boxes = []
+            for a in anns:
+                known = tags if a["shape_type"] == "tag" else labels
+                if a["label_id"] not in known:
+                    add("unknown_label", it, a, label_id=a["label_id"])
+                if a["shape_type"] != "bbox":
+                    continue
+                x, y, w, h = a["geometry"]
+                if a["status"] == "pending":
+                    continue
+                if w < min_size or h < min_size:
+                    add("tiny", it, a, size=[round(w, 1), round(h, 1)])
+                if it["width"] and (x < -1 or y < -1 or x + w > it["width"] + 1 or y + h > it["height"] + 1):
+                    add("out_of_bounds", it, a)
+                boxes.append(a)
+            for i, a in enumerate(boxes):
+                for b in boxes[i + 1:]:
+                    if a["label_id"] == b["label_id"] and box_iou(a["geometry"], b["geometry"]) >= dup_iou:
+                        add("duplicate", it, b, other=a["id"])
+            if it["status"] in DONE and it["n_pending"]:
+                add("pending_in_done", it, count=it["n_pending"])
+        return {"totals": dict(totals), "issues": issues, "truncated": sum(totals.values()) > len(issues)}
+
+    # ------------------------------------------------------------------ snapshots
+    def coco(self, dataset_id: int, statuses: Sequence[str] | None = DONE, include_pending: bool = False,
+             item_ids: set[int] | None = None, absolute: bool = True) -> dict[str, Any]:
+        """The dataset as a COCO dict (category ids = label ids). cvlib's extra fields ride along."""
+        project = self.get_dataset(dataset_id)["project"]
+        images, annotations = [], []
+        for it, anns in self.iter_annotations(dataset_id, statuses, include_pending):
+            if item_ids is not None and it["id"] not in item_ids:
+                continue
+            images.append({"id": it["id"], "file_name": it["path"] if absolute else it["name"],
+                           "width": it["width"], "height": it["height"], "status": it["status"],
+                           "tags": [a["label_id"] for a in anns if a["shape_type"] == "tag"]})
+            for a in anns:
+                if a["shape_type"] != "bbox":
+                    continue
+                x, y, w, h = a["geometry"]
+                annotations.append({"id": a["id"], "image_id": it["id"], "category_id": a["label_id"],
+                                    "bbox": [x, y, w, h], "area": w * h, "iscrowd": 0,
+                                    "attributes": a["attributes"], "source": a["source"],
+                                    "reviewed": a["status"] == "accepted", "score": a["confidence"],
+                                    "created_by": a["created_by"], "updated_at": a["updated_at"]})
+        return {"info": {"description": project["name"], "date_created": time.strftime("%Y-%m-%d %H:%M:%S")},
+                "categories": [{"id": lb["id"], "name": lb["name"]} for lb in project["labels"]],
+                "tags": project["tags"], "images": images, "annotations": annotations}
+
+    def snapshot(self, dataset_id: int, name: str | None = None, val_fraction: float = 0.2,
+                 seed: int = 0) -> dict[str, Any]:
+        """Freeze the finished items into ``train.json`` / ``val.json`` (absolute paths; ``img_dir`` "/" keeps them)."""
+        if not 0.0 <= val_fraction < 1.0:
+            raise ValueError("val_fraction must be in [0, 1)")
+        full = self.coco(dataset_id)
+        ids = [im["id"] for im in full["images"]]
+        if not ids:
+            raise ValueError("no finished items: mark images as done before taking a snapshot")
+        rng = random.Random(seed)
+        rng.shuffle(ids)
+        n_val = max(1, round(len(ids) * val_fraction)) if val_fraction > 0 and len(ids) > 1 else 0
+        val_ids = set(ids[:n_val])
+        with self.Session.begin() as s:
+            snap = Snapshot(dataset_id=dataset_id, name=name or "", path="", val_fraction=val_fraction, seed=seed)
+            s.add(snap)
+            s.flush()
+            sid = snap.id
+        out = self.files_dir / "snapshots" / f"{sid:05d}"
+        out.mkdir(parents=True, exist_ok=True)
+        counts: dict[str, Any] = {}
+        for split, keep in (("train", lambda i: i not in val_ids or not val_ids), ("val", lambda i: i in val_ids)):
+            part = dict(full, images=[im for im in full["images"] if keep(im["id"])])
+            img_set = {im["id"] for im in part["images"]}
+            part["annotations"] = [a for a in full["annotations"] if a["image_id"] in img_set]
+            (out / f"{split}.json").write_text(json.dumps(part), encoding="utf-8")
+            counts[split] = {"images": len(part["images"]), "boxes": len(part["annotations"])}
+        if not val_ids:  # nothing held out: validate on the training images
+            (out / "val.json").write_text((out / "train.json").read_text(encoding="utf-8"), encoding="utf-8")
+            counts["val"] = dict(counts["train"])
+        with self.Session.begin() as s:
+            snap = s.get(Snapshot, sid)
+            assert snap is not None
+            snap.path, snap.counts = str(out), counts
+            snap.name = snap.name or f"snapshot-{sid}"
+            return snap.to_dict()
+
+    def snapshot_overrides(self, snapshot_id: int) -> list[str]:
+        """Recipe ``--set`` entries that train on a snapshot."""
+        with self.Session() as s:
+            snap = s.get(Snapshot, snapshot_id)
+            if snap is None:
+                raise KeyError(f"no snapshot {snapshot_id}")
+            n = len(self._project(s, self._dataset(s, snap.dataset_id).project_id).labels)
+        p = Path(snap.path)
+        return [f"data.train.ann_file={(p / 'train.json').as_posix()}", "data.train.img_dir=/",
+                f"data.val.ann_file={(p / 'val.json').as_posix()}", "data.val.img_dir=/", f"num_classes={n}"]
+
+    # ------------------------------------------------------------------ helpers
+    @staticmethod
+    def _project(s: Session, project_id: int) -> Project:
+        p = s.get(Project, project_id)
+        if p is None:
+            raise KeyError(f"no project {project_id}")
+        return p
+
+    @staticmethod
+    def _dataset(s: Session, dataset_id: int) -> Dataset:
+        d = s.get(Dataset, dataset_id)
+        if d is None:
+            raise KeyError(f"no dataset {dataset_id}")
+        return d
+
+    @staticmethod
+    def _item(s: Session, item_id: int) -> Item:
+        it = s.get(Item, item_id)
+        if it is None:
+            raise KeyError(f"no item {item_id}")
+        return it

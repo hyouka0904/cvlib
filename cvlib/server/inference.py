@@ -17,6 +17,7 @@ class _Loaded:
     def __init__(self, det: Any, size: tuple[int, int], names: list[str] | None, device: Any, weights: str) -> None:
         self.det, self.size, self.names, self.device, self.weights = det, size, names, device, weights
         self.lock = threading.Lock()
+        self.num_classes: int | None = None
 
 
 class InferenceService:
@@ -50,6 +51,7 @@ class InferenceService:
         size = (recipe.get("data") or {}).get("img_size", 640)
         size = (size, size) if isinstance(size, int) else tuple(size)
         loaded = _Loaded(det, size, class_names(recipe), device, report)
+        loaded.num_classes = int(recipe["num_classes"])
         with self._lock:
             self._cache[key] = loaded
             while len(self._cache) > self.cache_size:
