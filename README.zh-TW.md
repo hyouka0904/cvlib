@@ -1,0 +1,37 @@
+# cvlib
+
+[English](README.md)
+
+cvlib 以純 PyTorch 復現物件偵測論文，在統一的基準規則下比較，之後的階段會加入
+Web GUI：模型編輯、實驗排程、圖片／影片標註。
+
+> 狀態：開發初期（P1 核心框架）。完整計畫見 [docs/PLAN.md](docs/PLAN.md)。
+
+## 目前可用的功能
+
+- **圖結構模型：** 模型是由已註冊元件組成的 YAML 圖，節點用名稱連線。載入時會做靜態驗證（連線、port 數量、channel 與 stride 推導），再建構成 `nn.Module`。
+- **YOLOX**（tiny、s、m、l、x）：參數量與官方一致，官方 COCO 權重可以完整載入。
+- **訓練引擎：** 依等效 batch 自動換算梯度累積、自動混合精度、EMA、warmup + cosine、斷點續跑、DDP（Linux）、pycocotools 評估。
+- **CLI：** 圖結構檢查、訓練、評估、圖片／影片推論、權重下載。
+
+## 安裝
+
+```bash
+uv venv --python 3.12
+uv pip install -e ".[dev]"
+```
+
+## 快速開始
+
+```bash
+cvlib graph configs/models/yolox.yaml --scale s --summary
+cvlib predict configs/recipes/yolox_s_coco.yaml 圖片.jpg --weights yolox_s --output out.jpg
+python scripts/make_synthetic.py ~/.cvlib/datasets/synthetic
+cvlib train configs/recipes/yolox_synthetic_smoke.yaml --work-dir runs/smoke
+```
+
+資料集與權重放在 repo 以外的 `$CVLIB_HOME`（預設 `~/.cvlib`）。
+
+## 授權
+
+Apache License 2.0，見 [LICENSE](LICENSE) 與 [NOTICE](NOTICE)。

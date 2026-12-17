@@ -1,0 +1,57 @@
+# cvlib
+
+[繁體中文](README.zh-TW.md)
+
+cvlib reimplements object detection papers in plain PyTorch, compares them under
+one set of benchmark rules, and (in later milestones) adds a web GUI for model
+editing, experiment scheduling, and image / video annotation.
+
+> Status: early development (milestone P1, core framework). See
+> [docs/PLAN.md](docs/PLAN.md) for the full plan (in Traditional Chinese).
+
+## What works today
+
+- **Graph models.** A model is a YAML graph of registered components with named
+  connections. Graphs are validated statically (connections, port counts,
+  channel / stride inference) and built into an `nn.Module`.
+- **YOLOX** (tiny, s, m, l, x presets). Parameter counts match the
+  official models, and the official COCO checkpoints load with every tensor
+  matched.
+- **Training engine.** Effective-batch planning with gradient accumulation,
+  automatic mixed precision, EMA, warmup + cosine schedule, checkpoint / resume,
+  DDP (Linux), COCO evaluation with pycocotools.
+- **CLI** for graph checks, training, evaluation, image / video inference and
+  weight download.
+
+## Install
+
+```bash
+uv venv --python 3.12
+uv pip install -e ".[dev]"
+```
+
+`pip install -e ".[dev]"` works too.
+
+## Quick start
+
+```bash
+# Validate a graph and print per-node shapes and parameters
+cvlib graph configs/models/yolox.yaml --scale s --summary
+
+# Inference with the official YOLOX-S weights (downloaded on first use)
+cvlib predict configs/recipes/yolox_s_coco.yaml path/to/image.jpg --weights yolox_s --output out.jpg
+
+# CPU smoke run on a synthetic dataset
+python scripts/make_synthetic.py ~/.cvlib/datasets/synthetic
+cvlib train configs/recipes/yolox_synthetic_smoke.yaml --work-dir runs/smoke
+
+# Evaluate official weights on COCO val2017
+cvlib eval configs/recipes/yolox_s_coco.yaml --weights yolox_s
+```
+
+Datasets and weights live outside the repository, under `$CVLIB_HOME`
+(default `~/.cvlib`).
+
+## License
+
+Apache License 2.0. See [LICENSE](LICENSE) and [NOTICE](NOTICE).
