@@ -47,6 +47,11 @@ editing, experiment scheduling, and image / video annotation.
   backfilling, reserved GPUs and multi-GPU DDP jobs (Linux). Jobs survive a
   scheduler restart; interrupted training resumes from its last checkpoint.
   Pause, resume, cancel and hyper-parameter sweeps.
+- **Web GUI** (`cvlib serve`): overview with live experiment queue, GPU status
+  and a leaderboard of published vs cvlib-verified AP; experiments with live
+  metric curves, logs and pause / resume / cancel; run comparison; image
+  inference; read-only model graphs and the component library. English and
+  Traditional Chinese, dark and light themes; phones get a monitoring view.
 - **CLI** for graph checks, training, evaluation, image / video inference,
   weight download and the experiment queue.
 
@@ -57,7 +62,21 @@ uv venv --python 3.12
 uv pip install -e ".[dev]"
 ```
 
-`pip install -e ".[dev]"` works too.
+`pip install -e ".[dev]"` works too. Add the `server` extra for the web GUI.
+
+### Web GUI
+
+```bash
+uv pip install -e ".[server]"
+cd web && npm ci && npm run build && cd ..   # builds into cvlib/server/static
+cvlib serve                                  # http://127.0.0.1:8765, API docs at /docs
+```
+
+The server runs the experiment scheduler in the background; jobs are separate
+processes and keep running when the server restarts. `--reserve 0` keeps GPU 0
+free for GUI inference. There is no login yet: keep the default `127.0.0.1`, or
+use an SSH tunnel to reach a remote server. For frontend development run
+`npm run dev` in `web/` next to `cvlib serve` (Vite proxies `/api`).
 
 ## Quick start
 

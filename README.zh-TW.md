@@ -17,6 +17,7 @@ Web GUI：模型編輯、實驗排程、圖片／影片標註。
 - **RTMDet**（tiny／s／m／l／x）：CSPNeXt 骨幹與 PAFPN、跨層共用卷積但每層獨立 BatchNorm 的 head、動態軟標籤指派、quality focal loss，以及 MMDetection 的兩階段資料增強（mosaic + 快取 mixup，之後改為大尺度抖動）。參數量與 MMDetection model zoo 一致；參數名稱沿用 MMDetection，其權重可直接對應。
 - **訓練引擎：** 依等效 batch 自動換算梯度累積、自動混合精度、EMA、warmup + cosine／constant／multi-step／flat-cosine 學習率、斷點續跑、DDP（Linux）、pycocotools 評估。
 - **實驗排程：** 工作（訓練／評估／跑分／推論／匯出）存在資料庫（預設 SQLite），依優先序分配到空閒 GPU，支援回填、保留 GPU 與多卡 DDP（Linux）。排程器重啟後工作仍會被接管，中斷的訓練會從最後的 checkpoint 接續。可暫停、恢復、取消，也能做超參數網格搜尋。
+- **Web GUI**（`cvlib serve`）：總覽頁有即時實驗佇列、GPU 狀態，以及論文數字與 cvlib 驗證結果的跑分表；實驗頁有即時指標曲線、日誌與暫停／繼續／取消；實驗比較；圖片推論；唯讀的模型圖結構與元件庫。介面支援英文與繁體中文、深色與淺色主題；手機可監看實驗。
 - **CLI：** 圖結構檢查、訓練、評估、圖片／影片推論、權重下載、實驗排程。
 
 ## 安裝
@@ -25,6 +26,16 @@ Web GUI：模型編輯、實驗排程、圖片／影片標註。
 uv venv --python 3.12
 uv pip install -e ".[dev]"
 ```
+
+### Web GUI
+
+```bash
+uv pip install -e ".[server]"
+cd web && npm ci && npm run build && cd ..   # 建置到 cvlib/server/static
+cvlib serve                                  # http://127.0.0.1:8765，API 文件在 /docs
+```
+
+伺服器會在背景執行實驗排程器；工作是獨立的子程序，伺服器重啟也不會中斷。`--reserve 0` 可把 GPU 0 保留給 GUI 推論。目前還沒有登入機制：請維持預設的 `127.0.0.1`，遠端伺服器請用 SSH tunnel 連線。開發前端時在 `web/` 執行 `npm run dev`，搭配 `cvlib serve`（Vite 會代理 `/api`）。
 
 ## 快速開始
 
