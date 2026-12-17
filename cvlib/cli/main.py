@@ -304,6 +304,28 @@ def cmd_queue(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_serve(args: argparse.Namespace) -> int:
+    try:
+        import uvicorn
+
+        from cvlib.server import ServerConfig, create_app
+    except ImportError as e:
+        print(f"the server needs the 'server' extra (pip install -e \".[server]\"): {e}", file=sys.stderr)
+        return 1
+    from cvlib.scheduler.scheduler import SchedulerConfig, detect_gpus
+
+    sched = SchedulerConfig(gpus=detect_gpus(), reserved_gpus=[int(g) for g in (args.reserve or [])],
+                            max_cpu_jobs=args.max_cpu_jobs)
+    cfg = ServerConfig(db=args.db, scheduler=sched, run_scheduler=not args.no_scheduler,
+                       infer_device=args.infer_device)
+    if args.host not in ("127.0.0.1", "localhost", "::1"):
+        print("warning: the server has no authentication yet; anyone who can reach "
+              f"{args.host}:{args.port} can start jobs", file=sys.stderr)
+    print(f"cvlib server on http://{args.host}:{args.port} (API docs at /docs)", file=sys.stderr)
+    uvicorn.run(create_app(cfg), host=args.host, port=args.port, log_level=args.log_level)
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="cvlib", description="Object detection reproduction and benchmark toolkit")
     sub = p.add_subparsers(dest="command", required=True)
@@ -411,6 +433,17 @@ def build_parser() -> argparse.ArgumentParser:
     r.add_argument("--once", action="store_true", help="one scheduling round, then exit")
     r.add_argument("--exit-when-idle", action="store_true", help="stop when nothing is queued or running")
     q.set_defaults(func=cmd_queue)
+
+    sv = sub.add_parser("serve", help="start the web server (API + GUI) with the scheduler")
+    sv.add_argument("--host", default="127.0.0.1", help="0.0.0.0 to reach it from other machines (no login yet)")
+    sv.add_argument("--port", type=int, default=8765)
+    sv.add_argument("--db", help="database file or SQLAlchemy URL (default $CVLIB_HOME/cvlib.db)")
+    sv.add_argument("--reserve", nargs="*", help="GPU ids the scheduler leaves free for GUI inference")
+    sv.add_argument("--max-cpu-jobs", type=int, default=1)
+    sv.add_argument("--no-scheduler", action="store_true", help="serve the API without starting jobs")
+    sv.add_argument("--infer-device", help="device for GUI inference (default: cuda if available)")
+    sv.add_argument("--log-level", default="info")
+    sv.set_defaults(func=cmd_serve)
     return p
 
 

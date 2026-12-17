@@ -31,7 +31,7 @@ jobs:
       - name: Install CPU PyTorch
         run: uv pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
       - name: Install cvlib
-        run: uv pip install -e ".[dev,export]"
+        run: uv pip install -e ".[dev,export,server]"
       - name: Lint
         run: uv run --no-sync ruff check .
       - name: Test

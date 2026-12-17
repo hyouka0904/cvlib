@@ -1,0 +1,184 @@
+"""Web server API: catalog, graph validation, jobs, metrics, logs, inference and the WebSocket feed."""
+
+from __future__ import annotations
+
+import json
+import time
+from pathlib import Path
+
+import cv2
+import numpy as np
+import pytest
+
+pytest.importorskip("fastapi")
+pytest.importorskip("httpx")
+
+from fastapi.testclient import TestClient  # noqa: E402
+
+from cvlib.scheduler.scheduler import SchedulerConfig  # noqa: E402
+from cvlib.server import ServerConfig, create_app  # noqa: E402
+
+pytestmark = pytest.mark.filterwarnings("ignore::DeprecationWarning")
+
+ROOT = Path(__file__).resolve().parents[1]
+SMOKE = "builtin/recipes/yolox_synthetic_smoke.yaml"
+
+
+@pytest.fixture
+def client(tmp_path, monkeypatch):
+    monkeypatch.setenv("CVLIB_HOME", str(tmp_path / "home"))
+    cfg = ServerConfig(db=str(tmp_path / "s.db"), scheduler=SchedulerConfig(gpus=[], runs_dir=tmp_path / "runs"),
+                       run_scheduler=False, ws_interval=0.05, results_dir=ROOT / "benchmarks" / "results")
+    with TestClient(create_app(cfg)) as c:
+        yield c
+
+
+def test_catalog(client):
+    assert client.get("/api/health").json()["ok"]
+    recipes = {r["id"]: r for r in client.get("/api/recipes").json()}
+    r = recipes["builtin/recipes/yolox_s_coco.yaml"]
+    assert r["model"] == "builtin/models/yolox.yaml" and r["scale"] == "s" and r["num_classes"] == 80
+    assert "model:" in client.get(f"/api/recipes/{SMOKE}").text
+    assert client.get("/api/recipes/builtin/..%2F..%2Fpyproject.toml").status_code == 404
+    assert client.get("/api/recipes/builtin/recipes/nope.yaml").status_code == 404
+    graphs = {g["id"]: g for g in client.get("/api/graphs").json()}
+    assert {"s", "tiny", "x"} <= set(graphs["builtin/models/yolox.yaml"]["scales"])
+    comps = {c["name"]: c for c in client.get("/api/components").json()}
+    assert comps["Focus"]["category"] == "backbone" and "out_ch" in comps["Focus"]["args_schema"]["properties"]
+    assert comps["Focus"]["scaled"] == {"out_ch": "width"}
+    bench = client.get("/api/benchmarks").json()
+    assert any(b["name"].startswith("yolox") for b in bench) and not Path(bench[0]["_file"]).is_absolute()
+    assert any(w["name"] == "yolox_s" for w in client.get("/api/weights").json())
+    sysinfo = client.get("/api/system").json()
+    assert sysinfo["scheduler"]["gpus"] == [] and sysinfo["cpu_count"] > 0
+    assert "web GUI is not built" in client.get("/").text
+
+
+def test_graph_info_and_validation(client):
+    g = client.get("/api/graphs/builtin/models/yolox.yaml", params={"scale": "s", "params": True}).json()
+    assert g["valid"] and g["total_params"] == 8968255
+    stem = g["nodes"][0]
+    assert stem["args"]["out_ch"] == 64 and stem["resolved_args"]["out_ch"] == 32  # width 0.5 applied
+    assert stem["out_shapes"] == [{"channels": 32, "stride": 2, "kind": "feature"}]
+    raw = client.get("/api/graphs/builtin/models/yolox.yaml", params={"raw": True}).text
+    ok = client.post("/api/graph/validate", json={"yaml": raw, "scale": "s"}).json()
+    assert ok["valid"] and "params" not in ok["nodes"][0]
+
+    bad = raw.replace("type: Focus", "type: NoSuchThing", 1)
+    res = client.post("/api/graph/validate", json={"yaml": bad}).json()
+    assert not res["valid"] and res["issues"][0]["node"] == "stem"
+    assert "unknown component" in res["issues"][0]["message"]
+    assert res["nodes"]  # the editor still gets the nodes
+    res = client.post("/api/graph/validate", json={"yaml": "a: [1"}).json()
+    assert not res["valid"] and res["issues"][0]["message"].startswith("YAML")
+    res = client.post("/api/graph/validate", json={"yaml": raw, "scale": "huge"}).json()
+    assert not res["valid"]
+
+
+def test_jobs_api(client):
+    app_sch = client.app.state.scheduler
+    r = client.post("/api/jobs", json={"recipe": SMOKE, "kind": "bench", "name": "b", "extra_args": ["--iters", "0"],
+                                       "overrides": ["train.batch=2"]})
+    assert r.status_code == 201
+    job = r.json()
+    assert job["recipe_id"] == SMOKE and job["status"] == "queued" and job["gpus"] == 0
+    assert client.post("/api/jobs", json={"recipe": SMOKE, "kind": "dance"}).status_code == 422
+    assert client.post("/api/jobs", json={"recipe": "builtin/nope.yaml"}).status_code == 404
+    assert client.post("/api/jobs", json={"recipe": SMOKE, "bogus": 1}).status_code == 422
+    sw = client.post("/api/sweeps", json={"recipe": SMOKE, "grid": {"optim.lr": [0.1, 0.2]}}).json()
+    assert len(sw["jobs"]) == 2 and sw["sweep"]["grid"] == {"optim.lr": [0.1, 0.2]}
+    assert client.post("/api/sweeps", json={"recipe": SMOKE, "grid": {}}).status_code == 422
+
+    page = client.get("/api/jobs", params={"limit": 2}).json()
+    assert [j["id"] for j in page["jobs"]] == [3, 2] and page["next"] == 2
+    page = client.get("/api/jobs", params={"limit": 2, "before": page["next"]}).json()
+    assert [j["id"] for j in page["jobs"]] == [1] and page["next"] is None
+    assert len(client.get("/api/jobs", params={"sweep": sw["sweep"]["id"]}).json()["jobs"]) == 2
+
+    detail = client.get(f"/api/jobs/{job['id']}").json()
+    assert detail["command"][-4:] == ["--iters", "0", "--set", "train.batch=2"]
+    assert client.get("/api/jobs/99").status_code == 404
+    assert client.post("/api/jobs/3/pause").json()["status"] == "paused"
+    assert client.post("/api/jobs/3/resume").json()["status"] == "queued"
+    assert client.post("/api/jobs/3/cancel").json()["status"] == "cancelled"
+    assert client.post("/api/jobs/3/pause").status_code == 409
+    assert client.post("/api/jobs/3/explode").status_code == 404
+
+    # run job 1 for real through the scheduler (sweep job 2 is cancelled first)
+    client.post("/api/jobs/2/cancel")
+    end = time.time() + 180
+    while time.time() < end and app_sch.get(1).status not in ("done", "failed"):
+        app_sch.tick()
+        time.sleep(0.2)
+    log = client.get("/api/jobs/1/log").json()
+    assert app_sch.get(1).status == "done", log["text"]
+    assert log["offset"] > 0 and client.get("/api/jobs/1/log", params={"offset": log["offset"]}).json()["text"] == ""
+    assert client.get("/api/jobs/1/result").json()["size"]["params"] > 0
+    assert client.get("/api/jobs/1/files/job.json").json()["id"] == 1
+    assert client.get("/api/jobs/1/files/..%2F..%2Fs.db").status_code == 404
+    assert client.get("/api/jobs/2/result").status_code == 404
+
+
+def test_metrics_and_websocket(client):
+    sch = client.app.state.scheduler
+    job = client.post("/api/jobs", json={"recipe": SMOKE}).json()
+    wd = Path(job["work_dir"])
+    wd.mkdir(parents=True)
+    with (wd / "metrics.jsonl").open("w") as f:
+        for s in range(3):
+            f.write(json.dumps({"step": s, "phase": "train", "time": 0.0, "loss": 3.0 - s}) + "\n")
+    sch.ingest_all()
+    m = client.get(f"/api/jobs/{job['id']}/metrics").json()
+    assert m["names"] == ["loss"] and [p["value"] for p in m["points"]] == [3.0, 2.0, 1.0]
+    assert client.get(f"/api/jobs/{job['id']}/metrics", params={"after": m["last"]}).json()["points"] == []
+
+    with client.websocket_connect("/api/ws") as ws:
+        msgs = [ws.receive_json() for _ in range(2)]
+        jobs_msg = next(x for x in msgs if x["type"] == "jobs")
+        assert jobs_msg["jobs"][0]["id"] == job["id"]
+        assert any(x["type"] == "gpus" for x in msgs)
+        ws.send_json({"watch": [job["id"]]})
+        msg = ws.receive_json()
+        while msg["type"] != "metrics":
+            msg = ws.receive_json()
+        assert msg["job_id"] == job["id"] and len(msg["points"]) == 3
+        client.post(f"/api/jobs/{job['id']}/cancel")
+        msg = ws.receive_json()
+        while msg["type"] != "jobs":
+            msg = ws.receive_json()
+        assert msg["jobs"][0]["status"] == "cancelled"
+
+
+def test_predict(client, synthetic_dataset, tmp_path):
+    image = cv2.imread(str(next((synthetic_dataset / "val").glob("*.jpg"))))
+    ok, buf = cv2.imencode(".jpg", image)
+    assert ok
+    r = client.post("/api/predict", data={"recipe": SMOKE, "conf": "0.0"},
+                    files={"file": ("x.jpg", buf.tobytes(), "image/jpeg")})
+    assert r.status_code == 200, r.text
+    out = r.json()
+    assert (out["width"], out["height"]) == (image.shape[1], image.shape[0])
+    assert out["weights"] == "random initialisation" and out["device"] == "cpu"
+    for d in out["detections"]:
+        assert len(d["box"]) == 4 and d["name"]
+    bad = client.post("/api/predict", data={"recipe": SMOKE}, files={"file": ("x.jpg", b"nope", "image/jpeg")})
+    assert bad.status_code == 422
+    noise = np.zeros((8, 8, 3), np.uint8)
+    r = client.post("/api/predict", data={"recipe": SMOKE, "weights": str(tmp_path / "missing.pt")},
+                    files={"file": ("x.png", cv2.imencode(".png", noise)[1].tobytes(), "image/png")})
+    assert r.status_code == 422
+
+
+def test_spa_static(tmp_path, monkeypatch):
+    monkeypatch.setenv("CVLIB_HOME", str(tmp_path / "home"))
+    static = tmp_path / "static"
+    (static / "assets").mkdir(parents=True)
+    (static / "index.html").write_text("<html>cvlib</html>")
+    (static / "assets" / "app.js").write_text("console.log(1)")
+    cfg = ServerConfig(db=str(tmp_path / "s.db"), scheduler=SchedulerConfig(gpus=[], runs_dir=tmp_path / "runs"),
+                       run_scheduler=False, static_dir=static)
+    with TestClient(create_app(cfg)) as c:
+        assert c.get("/").text == "<html>cvlib</html>"
+        assert c.get("/experiments/3").text == "<html>cvlib</html>"  # client-side route
+        assert c.get("/assets/app.js").text == "console.log(1)"
+        assert c.get("/api/health").json()["ok"]

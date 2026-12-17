@@ -1,0 +1,379 @@
+"""FastAPI application: REST API under ``/api``, live updates on ``/api/ws``, the built web GUI on ``/``.
+
+The scheduler runs in a background thread of the same process; jobs themselves are separate processes, so
+restarting the server does not stop them (a new scheduler adopts them).
+"""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import json
+import threading
+import time
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Annotated, Any
+
+import numpy as np
+from fastapi import APIRouter, Depends, FastAPI, File, Form, HTTPException, Query, Request, UploadFile, WebSocket
+from fastapi.concurrency import run_in_threadpool
+from fastapi.responses import FileResponse, PlainTextResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, ConfigDict, Field
+from starlette.exceptions import HTTPException as StarletteHTTPException
+from starlette.websockets import WebSocketDisconnect
+
+from cvlib.scheduler import JOB_KINDS, Scheduler
+from cvlib.scheduler.scheduler import ACTIVE, SchedulerConfig
+from cvlib.server import catalog
+from cvlib.server.inference import InferenceService
+from cvlib.server.system import gpu_status, system_info
+from cvlib.weights.download import cvlib_home
+
+STATIC_DIR = Path(__file__).parent / "static"
+
+
+@dataclass
+class ServerConfig:
+    db: str | None = None  # database file or SQLAlchemy URL; default $CVLIB_HOME/cvlib.db
+    scheduler: SchedulerConfig = field(default_factory=SchedulerConfig)
+    run_scheduler: bool = True
+    scheduler_interval: float = 2.0
+    ws_interval: float = 1.0
+    results_dir: Path | None = None  # benchmark records; default <repo>/benchmarks/results
+    infer_device: str | None = None
+    static_dir: Path | None = None  # built web GUI; default cvlib/server/static
+
+
+# ---------------------------------------------------------------------------- auth hook
+def current_user(request: Request) -> int:
+    """Single user for now. Replace with real authentication when multi-user support lands."""
+    return request.state.user_id
+
+
+# ---------------------------------------------------------------------------- request bodies
+class JobIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    recipe: str = Field(description="config id (builtin/recipes/x.yaml) or absolute path")
+    kind: str = "train"
+    name: str | None = None
+    gpus: int | None = Field(None, ge=0)
+    priority: int | None = None
+    overrides: list[str] = Field(default_factory=list)
+    extra_args: list[str] = Field(default_factory=list)
+
+
+class SweepIn(JobIn):
+    grid: dict[str, list[Any]]
+
+
+class GraphIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    yaml: str
+    scale: str | None = None
+    params: bool = False
+
+
+def _job(job: Any) -> dict[str, Any]:
+    d = job.to_dict()
+    d["recipe_id"] = catalog.config_id(Path(job.recipe))
+    return d
+
+
+def _recipe_path(ref: str) -> Path:
+    try:
+        return catalog.resolve_config(ref)
+    except KeyError as e:
+        raise HTTPException(404, str(e)) from None
+
+
+def create_app(cfg: ServerConfig | None = None) -> FastAPI:
+    cfg = cfg or ServerConfig()
+    sch = Scheduler(cfg.db, cfg.scheduler)
+    infer = InferenceService(cfg.infer_device)
+    results_dir = cfg.results_dir
+    if results_dir is None:
+        repo_results = Path(__file__).resolve().parents[2] / "benchmarks" / "results"
+        results_dir = repo_results if repo_results.is_dir() else None
+    stop = threading.Event()
+
+    def loop() -> None:
+        while not stop.is_set():
+            try:
+                sch.tick()
+            except Exception as e:  # keep scheduling even if one round fails
+                print(f"scheduler tick failed: {e!r}")
+            stop.wait(cfg.scheduler_interval)
+
+    @contextlib.asynccontextmanager
+    async def lifespan(app: FastAPI):
+        thread = None
+        if cfg.run_scheduler:
+            thread = threading.Thread(target=loop, name="cvlib-scheduler", daemon=True)
+            thread.start()
+        yield
+        stop.set()
+        if thread:
+            thread.join(timeout=10)
+
+    app = FastAPI(title="cvlib", version=__import__("cvlib").__version__, lifespan=lifespan)
+    app.state.scheduler, app.state.inference, app.state.config = sch, infer, cfg
+
+    @app.middleware("http")
+    async def auth(request: Request, call_next):
+        request.state.user_id = 1  # always-pass authentication hook
+        return await call_next(request)
+
+    api = APIRouter(prefix="/api", dependencies=[Depends(current_user)])
+
+    # ------------------------------------------------------------------ system / catalog
+    @api.get("/health")
+    def health() -> dict[str, Any]:
+        return {"ok": True, "scheduler": cfg.run_scheduler}
+
+    @api.get("/system")
+    def system() -> dict[str, Any]:
+        info = system_info(str(cvlib_home()))
+        info["scheduler"] = {"running": cfg.run_scheduler, "gpus": sch.cfg.gpus, "reserved": sch.cfg.reserved_gpus,
+                             "max_cpu_jobs": sch.cfg.max_cpu_jobs}
+        return info
+
+    @api.get("/recipes")
+    def recipes() -> list[dict[str, Any]]:
+        return catalog.list_recipes()
+
+    @api.get("/recipes/{ref:path}", response_class=PlainTextResponse)
+    def recipe_text(ref: str) -> str:
+        return _recipe_path(ref).read_text(encoding="utf-8")
+
+    @api.get("/graphs")
+    def graphs() -> list[dict[str, Any]]:
+        return catalog.list_graphs()
+
+    @api.get("/graphs/{ref:path}")
+    def graph(ref: str, scale: str | None = None, params: bool = False, raw: bool = False) -> Any:
+        path = _recipe_path(ref)
+        if raw:
+            return PlainTextResponse(path.read_text(encoding="utf-8"))
+        return catalog.graph_info(path, scale, params)
+
+    @api.post("/graph/validate")
+    def validate_graph(body: GraphIn) -> dict[str, Any]:
+        import yaml
+
+        try:
+            data = yaml.safe_load(body.yaml)
+        except yaml.YAMLError as e:
+            return {"valid": False, "issues": [{"node": None, "message": f"YAML: {e}"}], "nodes": []}
+        if not isinstance(data, dict):
+            return {"valid": False, "issues": [{"node": None, "message": "expected a YAML mapping"}], "nodes": []}
+        return catalog.graph_info(data, body.scale, body.params)
+
+    @api.get("/components")
+    def components() -> list[dict[str, Any]]:
+        return catalog.components()
+
+    @api.get("/benchmarks")
+    def benchmarks() -> list[dict[str, Any]]:
+        return catalog.benchmark_records(results_dir)
+
+    @api.get("/weights")
+    def weights() -> list[dict[str, Any]]:
+        return catalog.weights()
+
+    # ------------------------------------------------------------------ jobs
+    @api.get("/jobs")
+    def jobs(status: Annotated[list[str] | None, Query()] = None, before: int | None = None,
+             sweep: int | None = None, limit: Annotated[int, Query(ge=1, le=500)] = 50) -> dict[str, Any]:
+        rows = sch.list(tuple(status) if status else None, limit=limit, before=before, sweep_id=sweep)
+        return {"jobs": [_job(j) for j in rows], "next": rows[-1].id if len(rows) == limit else None}
+
+    @api.post("/jobs", status_code=201)
+    def add_job(body: JobIn) -> dict[str, Any]:
+        if body.kind not in JOB_KINDS:
+            raise HTTPException(422, f"kind must be one of {', '.join(JOB_KINDS)}")
+        try:
+            job = sch.add(_recipe_path(body.recipe), kind=body.kind, name=body.name, gpus=body.gpus,
+                          priority=body.priority, overrides=body.overrides, extra_args=body.extra_args)
+        except ValueError as e:
+            raise HTTPException(422, str(e)) from None
+        return _job(job)
+
+    @api.post("/sweeps", status_code=201)
+    def add_sweep(body: SweepIn) -> dict[str, Any]:
+        try:
+            sweep, rows = sch.add_sweep(_recipe_path(body.recipe), body.grid, name=body.name, kind=body.kind,
+                                        gpus=body.gpus, priority=body.priority, overrides=body.overrides,
+                                        extra_args=body.extra_args)
+        except ValueError as e:
+            raise HTTPException(422, str(e)) from None
+        return {"sweep": {"id": sweep.id, "name": sweep.name, "grid": sweep.grid}, "jobs": [_job(j) for j in rows]}
+
+    def _get_job(job_id: int) -> Any:
+        try:
+            return sch.get(job_id)
+        except KeyError:
+            raise HTTPException(404, f"no job {job_id}") from None
+
+    @api.get("/jobs/{job_id}")
+    def job(job_id: int) -> dict[str, Any]:
+        j = _get_job(job_id)
+        d = _job(j)
+        d["command"] = sch.command(j)
+        return d
+
+    @api.post("/jobs/{job_id}/{action}")
+    def job_action(job_id: int, action: str) -> dict[str, Any]:
+        if action not in ("cancel", "pause", "resume"):
+            raise HTTPException(404, f"unknown action '{action}'")
+        _get_job(job_id)
+        try:
+            return _job(getattr(sch, action)(job_id))
+        except ValueError as e:
+            raise HTTPException(409, str(e)) from None
+
+    @api.get("/jobs/{job_id}/metrics")
+    def job_metrics(job_id: int, name: str | None = None, after: int = 0,
+                    limit: Annotated[int, Query(ge=1, le=200000)] = 20000) -> dict[str, Any]:
+        _get_job(job_id)
+        rows = sch.metrics(job_id, name, after_id=after, limit=limit)
+        return {"names": sch.metric_names(job_id), "last": rows[-1].id if rows else after,
+                "points": [{"step": m.step, "phase": m.phase, "name": m.name, "value": m.value, "time": m.time}
+                           for m in rows]}
+
+    @api.get("/jobs/{job_id}/log")
+    def job_log(job_id: int, offset: int = -65536) -> dict[str, Any]:
+        """Log text from byte ``offset`` (negative: from the end); returns the offset to continue from."""
+        path = Path(_get_job(job_id).work_dir) / "job.log"
+        if not path.exists():
+            return {"text": "", "offset": 0}
+        size = path.stat().st_size
+        start = max(size + offset, 0) if offset < 0 else min(offset, size)
+        with path.open("rb") as f:
+            f.seek(start)
+            data = f.read(4 << 20)
+        return {"text": data.decode("utf-8", errors="replace"), "offset": start + len(data)}
+
+    @api.get("/jobs/{job_id}/result")
+    def job_result(job_id: int) -> Any:
+        path = Path(_get_job(job_id).work_dir) / "result.json"
+        if not path.exists():
+            raise HTTPException(404, "no result yet")
+        return json.loads(path.read_text(encoding="utf-8"))
+
+    @api.get("/jobs/{job_id}/files/{name:path}")
+    def job_file(job_id: int, name: str) -> FileResponse:
+        wd = Path(_get_job(job_id).work_dir).resolve()
+        path = (wd / name).resolve()
+        if not path.is_relative_to(wd) or not path.is_file():
+            raise HTTPException(404, f"no file '{name}'")
+        return FileResponse(path)
+
+    # ------------------------------------------------------------------ inference
+    @api.post("/predict")
+    def predict(file: Annotated[UploadFile, File()], recipe: Annotated[str, Form()],
+                weights: Annotated[str | None, Form()] = None, conf: Annotated[float, Form()] = 0.3) -> dict[str, Any]:
+        import cv2
+
+        data = np.frombuffer(file.file.read(), np.uint8)
+        image = cv2.imdecode(data, cv2.IMREAD_COLOR) if data.size else None
+        if image is None:
+            raise HTTPException(422, "could not decode the image")
+        try:
+            return infer.predict(image, _recipe_path(recipe), weights or None, conf)
+        except (KeyError, FileNotFoundError, RuntimeError, ValueError) as e:
+            raise HTTPException(422, str(e)) from None
+
+    app.include_router(api)
+
+    # ------------------------------------------------------------------ live updates
+    @app.websocket("/api/ws")
+    async def ws(socket: WebSocket) -> None:
+        """Pushes ``jobs`` (changed rows), ``metrics`` (new points of watched jobs) and ``gpus`` messages.
+
+        The client may send ``{"watch": [job ids]}`` to receive metric points of those jobs.
+        """
+        await socket.accept()
+        seen: dict[int, tuple] = {}
+        watch: dict[int, int] = {}  # job id -> last metric id sent
+        since = time.time()
+
+        async def receive() -> None:
+            while True:
+                msg = await socket.receive_json()
+                if isinstance(msg, dict) and isinstance(msg.get("watch"), list):
+                    ids = [int(i) for i in msg["watch"]][:20]
+                    for i in list(watch):
+                        if i not in ids:
+                            watch.pop(i)
+                    for i in ids:
+                        watch.setdefault(i, int(msg.get("after", 0)))
+
+        def snapshot() -> list[dict[str, Any]]:
+            from sqlalchemy import or_, select
+
+            from cvlib.scheduler.db import Job
+
+            out = []
+            with sch.Session() as s:
+                q = select(Job).where(or_(Job.status.in_(ACTIVE + ("queued", "paused")), Job.finished_at > since,
+                                          Job.created_at > since, Job.id.in_(list(seen))))
+                for j in s.scalars(q):
+                    key = (j.status, j.pid, tuple(j.gpu_ids or []), j.exit_code, j.restarts, j.metrics_offset)
+                    if seen.get(j.id) != key:
+                        seen[j.id] = key
+                        out.append(_job(j))
+            return out
+
+        def new_metrics() -> list[dict[str, Any]]:
+            msgs = []
+            for jid, after in list(watch.items()):
+                rows = sch.metrics(jid, after_id=after, limit=5000)
+                if rows:
+                    watch[jid] = rows[-1].id
+                    msgs.append({"type": "metrics", "job_id": jid, "last": rows[-1].id,
+                                 "points": [{"step": m.step, "phase": m.phase, "name": m.name, "value": m.value}
+                                            for m in rows]})
+            return msgs
+
+        reader = asyncio.create_task(receive())
+        try:
+            tick = 0
+            while not reader.done():
+                changed = await run_in_threadpool(snapshot)
+                if changed:
+                    await socket.send_json({"type": "jobs", "jobs": changed})
+                for msg in await run_in_threadpool(new_metrics):
+                    await socket.send_json(msg)
+                if tick % 5 == 0:
+                    await socket.send_json({"type": "gpus", "gpus": await run_in_threadpool(gpu_status)})
+                tick += 1
+                await asyncio.sleep(cfg.ws_interval)
+        except (WebSocketDisconnect, RuntimeError):
+            pass
+        finally:
+            reader.cancel()
+
+    # ------------------------------------------------------------------ web GUI
+    static = cfg.static_dir or STATIC_DIR
+    if (static / "index.html").is_file():
+        index = static / "index.html"
+
+        class SPA(StaticFiles):
+            async def get_response(self, path: str, scope):  # unknown paths -> index.html (client routing)
+                try:
+                    return await super().get_response(path, scope)
+                except StarletteHTTPException as e:
+                    if e.status_code != 404:
+                        raise
+                return FileResponse(index)
+
+        app.mount("/", SPA(directory=static, html=True), name="web")
+    else:
+        @app.get("/", response_class=PlainTextResponse)
+        def no_gui() -> str:
+            return ("cvlib server is running. The web GUI is not built into this installation; "
+                    "build it with `npm run build` in web/, or use the API at /docs.")
+
+    return app
