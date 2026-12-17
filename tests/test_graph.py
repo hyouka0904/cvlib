@@ -26,6 +26,11 @@ def test_yolox_param_counts_match_official(yolox_yaml, scale, params_m):
     assert round(sum(p.numel() for p in model.parameters()) / 1e6, 2) == params_m
 
 
+def test_yolox_nano_param_count_matches_official(yolox_yaml):
+    model = build_graph_model(load_graph_spec(yolox_yaml.with_name("yolox_nano.yaml")))
+    assert round(sum(p.numel() for p in model.parameters()) / 1e6, 2) == 0.91
+
+
 def test_yolox_forward_shapes(yolox_yaml):
     model = build_graph_model(load_graph_spec(yolox_yaml).with_scale("s")).eval()
     out = model(torch.zeros(1, 3, 128, 160))

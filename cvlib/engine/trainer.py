@@ -129,6 +129,10 @@ class Trainer:
             raise ValueError(f"unknown augment pipeline '{pipeline}' (expected 'yolox' or 'detr')")
         self.train_data = MosaicDataset(self.train_set, size, self.aug, post)
         self.multi_scale = [int(v) for v in tcfg.get("multi_scale") or []]
+        self.multi_scale_mode = str(tcfg.get("multi_scale_mode", "nearest"))
+        self.multi_scale_interval = max(1, int(tcfg.get("multi_scale_interval", 1)))  # optimizer steps per size
+        self._scale_size: int | None = None
+        self._scale_step = -1
         val_cfg = dcfg.get("val")
         self.val_set = (COCODetection(val_cfg["ann_file"], val_cfg["img_dir"], ValTransform(size, resize))
                         if val_cfg else None)
@@ -220,11 +224,16 @@ class Trainer:
     def _rescale_batch(self, images: torch.Tensor,
                        targets: list[dict[str, torch.Tensor]]) -> tuple[torch.Tensor, list[dict[str, torch.Tensor]]]:
         """Batch-level multi-scale training: resize the whole batch to a random square size."""
-        size = random.choice(self.multi_scale)
+        new_step = self.step != self._scale_step
+        if self._scale_size is None or (new_step and self.step % self.multi_scale_interval == 0):
+            self._scale_size = random.choice(self.multi_scale)
+        self._scale_step = self.step
+        size = self._scale_size
         h, w = images.shape[-2:]
         if (h, w) == (size, size):
             return images, targets
-        images = F.interpolate(images, size=(size, size), mode="nearest")
+        kw = {} if self.multi_scale_mode == "nearest" else {"align_corners": False}
+        images = F.interpolate(images, size=(size, size), mode=self.multi_scale_mode, **kw)
         scale = torch.tensor([size / w, size / h, size / w, size / h], device=images.device)
         return images, [{**t, "boxes": t["boxes"] * scale} for t in targets]
 
