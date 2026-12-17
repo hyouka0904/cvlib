@@ -1,0 +1,330 @@
+"""Job queue: priorities, GPU allocation, subprocess launch, pause / resume / cancel, recovery after a
+restart, metric ingestion and hyper-parameter sweeps."""
+
+from __future__ import annotations
+
+import itertools
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session, sessionmaker
+
+from cvlib.scheduler.db import Job, Metric, Sweep, open_db
+from cvlib.scheduler.proc import EXIT_NAME, is_locked, popen_kwargs, terminate_tree
+
+JOB_KINDS = ("train", "eval", "bench", "predict", "export")
+DEFAULT_PRIORITY = {"train": 0, "eval": 10, "bench": 10, "predict": 10, "export": 10}
+ACTIVE = ("running", "pausing", "cancelling")
+FINAL = ("done", "failed", "cancelled")
+
+
+def expand_grid(grid: dict[str, list[Any]]) -> list[list[str]]:
+    """``{"optim.lr": [0.01, 0.02], "train.batch": [16]}`` -> one ``--set`` list per combination."""
+    keys = list(grid)
+    return [[f"{k}={v}" for k, v in zip(keys, combo)] for combo in itertools.product(*(grid[k] for k in keys))]
+
+
+def detect_gpus() -> list[int]:
+    """GPU indices the scheduler may hand out: ``CVLIB_GPUS`` (comma list, may be empty) or all CUDA devices."""
+    env = os.environ.get("CVLIB_GPUS")
+    if env is not None:
+        return [int(x) for x in env.split(",") if x.strip()]
+    try:
+        import torch
+
+        return list(range(torch.cuda.device_count()))
+    except Exception:  # pragma: no cover - torch always present in practice
+        return []
+
+
+@dataclass
+class SchedulerConfig:
+    gpus: list[int] = field(default_factory=detect_gpus)
+    reserved_gpus: list[int] = field(default_factory=list)  # kept free, e.g. for GUI inference / pre-labelling
+    max_cpu_jobs: int = 1  # concurrent jobs that ask for no GPU
+    max_restarts: int = 3  # automatic resumes of a job whose process died unexpectedly
+    kill_grace: float = 30.0  # seconds between SIGTERM and SIGKILL
+    runs_dir: Path | None = None  # default $CVLIB_HOME/runs
+    python: str = sys.executable
+
+
+def _slug(text: str) -> str:
+    return re.sub(r"[^A-Za-z0-9_.-]+", "-", text).strip("-")[:60] or "job"
+
+
+class Scheduler:
+    def __init__(self, db: sessionmaker | str | Path | None = None, config: SchedulerConfig | None = None,
+                 launcher: Callable[[list[str], Path, dict[str, str]], subprocess.Popen] | None = None) -> None:
+        self.Session = db if isinstance(db, sessionmaker) else open_db(db)
+        self.cfg = config or SchedulerConfig()
+        if self.cfg.runs_dir is None:
+            from cvlib.weights.download import cvlib_home
+
+            self.cfg.runs_dir = cvlib_home() / "runs"
+        self._launch = launcher or self._default_launch
+        self._procs: dict[int, subprocess.Popen] = {}
+
+    # ------------------------------------------------------------------ queue edits
+    def add(self, recipe: str | Path, kind: str = "train", name: str | None = None, gpus: int | None = None,
+            priority: int | None = None, overrides: list[str] | None = None, extra_args: list[str] | None = None,
+            work_dir: str | Path | None = None, sweep_id: int | None = None) -> Job:
+        if kind not in JOB_KINDS:
+            raise ValueError(f"unknown job kind '{kind}' (expected one of {', '.join(JOB_KINDS)})")
+        recipe = str(Path(recipe).resolve())
+        if gpus is None:
+            gpus = 1 if self.cfg.gpus else 0
+        if gpus > 1 and sys.platform == "win32":
+            raise ValueError("multi-GPU jobs (DDP) are supported on Linux only")
+        with self.Session.begin() as s:
+            job = Job(name=name or f"{Path(recipe).stem}-{kind}", kind=kind, gpus=int(gpus),
+                      priority=DEFAULT_PRIORITY[kind] if priority is None else int(priority), recipe=recipe,
+                      overrides=list(overrides or []), extra_args=list(extra_args or []), sweep_id=sweep_id)
+            s.add(job)
+            s.flush()
+            job.work_dir = str(Path(work_dir) if work_dir else self.cfg.runs_dir / f"{job.id:05d}-{_slug(job.name)}")
+        return job
+
+    def add_sweep(self, recipe: str | Path, grid: dict[str, list[Any]], name: str | None = None,
+                  **job_kwargs: Any) -> tuple[Sweep, list[Job]]:
+        combos = expand_grid(grid)
+        if not combos or not grid:
+            raise ValueError("a sweep needs at least one parameter with at least one value")
+        with self.Session.begin() as s:
+            sweep = Sweep(name=name or f"{Path(recipe).stem}-sweep", recipe=str(Path(recipe).resolve()), grid=grid)
+            s.add(sweep)
+            s.flush()
+        base = list(job_kwargs.pop("overrides", None) or [])
+        jobs = []
+        for i, combo in enumerate(combos):
+            label = ",".join(c.split("=", 1)[0].split(".")[-1] + "=" + c.split("=", 1)[1] for c in combo)
+            jobs.append(self.add(recipe, name=f"{sweep.name}-{i:03d}-{label}", overrides=base + combo,
+                                 sweep_id=sweep.id, **job_kwargs))
+        return sweep, jobs
+
+    def get(self, job_id: int) -> Job:
+        with self.Session() as s:
+            job = s.get(Job, job_id)
+            if job is None:
+                raise KeyError(f"no job {job_id}")
+            return job
+
+    def list(self, statuses: tuple[str, ...] | None = None, limit: int = 200) -> list[Job]:
+        with self.Session() as s:
+            q = select(Job).order_by(Job.id.desc()).limit(limit)
+            if statuses:
+                q = q.where(Job.status.in_(statuses))
+            return list(s.scalars(q))
+
+    def metrics(self, job_id: int, name: str | None = None) -> list[Metric]:
+        with self.Session() as s:
+            q = select(Metric).where(Metric.job_id == job_id).order_by(Metric.step, Metric.id)
+            if name:
+                q = q.where(Metric.name == name)
+            return list(s.scalars(q))
+
+    def cancel(self, job_id: int) -> Job:
+        return self._stop(job_id, "cancelled", "cancelling")
+
+    def pause(self, job_id: int) -> Job:
+        return self._stop(job_id, "paused", "pausing")
+
+    def resume(self, job_id: int) -> Job:
+        with self.Session.begin() as s:
+            job = s.get(Job, job_id)
+            if job is None:
+                raise KeyError(f"no job {job_id}")
+            if job.status not in ("paused", "failed", "cancelled"):
+                raise ValueError(f"job {job_id} is {job.status}; only paused, failed or cancelled jobs resume")
+            job.status, job.error, job.exit_code, job.finished_at = "queued", "", None, None
+            job.resume = job.kind == "train"
+            return job
+
+    def _stop(self, job_id: int, final: str, stopping: str) -> Job:
+        with self.Session.begin() as s:
+            job = s.get(Job, job_id)
+            if job is None:
+                raise KeyError(f"no job {job_id}")
+            if job.status in ("queued", "paused"):
+                job.status = final
+                if final != "paused":
+                    job.finished_at = time.time()
+            elif job.status == "running":
+                job.status = stopping
+                job.stop_requested_at = time.time()
+                if job.pid:
+                    terminate_tree(job.pid)
+            elif job.status in FINAL and final == "paused":
+                raise ValueError(f"job {job_id} already finished ({job.status})")
+            return job
+
+    # ------------------------------------------------------------------ scheduling
+    def tick(self) -> None:
+        """One scheduling round: reap finished jobs, ingest metrics, escalate stuck stops, start jobs."""
+        with self.Session.begin() as s:
+            for job in s.scalars(select(Job).where(Job.status.in_(ACTIVE))):
+                self._ingest(s, job)
+                self._reap(job)
+            self._start_jobs(s)
+
+    def run_forever(self, interval: float = 5.0, stop: Callable[[], bool] | None = None) -> None:
+        while not (stop and stop()):
+            self.tick()
+            time.sleep(interval)
+
+    def _alive(self, job: Job) -> tuple[bool, int | None]:
+        """(still running, exit code if known)."""
+        proc = self._procs.get(job.id)
+        if proc is not None:
+            code = proc.poll()
+            if code is None:
+                return True, None
+            self._procs.pop(job.id, None)
+            if code >= 0 and not (Path(job.work_dir) / EXIT_NAME).exists():
+                return False, code  # the worker's own exit code (e.g. it could not take the lock)
+        elif is_locked(Path(job.work_dir)):  # adopted after a scheduler restart
+            return True, None
+        exit_file = Path(job.work_dir) / EXIT_NAME
+        if exit_file.exists():
+            try:
+                return False, int(exit_file.read_text().strip())
+            except ValueError:
+                return False, None
+        return False, None
+
+    def _reap(self, job: Job) -> None:
+        alive, code = self._alive(job)
+        if alive:
+            if job.status in ("pausing", "cancelling") and job.pid and job.stop_requested_at \
+                    and time.time() - job.stop_requested_at > self.cfg.kill_grace:
+                terminate_tree(job.pid, force=True)
+            return
+        job.pid, job.gpu_ids = None, []
+        if job.status == "pausing":
+            job.status, job.resume = "paused", job.kind == "train"
+            return
+        if job.status == "cancelling":
+            job.status, job.finished_at = "cancelled", time.time()
+            return
+        if code == 0:
+            job.status, job.exit_code, job.finished_at = "done", 0, time.time()
+        elif code is not None:
+            job.status, job.exit_code, job.finished_at = "failed", code, time.time()
+            job.error = f"exit code {code}; see {Path(job.work_dir) / 'job.log'}"
+        elif job.restarts < self.cfg.max_restarts:  # the process vanished (crash, reboot): resume it
+            job.status, job.resume, job.restarts = "queued", job.kind == "train", job.restarts + 1
+        else:
+            job.status, job.finished_at = "failed", time.time()
+            job.error = f"interrupted {job.restarts + 1} times without an exit code"
+
+    def _free_gpus(self, s: Session) -> list[int]:
+        used = {g for j in s.scalars(select(Job).where(Job.status.in_(ACTIVE))) for g in (j.gpu_ids or [])}
+        return [g for g in self.cfg.gpus if g not in used and g not in self.cfg.reserved_gpus]
+
+    def _start_jobs(self, s: Session) -> None:
+        free = self._free_gpus(s)
+        usable = len([g for g in self.cfg.gpus if g not in self.cfg.reserved_gpus])
+        cpu_running = len([j for j in s.scalars(select(Job).where(Job.status.in_(ACTIVE))) if j.gpus == 0])
+        queued = s.scalars(select(Job).where(Job.status == "queued").order_by(Job.priority.desc(), Job.id))
+        for job in queued:
+            if job.gpus > usable:
+                job.status, job.finished_at = "failed", time.time()
+                job.error = f"needs {job.gpus} GPU(s); this machine offers {usable}"
+                continue
+            if job.gpus == 0:
+                if cpu_running >= self.cfg.max_cpu_jobs:
+                    continue
+                cpu_running += 1
+                ids: list[int] = []
+            else:
+                if len(free) < job.gpus:
+                    continue  # later, smaller jobs may still fit (backfilling)
+                ids, free = free[: job.gpus], free[job.gpus:]
+            self._start(job, ids)
+
+    def command(self, job: Job) -> list[str]:
+        wd = Path(job.work_dir)
+        prog = [self.cfg.python, "-m", "cvlib"]
+        if job.kind == "train" and job.gpus > 1:
+            prog = [self.cfg.python, "-m", "torch.distributed.run", "--standalone",
+                    f"--nproc_per_node={job.gpus}", "-m", "cvlib"]
+        args = [job.kind, job.recipe]
+        if job.kind == "train":
+            args += ["--work-dir", str(wd)]
+            last = wd / "last.pt"
+            if job.resume and last.exists():
+                args += ["--resume", str(last)]
+        elif job.kind in ("eval", "bench"):
+            args += ["--save", str(wd / "result.json")]
+        elif job.kind == "export":
+            args += ["--output", str(wd / "model.onnx")]
+        if job.gpus == 0 and job.kind != "export":
+            args += ["--device", "cpu"]
+        args += list(job.extra_args or [])
+        if job.overrides:
+            args += ["--set", *job.overrides]
+        return prog + args
+
+    def _start(self, job: Job, gpu_ids: list[int]) -> None:
+        wd = Path(job.work_dir)
+        wd.mkdir(parents=True, exist_ok=True)
+        (wd / EXIT_NAME).unlink(missing_ok=True)
+        env = dict(os.environ)
+        env["CUDA_VISIBLE_DEVICES"] = ",".join(map(str, gpu_ids))
+        env["CVLIB_JOB_ID"] = str(job.id)
+        cmd = [self.cfg.python, "-m", "cvlib.scheduler.worker", str(wd), "--", *self.command(job)]
+        (wd / "job.json").write_text(json.dumps({"id": job.id, "name": job.name, "command": cmd[5:]}, indent=2))
+        try:
+            proc = self._launch(cmd, wd, env)
+        except OSError as e:
+            job.status, job.error, job.finished_at = "failed", f"could not start: {e}", time.time()
+            return
+        self._procs[job.id] = proc
+        job.status, job.pid, job.gpu_ids = "running", proc.pid, gpu_ids
+        job.started_at, job.stop_requested_at, job.exit_code = time.time(), None, None
+
+    @staticmethod
+    def _default_launch(cmd: list[str], wd: Path, env: dict[str, str]) -> subprocess.Popen:
+        log = (wd / "job.log").open("ab")
+        try:
+            return subprocess.Popen(cmd, stdout=log, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, env=env,
+                                    **popen_kwargs())
+        finally:
+            log.close()
+
+    # ------------------------------------------------------------------ metrics
+    def _ingest(self, s: Session, job: Job) -> None:
+        """Read new complete lines of ``metrics.jsonl`` into the metrics table."""
+        path = Path(job.work_dir) / "metrics.jsonl"
+        if not path.exists():
+            return
+        with path.open("rb") as f:
+            f.seek(job.metrics_offset or 0)
+            data = f.read()
+        end = data.rfind(b"\n") + 1
+        if end == 0:
+            return
+        for line in data[:end].splitlines():
+            try:
+                rec = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            step, phase, t = int(rec.pop("step", 0)), str(rec.pop("phase", "train")), float(rec.pop("time", 0.0))
+            for k, v in rec.items():
+                if isinstance(v, (int, float)) and not isinstance(v, bool):
+                    s.add(Metric(job_id=job.id, step=step, phase=phase, name=k, value=float(v), time=t))
+        job.metrics_offset = (job.metrics_offset or 0) + end
+
+    def ingest_all(self) -> None:
+        """Ingest metrics of every job (also finished ones, to pick up their last lines)."""
+        with self.Session.begin() as s:
+            for job in s.scalars(select(Job)):
+                self._ingest(s, job)

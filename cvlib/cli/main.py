@@ -233,6 +233,77 @@ def cmd_weights(args: argparse.Namespace) -> int:
     return 0
 
 
+def _fmt_time(t: float | None) -> str:
+    import time as _time
+
+    return _time.strftime("%m-%d %H:%M", _time.localtime(t)) if t else "-"
+
+
+def _parse_grid(entries: list[str]) -> dict[str, list[str]]:
+    grid: dict[str, list[str]] = {}
+    for e in entries:
+        key, sep, values = e.partition("=")
+        if not sep or not values:
+            raise SystemExit(f"--grid expects key=v1,v2,...; got '{e}'")
+        grid[key] = values.split(",")
+    return grid
+
+
+def cmd_queue(args: argparse.Namespace) -> int:
+    import time as _time
+
+    from cvlib.scheduler import Scheduler
+    from cvlib.scheduler.scheduler import SchedulerConfig, detect_gpus
+
+    cfg = SchedulerConfig(gpus=detect_gpus(), reserved_gpus=[int(g) for g in (args.reserve or [])],
+                          max_cpu_jobs=args.max_cpu_jobs)
+    sch = Scheduler(args.db, cfg)
+    act = args.action
+    if act == "add":
+        job = sch.add(args.recipe, kind=args.kind, name=args.name, gpus=args.gpus, priority=args.priority,
+                      overrides=args.set, extra_args=args.extra, work_dir=args.work_dir)
+        print(f"queued job {job.id} ({job.kind}, {job.gpus} GPU) -> {job.work_dir}")
+    elif act == "sweep":
+        sweep, jobs = sch.add_sweep(args.recipe, _parse_grid(args.grid), name=args.name, kind=args.kind,
+                                    gpus=args.gpus, priority=args.priority, overrides=args.set,
+                                    extra_args=args.extra)
+        print(f"sweep {sweep.id}: queued {len(jobs)} jobs ({jobs[0].id}-{jobs[-1].id})")
+    elif act == "ls":
+        statuses = None if args.all else ("queued", "running", "pausing", "cancelling", "paused")
+        jobs = sch.list(statuses)
+        print(f"{'id':>5}  {'status':<10} {'kind':<7} {'gpu':<5} {'pri':>3}  {'created':<11} {'started':<11} name")
+        for j in jobs:
+            gpu = ",".join(map(str, j.gpu_ids)) if j.gpu_ids else str(j.gpus)
+            print(f"{j.id:>5}  {j.status:<10} {j.kind:<7} {gpu:<5} {j.priority:>3}  {_fmt_time(j.created_at):<11} "
+                  f"{_fmt_time(j.started_at):<11} {j.name}")
+    elif act == "show":
+        job = sch.get(args.job)
+        print(json.dumps(job.to_dict(), indent=2, default=str))
+        print("command:", " ".join(sch.command(job)))
+    elif act == "log":
+        path = Path(sch.get(args.job).work_dir) / "job.log"
+        lines = path.read_text(encoding="utf-8", errors="replace").splitlines() if path.exists() else []
+        print("\n".join(lines[-args.lines:]))
+    elif act in ("cancel", "pause", "resume"):
+        job = getattr(sch, act)(args.job)
+        print(f"job {job.id}: {job.status}")
+    elif act == "run":
+        print(f"scheduler: GPUs {cfg.gpus or 'none'} (reserved {cfg.reserved_gpus or 'none'}), "
+              f"max CPU jobs {cfg.max_cpu_jobs}; Ctrl+C stops the scheduler, running jobs keep going")
+        try:
+            if args.once:
+                sch.tick()
+            else:
+                while True:
+                    sch.tick()
+                    if args.exit_when_idle and not sch.list(("queued", "running", "pausing", "cancelling")):
+                        break
+                    _time.sleep(args.interval)
+        except KeyboardInterrupt:
+            pass
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="cvlib", description="Object detection reproduction and benchmark toolkit")
     sub = p.add_subparsers(dest="command", required=True)
@@ -308,11 +379,49 @@ def build_parser() -> argparse.ArgumentParser:
     w.add_argument("action", choices=["list", "fetch"])
     w.add_argument("name", nargs="?")
     w.set_defaults(func=cmd_weights)
+
+    q = sub.add_parser("queue", help="experiment queue: add / sweep / ls / show / log / cancel / pause / resume / run",
+                       epilog="add / sweep: arguments after `--` go to the job's cvlib command, e.g. "
+                              "`cvlib queue add r.yaml --kind eval -- --weights yolox_s`")
+    q.add_argument("--db", help="database file or SQLAlchemy URL (default $CVLIB_HOME/cvlib.db)")
+    q.add_argument("--reserve", nargs="*", help="GPU ids the scheduler leaves free (run)")
+    q.add_argument("--max-cpu-jobs", type=int, default=1, help="concurrent jobs without a GPU (run)")
+    qs = q.add_subparsers(dest="action", required=True)
+    for name in ("add", "sweep"):
+        a = qs.add_parser(name, help="queue a job" if name == "add" else "queue one job per grid point")
+        a.add_argument("recipe")
+        a.add_argument("--kind", default="train", choices=["train", "eval", "bench", "predict", "export"])
+        a.add_argument("--name")
+        a.add_argument("--gpus", type=int, help="GPUs for the job (default 1 if the machine has any, else 0)")
+        a.add_argument("--priority", type=int, help="higher runs first (default: train 0, others 10)")
+        a.add_argument("--set", nargs="*", help="recipe overrides, e.g. train.batch=16")
+        if name == "add":
+            a.add_argument("--work-dir")
+        else:
+            a.add_argument("--grid", nargs="+", required=True, help="key=v1,v2 ... (cartesian product)")
+    ls = qs.add_parser("ls", help="list jobs (active ones unless --all)")
+    ls.add_argument("--all", action="store_true")
+    for name in ("show", "log", "cancel", "pause", "resume"):
+        a = qs.add_parser(name)
+        a.add_argument("job", type=int)
+        if name == "log":
+            a.add_argument("-n", "--lines", type=int, default=50)
+    r = qs.add_parser("run", help="run the scheduler loop")
+    r.add_argument("--interval", type=float, default=5.0)
+    r.add_argument("--once", action="store_true", help="one scheduling round, then exit")
+    r.add_argument("--exit-when-idle", action="store_true", help="stop when nothing is queued or running")
+    q.set_defaults(func=cmd_queue)
     return p
 
 
 def main(argv: list[str] | None = None) -> int:
+    argv = list(sys.argv[1:] if argv is None else argv)
+    extra: list[str] = []
+    if argv[:1] == ["queue"] and "--" in argv:  # `cvlib queue add ... -- <args for the job's command>`
+        i = argv.index("--")
+        argv, extra = argv[:i], argv[i + 1:]
     args = build_parser().parse_args(argv)
+    args.extra = extra
     return int(args.func(args) or 0)
 
 
