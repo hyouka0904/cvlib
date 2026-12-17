@@ -5,11 +5,14 @@ from cvlib.data.transforms import (
     DETRAugmentConfig,
     DETRTrainTransform,
     MosaicDataset,
+    RTMDetAugmentConfig,
+    RTMDetTrainDataset,
     TrainTransform,
     ValTransform,
 )
 
 __all__ = [
     "COCODetection", "build_loader", "collate",
-    "AugmentConfig", "DETRAugmentConfig", "DETRTrainTransform", "MosaicDataset", "TrainTransform", "ValTransform",
+    "AugmentConfig", "DETRAugmentConfig", "DETRTrainTransform", "MosaicDataset", "RTMDetAugmentConfig",
+    "RTMDetTrainDataset", "TrainTransform", "ValTransform",
 ]

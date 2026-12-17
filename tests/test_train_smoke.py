@@ -155,3 +155,29 @@ def test_fcos_train_eval_keep_ratio(synthetic_dataset, tmp_path):
     metrics = t.train()
     assert "AP" in metrics and t.step == t.steps_per_epoch
     assert torch.equal(frozen, t.detector.model.nodes["res2"].blocks[0].branch2a.conv.weight)
+
+
+def test_rtmdet_train_two_stages(synthetic_dataset, tmp_path):
+    torch.set_num_threads(2)
+    r = {
+        "model": str(ROOT / "configs/models/rtmdet.yaml"),
+        "scale": "tiny",
+        "graph_overrides": {"head": {"exp_on_reg": False}},
+        "input": {"color": "bgr", "scale": 1.0, "mean": [103.53, 116.28, 123.675], "std": [57.375, 57.12, 58.395]},
+        "criterion": {"type": "RTMDetCriterion"},
+        "postprocess": {"type": "RTMDetPostprocess", "score_thr": 0.001},
+        "data": {
+            "img_size": 96, "num_workers": 0,
+            "train": {"ann_file": str(synthetic_dataset / "train.json"), "img_dir": str(synthetic_dataset / "train")},
+            "val": {"ann_file": str(synthetic_dataset / "val.json"), "img_dir": str(synthetic_dataset / "val")},
+        },
+        "augment": {"pipeline": "rtmdet", "resize_ratio": [0.5, 2.0], "mixup_cache": 4},
+        "optim": {"type": "AdamW", "lr": 0.004, "base_batch": 4, "weight_decay": 0.05},
+        "schedule": {"type": "flat_cosine", "epochs": 2, "flat_epochs": 1, "warmup_steps": 2, "no_aug_epochs": 1},
+        "train": {"batch": 4, "amp": "fp32", "ema": True, "ema_decay": 0.9998, "eval_interval": 2,
+                  "save_interval": 0, "log_interval": 1, "tensorboard": False},
+    }
+    t = Trainer(r, tmp_path / "run", device="cpu")
+    metrics = t.train()
+    assert "AP" in metrics and t.step == 2 * t.steps_per_epoch
+    assert not t.train_data.enable_mosaic  # second (large-scale jitter) stage reached

@@ -28,6 +28,8 @@ from cvlib.data.transforms import (
     DETRAugmentConfig,
     DETRTrainTransform,
     MosaicDataset,
+    RTMDetAugmentConfig,
+    RTMDetTrainDataset,
     TrainTransform,
     ValTransform,
 )
@@ -37,7 +39,7 @@ from cvlib.engine.ema import ModelEMA
 from cvlib.engine.evaluator import COCOEvaluator
 from cvlib.engine.logger import MetricLogger, build_logger
 from cvlib.engine.precision import autocast, resolve_amp
-from cvlib.engine.schedule import WarmupConstant, WarmupCosine, WarmupMultiStep
+from cvlib.engine.schedule import WarmupConstant, WarmupCosine, WarmupFlatCosine, WarmupMultiStep
 
 
 def seed_everything(seed: int) -> None:
@@ -127,9 +129,14 @@ class Trainer:
         elif pipeline == "detr":
             self.aug = AugmentConfig(mosaic_prob=0.0, mixup_prob=0.0)
             post = DETRTrainTransform(size, DETRAugmentConfig.from_cfg(acfg), resize)
+        elif pipeline != "rtmdet":
+            raise ValueError(f"unknown augment pipeline '{pipeline}' (expected 'yolox', 'detr' or 'rtmdet')")
+        if pipeline == "rtmdet":
+            raug = RTMDetAugmentConfig.from_cfg(acfg)
+            self.aug = AugmentConfig(mosaic_prob=raug.mosaic_prob, mixup_prob=raug.mixup_prob)
+            self.train_data: Any = RTMDetTrainDataset(self.train_set, size, raug)
         else:
-            raise ValueError(f"unknown augment pipeline '{pipeline}' (expected 'yolox' or 'detr')")
-        self.train_data = MosaicDataset(self.train_set, size, self.aug, post)
+            self.train_data = MosaicDataset(self.train_set, size, self.aug, post)
         self.multi_scale = [int(v) for v in tcfg.get("multi_scale") or []]
         self.multi_scale_mode = str(tcfg.get("multi_scale_mode", "nearest"))
         self.multi_scale_interval = max(1, int(tcfg.get("multi_scale_interval", 1)))  # optimizer steps per size
@@ -192,8 +199,15 @@ class Trainer:
                 lr, [int(e) * self.steps_per_epoch for e in scfg.get("milestones", [])],
                 float(scfg.get("gamma", 0.1)), int(scfg.get("warmup_steps", 0)),
                 float(scfg.get("warmup_factor", 0.001)))
+        elif stype == "flat_cosine":  # flat_epochs: where the cosine decay starts
+            flat = int(scfg.get("flat_epochs", self.epochs // 2)) * self.steps_per_epoch
+            self.lr_schedule = WarmupFlatCosine(
+                lr, self.epochs * self.steps_per_epoch, flat,
+                int(scfg.get("warmup_steps", 0)), float(scfg.get("warmup_factor", 1e-5)),
+                float(scfg.get("min_lr_ratio", 0.05)))
         else:
-            raise ValueError(f"unknown schedule type '{stype}' (expected 'cosine', 'constant' or 'multistep')")
+            raise ValueError(f"unknown schedule type '{stype}' "
+                             "(expected 'cosine', 'constant', 'multistep' or 'flat_cosine')")
 
         self.amp_dtype = resolve_amp(str(tcfg.get("amp", "auto")), self.device)
         self.scaler = torch.amp.GradScaler("cuda", enabled=self.amp_dtype == torch.float16)

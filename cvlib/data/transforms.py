@@ -230,6 +230,13 @@ class MosaicDataset:
         return image, boxes * r, labels, meta
 
     def _mosaic(self, idx: int):
+        canvas, boxes, labels, meta = self._mosaic_canvas(idx)
+        img, boxes, keep = random_affine(
+            canvas, boxes, self.size, self.aug.degrees, self.aug.translate, self.aug.mosaic_scale, self.aug.shear)
+        return img, boxes[keep], labels[keep], meta
+
+    def _mosaic_canvas(self, idx: int):
+        """Four images (each resized to fit ``size``) around a random centre on a 2x canvas."""
         h_in, w_in = self.size
         yc = int(random.uniform(0.5 * h_in, 1.5 * h_in))
         xc = int(random.uniform(0.5 * w_in, 1.5 * w_in))
@@ -264,9 +271,7 @@ class MosaicDataset:
         labels = np.concatenate(all_labels, 0) if all_labels else np.zeros((0,), np.int64)
         boxes[:, [0, 2]] = boxes[:, [0, 2]].clip(0, 2 * w_in)
         boxes[:, [1, 3]] = boxes[:, [1, 3]].clip(0, 2 * h_in)
-        img, boxes, keep = random_affine(
-            canvas, boxes, (h_in, w_in), self.aug.degrees, self.aug.translate, self.aug.mosaic_scale, self.aug.shear)
-        return img, boxes[keep], labels[keep], meta
+        return canvas, boxes, labels, meta
 
     def _mixup(self, img, boxes, labels):
         j = random.randint(0, len(self.dataset) - 1)
@@ -456,3 +461,107 @@ class DETRTrainTransform:
         boxes, labels = self._sanitize(_scale_boxes(boxes, r), labels)
         boxes, labels = boxes[: self.max_labels], labels[: self.max_labels]
         return _to_chw_float(img), boxes.astype(np.float32), labels, {**meta, "ratio": r}
+
+
+# --------------------------------------------------------------------------- RTMDet pipeline
+# Mosaic -> random resize -> random crop -> HSV -> flip -> pad -> cached mixup, and a
+# large-scale-jitter second stage, following MMDetection's RTMDet recipe (Apache License 2.0),
+# reimplemented with NumPy / OpenCV.
+
+
+@dataclass
+class RTMDetAugmentConfig:
+    mosaic_prob: float = 1.0
+    mixup_prob: float = 1.0
+    hsv_prob: float = 1.0
+    flip_prob: float = 0.5
+    resize_ratio: tuple[float, float] = (0.1, 2.0)  # random resize range, relative to 2x size (stage 1) / size
+    mixup_cache: int = 20  # recent stage-1 samples kept for mixup
+    cache_random_pop: bool = True  # drop a random cached sample when full (False: the oldest)
+    min_box_size: float = 0.0
+    max_labels: int = 300
+    crop_retries: int = 10  # re-crop when a crop loses every box (MMDetection: allow_negative_crop=False)
+
+    @staticmethod
+    def from_cfg(cfg: dict[str, Any] | None) -> RTMDetAugmentConfig:
+        cfg = dict(cfg or {})
+        if "resize_ratio" in cfg:
+            cfg["resize_ratio"] = tuple(cfg["resize_ratio"])
+        return RTMDetAugmentConfig(**cfg)
+
+
+def _crop(img: np.ndarray, boxes: np.ndarray, labels: np.ndarray, size: tuple[int, int], min_size: float):
+    h, w = img.shape[:2]
+    y0 = random.randint(0, max(h - size[0], 0))
+    x0 = random.randint(0, max(w - size[1], 0))
+    crop = img[y0:y0 + size[0], x0:x0 + size[1]]
+    if len(boxes):
+        boxes = boxes - np.array([x0, y0, x0, y0], dtype=np.float32)
+        boxes[:, [0, 2]] = boxes[:, [0, 2]].clip(0, crop.shape[1])
+        boxes[:, [1, 3]] = boxes[:, [1, 3]].clip(0, crop.shape[0])
+        keep = ((boxes[:, 2:] - boxes[:, :2]) > min_size).all(1)
+        boxes, labels = boxes[keep], labels[keep]
+    return crop, boxes, labels
+
+
+class RTMDetTrainDataset(MosaicDataset):
+    """RTMDet training data. Stage 1 (``enable_mosaic``): mosaic on a 2x canvas, random resize
+    (``resize_ratio`` x 2 x size), random crop to ``size``, HSV, flip, pad, then mixup with a recent sample.
+    Stage 2: the same without mosaic / mixup, resize relative to ``size``."""
+
+    def __init__(self, dataset: Any, size: tuple[int, int] | int, aug: RTMDetAugmentConfig) -> None:
+        super().__init__(dataset, size, AugmentConfig(mosaic_prob=aug.mosaic_prob, mixup_prob=aug.mixup_prob), None)
+        self.raug = aug
+        self._cache: list[tuple[np.ndarray, np.ndarray, np.ndarray]] = []
+
+    def _stage(self, img, boxes, labels, base: tuple[int, int]):
+        r = random.uniform(*self.raug.resize_ratio)
+        scale = min(base[0] * r / img.shape[0], base[1] * r / img.shape[1])
+        nh, nw = max(1, int(img.shape[0] * scale + 0.5)), max(1, int(img.shape[1] * scale + 0.5))
+        resized = cv2.resize(img, (nw, nh), interpolation=cv2.INTER_LINEAR)
+        rb = boxes * np.array([nw / img.shape[1], nh / img.shape[0]] * 2, dtype=np.float32) if len(boxes) else boxes
+        for _ in range(max(1, self.raug.crop_retries)):
+            out, ob, ol = _crop(resized, rb, labels, self.size, self.raug.min_box_size)
+            if len(ob) or not len(rb):
+                break
+        out = out.copy()
+        if random.random() < self.raug.hsv_prob:
+            augment_hsv(out)
+        if random.random() < self.raug.flip_prob:
+            out = out[:, ::-1].copy()
+            if len(ob):
+                ob = ob.copy()
+                ob[:, [0, 2]] = out.shape[1] - ob[:, [2, 0]]
+        canvas = np.full((self.size[0], self.size[1], 3), PAD_VALUE, dtype=np.uint8)
+        canvas[: out.shape[0], : out.shape[1]] = out
+        return canvas, ob.astype(np.float32).reshape(-1, 4), ol
+
+    def _mixup_cached(self, img, boxes, labels):
+        self._cache.append((img, boxes, labels))
+        if len(self._cache) > self.raug.mixup_cache:
+            self._cache.pop(random.randrange(len(self._cache)) if self.raug.cache_random_pop else 0)
+        if len(self._cache) <= 1 or random.random() >= self.raug.mixup_prob:
+            return img, boxes, labels
+        o_img, o_boxes, o_labels = self._cache[random.randrange(len(self._cache))]
+        if not len(o_boxes):
+            return img, boxes, labels
+        if random.random() < 0.5:
+            o_img = o_img[:, ::-1]
+            o_boxes = o_boxes.copy()
+            o_boxes[:, [0, 2]] = o_img.shape[1] - o_boxes[:, [2, 0]]
+        mixed = (0.5 * img.astype(np.float32) + 0.5 * o_img.astype(np.float32)).astype(np.uint8)
+        return mixed, np.concatenate([boxes, o_boxes], 0), np.concatenate([labels, o_labels], 0)
+
+    def __getitem__(self, idx: int):
+        if self.enable_mosaic:
+            if random.random() < self.raug.mosaic_prob:
+                img, boxes, labels, meta = self._mosaic_canvas(idx)
+            else:
+                img, boxes, labels, meta = self.dataset.load(idx)
+            img, boxes, labels = self._stage(img, boxes, labels, (2 * self.size[0], 2 * self.size[1]))
+            img, boxes, labels = self._mixup_cached(img, boxes, labels)
+        else:
+            img, boxes, labels, meta = self.dataset.load(idx)
+            img, boxes, labels = self._stage(img, boxes, labels, self.size)
+        boxes, labels = boxes[: self.raug.max_labels], labels[: self.raug.max_labels]
+        return _to_chw_float(img), boxes, labels, {**meta, "ratio": (1.0, 1.0)}

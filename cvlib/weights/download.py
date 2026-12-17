@@ -139,6 +139,43 @@ SOURCES: dict[str, WeightSource] = {
         "torchvision_resnet",
         "BSD-3-Clause",
     ),
+    # MMDetection RTMDet (Apache-2.0). download.openmmlab.com was unreachable when these were added: only the
+    # hash prefix from the file name is checked and the conversion has not been run on the real files.
+    "rtmdet_tiny": WeightSource(
+        "rtmdet_tiny",
+        "https://download.openmmlab.com/mmdetection/v3.0/rtmdet/rtmdet_tiny_8xb32-300e_coco/rtmdet_tiny_8xb32-300e_coco_20220902_112414-78e30dcc.pth",
+        "78e30dcc",
+        "rtmdet_official",
+        "Apache-2.0",
+    ),
+    "rtmdet_s": WeightSource(
+        "rtmdet_s",
+        "https://download.openmmlab.com/mmdetection/v3.0/rtmdet/rtmdet_s_8xb32-300e_coco/rtmdet_s_8xb32-300e_coco_20220905_161602-387a891e.pth",
+        "387a891e",
+        "rtmdet_official",
+        "Apache-2.0",
+    ),
+    "rtmdet_m": WeightSource(
+        "rtmdet_m",
+        "https://download.openmmlab.com/mmdetection/v3.0/rtmdet/rtmdet_m_8xb32-300e_coco/rtmdet_m_8xb32-300e_coco_20220719_112220-229f527c.pth",
+        "229f527c",
+        "rtmdet_official",
+        "Apache-2.0",
+    ),
+    "rtmdet_l": WeightSource(
+        "rtmdet_l",
+        "https://download.openmmlab.com/mmdetection/v3.0/rtmdet/rtmdet_l_8xb32-300e_coco/rtmdet_l_8xb32-300e_coco_20220719_112030-5a0be7c4.pth",
+        "5a0be7c4",
+        "rtmdet_official",
+        "Apache-2.0",
+    ),
+    "rtmdet_x": WeightSource(
+        "rtmdet_x",
+        "https://download.openmmlab.com/mmdetection/v3.0/rtmdet/rtmdet_x_8xb32-300e_coco/rtmdet_x_8xb32-300e_coco_20220715_230555-cc79b9ae.pth",
+        "cc79b9ae",
+        "rtmdet_official",
+        "Apache-2.0",
+    ),
     "resnet50_vd_imagenet": WeightSource(
         "resnet50_vd_imagenet",
         "https://github.com/lyuwenyu/storage/releases/download/v0.1/ResNet50_vd_ssld_v2_pretrained_from_paddle.pth",

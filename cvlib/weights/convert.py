@@ -193,6 +193,38 @@ def fcos_torchvision(sd: dict[str, torch.Tensor]) -> dict[str, torch.Tensor]:
     return out
 
 
+def _cspnext_prefixes() -> list[tuple[str, str]]:
+    bb = "backbone."
+    prefixes = [(f"{bb}stem.{i}.", f"nodes.stem{i}.") for i in range(3)]
+    for k in (1, 2, 3):
+        prefixes += [(f"{bb}stage{k}.0.", f"nodes.stage{k}_down."), (f"{bb}stage{k}.1.", f"nodes.stage{k}.")]
+    prefixes += [(f"{bb}stage4.0.", "nodes.stage4_down."), (f"{bb}stage4.1.", "nodes.spp."),
+                 (f"{bb}stage4.2.", "nodes.stage4.")]
+    return prefixes
+
+
+@register("cspnext_imagenet")
+def cspnext_imagenet(sd: dict[str, torch.Tensor]) -> dict[str, torch.Tensor]:
+    """ImageNet-pretrained CSPNeXt (MMPretrain format, ``backbone.*``) released with RTMDet; the classifier is
+    dropped."""
+    return _rename({k: v for k, v in sd.items() if k.startswith("backbone.")}, _cspnext_prefixes())
+
+
+@register("rtmdet_official")
+def rtmdet_official(sd: dict[str, torch.Tensor]) -> dict[str, torch.Tensor]:
+    """RTMDet (MMDetection 3.x) with the P5 CSPNeXt backbone."""
+    n = "neck."
+    prefixes = _cspnext_prefixes() + [
+        (f"{n}reduce_layers.0.", "nodes.reduce5."), (f"{n}reduce_layers.1.", "nodes.reduce4."),
+        (f"{n}top_down_blocks.0.", "nodes.td4."), (f"{n}top_down_blocks.1.", "nodes.td3."),
+        (f"{n}downsamples.0.", "nodes.down3."), (f"{n}downsamples.1.", "nodes.down4."),
+        (f"{n}bottom_up_blocks.0.", "nodes.pan4."), (f"{n}bottom_up_blocks.1.", "nodes.pan5."),
+        (f"{n}out_convs.0.", "nodes.out3."), (f"{n}out_convs.1.", "nodes.out4."), (f"{n}out_convs.2.", "nodes.out5."),
+        ("bbox_head.", "nodes.head."),
+    ]
+    return _rename(sd, prefixes)
+
+
 def read_state_dict(path: str | Path) -> dict[str, torch.Tensor]:
     """Load a checkpoint and return its model state dict (EMA weights when present)."""
     ckpt = torch.load(path, map_location="cpu", weights_only=True)

@@ -20,7 +20,8 @@ def _tiny(recipe: str):
 @pytest.mark.parametrize("recipe,outputs", [("yolox_nano_coco", ["predictions"]),
                                             ("rtdetr_synthetic_smoke", ["labels", "boxes", "scores"]),
                                             ("dfine_synthetic_smoke", ["labels", "boxes", "scores"]),
-                                            ("fcos_synthetic_smoke", ["boxes", "scores"])])
+                                            ("fcos_synthetic_smoke", ["boxes", "scores"]),
+                                            ("rtmdet_synthetic_smoke", ["boxes", "scores"])])
 def test_export_matches_pytorch(tmp_path, recipe, outputs):
     det = _tiny(recipe)
     path = export_onnx(det, tmp_path / "m.onnx", 128)

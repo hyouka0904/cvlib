@@ -1,0 +1,19 @@
+# RTMDet-x (Lyu et al., 2022), MMDetection setting: COCO train2017, 300 epochs, batch 256 (8 x 32),
+# AdamW, trained from scratch. Mosaic + mixup until epoch 280, then large-scale jitter only.
+# Reported AP (val2017): 52.8 (official checkpoint).
+model: ../models/rtmdet.yaml
+scale: x
+num_classes: 80
+input: {color: bgr, scale: 1.0, mean: [103.53, 116.28, 123.675], std: [57.375, 57.12, 58.395]}
+criterion: {type: RTMDetCriterion, weight_cls: 1.0, weight_bbox: 2.0, topk: 13}
+postprocess: {type: RTMDetPostprocess, score_thr: 0.001, nms_iou: 0.65, nms_pre: 30000, max_det: 300}
+data:
+  img_size: 640
+  num_workers: 8
+  train: {ann_file: "${CVLIB_HOME}/datasets/coco/annotations/instances_train2017.json", img_dir: "${CVLIB_HOME}/datasets/coco/train2017"}
+  val: {ann_file: "${CVLIB_HOME}/datasets/coco/annotations/instances_val2017.json", img_dir: "${CVLIB_HOME}/datasets/coco/val2017"}
+augment: {pipeline: rtmdet, resize_ratio: [0.1, 2.0], mixup_cache: 20, cache_random_pop: true}
+optim: {type: AdamW, lr: 0.004, base_batch: 256, weight_decay: 0.05}
+schedule: {type: flat_cosine, epochs: 300, flat_epochs: 150, warmup_steps: 1000, warmup_factor: 1.0e-5,
+           min_lr_ratio: 0.05, no_aug_epochs: 20}
+train: {batch: 256, amp: auto, ema: true, ema_decay: 0.9998, ema_ramp: 2000, eval_interval: 10, save_interval: 10}

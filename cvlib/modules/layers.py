@@ -18,9 +18,17 @@ from cvlib.core.schema import Args, depth_field, width_field
 from cvlib.graph.shapes import Shape
 
 Act = Literal["silu", "relu", "lrelu", "none"]
+BNStyle = Literal["yolox", "torch"]
 
 BN_EPS = 1e-3
 BN_MOMENTUM = 0.03
+# "yolox": eps 1e-3, momentum 0.03 (YOLOX); "torch": PyTorch defaults eps 1e-5, momentum 0.1 (MMDetection SyncBN)
+BN_STYLES = {"yolox": (BN_EPS, BN_MOMENTUM), "torch": (1e-5, 0.1)}
+
+
+def make_bn(channels: int, style: str = "yolox") -> nn.BatchNorm2d:
+    eps, momentum = BN_STYLES[style]
+    return nn.BatchNorm2d(channels, eps=eps, momentum=momentum)
 
 
 def make_act(name: str) -> nn.Module:
@@ -38,10 +46,11 @@ def make_act(name: str) -> nn.Module:
 class BaseConv(nn.Module):
     """Conv2d -> BatchNorm -> activation."""
 
-    def __init__(self, c_in: int, c_out: int, k: int, s: int, groups: int = 1, bias: bool = False, act: str = "silu"):
+    def __init__(self, c_in: int, c_out: int, k: int, s: int, groups: int = 1, bias: bool = False, act: str = "silu",
+                 bn: str = "yolox"):
         super().__init__()
         self.conv = nn.Conv2d(c_in, c_out, k, s, (k - 1) // 2, groups=groups, bias=bias)
-        self.bn = nn.BatchNorm2d(c_out, eps=BN_EPS, momentum=BN_MOMENTUM)
+        self.bn = make_bn(c_out, bn)
         self.act = make_act(act)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
@@ -91,6 +100,7 @@ class ConvArgs(Args):
     s: int = Field(1, ge=1, description="Stride")
     depthwise: bool = False
     act: Act = "silu"
+    bn: BNStyle = Field("yolox", description="BatchNorm eps / momentum: yolox (1e-3, 0.03) or torch (1e-5, 0.1)")
 
 
 @MODULES.register("Conv", category="layer")
@@ -110,12 +120,12 @@ class Conv(nn.Module):
         super().__init__()
         c_in = in_shapes[0].channels
         if args.depthwise:
-            self.dconv = BaseConv(c_in, c_in, args.k, args.s, groups=c_in, act=args.act)
-            self.pconv = BaseConv(c_in, args.out_ch, 1, 1, act=args.act)
+            self.dconv = BaseConv(c_in, c_in, args.k, args.s, groups=c_in, act=args.act, bn=args.bn)
+            self.pconv = BaseConv(c_in, args.out_ch, 1, 1, act=args.act, bn=args.bn)
             self._dw = True
         else:
             self.conv = nn.Conv2d(c_in, args.out_ch, args.k, args.s, (args.k - 1) // 2, bias=False)
-            self.bn = nn.BatchNorm2d(args.out_ch, eps=BN_EPS, momentum=BN_MOMENTUM)
+            self.bn = make_bn(args.out_ch, args.bn)
             self.act = make_act(args.act)
             self._dw = False
 
@@ -204,6 +214,7 @@ class SPPArgs(Args):
     out_ch: int = width_field()
     kernel_sizes: list[int] = Field(default_factory=lambda: [5, 9, 13])
     act: Act = "silu"
+    bn: BNStyle = "yolox"
 
 
 @MODULES.register("SPPBottleneck", category="backbone")
@@ -225,9 +236,9 @@ class SPPBottleneck(nn.Module):
         super().__init__()
         c_in = in_shapes[0].channels
         hidden = c_in // 2
-        self.conv1 = BaseConv(c_in, hidden, 1, 1, act=args.act)
+        self.conv1 = BaseConv(c_in, hidden, 1, 1, act=args.act, bn=args.bn)
         self.m = nn.ModuleList([nn.MaxPool2d(k, 1, k // 2) for k in args.kernel_sizes])
-        self.conv2 = BaseConv(hidden * (len(args.kernel_sizes) + 1), args.out_ch, 1, 1, act=args.act)
+        self.conv2 = BaseConv(hidden * (len(args.kernel_sizes) + 1), args.out_ch, 1, 1, act=args.act, bn=args.bn)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         x = self.conv1(x)
