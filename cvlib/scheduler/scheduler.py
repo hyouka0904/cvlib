@@ -308,6 +308,12 @@ class Scheduler:
             args += ["--save", str(wd / "result.json")]
         elif job.kind == "export":
             args += ["--output", str(wd / "model.onnx")]
+        elif job.kind == "predict" and "--output" not in (job.extra_args or []):
+            source = next((a for a in job.extra_args or [] if not a.startswith("-")), "")
+            suffix = Path(source).suffix.lower()
+            video = suffix in (".mp4", ".avi", ".mov", ".mkv", ".webm", ".m4v")
+            args += ["--output", str(wd / ("output.mp4" if video else f"output{suffix or '.jpg'}")),
+                     "--save", str(wd / "detections.json")]
         if job.gpus == 0 and job.kind != "export":
             args += ["--device", "cpu"]
         args += list(job.extra_args or [])

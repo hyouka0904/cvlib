@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import threading
 import time
 from collections import OrderedDict
@@ -11,21 +10,7 @@ from typing import Any
 
 import numpy as np
 
-
-def class_names(recipe: dict[str, Any]) -> list[str] | None:
-    """Recipe ``class_names``, else the validation set's categories, else COCO / VOC names by class count."""
-    from cvlib.data.names import COCO80, VOC20
-
-    if recipe.get("class_names"):
-        return list(recipe["class_names"])
-    ann = ((recipe.get("data") or {}).get("val") or {}).get("ann_file")
-    if ann and Path(str(ann)).is_file():
-        try:
-            cats = json.loads(Path(str(ann)).read_text(encoding="utf-8")).get("categories") or []
-            return [c["name"] for c in sorted(cats, key=lambda c: c["id"])]
-        except (OSError, ValueError, KeyError):
-            pass
-    return {80: COCO80, 20: VOC20}.get(int(recipe.get("num_classes") or 0))
+from cvlib.data.names import recipe_class_names as class_names
 
 
 class _Loaded:

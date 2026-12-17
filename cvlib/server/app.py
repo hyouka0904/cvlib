@@ -297,6 +297,20 @@ def create_app(cfg: ServerConfig | None = None) -> FastAPI:
         except (KeyError, FileNotFoundError, RuntimeError, ValueError) as e:
             raise HTTPException(422, str(e)) from None
 
+    @api.post("/uploads", status_code=201)
+    def upload(file: Annotated[UploadFile, File()]) -> dict[str, Any]:
+        """Store a file (e.g. a video for a predict job) under $CVLIB_HOME/uploads and return its path."""
+        import re
+        import shutil
+        import uuid
+
+        name = re.sub(r"[^A-Za-z0-9_.-]+", "_", Path(file.filename or "upload").name)[-80:] or "upload"
+        dest = cvlib_home() / "uploads" / f"{uuid.uuid4().hex[:12]}-{name}"
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        with dest.open("wb") as f:
+            shutil.copyfileobj(file.file, f, 1 << 20)
+        return {"path": str(dest), "size": dest.stat().st_size, "name": name}
+
     app.include_router(api)
 
     # ------------------------------------------------------------------ live updates

@@ -159,12 +159,30 @@ def _weights_arg(value: str) -> dict:
     return {"path": value}
 
 
+VIDEO_SUFFIXES = {".mp4", ".avi", ".mov", ".mkv", ".webm", ".m4v"}
+
+
+def _video_writer(path: Path, fps: float, size: tuple[int, int]):
+    """H.264 when OpenCV has it (plays in browsers), else MPEG-4 Part 2."""
+    import cv2
+
+    for codec in ("avc1", "mp4v"):
+        writer = cv2.VideoWriter(str(path), cv2.VideoWriter_fourcc(*codec), fps, size)
+        if writer.isOpened():
+            return writer
+        writer.release()
+    raise RuntimeError(f"cannot write video {path}")
+
+
 def cmd_predict(args: argparse.Namespace) -> int:
+    import time
+
     import cv2
     import torch
 
     from cvlib.api import detector_from_recipe, load_pretrained
     from cvlib.core.config import load_recipe
+    from cvlib.data.names import recipe_class_names
     from cvlib.data.transforms import resize_image
     from cvlib.viz import draw_detections
 
@@ -173,10 +191,15 @@ def cmd_predict(args: argparse.Namespace) -> int:
     recipe["postprocess"] = {**recipe.get("postprocess", {}), "score_thr": args.conf}
     device = torch.device(args.device or ("cuda" if torch.cuda.is_available() else "cpu"))
     det = detector_from_recipe(recipe, with_criterion=False).to(device).eval()
-    print(f"weights: {load_pretrained(det, _weights_arg(args.weights)).summary()}", file=sys.stderr)
+    if args.weights:
+        print(f"weights: {load_pretrained(det, _weights_arg(args.weights)).summary()}", file=sys.stderr)
+    else:
+        print("warning: no --weights given, the model is randomly initialised", file=sys.stderr)
+    names = recipe_class_names(recipe)
     size = recipe["data"].get("img_size", 640) if "data" in recipe else 640
     size = (size, size) if isinstance(size, int) else tuple(size)
 
+    @torch.inference_mode()
     def run(frame):
         img, r = resize_image(frame, size, det.input_spec.resize, det.input_spec.resize_pad_value())
         x = torch.from_numpy(img).permute(2, 0, 1).float()[None].to(device)
@@ -184,10 +207,16 @@ def cmd_predict(args: argparse.Namespace) -> int:
 
     src = Path(args.source)
     out = Path(args.output) if args.output else None
-    if src.suffix.lower() in {".mp4", ".avi", ".mov", ".mkv", ".webm"}:
+    records: list[dict] = []
+    if src.suffix.lower() in VIDEO_SUFFIXES:
         cap = cv2.VideoCapture(str(src))
+        if not cap.isOpened():
+            print(f"cannot read {src}", file=sys.stderr)
+            return 1
+        total = int(cap.get(cv2.CAP_PROP_FRAME_COUNT)) or None
+        fps = cap.get(cv2.CAP_PROP_FPS) or 30
         writer = None
-        idx = 0
+        idx, t0 = 0, time.time()
         while True:
             ok, frame = cap.read()
             if not ok:
@@ -195,12 +224,15 @@ def cmd_predict(args: argparse.Namespace) -> int:
             d = run(frame)
             if out:
                 if writer is None:
-                    fps = cap.get(cv2.CAP_PROP_FPS) or 30
-                    writer = cv2.VideoWriter(str(out), cv2.VideoWriter_fourcc(*"mp4v"), fps,
-                                             (frame.shape[1], frame.shape[0]))
-                writer.write(draw_detections(frame, d))
-            print(json.dumps({"frame": idx, "detections": _det_json(d)}))
+                    writer = _video_writer(out, fps, (frame.shape[1], frame.shape[0]))
+                writer.write(draw_detections(frame, d, names))
+            rec = {"frame": idx, "time": round(idx / fps, 3), "detections": _det_json(d, names)}
+            records.append(rec)
+            if not args.save:
+                print(json.dumps(rec))
             idx += 1
+            if idx % 50 == 0 or idx == total:
+                print(f"frame {idx}/{total or '?'} ({idx / (time.time() - t0):.1f} fps)", file=sys.stderr, flush=True)
         cap.release()
         if writer:
             writer.release()
@@ -211,14 +243,25 @@ def cmd_predict(args: argparse.Namespace) -> int:
             return 1
         d = run(frame)
         if out:
-            cv2.imwrite(str(out), draw_detections(frame, d))
-        print(json.dumps({"detections": _det_json(d)}, indent=2))
+            cv2.imwrite(str(out), draw_detections(frame, d, names))
+        records.append({"detections": _det_json(d, names)})
+        print(json.dumps(records[0], indent=2))
+    if args.save:
+        Path(args.save).parent.mkdir(parents=True, exist_ok=True)
+        Path(args.save).write_text(json.dumps({"source": str(src), "class_names": names, "results": records}),
+                                   encoding="utf-8")
+        print(f"saved {args.save}", file=sys.stderr)
     return 0
 
 
-def _det_json(d) -> list[dict]:
-    return [{"box": [round(v, 1) for v in b], "score": round(s, 4), "label": int(l)}
-            for b, s, l in zip(d.boxes.tolist(), d.scores.tolist(), d.labels.tolist())]
+def _det_json(d, names: list[str] | None = None) -> list[dict]:
+    out = []
+    for b, s, lab in zip(d.boxes.tolist(), d.scores.tolist(), d.labels.tolist()):
+        rec = {"box": [round(v, 1) for v in b], "score": round(s, 4), "label": int(lab)}
+        if names and 0 <= int(lab) < len(names):
+            rec["name"] = names[int(lab)]
+        out.append(rec)
+    return out
 
 
 def cmd_weights(args: argparse.Namespace) -> int:
@@ -389,8 +432,9 @@ def build_parser() -> argparse.ArgumentParser:
     pr = sub.add_parser("predict", help="run inference on an image or video")
     pr.add_argument("recipe")
     pr.add_argument("source")
-    pr.add_argument("--weights", required=True)
-    pr.add_argument("--output")
+    pr.add_argument("--weights", help="source name, checkpoint or path:converter (default: random initialisation)")
+    pr.add_argument("--output", help="annotated image / video")
+    pr.add_argument("--save", help="write all detections (JSON) here instead of printing per-frame lines")
     pr.add_argument("--conf", type=float, default=0.3)
     pr.add_argument("--num-classes", type=int, default=80)
     pr.add_argument("--device")

@@ -194,3 +194,37 @@ def test_spa_static(tmp_path, monkeypatch):
         assert c.get("/experiments/3").text == "<html>cvlib</html>"  # client-side route
         assert c.get("/assets/app.js").text == "console.log(1)"
         assert c.get("/api/health").json()["ok"]
+
+
+def test_upload_and_video_predict_job(client, synthetic_dataset, tmp_path):
+    """Upload a short video, queue a predict job on it and get an annotated video and detections back."""
+    frames = sorted((synthetic_dataset / "val").glob("*.jpg"))
+    first = cv2.imread(str(frames[0]))
+    path = tmp_path / "clip.avi"
+    writer = cv2.VideoWriter(str(path), cv2.VideoWriter_fourcc(*"MJPG"), 5, (first.shape[1], first.shape[0]))
+    for f in frames:
+        writer.write(cv2.resize(cv2.imread(str(f)), (first.shape[1], first.shape[0])))
+    writer.release()
+    up = client.post("/api/uploads", files={"file": ("my clip.avi", path.read_bytes(), "video/x-msvideo")})
+    assert up.status_code == 201
+    stored = Path(up.json()["path"])
+    assert stored.exists() and stored.name.endswith("my_clip.avi") and up.json()["size"] == path.stat().st_size
+
+    body = {"recipe": SMOKE, "kind": "predict", "extra_args": [str(stored), "--conf", "0.0"]}
+    job = client.post("/api/jobs", json=body)
+    assert job.status_code == 201, job.text
+    j = job.json()
+    detail = client.get(f"/api/jobs/{j['id']}").json()
+    cmd = detail["command"]
+    assert cmd[cmd.index("--output") + 1] == str(Path(j["work_dir"]) / "output.mp4")
+    assert cmd[cmd.index("--save") + 1] == str(Path(j["work_dir"]) / "detections.json")
+    sch = client.app.state.scheduler
+    end = time.time() + 180
+    while time.time() < end and sch.get(j["id"]).status not in ("done", "failed"):
+        sch.tick()
+        time.sleep(0.2)
+    assert sch.get(j["id"]).status == "done", client.get(f"/api/jobs/{j['id']}/log").json()["text"]
+    dets = client.get(f"/api/jobs/{j['id']}/files/detections.json").json()
+    assert len(dets["results"]) == len(frames) and dets["results"][1]["frame"] == 1
+    video = client.get(f"/api/jobs/{j['id']}/files/output.mp4")
+    assert video.status_code == 200 and len(video.content) > 1000
