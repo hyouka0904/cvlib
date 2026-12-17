@@ -1,0 +1,34 @@
+{
+  "kind": "bench",
+  "name": "yolox_l",
+  "recipe": "configs/recipes/yolox_l_coco.yaml",
+  "weights": null,
+  "size": {
+    "params": 54208895,
+    "gflops": 155.29,
+    "input": 640
+  },
+  "speed": null,
+  "provenance": {
+    "env": {
+      "time": "2026-12-17T17:54:48+00:00",
+      "cvlib": "0.1.0.dev0",
+      "git": {
+        "commit": "60688f1c25a95656a3d835aaf3f11b8a4ac6da19",
+        "branch": "feat/p1-core-framework",
+        "dirty": false
+      },
+      "python": "3.12.3",
+      "torch": "2.15.0+cu132",
+      "platform": "Linux-6.18.44-fc-v2771-x86_64-with-glibc2.39",
+      "processor": "x86_64",
+      "gpu": {
+        "cuda_available": false,
+        "devices": []
+      }
+    },
+    "recipe_sha256": "b1a1645530fc58f43b2db283c6a285eaf6906292edc5719b85ac6f651e04bf38",
+    "recipe_path": "configs/recipes/yolox_l_coco.yaml",
+    "recipe_file_sha256": "956a8ff587a6cbf0b8485580e57f3bd379c60c37188431e5cc851c389e3e291f"
+  }
+}
