@@ -99,7 +99,21 @@ def test_sweep(tmp_path):
         sch.add_sweep(RECIPE, {})
 
 
-def test_command_construction(tmp_path):
+@pytest.fixture
+def linux(monkeypatch):
+    """Multi-GPU jobs are refused on Windows; pretend to be Linux where a test only builds commands."""
+    monkeypatch.setattr(sys, "platform", "linux")
+
+
+def test_multi_gpu_refused_on_windows(tmp_path, monkeypatch):
+    sch = make(tmp_path, gpus=[0, 1])
+    monkeypatch.setattr(sys, "platform", "win32")
+    with pytest.raises(ValueError, match="Linux only"):
+        sch.add(RECIPE, gpus=2)
+    assert sch.add(RECIPE, gpus=1).gpus == 1
+
+
+def test_command_construction(tmp_path, linux):
     sch = make(tmp_path, gpus=[0, 1])
     job = sch.add(RECIPE, overrides=["train.batch=8"], extra_args=["--foo"])
     cmd = sch.command(job)
@@ -124,7 +138,7 @@ def test_command_construction(tmp_path):
     assert "--output" in sch.command(ex) and "--device" not in sch.command(ex)
 
 
-def test_priority_backfill_and_gpu_assignment(tmp_path):
+def test_priority_backfill_and_gpu_assignment(tmp_path, linux):
     launcher = FakeLauncher()
     sch = make(tmp_path, gpus=[0, 1, 2], reserved_gpus=[2], launcher=launcher)
     big = sch.add(RECIPE, gpus=2, name="big")            # train, priority 0
