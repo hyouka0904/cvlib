@@ -129,7 +129,7 @@ def cmd_export(args: argparse.Namespace) -> int:
     path = export_onnx(det, output, size, batch=args.batch, opset=args.opset)
     print(f"exported {path} (input images [{args.batch}, 3, {size}, {size}], BGR 0-255)")
     if args.check:
-        diffs = check_onnx(det, path, size)
+        diffs = check_onnx(det, path, size, image=args.check_image)
         print("onnxruntime max abs diff: " + ", ".join(f"{k}={v:.3g}" for k, v in diffs.items()))
     return 0
 
@@ -281,6 +281,7 @@ def build_parser() -> argparse.ArgumentParser:
     x.add_argument("--batch", type=int, default=1)
     x.add_argument("--opset", type=int, default=18)
     x.add_argument("--check", action="store_true", help="compare onnxruntime against PyTorch")
+    x.add_argument("--check-image", help="image for --check (default: noise; use an image for top-k detectors)")
     x.add_argument("--set", nargs="*")
     x.set_defaults(func=cmd_export)
 

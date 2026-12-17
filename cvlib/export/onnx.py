@@ -50,14 +50,28 @@ def export_onnx(detector: nn.Module, path: str | Path, size: int | tuple[int, in
 
 
 def check_onnx(detector: nn.Module, path: str | Path, size: int | tuple[int, int] = 640,
-               seed: int = 0) -> dict[str, float]:
-    """Run the ONNX file with onnxruntime and return the max abs difference per output."""
+               seed: int = 0, image: str | Path | None = None) -> dict[str, float]:
+    """Run the ONNX file with onnxruntime and return the max abs difference per output.
+
+    Without ``image`` the input is uniform noise. Noise is fine for dense outputs
+    but makes a top-k detector's scores nearly tied, so positions can swap; pass a
+    real image to compare top-k outputs element by element.
+    """
     import numpy as np
     import onnxruntime as ort
 
     h, w = (size, size) if isinstance(size, int) else size
-    g = torch.Generator().manual_seed(seed)
-    x = torch.rand(1, 3, h, w, generator=g) * 255
+    if image is not None:
+        import cv2
+
+        from cvlib.data.transforms import resize_image
+
+        resize = getattr(getattr(detector, "input_spec", None), "resize", "letterbox")
+        img, _ = resize_image(cv2.imread(str(image)), (h, w), resize)
+        x = torch.from_numpy(np.ascontiguousarray(img.transpose(2, 0, 1))).float()[None]
+    else:
+        g = torch.Generator().manual_seed(seed)
+        x = torch.rand(1, 3, h, w, generator=g) * 255
     with torch.no_grad():
         ref = ExportWrapper(detector.eval().cpu())(x)
     ref = ref if isinstance(ref, (tuple, list)) else (ref,)
