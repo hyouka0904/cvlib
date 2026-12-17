@@ -30,6 +30,11 @@ class COCOEvaluator:
                 dets = detector.predict(images)
             for d, meta in zip(dets, metas):
                 d = d.to("cpu").unresize(meta["ratio"])
+                if "orig_size" in meta:  # boxes may reach into the padding
+                    h, w = meta["orig_size"]
+                    b = d.boxes
+                    d.boxes = torch.stack([b[:, 0].clamp(0, w), b[:, 1].clamp(0, h),
+                                           b[:, 2].clamp(0, w), b[:, 3].clamp(0, h)], 1)
                 for box, score, label in zip(d.boxes.tolist(), d.scores.tolist(), d.labels.tolist()):
                     x1, y1, x2, y2 = box
                     results.append({
