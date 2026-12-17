@@ -87,6 +87,8 @@ cvlib graph configs/models/yolox.yaml --scale s --summary
 # Inference with the official YOLOX-S weights (downloaded on first use)
 cvlib predict configs/recipes/yolox_s_coco.yaml path/to/image.jpg --weights yolox_s --output out.jpg
 cvlib predict configs/recipes/rtdetr_r18vd_coco.yaml path/to/image.jpg --weights rtdetr_r18vd --output out.jpg
+# Videos too; --save writes per-frame detections as JSON
+cvlib predict configs/recipes/yolox_s_coco.yaml clip.mp4 --weights yolox_s --output out.mp4 --save dets.json
 
 # CPU smoke run on a synthetic dataset
 python scripts/make_synthetic.py ~/.cvlib/datasets/synthetic

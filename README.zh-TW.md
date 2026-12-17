@@ -43,6 +43,8 @@ cvlib serve                                  # http://127.0.0.1:8765，API 文�
 cvlib graph configs/models/yolox.yaml --scale s --summary
 cvlib predict configs/recipes/yolox_s_coco.yaml 圖片.jpg --weights yolox_s --output out.jpg
 cvlib predict configs/recipes/rtdetr_r18vd_coco.yaml 圖片.jpg --weights rtdetr_r18vd --output out.jpg
+# 影片也可以；--save 會把每一幀的偵測結果寫成 JSON
+cvlib predict configs/recipes/yolox_s_coco.yaml 影片.mp4 --weights yolox_s --output out.mp4 --save dets.json
 python scripts/make_synthetic.py ~/.cvlib/datasets/synthetic
 cvlib train configs/recipes/yolox_synthetic_smoke.yaml --work-dir runs/smoke
 cvlib bench configs/recipes/yolox_s_coco.yaml --save benchmarks/results/local
