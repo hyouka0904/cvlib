@@ -304,7 +304,7 @@ def create_app(cfg: ServerConfig | None = None) -> FastAPI:
     async def ws(socket: WebSocket) -> None:
         """Pushes ``jobs`` (changed rows), ``metrics`` (new points of watched jobs) and ``gpus`` messages.
 
-        The client may send ``{"watch": [job ids]}`` to receive metric points of those jobs.
+        The client sends ``{"watch": {job id: last metric id it has}}`` to receive new points of those jobs.
         """
         await socket.accept()
         seen: dict[int, tuple] = {}
@@ -314,13 +314,16 @@ def create_app(cfg: ServerConfig | None = None) -> FastAPI:
         async def receive() -> None:
             while True:
                 msg = await socket.receive_json()
-                if isinstance(msg, dict) and isinstance(msg.get("watch"), list):
-                    ids = [int(i) for i in msg["watch"]][:20]
+                req = msg.get("watch") if isinstance(msg, dict) else None
+                if isinstance(req, list):  # [ids], all from metric id `after`
+                    req = {i: msg.get("after", 0) for i in req}
+                if isinstance(req, dict):  # {job id: last metric id the client has}
+                    wanted = {int(k): int(v or 0) for k, v in list(req.items())[:20]}
                     for i in list(watch):
-                        if i not in ids:
+                        if i not in wanted:
                             watch.pop(i)
-                    for i in ids:
-                        watch.setdefault(i, int(msg.get("after", 0)))
+                    for i, after in wanted.items():
+                        watch[i] = max(watch.get(i, 0), after)
 
         def snapshot() -> list[dict[str, Any]]:
             from sqlalchemy import or_, select

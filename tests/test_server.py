@@ -28,7 +28,8 @@ SMOKE = "builtin/recipes/yolox_synthetic_smoke.yaml"
 def client(tmp_path, monkeypatch):
     monkeypatch.setenv("CVLIB_HOME", str(tmp_path / "home"))
     cfg = ServerConfig(db=str(tmp_path / "s.db"), scheduler=SchedulerConfig(gpus=[], runs_dir=tmp_path / "runs"),
-                       run_scheduler=False, ws_interval=0.05, results_dir=ROOT / "benchmarks" / "results")
+                       run_scheduler=False, ws_interval=0.05, results_dir=ROOT / "benchmarks" / "results",
+                       static_dir=tmp_path / "no-gui")
     with TestClient(create_app(cfg)) as c:
         yield c
 
@@ -141,7 +142,7 @@ def test_metrics_and_websocket(client):
         jobs_msg = next(x for x in msgs if x["type"] == "jobs")
         assert jobs_msg["jobs"][0]["id"] == job["id"]
         assert any(x["type"] == "gpus" for x in msgs)
-        ws.send_json({"watch": [job["id"]]})
+        ws.send_json({"watch": {str(job["id"]): 0}})
         msg = ws.receive_json()
         while msg["type"] != "metrics":
             msg = ws.receive_json()
@@ -151,6 +152,13 @@ def test_metrics_and_websocket(client):
         while msg["type"] != "jobs":
             msg = ws.receive_json()
         assert msg["jobs"][0]["status"] == "cancelled"
+        with (wd / "metrics.jsonl").open("a") as f:
+            f.write(json.dumps({"step": 3, "phase": "train", "time": 0.0, "loss": 0.5}) + "\n")
+        sch.ingest_all()
+        msg = ws.receive_json()
+        while msg["type"] != "metrics":
+            msg = ws.receive_json()
+        assert [p["value"] for p in msg["points"]] == [0.5]  # only the new point
 
 
 def test_predict(client, synthetic_dataset, tmp_path):
