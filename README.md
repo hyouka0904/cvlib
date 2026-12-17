@@ -17,9 +17,10 @@ editing, experiment scheduling, and image / video annotation.
 - **YOLOX** (tiny, s, m, l, x presets). Parameter counts match the
   official models, and the official COCO checkpoints load with every tensor
   matched.
-- **RT-DETR** (ResNet-18-vd). Hybrid encoder, deformable-attention decoder in
-  pure PyTorch (no custom CUDA ops), contrastive denoising and the official
-  training recipe. The official COCO checkpoint loads with every tensor matched.
+- **RT-DETR** (ResNet-18 / 34 / 50 / 50-M / 101-vd). Hybrid encoder,
+  deformable-attention decoder in pure PyTorch (no custom CUDA ops),
+  contrastive denoising and the official training recipes. Every official COCO
+  checkpoint loads with every tensor matched.
 - **Training engine.** Effective-batch planning with gradient accumulation,
   automatic mixed precision, EMA, warmup + cosine or constant schedules,
   per-group learning rates, multi-scale training, YOLOX-style (mosaic / mixup)

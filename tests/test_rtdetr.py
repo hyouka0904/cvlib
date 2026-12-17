@@ -172,3 +172,61 @@ def test_iou_crop_without_boxes_is_identity():
     img = np.zeros((50, 60, 3), np.uint8)
     out, b, lab = iou_crop(img, np.zeros((0, 4), np.float32), np.zeros((0,), np.int64))
     assert out is img and len(b) == 0
+
+
+@pytest.mark.parametrize("variant,params", [
+    ("r34vd", 31_441_668), ("r50vd", 42_891_372), ("r50vd_m", 36_593_772), ("r101vd", 76_556_268),
+])
+def test_variant_param_counts(variant, params):
+    # learnable parameters only: R50 / R101 keep backbone BatchNorm frozen (buffers)
+    spec = load_graph_spec(ROOT / "configs" / "models" / f"rtdetr_{variant}.yaml")
+    det = build_detector(spec, RECIPE, with_criterion=False)
+    assert sum(p.numel() for p in det.model.parameters()) == params
+
+
+def test_frozen_batchnorm_matches_batchnorm_in_eval():
+    from cvlib.modules.resnet import FrozenBatchNorm2d
+
+    bn = torch.nn.BatchNorm2d(4).eval()
+    with torch.no_grad():
+        bn.weight.uniform_(0.5, 1.5)
+        bn.bias.uniform_(-1, 1)
+        bn.running_mean.uniform_(-1, 1)
+        bn.running_var.uniform_(0.5, 2)
+    fbn = FrozenBatchNorm2d(4)
+    fbn.load_state_dict(bn.state_dict())
+    x = torch.randn(2, 4, 5, 5)
+    assert torch.allclose(fbn.train()(x), bn(x), atol=1e-6)
+    assert not list(fbn.parameters())
+
+
+def test_r50_converter_maps_every_key_and_backbone_is_frozen():
+    spec = load_graph_spec(ROOT / "configs" / "models" / "rtdetr_r50vd.yaml")
+    det = build_detector(spec, RECIPE, with_criterion=False)
+    assert not any(n.startswith("nodes.res") or n.startswith("nodes.stem") for n, _ in det.model.named_parameters()
+                   if "norm" in n)
+    own = det.model.state_dict()
+    official = {_to_official(k): v.clone() for k, v in own.items() if not k.endswith("num_batches_tracked")}
+    assert "backbone.res_layers.1.blocks.0.short.conv.conv.weight" in official  # vd shortcut: avg-pool + 1x1 conv
+    report = load_into(det.model, CONVERTERS["rtdetr_official"](official))
+    assert report.complete, report.summary()
+
+
+def test_freeze_nodes():
+    from cvlib.engine.trainer import build_param_groups, freeze_nodes
+
+    det = make_detector()
+    assert freeze_nodes(det, ["stem"]) == ["stem"]
+    assert all(not p.requires_grad for p in det.model.nodes["stem"].parameters())
+    grouped = {id(p) for g in build_param_groups(det, 1e-4) for p in g["params"]}
+    assert not grouped & {id(p) for p in det.model.nodes["stem"].parameters()}
+    with pytest.raises(KeyError):
+        freeze_nodes(det, ["nope"])
+
+
+def test_tiny_input_with_fewer_tokens_than_queries():
+    det = make_detector(num_queries=300).train()  # 64 px -> 64 + 16 + 4 tokens < 300 queries
+    losses = det(torch.rand(2, 3, 64, 64) * 255, targets_example())
+    assert torch.isfinite(losses["loss"])
+    out = det.eval().model(det.normalize(torch.rand(1, 3, 64, 64) * 255))
+    assert out["pred_logits"].shape[1] == 84

@@ -53,6 +53,55 @@ SOURCES: dict[str, WeightSource] = {
         "presnet_imagenet",
         "Apache-2.0",
     ),
+    "rtdetr_r34vd": WeightSource(
+        "rtdetr_r34vd",
+        "https://github.com/lyuwenyu/storage/releases/download/v0.1/rtdetr_r34vd_dec4_6x_coco_from_paddle.pth",
+        "fb167e502ce47ad6959bfd691225c0ddf318f7c346ae419dc1ca4c218764b578",
+        "rtdetr_official",
+        "Apache-2.0",
+    ),
+    "rtdetr_r50vd_m": WeightSource(
+        "rtdetr_r50vd_m",
+        "https://github.com/lyuwenyu/storage/releases/download/v0.1/rtdetr_r50vd_m_6x_coco_from_paddle.pth",
+        "0da37b37a2fbbc74dd2b6de905612800bc8a4a06aab5475899677a5b3b812589",
+        "rtdetr_official",
+        "Apache-2.0",
+    ),
+    "rtdetr_r50vd": WeightSource(
+        "rtdetr_r50vd",
+        "https://github.com/lyuwenyu/storage/releases/download/v0.1/rtdetr_r50vd_6x_coco_from_paddle.pth",
+        "dfaafa5a3d29958a360c35f1fad553a6f287bfae9967e8ee007e65cff21ddf45",
+        "rtdetr_official",
+        "Apache-2.0",
+    ),
+    "rtdetr_r101vd": WeightSource(
+        "rtdetr_r101vd",
+        "https://github.com/lyuwenyu/storage/releases/download/v0.1/rtdetr_r101vd_6x_coco_from_paddle.pth",
+        "b60c3366d5b61cdaff466b5eb081b010a3ca05f6fa2bef0ede2ba843a3f70025",
+        "rtdetr_official",
+        "Apache-2.0",
+    ),
+    "resnet34_vd_imagenet": WeightSource(
+        "resnet34_vd_imagenet",
+        "https://github.com/lyuwenyu/storage/releases/download/v0.1/ResNet34_vd_pretrained_from_paddle.pth",
+        "4354120509368b59e0ab07e3e829e08c917012e478371830ff3a09e56d353fe9",
+        "presnet_imagenet",
+        "Apache-2.0",
+    ),
+    "resnet50_vd_imagenet": WeightSource(
+        "resnet50_vd_imagenet",
+        "https://github.com/lyuwenyu/storage/releases/download/v0.1/ResNet50_vd_ssld_v2_pretrained_from_paddle.pth",
+        "641dc59835d5228e6013ac45acb633592ec825144fb3d78055bc07699f404353",
+        "presnet_imagenet",
+        "Apache-2.0",
+    ),
+    "resnet101_vd_imagenet": WeightSource(
+        "resnet101_vd_imagenet",
+        "https://github.com/lyuwenyu/storage/releases/download/v0.1/ResNet101_vd_ssld_pretrained_from_paddle.pth",
+        "3683aca21d46f3a78de3171ee8f0497a9b1b4cd139a254e81b3d5bf579a0ff78",
+        "presnet_imagenet",
+        "Apache-2.0",
+    ),
 }
 
 

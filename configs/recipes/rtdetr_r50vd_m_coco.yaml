@@ -1,0 +1,35 @@
+# RT-DETR-R50-M (Zhao et al., CVPR 2024), paper setting ("6x"): COCO train2017,
+# 72 epochs, batch 16, AdamW, ImageNet-pretrained ResNet-vd backbone with frozen BatchNorm.
+# Reported AP (val2017): 51.3 (official PyTorch checkpoint; paper 51.3).
+model: ../models/rtdetr_r50vd_m.yaml
+num_classes: 80
+pretrained: {source: resnet50_vd_imagenet}
+input: {color: rgb, scale: 0.00392156862745098, resize: stretch}  # RGB / 255, no mean / std
+criterion:
+  type: RTDETRCriterion
+  weight_vfl: 1.0
+  weight_bbox: 5.0
+  weight_giou: 2.0
+  alpha: 0.75
+  gamma: 2.0
+  matcher: {cost_class: 2.0, cost_bbox: 5.0, cost_giou: 2.0, alpha: 0.25, gamma: 2.0}
+postprocess: {type: RTDETRPostprocess, num_top_queries: 300}
+data:
+  img_size: 640
+  num_workers: 4
+  train: {ann_file: "${CVLIB_HOME}/datasets/coco/annotations/instances_train2017.json", img_dir: "${CVLIB_HOME}/datasets/coco/train2017"}
+  val: {ann_file: "${CVLIB_HOME}/datasets/coco/annotations/instances_val2017.json", img_dir: "${CVLIB_HOME}/datasets/coco/val2017"}
+augment: {pipeline: detr, photometric_prob: 0.5, zoom_out_prob: 0.5, iou_crop_prob: 0.8, flip_prob: 0.5}
+optim: {type: AdamW, lr: 1.0e-4, base_batch: 16, weight_decay: 1.0e-4, group_lr_mult: {backbone: 0.1}}
+schedule: {type: constant, epochs: 72, warmup_steps: 0, no_aug_epochs: 0}
+train:
+  find_unused_parameters: true
+  freeze_nodes: [stem]  # official freeze_at: 0 (stem convolutions)
+  batch: 16
+  amp: auto
+  ema: true
+  ema_decay: 0.9999
+  clip_grad: 0.1
+  multi_scale: [480, 512, 544, 576, 608, 640, 640, 640, 672, 704, 736, 768, 800]
+  eval_interval: 4
+  save_interval: 12

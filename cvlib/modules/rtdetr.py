@@ -479,6 +479,7 @@ class RTDETRDecoder(nn.Module):
         if image_size is None:
             raise ValueError("RTDETRDecoder needs image_size (GraphModel passes the input size)")
         memory, shapes = self._flatten(list(feats))
+        num_queries = min(self.num_queries, memory.shape[1])  # tiny inputs can have fewer tokens than queries
 
         dn = None
         norm_targets = None
@@ -487,7 +488,7 @@ class RTDETRDecoder(nn.Module):
             if self.num_denoising > 0:
                 dn = contrastive_denoising_group(norm_targets, self.num_classes, self.denoising_class_embed,
                                                  self.num_denoising, self.label_noise_ratio, self.box_noise_scale,
-                                                 self.num_queries)
+                                                 num_queries)
 
         # query selection
         anchors, valid = self._anchors(shapes, memory.device)
@@ -495,8 +496,7 @@ class RTDETRDecoder(nn.Module):
         out_memory = self.enc_output(memory)
         enc_logits = self.enc_score_head(out_memory)
         enc_coord_unact = self.enc_bbox_head(out_memory) + anchors
-        topk = min(self.num_queries, enc_logits.shape[1])
-        _, idx = torch.topk(enc_logits.max(-1).values, topk, dim=1)
+        _, idx = torch.topk(enc_logits.max(-1).values, num_queries, dim=1)
         ref_unact = enc_coord_unact.gather(1, idx.unsqueeze(-1).repeat(1, 1, 4))
         enc_topk_boxes = ref_unact.sigmoid()
         enc_topk_logits = enc_logits.gather(1, idx.unsqueeze(-1).repeat(1, 1, enc_logits.shape[-1]))

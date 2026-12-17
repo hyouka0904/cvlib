@@ -11,7 +11,7 @@ Web GUI：模型編輯、實驗排程、圖片／影片標註。
 
 - **圖結構模型：** 模型是由已註冊元件組成的 YAML 圖，節點用名稱連線。載入時會做靜態驗證（連線、port 數量、channel 與 stride 推導），再建構成 `nn.Module`。
 - **YOLOX**（tiny、s、m、l、x）：參數量與官方一致，官方 COCO 權重可以完整載入。
-- **RT-DETR**（ResNet-18-vd）：混合編碼器、純 PyTorch 的可變形注意力解碼器（不需自訂 CUDA 運算子）、對比去噪，以及官方訓練設定。官方 COCO 權重可以完整載入。
+- **RT-DETR**（ResNet-18／34／50／50-M／101-vd）：混合編碼器、純 PyTorch 的可變形注意力解碼器（不需自訂 CUDA 運算子）、對比去噪，以及官方訓練設定。所有官方 COCO 權重都能完整載入。
 - **訓練引擎：** 依等效 batch 自動換算梯度累積、自動混合精度、EMA、warmup + cosine、斷點續跑、DDP（Linux）、pycocotools 評估。
 - **CLI：** 圖結構檢查、訓練、評估、圖片／影片推論、權重下載。
 

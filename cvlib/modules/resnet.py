@@ -35,14 +35,38 @@ def make_act(name: str) -> nn.Module:
     raise ValueError(f"unknown activation '{name}'")
 
 
+class FrozenBatchNorm2d(nn.Module):
+    """BatchNorm2d with fixed statistics and affine parameters (stored as buffers).
+
+    State-dict keys match ``nn.BatchNorm2d`` (without ``num_batches_tracked``).
+    """
+
+    def __init__(self, num_features: int, eps: float = 1e-5) -> None:
+        super().__init__()
+        self.eps = eps
+        self.register_buffer("weight", torch.ones(num_features))
+        self.register_buffer("bias", torch.zeros(num_features))
+        self.register_buffer("running_mean", torch.zeros(num_features))
+        self.register_buffer("running_var", torch.ones(num_features))
+
+    def _load_from_state_dict(self, state_dict, prefix, *args, **kwargs):  # type: ignore[override]
+        state_dict.pop(prefix + "num_batches_tracked", None)
+        super()._load_from_state_dict(state_dict, prefix, *args, **kwargs)
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        scale = self.weight * (self.running_var + self.eps).rsqrt()
+        bias = self.bias - self.running_mean * scale
+        return x * scale.view(1, -1, 1, 1).to(x.dtype) + bias.view(1, -1, 1, 1).to(x.dtype)
+
+
 class ConvNormLayer(nn.Module):
     """Conv2d -> BatchNorm (PyTorch defaults) -> activation. Keys ``conv`` / ``norm``."""
 
     def __init__(self, c_in: int, c_out: int, k: int, s: int, act: str = "none", bias: bool = False,
-                 padding: int | None = None) -> None:
+                 padding: int | None = None, frozen_norm: bool = False) -> None:
         super().__init__()
         self.conv = nn.Conv2d(c_in, c_out, k, s, (k - 1) // 2 if padding is None else padding, bias=bias)
-        self.norm = nn.BatchNorm2d(c_out)
+        self.norm = FrozenBatchNorm2d(c_out) if frozen_norm else nn.BatchNorm2d(c_out)
         self.act = make_act(act)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
@@ -78,25 +102,26 @@ class ConvNorm(ConvNormLayer):
 # --------------------------------------------------------------------------- residual blocks
 
 
-def _shortcut(c_in: int, c_out: int, stride: int, variant: str) -> nn.Module:
+def _shortcut(c_in: int, c_out: int, stride: int, variant: str, fn: bool) -> nn.Module:
     if variant == "d" and stride == 2:
         return nn.Sequential(OrderedDict([
             ("pool", nn.AvgPool2d(2, 2, 0, ceil_mode=True)),
-            ("conv", ConvNormLayer(c_in, c_out, 1, 1)),
+            ("conv", ConvNormLayer(c_in, c_out, 1, 1, frozen_norm=fn)),
         ]))
-    return ConvNormLayer(c_in, c_out, 1, stride)
+    return ConvNormLayer(c_in, c_out, 1, stride, frozen_norm=fn)
 
 
 class BasicBlock(nn.Module):
     expansion = 1
 
-    def __init__(self, c_in: int, c_out: int, stride: int, shortcut: bool, act: str, variant: str) -> None:
+    def __init__(self, c_in: int, c_out: int, stride: int, shortcut: bool, act: str, variant: str,
+                 fn: bool = False) -> None:
         super().__init__()
         self.shortcut = shortcut
         if not shortcut:
-            self.short = _shortcut(c_in, c_out, stride, variant)
-        self.branch2a = ConvNormLayer(c_in, c_out, 3, stride, act=act)
-        self.branch2b = ConvNormLayer(c_out, c_out, 3, 1)
+            self.short = _shortcut(c_in, c_out, stride, variant, fn)
+        self.branch2a = ConvNormLayer(c_in, c_out, 3, stride, act=act, frozen_norm=fn)
+        self.branch2b = ConvNormLayer(c_out, c_out, 3, 1, frozen_norm=fn)
         self.act = make_act(act)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
@@ -107,15 +132,16 @@ class BasicBlock(nn.Module):
 class BottleNeck(nn.Module):
     expansion = 4
 
-    def __init__(self, c_in: int, c_out: int, stride: int, shortcut: bool, act: str, variant: str) -> None:
+    def __init__(self, c_in: int, c_out: int, stride: int, shortcut: bool, act: str, variant: str,
+                 fn: bool = False) -> None:
         super().__init__()
         s1, s2 = (stride, 1) if variant == "a" else (1, stride)
-        self.branch2a = ConvNormLayer(c_in, c_out, 1, s1, act=act)
-        self.branch2b = ConvNormLayer(c_out, c_out, 3, s2, act=act)
-        self.branch2c = ConvNormLayer(c_out, c_out * self.expansion, 1, 1)
+        self.branch2a = ConvNormLayer(c_in, c_out, 1, s1, act=act, frozen_norm=fn)
+        self.branch2b = ConvNormLayer(c_out, c_out, 3, s2, act=act, frozen_norm=fn)
+        self.branch2c = ConvNormLayer(c_out, c_out * self.expansion, 1, 1, frozen_norm=fn)
         self.shortcut = shortcut
         if not shortcut:
-            self.short = _shortcut(c_in, c_out * self.expansion, stride, variant)
+            self.short = _shortcut(c_in, c_out * self.expansion, stride, variant, fn)
         self.act = make_act(act)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
@@ -133,6 +159,7 @@ class ResNetStemArgs(Args):
     out_ch: int = Field(64, ge=1)
     deep: bool = Field(True, description="Three 3x3 convs (variants c/d) instead of one 7x7 conv")
     act: NormAct = "relu"
+    freeze_norm: bool = Field(False, description="Use frozen BatchNorm (fixed statistics and affine)")
 
 
 @MODULES.register("ResNetStem", category="backbone")
@@ -155,7 +182,7 @@ class ResNetStem(nn.Module):
         else:
             layers = [(c_in, c, 7, 2, "conv1_1")]
         for ci, co, k, s, name in layers:
-            self.add_module(name, ConvNormLayer(ci, co, k, s, act=args.act))
+            self.add_module(name, ConvNormLayer(ci, co, k, s, act=args.act, frozen_norm=args.freeze_norm))
         self._names = [name for *_, name in layers]
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
@@ -174,6 +201,7 @@ class ResStageArgs(Args):
     s: int = Field(2, ge=1, le=2, description="Stride of the first block")
     variant: Literal["a", "b", "d"] = "d"
     act: NormAct = "relu"
+    freeze_norm: bool = Field(False, description="Use frozen BatchNorm (fixed statistics and affine)")
 
 
 @MODULES.register("ResStage", category="backbone")
@@ -194,7 +222,8 @@ class ResStage(nn.Module):
         c_in = in_shapes[0].channels
         self.blocks = nn.ModuleList()
         for i in range(args.n):
-            self.blocks.append(block(c_in, args.width, args.s if i == 0 else 1, i != 0, args.act, args.variant))
+            self.blocks.append(block(c_in, args.width, args.s if i == 0 else 1, i != 0, args.act, args.variant,
+                                     args.freeze_norm))
             c_in = args.width * block.expansion
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
