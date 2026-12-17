@@ -14,13 +14,18 @@ editing, experiment scheduling, and image / video annotation.
 - **Graph models.** A model is a YAML graph of registered components with named
   connections. Graphs are validated statically (connections, port counts,
   channel / stride inference) and built into an `nn.Module`.
-- **YOLOX** (tiny, s, m, l, x presets). Parameter counts match the
+- **YOLOX** (nano, tiny, s, m, l, x). Parameter counts match the
   official models, and the official COCO checkpoints load with every tensor
   matched.
 - **RT-DETR** (ResNet-18 / 34 / 50 / 50-M / 101-vd). Hybrid encoder,
   deformable-attention decoder in pure PyTorch (no custom CUDA ops),
   contrastive denoising and the official training recipes. Every official COCO
   checkpoint loads with every tensor matched.
+- **D-FINE** (N / S / M / L / X, HGNetv2 backbones). Fine-grained distribution
+  refinement, GO-LSD self-distillation (FGL + DDF losses) and the official
+  two-stage schedule (strong augmentation, then a restart from the best
+  checkpoint with a fresh EMA). Every official COCO checkpoint loads with every
+  tensor matched.
 - **Training engine.** Effective-batch planning with gradient accumulation,
   automatic mixed precision, EMA, warmup + cosine or constant schedules,
   per-group learning rates, multi-scale training, YOLOX-style (mosaic / mixup)
@@ -65,7 +70,7 @@ cvlib export configs/recipes/rtdetr_r18vd_coco.yaml --weights rtdetr_r18vd -o rt
 
 The exported graph takes `images` (float32 `[B, 3, H, W]`, BGR, 0-255) and
 does its own normalisation. YOLOX returns raw `predictions` (cxcywh, objectness,
-class probabilities; NMS left to the runtime). RT-DETR returns `labels`, `boxes`
+class probabilities; NMS left to the runtime). RT-DETR and D-FINE return `labels`, `boxes`
 (xyxy pixels) and `scores`, and needs no NMS.
 
 Datasets and weights live outside the repository, under `$CVLIB_HOME`

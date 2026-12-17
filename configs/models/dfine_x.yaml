@@ -1,0 +1,43 @@
+# D-FINE-X (Peng et al., ICLR 2025) with an HGNetv2-B5 backbone.
+# HGNetv2 -> hybrid encoder (AIFI + GELAN-style fusion with SCDown) ->
+# decoder with fine-grained distribution refinement (6 layers). COCO AP 55.8 (official).
+# Generated from the official configs; edit sizes in one place by regenerating.
+name: dfine_x
+task: detect
+inputs:
+  - {id: image, channels: 3}
+nodes:
+  # ---------------------------------------------------------------- backbone (HGNetv2-B5)
+  - {id: stem, type: HGStem, in: [image], args: {mid_ch: 32, out_ch: 64, freeze_norm: true}, group: backbone}
+  - {id: stage1, type: HGStage, in: [stem], args: {mid_ch: 64, out_ch: 128, n: 1, layers: 6, downsample: false, light: false, k: 3, freeze_norm: true}, group: backbone}
+  - {id: stage2, type: HGStage, in: [stage1], args: {mid_ch: 128, out_ch: 512, n: 2, layers: 6, downsample: true, light: false, k: 3, freeze_norm: true}, group: backbone}
+  - {id: stage3, type: HGStage, in: [stage2], args: {mid_ch: 256, out_ch: 1024, n: 5, layers: 6, downsample: true, light: true, k: 5, freeze_norm: true}, group: backbone}
+  - {id: stage4, type: HGStage, in: [stage3], args: {mid_ch: 512, out_ch: 2048, n: 2, layers: 6, downsample: true, light: true, k: 5, freeze_norm: true}, group: backbone}
+  # ---------------------------------------------------------------- hybrid encoder
+  - {id: proj3, type: ConvNorm, in: [stage2], args: {out_ch: 384}, group: neck}
+  - {id: proj4, type: ConvNorm, in: [stage3], args: {out_ch: 384}, group: neck}
+  - {id: proj5, type: ConvNorm, in: [stage4], args: {out_ch: 384}, group: neck}
+  - {id: aifi, type: AIFI, in: [proj5], args: {num_layers: 1, nhead: 8, ffn: 2048, act: gelu}, group: neck}
+  # top-down
+  - {id: lat5, type: ConvNorm, in: [aifi], args: {out_ch: 384}, group: neck}
+  - {id: up5, type: Upsample, in: [lat5], group: neck}
+  - {id: cat4, type: Concat, in: [up5, proj4], group: neck}
+  - {id: fpn4, type: RepNCSPELAN4, in: [cat4], args: {out_ch: 384, c3: 768, c4: 192, n: 3}, group: neck}
+  - {id: lat4, type: ConvNorm, in: [fpn4], args: {out_ch: 384}, group: neck}
+  - {id: up4, type: Upsample, in: [lat4], group: neck}
+  - {id: cat3, type: Concat, in: [up4, proj3], group: neck}
+  - {id: fpn3, type: RepNCSPELAN4, in: [cat3], args: {out_ch: 384, c3: 768, c4: 192, n: 3}, group: neck}
+  # bottom-up
+  - {id: down3, type: SCDown, in: [fpn3], args: {out_ch: 384, k: 3, s: 2}, group: neck}
+  - {id: catn4, type: Concat, in: [down3, lat4], group: neck}
+  - {id: pan4, type: RepNCSPELAN4, in: [catn4], args: {out_ch: 384, c3: 768, c4: 192, n: 3}, group: neck}
+  - {id: down4, type: SCDown, in: [pan4], args: {out_ch: 384, k: 3, s: 2}, group: neck}
+  - {id: catn5, type: Concat, in: [down4, lat5], group: neck}
+  - {id: pan5, type: RepNCSPELAN4, in: [catn5], args: {out_ch: 384, c3: 768, c4: 192, n: 3}, group: neck}
+  # ---------------------------------------------------------------- decoder
+  - id: decoder
+    type: DFINEDecoder
+    in: [fpn3, pan4, pan5]
+    args: {num_classes: 80, hidden: 256, ffn: 1024, num_queries: 300, num_layers: 6, num_points: [3, 6, 3], num_denoising: 100, reg_max: 32, reg_scale: 8}
+    group: head
+outputs: [decoder]

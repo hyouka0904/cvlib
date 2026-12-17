@@ -63,9 +63,10 @@ class ConvNormLayer(nn.Module):
     """Conv2d -> BatchNorm (PyTorch defaults) -> activation. Keys ``conv`` / ``norm``."""
 
     def __init__(self, c_in: int, c_out: int, k: int, s: int, act: str = "none", bias: bool = False,
-                 padding: int | None = None, frozen_norm: bool = False) -> None:
+                 padding: int | None = None, frozen_norm: bool = False, groups: int = 1) -> None:
         super().__init__()
-        self.conv = nn.Conv2d(c_in, c_out, k, s, (k - 1) // 2 if padding is None else padding, bias=bias)
+        self.conv = nn.Conv2d(c_in, c_out, k, s, (k - 1) // 2 if padding is None else padding, groups=groups,
+                              bias=bias)
         self.norm = FrozenBatchNorm2d(c_out) if frozen_norm else nn.BatchNorm2d(c_out)
         self.act = make_act(act)
 

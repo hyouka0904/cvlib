@@ -1,0 +1,41 @@
+# D-FINE-N (Peng et al., ICLR 2025), paper setting: COCO train2017, 160 epochs, batch 128,
+# AdamW, ImageNet-pretrained HGNetv2-B0. Strong augmentation and multi-scale stop after epoch 148;
+# training then restarts from the best stage-1 checkpoint with a fresh EMA.
+# Reported AP (val2017): 42.8 (official checkpoint).
+model: ../models/dfine_n.yaml
+num_classes: 80
+pretrained: {source: hgnetv2_b0_imagenet}
+input: {color: rgb, scale: 0.00392156862745098, resize: stretch}  # RGB / 255, no mean / std
+criterion:
+  type: DFINECriterion
+  weight_vfl: 1.0
+  weight_bbox: 5.0
+  weight_giou: 2.0
+  weight_fgl: 0.15
+  weight_ddf: 1.5
+  alpha: 0.75
+  gamma: 2.0
+  matcher: {cost_class: 2.0, cost_bbox: 5.0, cost_giou: 2.0, alpha: 0.25, gamma: 2.0}
+postprocess: {type: RTDETRPostprocess, num_top_queries: 300}
+data:
+  img_size: 640
+  num_workers: 4
+  train: {ann_file: "${CVLIB_HOME}/datasets/coco/annotations/instances_train2017.json", img_dir: "${CVLIB_HOME}/datasets/coco/train2017"}
+  val: {ann_file: "${CVLIB_HOME}/datasets/coco/annotations/instances_val2017.json", img_dir: "${CVLIB_HOME}/datasets/coco/val2017"}
+augment: {pipeline: detr, photometric_prob: 0.5, zoom_out_prob: 0.5, iou_crop_prob: 0.8, flip_prob: 0.5}
+optim: {type: AdamW, lr: 0.0008, base_batch: 128, weight_decay: 0.0001, group_lr_mult: {backbone: 0.5}}
+schedule: {type: constant, epochs: 160, warmup_steps: 500, no_aug_epochs: 12}
+train:
+  find_unused_parameters: true
+  batch: 128
+  amp: auto
+  ema: true
+  ema_decay: 0.9999
+  ema_ramp: 1000
+  ema_restart_decay: 0.9999
+  no_aug_reload_best: true
+  clip_grad: 0.1
+  multi_scale: []
+  multi_scale_in_no_aug: false
+  eval_interval: 4
+  save_interval: 12

@@ -11,4 +11,12 @@ Copyright (c) 2023 lyuwenyu, licensed under the Apache License 2.0, which in
 turn includes code from DETR (Copyright (c) Facebook, Inc. and its affiliates)
 and Deformable-DETR, both licensed under the Apache License 2.0.
 
+This product includes software derived from D-FINE
+(https://github.com/Peterande/D-FINE),
+Copyright (c) 2024 The D-FINE Authors, licensed under the Apache License 2.0,
+which includes the HGNetv2 backbone from PaddleDetection
+(Copyright (c) PaddlePaddle Authors, Apache License 2.0). The RepNCSPELAN4 and
+SCDown blocks follow D-FINE's Apache-2.0 implementation of the block designs
+proposed in YOLOv9 and YOLOv10; no code from those projects is included.
+
 Files containing derived code say so in their header.

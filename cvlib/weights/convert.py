@@ -87,6 +87,38 @@ def rtdetr_official(sd: dict[str, torch.Tensor]) -> dict[str, torch.Tensor]:
     return _rename(sd, prefixes)
 
 
+def _hgnetv2_prefixes(src: str = "") -> list[tuple[str, str]]:
+    return [(src + "stem.", "nodes.stem.")] + [(f"{src}stages.{i}.", f"nodes.stage{i + 1}.") for i in range(4)]
+
+
+@register("hgnetv2_imagenet")
+def hgnetv2_imagenet(sd: dict[str, torch.Tensor]) -> dict[str, torch.Tensor]:
+    """ImageNet-pretrained HGNetv2 ("stage1") backbone released with D-FINE."""
+    return _rename(sd, _hgnetv2_prefixes())
+
+
+@register("dfine_official")
+def dfine_official(sd: dict[str, torch.Tensor]) -> dict[str, torch.Tensor]:
+    """D-FINE (Peterande/D-FINE) with an HGNetv2 backbone; two (N) or three (S-X) encoder levels."""
+    n = len({k.split(".")[2] for k in sd if k.startswith("encoder.input_proj.")})
+    levels = list(range(6 - n, 6))  # [4, 5] or [3, 4, 5]
+    prefixes = _hgnetv2_prefixes("backbone.")
+    prefixes += [(f"encoder.input_proj.{i}.", f"nodes.proj{lvl}.") for i, lvl in enumerate(levels)]
+    prefixes.append(("encoder.encoder.0.", "nodes.aifi."))
+    top_down = levels[::-1][:-1]  # 5, 4 (lateral) -> fpn 4, 3
+    for i, lvl in enumerate(top_down):
+        prefixes += [(f"encoder.lateral_convs.{i}.", f"nodes.lat{lvl}."),
+                     (f"encoder.fpn_blocks.{i}.", f"nodes.fpn{lvl - 1}.")]
+    for i, lvl in enumerate(levels[:-1]):
+        prefixes += [(f"encoder.downsample_convs.{i}.0.", f"nodes.down{lvl}."),
+                     (f"encoder.pan_blocks.{i}.", f"nodes.pan{lvl + 1}.")]
+    prefixes += [("decoder.decoder.", "nodes.decoder."), ("decoder.", "nodes.decoder.")]
+    # buffers recomputed on the fly, and up / reg_scale duplicated under decoder.decoder
+    dup = ("decoder.decoder.up", "decoder.decoder.reg_scale")
+    sd = {k: v for k, v in sd.items() if not k.endswith((".anchors", ".valid_mask")) and k not in dup}
+    return _rename(sd, prefixes)
+
+
 def read_state_dict(path: str | Path) -> dict[str, torch.Tensor]:
     """Load a checkpoint and return its model state dict (EMA weights when present)."""
     ckpt = torch.load(path, map_location="cpu", weights_only=True)

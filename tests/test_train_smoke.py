@@ -88,3 +88,44 @@ def test_num_classes_mismatch_is_reported(synthetic_dataset, tmp_path):
     r["num_classes"] = 99
     with pytest.raises(ValueError, match="num_classes"):
         Trainer(r, tmp_path / "run", device="cpu")
+
+
+def test_dfine_train_with_no_aug_restart(synthetic_dataset, tmp_path):
+    torch.set_num_threads(2)
+    r = {
+        "model": str(ROOT / "configs/models/dfine_n.yaml"),
+        "input": {"color": "rgb", "scale": 1 / 255, "resize": "stretch"},
+        "criterion": {"type": "DFINECriterion"},
+        "postprocess": {"type": "RTDETRPostprocess", "num_top_queries": 30},
+        "graph_overrides": {"decoder": {"num_queries": 30, "num_denoising": 10}},
+        "data": {
+            "img_size": 96, "num_workers": 0,
+            "train": {"ann_file": str(synthetic_dataset / "train.json"), "img_dir": str(synthetic_dataset / "train")},
+            "val": {"ann_file": str(synthetic_dataset / "val.json"), "img_dir": str(synthetic_dataset / "val")},
+        },
+        "augment": {"pipeline": "detr"},
+        "optim": {"type": "AdamW", "lr": 4e-4, "base_batch": 4, "weight_decay": 1e-4,
+                  "group_lr_mult": {"backbone": 0.5}},
+        "schedule": {"type": "constant", "epochs": 2, "warmup_steps": 2, "no_aug_epochs": 1},
+        "train": {"batch": 4, "amp": "fp32", "clip_grad": 0.1, "multi_scale": [64, 96, 128],
+                  "multi_scale_in_no_aug": False, "ema_ramp": 10, "ema_restart_decay": 0.99,
+                  "no_aug_reload_best": True, "eval_interval": 1, "save_interval": 0, "log_interval": 1,
+                  "tensorboard": False},
+    }
+    t = Trainer(r, tmp_path / "run", device="cpu")
+    assert t.ema.ramp == 10
+    seen_sizes = []
+    orig = t._rescale_batch
+
+    def spy(images, targets):
+        out = orig(images, targets)
+        seen_sizes.append((t.epoch, out[0].shape[-1]))
+        return out
+
+    t._rescale_batch = spy
+    metrics = t.train()
+    assert "AP" in metrics
+    assert (tmp_path / "run" / "best.pt").exists()
+    assert t.ema.decay == 0.99
+    assert t.train_data.post.strong is False
+    assert seen_sizes and all(epoch == 0 for epoch, _ in seen_sizes)  # no multi-scale in the no-aug epoch
