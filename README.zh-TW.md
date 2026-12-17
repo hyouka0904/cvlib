@@ -16,7 +16,8 @@ Web GUI：模型編輯、實驗排程、圖片／影片標註。
 - **FCOS**（ResNet-50 FPN，torchvision 版面配置）：P3–P7 共用的 GroupNorm head、中心取樣、focal／GIoU／centre-ness 損失、保持比例縮放（短邊 800、長邊上限 1333）與多階段學習率。head 輸出、損失與偵測結果都與 torchvision 的實作數值一致，其 COCO 權重可一對一轉換。
 - **RTMDet**（tiny／s／m／l／x）：CSPNeXt 骨幹與 PAFPN、跨層共用卷積但每層獨立 BatchNorm 的 head、動態軟標籤指派、quality focal loss，以及 MMDetection 的兩階段資料增強（mosaic + 快取 mixup，之後改為大尺度抖動）。參數量與 MMDetection model zoo 一致；參數名稱沿用 MMDetection，其權重可直接對應。
 - **訓練引擎：** 依等效 batch 自動換算梯度累積、自動混合精度、EMA、warmup + cosine／constant／multi-step／flat-cosine 學習率、斷點續跑、DDP（Linux）、pycocotools 評估。
-- **CLI：** 圖結構檢查、訓練、評估、圖片／影片推論、權重下載。
+- **實驗排程：** 工作（訓練／評估／跑分／推論／匯出）存在資料庫（預設 SQLite），依優先序分配到空閒 GPU，支援回填、保留 GPU 與多卡 DDP（Linux）。排程器重啟後工作仍會被接管，中斷的訓練會從最後的 checkpoint 接續。可暫停、恢復、取消，也能做超參數網格搜尋。
+- **CLI：** 圖結構檢查、訓練、評估、圖片／影片推論、權重下載、實驗排程。
 
 ## 安裝
 
@@ -36,6 +37,13 @@ cvlib train configs/recipes/yolox_synthetic_smoke.yaml --work-dir runs/smoke
 cvlib bench configs/recipes/yolox_s_coco.yaml --save benchmarks/results/local
 cvlib report benchmarks/results --output benchmarks/TABLE.md
 cvlib export configs/recipes/rtdetr_r18vd_coco.yaml --weights rtdetr_r18vd -o rtdetr_r18vd.onnx --check
+
+# 實驗排程：先加入工作，再啟動排程器（Ctrl+C 只停排程器，執行中的工作不受影響）
+cvlib queue add configs/recipes/yolox_s_voc.yaml --gpus 1
+cvlib queue add configs/recipes/yolox_s_coco.yaml --kind eval -- --weights yolox_s
+cvlib queue sweep configs/recipes/yolox_s_voc.yaml --grid optim.lr=0.005,0.01 train.batch=16,32
+cvlib queue run
+cvlib queue ls          # 另有 show / log / pause / resume / cancel <id>
 ```
 
 ONNX 匯出需安裝 `.[export]`。輸入 `images`（float32 `[B, 3, H, W]`、BGR、0–255），正規化已內建在圖裡。

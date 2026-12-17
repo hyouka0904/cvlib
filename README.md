@@ -42,8 +42,13 @@ editing, experiment scheduling, and image / video annotation.
   per-group learning rates, multi-scale training, YOLOX-style (mosaic / mixup)
   and DETR-style augmentation, checkpoint / resume, DDP (Linux), COCO
   evaluation with pycocotools.
-- **CLI** for graph checks, training, evaluation, image / video inference and
-  weight download.
+- **Experiment queue.** Jobs (train / eval / bench / predict / export) wait in a
+  database (SQLite by default) and start by priority on free GPUs, with
+  backfilling, reserved GPUs and multi-GPU DDP jobs (Linux). Jobs survive a
+  scheduler restart; interrupted training resumes from its last checkpoint.
+  Pause, resume, cancel and hyper-parameter sweeps.
+- **CLI** for graph checks, training, evaluation, image / video inference,
+  weight download and the experiment queue.
 
 ## Install
 
@@ -77,6 +82,13 @@ cvlib report benchmarks/results --output benchmarks/TABLE.md
 
 # ONNX export (pip install -e ".[export]"), checked against onnxruntime
 cvlib export configs/recipes/rtdetr_r18vd_coco.yaml --weights rtdetr_r18vd -o rtdetr_r18vd.onnx --check
+
+# Experiment queue: add jobs, then run the scheduler (Ctrl+C leaves running jobs alone)
+cvlib queue add configs/recipes/yolox_s_voc.yaml --gpus 1
+cvlib queue add configs/recipes/yolox_s_coco.yaml --kind eval -- --weights yolox_s
+cvlib queue sweep configs/recipes/yolox_s_voc.yaml --grid optim.lr=0.005,0.01 train.batch=16,32
+cvlib queue run
+cvlib queue ls          # also: show / log / pause / resume / cancel <id>
 ```
 
 The exported graph takes `images` (float32 `[B, 3, H, W]`, BGR, 0-255) and
