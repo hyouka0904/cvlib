@@ -392,6 +392,7 @@ class DETRTrainTransform:
         self.aug = aug or DETRAugmentConfig()
         self.resize = resize
         self.max_labels = max_labels
+        self.strong = True  # False in the final no-augmentation epochs (flip and resize only)
 
     def _sanitize(self, boxes: np.ndarray, labels: np.ndarray):
         if not len(boxes):
@@ -402,11 +403,11 @@ class DETRTrainTransform:
     def __call__(self, image, boxes, labels, meta):
         a = self.aug
         boxes = boxes.astype(np.float32)
-        if a.photometric_prob > 0:  # each sub-operation fires with this probability
+        if self.strong and a.photometric_prob > 0:  # each sub-operation fires with this probability
             image = photometric_distort(image, p=a.photometric_prob)
-        if random.random() < a.zoom_out_prob:
+        if self.strong and random.random() < a.zoom_out_prob:
             image, boxes = zoom_out(image, boxes, a.zoom_out_side, a.zoom_out_fill)
-        if random.random() < a.iou_crop_prob:
+        if self.strong and random.random() < a.iou_crop_prob:
             image, boxes, labels = iou_crop(image, boxes, labels)
         boxes, labels = self._sanitize(boxes, labels)
         if random.random() < a.flip_prob:

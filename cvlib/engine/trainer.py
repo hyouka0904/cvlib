@@ -190,7 +190,13 @@ class Trainer:
 
         self.amp_dtype = resolve_amp(str(tcfg.get("amp", "auto")), self.device)
         self.scaler = torch.amp.GradScaler("cuda", enabled=self.amp_dtype == torch.float16)
-        self.ema = ModelEMA(self.detector, float(tcfg.get("ema_decay", 0.9999))) if tcfg.get("ema", True) else None
+        self.ema = (ModelEMA(self.detector, float(tcfg.get("ema_decay", 0.9999)), float(tcfg.get("ema_ramp", 2000)))
+                    if tcfg.get("ema", True) else None)
+        # DETR-style two-stage schedule: at the first no-aug epoch, optionally restart from the best
+        # checkpoint so far and switch the EMA decay (D-FINE's "stop_epoch" policy)
+        self.ema_restart_decay = tcfg.get("ema_restart_decay")
+        self.no_aug_reload_best = bool(tcfg.get("no_aug_reload_best", False))
+        self.multi_scale_in_no_aug = bool(tcfg.get("multi_scale_in_no_aug", True))
         self.clip_grad = tcfg.get("clip_grad")
         self.eval_interval = int(tcfg.get("eval_interval", 10))
         self.save_interval = int(tcfg.get("save_interval", 10))
@@ -265,6 +271,7 @@ class Trainer:
             "model": self.detector.state_dict(),
             "ema": self.ema.ema.state_dict() if self.ema else None,
             "ema_updates": self.ema.updates if self.ema else 0,
+            "ema_decay": self.ema.decay if self.ema else None,
             "optimizer": self.optimizer.state_dict(),
             "scaler": self.scaler.state_dict(),
             "epoch": self.epoch,
@@ -293,6 +300,8 @@ class Trainer:
         if self.ema and ckpt.get("ema") is not None:
             self.ema.ema.load_state_dict(ckpt["ema"])
             self.ema.updates = int(ckpt.get("ema_updates", 0))
+            if ckpt.get("ema_decay") is not None:
+                self.ema.decay = float(ckpt["ema_decay"])
         self.optimizer.load_state_dict(ckpt["optimizer"])
         self.scaler.load_state_dict(ckpt["scaler"])
         self.epoch = int(ckpt["epoch"])
@@ -321,6 +330,19 @@ class Trainer:
     def _no_aug_phase(self) -> bool:
         return self.epoch >= self.epochs - self.no_aug_epochs
 
+    def _enter_no_aug_phase(self) -> None:
+        """Called once, at the start of the first no-augmentation epoch."""
+        best = self.work_dir / "best.pt"
+        if self.no_aug_reload_best and best.exists():
+            ckpt = torch.load(best, map_location="cpu", weights_only=True)
+            self.detector.load_state_dict(ckpt["model"])
+            if self.ema and ckpt.get("ema") is not None:
+                self.ema.ema.load_state_dict(ckpt["ema"])
+            self._print(f"no-aug phase: restarted from {best} (AP {ckpt.get('best_ap', float('nan')):.4f})")
+        if self.ema and self.ema_restart_decay is not None:
+            self.ema.decay = float(self.ema_restart_decay)
+            self._print(f"no-aug phase: EMA decay {self.ema.decay}")
+
     def train(self) -> dict[str, float]:
         self._print(f"device={self.device} world={self.world} batch: effective={self.effective_batch} "
                     f"(device {self.device_batch} x {self.world} proc x accumulate {self.accumulate}) "
@@ -329,7 +351,11 @@ class Trainer:
         stop = False
         while self.epoch < self.epochs and not stop:
             no_aug = self._no_aug_phase()
+            if no_aug and self.no_aug_epochs > 0 and self.epoch == self.epochs - self.no_aug_epochs:
+                self._enter_no_aug_phase()
             self.train_data.enable_mosaic = not no_aug
+            if hasattr(self.train_data.post, "strong"):  # DETR pipeline: photometric / zoom-out / IoU crop
+                self.train_data.post.strong = not no_aug
             loader = self._train_loader()  # rebuilt each epoch so worker processes see the augmentation phase
             if self.world > 1 and hasattr(loader.sampler, "set_epoch"):
                 loader.sampler.set_epoch(self.epoch)
@@ -339,7 +365,7 @@ class Trainer:
             for images, targets, _ in loader:
                 images = images.to(self.device, non_blocking=True)
                 targets = [{k: v.to(self.device) for k, v in t.items()} for t in targets]
-                if self.multi_scale:
+                if self.multi_scale and (self.multi_scale_in_no_aug or not no_aug):
                     images, targets = self._rescale_batch(images, targets)
                 lr = self._set_lr()
                 with autocast(self.device, self.amp_dtype):
