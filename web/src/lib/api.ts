@@ -184,6 +184,12 @@ export const api = {
   metrics: (id: number, after = 0) =>
     request<{ names: string[]; last: number; points: MetricPoint[] }>(`/jobs/${id}/metrics?after=${after}`),
   log: (id: number, offset: number) => request<{ text: string; offset: number }>(`/jobs/${id}/log?offset=${offset}`),
+  upload: (file: Blob, name: string) => {
+    const form = new FormData();
+    form.append("file", file, name);
+    return request<{ path: string; size: number; name: string }>("/uploads", { method: "POST", body: form });
+  },
+  fileUrl: (id: number, name: string) => `/api/jobs/${id}/files/${name}`,
   result: (id: number) => request<Record<string, unknown>>(`/jobs/${id}/result`),
   predict: (file: Blob, recipe: string, weights: string, conf: number) => {
     const form = new FormData();

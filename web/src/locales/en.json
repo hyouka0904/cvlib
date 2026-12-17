@@ -169,7 +169,17 @@
     "random": "No weights given: the model is randomly initialised.",
     "label": "Label",
     "score": "Score",
-    "box": "Box"
+    "box": "Box",
+    "mode": "Input",
+    "image": "Image",
+    "video": "Video",
+    "open_video": "Open video",
+    "uploading": "Uploading…",
+    "video_hint": "The video is processed as a predict job; its page shows progress and the annotated video.",
+    "download": "Download",
+    "download_json": "Detections (JSON)",
+    "codec_hint": "If the browser cannot play it, download the file; OpenCV may have written MPEG-4 Part 2 instead of H.264.",
+    "drop_video": "Drop a video or click to choose"
   },
   "models": {
     "title": "Models",

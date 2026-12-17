@@ -75,7 +75,7 @@ function MetricsView({ job }: { job: Job }) {
   const hidden = names.filter((n) => SECONDARY.test(n)).length;
   if (loading) return <Loading />;
   if (error) return <ErrorBox error={error} />;
-  if (!charts.length) return <Card title={t("exp.metrics")}><Empty>{t("exp.no_metrics")}</Empty></Card>;
+  if (!charts.length) return job.kind === "predict" ? null : <Card title={t("exp.metrics")}><Empty>{t("exp.no_metrics")}</Empty></Card>;
   return (
     <>
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
@@ -110,6 +110,20 @@ function Details({ job }: { job: Job }) {
       </dl>
       {job.overrides.length > 0 && <div className="mt-3 text-sm"><div className="mb-1 text-muted">{t("exp.overrides")}</div><code className="text-xs">{job.overrides.join("  ")}</code></div>}
       {job.command && <div className="mt-3 text-sm"><div className="mb-1 text-muted">{t("exp.command")}</div><code className="block rounded-lg bg-inner p-2 text-xs break-all">{job.command.join(" ")}</code></div>}
+    </Card>
+  );
+}
+
+function PredictOutput({ job }: { job: Job }) {
+  const { t } = useTranslation();
+  const isVideo = job.command?.some((a) => a.endsWith("output.mp4"));
+  const out = job.command?.[job.command.indexOf("--output") + 1]?.split(/[\\/]/).pop();
+  if (job.status !== "done" || !out) return null;
+  const url = api.fileUrl(job.id, out);
+  return (
+    <Card title={t("exp.result")} extra={<><a href={url} download>{t("inf.download")}</a><a href={api.fileUrl(job.id, "detections.json")} download>{t("inf.download_json")}</a></>}>
+      {isVideo ? <video src={url} controls className="w-full rounded-xl bg-inner" /> : <img src={url} alt="" className="w-full rounded-xl" />}
+      {isVideo && <p className="mb-0 text-xs text-muted">{t("inf.codec_hint")}</p>}
     </Card>
   );
 }
@@ -149,6 +163,7 @@ export function ExperimentDetail() {
       {j.error && <ErrorBox error={j.error} />}
       <MetricsView job={j} />
       <ResultView job={j} />
+      {j.kind === "predict" && <PredictOutput job={j} />}
       <div className="grid grid-cols-1 gap-5 xl:grid-cols-[2fr_1fr]">
         <LogView job={j} />
         <Details job={j} />

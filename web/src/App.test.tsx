@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -48,5 +48,15 @@ describe("overview", () => {
     expect(await screen.findByRole("heading", { name: "總覽" })).toBeInTheDocument();
     expect(await screen.findByText("待驗證")).toBeInTheDocument();
     setLang("en");
+  });
+});
+
+describe("inference", () => {
+  it("switches to video mode", async () => {
+    setLang("en");
+    renderAt("/inference");
+    fireEvent.click(await screen.findByRole("radio", { name: "Video" }));
+    expect(screen.getByRole("button", { name: "Open video" })).toBeInTheDocument();
+    expect(screen.getByText("Drop a video or click to choose")).toBeInTheDocument();
   });
 });

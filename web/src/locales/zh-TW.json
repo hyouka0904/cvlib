@@ -169,7 +169,17 @@
     "random": "未指定權重：模型為隨機初始化。",
     "label": "類別",
     "score": "分數",
-    "box": "框"
+    "box": "框",
+    "mode": "輸入",
+    "image": "圖片",
+    "video": "影片",
+    "open_video": "開啟影片",
+    "uploading": "上傳中…",
+    "video_hint": "影片會以推論工作執行，工作頁面會顯示進度與標好框的影片。",
+    "download": "下載",
+    "download_json": "偵測結果（JSON）",
+    "codec_hint": "如果瀏覽器無法播放，請下載檔案；OpenCV 可能以 MPEG-4 Part 2 而非 H.264 編碼。",
+    "drop_video": "拖放影片或點擊選擇"
   },
   "models": {
     "title": "模型",

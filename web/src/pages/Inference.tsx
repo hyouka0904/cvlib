@@ -1,6 +1,8 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { useNavigate } from "react-router-dom";
+import clsx from "clsx";
 
 import { DetectionView } from "../components/DetectionView";
 import { IconUpload } from "../components/icons";
@@ -20,6 +22,17 @@ export function Inference() {
   const url = useMemo(() => (file ? URL.createObjectURL(file) : null), [file]);
   useEffect(() => () => { if (url) URL.revokeObjectURL(url); }, [url]);
   const run = useMutation({ mutationFn: (f: File) => api.predict(f, recipe, weights, conf) });
+  const navigate = useNavigate();
+  const [mode, setMode] = useState<"image" | "video">("image");
+  const videoInput = useRef<HTMLInputElement>(null);
+  const video = useMutation({
+    mutationFn: async (f: File) => {
+      const up = await api.upload(f, f.name);
+      const args = [up.path, "--conf", String(conf), ...(weights ? ["--weights", weights] : [])];
+      return api.addJob({ recipe, kind: "predict", name: `predict ${up.name}`, overrides: [], extra_args: args });
+    },
+    onSuccess: (job) => navigate(`/experiments/${job.id}`),
+  });
 
   // picking a recipe suggests its official weights
   const onRecipe = (id: string) => {
@@ -40,6 +53,12 @@ export function Inference() {
       <PageHeader title={t("inf.title")} />
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-[320px_1fr]">
         <Card className="flex flex-col gap-4">
+          <div role="radiogroup" aria-label={t("inf.mode")} className="flex gap-1 rounded-[10px] bg-inner p-1">
+            {(["image", "video"] as const).map((m) => (
+              <button key={m} type="button" role="radio" aria-checked={mode === m} onClick={() => setMode(m)}
+                className={clsx("h-9 flex-1 rounded-lg text-sm", mode === m ? "bg-panel text-text shadow" : "text-muted")}>{t(`inf.${m}`)}</button>
+            ))}
+          </div>
           <form className="flex flex-col gap-4" onSubmit={(e) => { e.preventDefault(); if (file) run.mutate(file); }}>
             <Field label={t("inf.recipe")} htmlFor="inf-recipe">
               <select id="inf-recipe" className={inputCls} value={recipe} onChange={(e) => onRecipe(e.target.value)}>
@@ -54,10 +73,19 @@ export function Inference() {
               <input id="inf-conf" type="range" min={0.05} max={0.95} step={0.05} value={conf} onChange={(e) => setConf(Number(e.target.value))} className="accent-[var(--accent)]" />
             </Field>
             <input ref={input} type="file" accept="image/*" hidden onChange={(e) => pick(e.target.files?.[0])} />
+            <input ref={videoInput} type="file" accept="video/*" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) video.mutate(f); }} />
+            {mode === "video" ? (
+              <>
+                <Button variant="primary" onClick={() => videoInput.current?.click()} disabled={video.isPending}>{video.isPending ? t("inf.uploading") : t("inf.open_video")}</Button>
+                <p className="m-0 text-xs text-muted">{t("inf.video_hint")}</p>
+                {video.error && <ErrorBox error={video.error} />}
+              </>
+            ) : (
             <div className="flex gap-2">
               <Button variant="primary" className="flex-1" onClick={() => input.current?.click()} disabled={run.isPending}>{t("overview.open_image")}</Button>
               <Button type="submit" disabled={!file || run.isPending}>{run.isPending ? t("inf.running") : t("inf.run")}</Button>
             </div>
+            )}
           </form>
           {!weights && <p className="m-0 text-xs text-gold">{t("inf.random")}</p>}
           {run.data && (
@@ -70,18 +98,18 @@ export function Inference() {
         <div className="flex min-w-0 flex-col gap-5">
           {run.error && <ErrorBox error={run.error} />}
           <Card>
-            {url && run.data ? (
+            {mode === "image" && url && run.data ? (
               <DetectionView src={url} width={run.data.width} height={run.data.height} detections={dets} highlight={hl} />
             ) : (
               <button
                 type="button"
-                onClick={() => input.current?.click()}
+                onClick={() => (mode === "video" ? videoInput : input).current?.click()}
                 onDragOver={(e) => e.preventDefault()}
-                onDrop={(e) => { e.preventDefault(); pick(e.dataTransfer.files[0]); }}
+                onDrop={(e) => { e.preventDefault(); const f = e.dataTransfer.files[0]; if (mode === "video") { if (f) video.mutate(f); } else pick(f); }}
                 className="flex min-h-72 w-full flex-col items-center justify-center gap-3 rounded-xl border-[1.5px] border-dashed border-dash text-muted hover:border-accent-line"
               >
                 <IconUpload size={32} className="text-accent" />
-                {run.isPending ? t("inf.running") : t("inf.drop")}
+                {mode === "video" ? (video.isPending ? t("inf.uploading") : t("inf.drop_video")) : run.isPending ? t("inf.running") : t("inf.drop")}
               </button>
             )}
           </Card>
