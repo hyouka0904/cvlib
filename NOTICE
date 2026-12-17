@@ -19,6 +19,12 @@ which includes the HGNetv2 backbone from PaddleDetection
 SCDown blocks follow D-FINE's Apache-2.0 implementation of the block designs
 proposed in YOLOv9 and YOLOv10; no code from those projects is included.
 
+This product includes software derived from MMDetection
+(https://github.com/open-mmlab/mmdetection),
+Copyright (c) OpenMMLab, licensed under the Apache License 2.0. The RTMDet
+backbone, neck, head, dynamic soft-label assignment, quality focal loss and
+training pipeline follow MMDetection's implementation.
+
 This product includes software derived from torchvision
 (https://github.com/pytorch/vision),
 Copyright (c) Soumith Chintala 2016, All rights reserved, licensed under the

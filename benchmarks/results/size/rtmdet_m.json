@@ -1,0 +1,34 @@
+{
+  "kind": "bench",
+  "name": "rtmdet_m_coco",
+  "recipe": "configs/recipes/rtmdet_m_coco.yaml",
+  "weights": null,
+  "size": {
+    "params": 24709188,
+    "gflops": 78.13,
+    "input": 640
+  },
+  "speed": null,
+  "provenance": {
+    "env": {
+      "time": "2026-12-17T23:02:47+00:00",
+      "cvlib": "0.1.0.dev0",
+      "git": {
+        "commit": "fa1c9db7c3eeb22c0c1faa9c4ba73381be8ac248",
+        "branch": "feat/p1-core-framework",
+        "dirty": false
+      },
+      "python": "3.12.3",
+      "torch": "2.15.0+cu132",
+      "platform": "Linux-6.18.44-fc-v2836-x86_64-with-glibc2.39",
+      "processor": "x86_64",
+      "gpu": {
+        "cuda_available": false,
+        "devices": []
+      }
+    },
+    "recipe_sha256": "3b8b98cea2d9b642e411f28727ccf60534b81b1f42387a50c8a690fb782606da",
+    "recipe_path": "configs/recipes/rtmdet_m_coco.yaml",
+    "recipe_file_sha256": "2075239b29ca28170ddf95477cf6a4b73dc180c6cf2d773997b8fefe1720aee6"
+  }
+}

@@ -31,8 +31,14 @@ editing, experiment scheduling, and image / video annotation.
   resizing (short side 800, long side up to 1333) and a multi-step schedule.
   Head outputs, losses and detections match torchvision's implementation
   numerically, and its COCO weights convert one to one.
+- **RTMDet** (tiny / s / m / l / x). CSPNeXt backbone and PAFPN, a head with
+  convolutions shared across levels and per-level BatchNorm, dynamic
+  soft-label assignment, quality focal loss, and MMDetection's two-stage
+  augmentation (mosaic + cached mixup, then large-scale jitter). Parameter
+  counts match MMDetection's model zoo; parameter names follow MMDetection so
+  its checkpoints map directly.
 - **Training engine.** Effective-batch planning with gradient accumulation,
-  automatic mixed precision, EMA, warmup + cosine, constant or multi-step schedules,
+  automatic mixed precision, EMA, warmup + cosine, constant, multi-step or flat-cosine schedules,
   per-group learning rates, multi-scale training, YOLOX-style (mosaic / mixup)
   and DETR-style augmentation, checkpoint / resume, DDP (Linux), COCO
   evaluation with pycocotools.
@@ -76,7 +82,7 @@ cvlib export configs/recipes/rtdetr_r18vd_coco.yaml --weights rtdetr_r18vd -o rt
 The exported graph takes `images` (float32 `[B, 3, H, W]`, BGR, 0-255) and
 does its own normalisation. YOLOX returns raw `predictions` (cxcywh, objectness,
 class probabilities; NMS left to the runtime). RT-DETR and D-FINE return `labels`, `boxes`
-(xyxy pixels) and `scores`, and need no NMS. FCOS returns `boxes` (xyxy pixels) and
+(xyxy pixels) and `scores`, and need no NMS. FCOS and RTMDet return `boxes` (xyxy pixels) and
 per-class `scores` for every point, before thresholding and NMS.
 
 Datasets and weights live outside the repository, under `$CVLIB_HOME`
