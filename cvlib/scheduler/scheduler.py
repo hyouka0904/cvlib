@@ -9,6 +9,7 @@ import os
 import re
 import subprocess
 import sys
+import threading
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -57,6 +58,14 @@ class SchedulerConfig:
     python: str = sys.executable
 
 
+def _locked(fn):
+    def wrapper(self, *args, **kwargs):
+        with self._lock:
+            return fn(self, *args, **kwargs)
+    wrapper.__name__, wrapper.__doc__ = fn.__name__, fn.__doc__
+    return wrapper
+
+
 def _slug(text: str) -> str:
     return re.sub(r"[^A-Za-z0-9_.-]+", "-", text).strip("-")[:60] or "job"
 
@@ -72,8 +81,11 @@ class Scheduler:
             self.cfg.runs_dir = cvlib_home() / "runs"
         self._launch = launcher or self._default_launch
         self._procs: dict[int, subprocess.Popen] = {}
+        # serialises queue edits and scheduling rounds when a server calls in from other threads
+        self._lock = threading.RLock()
 
     # ------------------------------------------------------------------ queue edits
+    @_locked
     def add(self, recipe: str | Path, kind: str = "train", name: str | None = None, gpus: int | None = None,
             priority: int | None = None, overrides: list[str] | None = None, extra_args: list[str] | None = None,
             work_dir: str | Path | None = None, sweep_id: int | None = None) -> Job:
@@ -117,19 +129,34 @@ class Scheduler:
                 raise KeyError(f"no job {job_id}")
             return job
 
-    def list(self, statuses: tuple[str, ...] | None = None, limit: int = 200) -> list[Job]:
+    def list(self, statuses: tuple[str, ...] | None = None, limit: int = 200, before: int | None = None,
+             sweep_id: int | None = None) -> list[Job]:
+        """Newest first; ``before`` is a job id cursor for the next page."""
         with self.Session() as s:
             q = select(Job).order_by(Job.id.desc()).limit(limit)
             if statuses:
                 q = q.where(Job.status.in_(statuses))
+            if before is not None:
+                q = q.where(Job.id < before)
+            if sweep_id is not None:
+                q = q.where(Job.sweep_id == sweep_id)
             return list(s.scalars(q))
 
-    def metrics(self, job_id: int, name: str | None = None) -> list[Metric]:
+    def metrics(self, job_id: int, name: str | None = None, after_id: int = 0,
+                limit: int | None = None) -> list[Metric]:
+        """Metrics of a job by step; ``after_id`` returns only rows added since an earlier call."""
         with self.Session() as s:
-            q = select(Metric).where(Metric.job_id == job_id).order_by(Metric.step, Metric.id)
+            q = select(Metric).where(Metric.job_id == job_id, Metric.id > after_id)
+            q = q.order_by(Metric.id if after_id else Metric.step, Metric.id)
             if name:
                 q = q.where(Metric.name == name)
+            if limit:
+                q = q.limit(limit)
             return list(s.scalars(q))
+
+    def metric_names(self, job_id: int) -> list[str]:
+        with self.Session() as s:
+            return sorted(s.scalars(select(Metric.name).where(Metric.job_id == job_id).distinct()))
 
     def cancel(self, job_id: int) -> Job:
         return self._stop(job_id, "cancelled", "cancelling")
@@ -137,6 +164,7 @@ class Scheduler:
     def pause(self, job_id: int) -> Job:
         return self._stop(job_id, "paused", "pausing")
 
+    @_locked
     def resume(self, job_id: int) -> Job:
         with self.Session.begin() as s:
             job = s.get(Job, job_id)
@@ -148,6 +176,7 @@ class Scheduler:
             job.resume = job.kind == "train"
             return job
 
+    @_locked
     def _stop(self, job_id: int, final: str, stopping: str) -> Job:
         with self.Session.begin() as s:
             job = s.get(Job, job_id)
@@ -167,6 +196,7 @@ class Scheduler:
             return job
 
     # ------------------------------------------------------------------ scheduling
+    @_locked
     def tick(self) -> None:
         """One scheduling round: reap finished jobs, ingest metrics, escalate stuck stops, start jobs."""
         with self.Session.begin() as s:
@@ -323,6 +353,7 @@ class Scheduler:
                     s.add(Metric(job_id=job.id, step=step, phase=phase, name=k, value=float(v), time=t))
         job.metrics_offset = (job.metrics_offset or 0) + end
 
+    @_locked
     def ingest_all(self) -> None:
         """Ingest metrics of every job (also finished ones, to pick up their last lines)."""
         with self.Session.begin() as s:
