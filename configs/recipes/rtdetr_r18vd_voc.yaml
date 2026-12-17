@@ -1,0 +1,26 @@
+# RT-DETR-R18, cvlib unified setting: VOC07+12 trainval -> VOC07 test, 50 epochs,
+# initialised from the official COCO weights (the class-dependent heads are
+# re-initialised for 20 classes). Convert VOC first with scripts/voc_to_coco.py.
+model: ../models/rtdetr_r18vd.yaml
+num_classes: 20
+pretrained: {source: rtdetr_r18vd}
+input: {color: rgb, scale: 0.00392156862745098, resize: stretch}
+criterion: {type: RTDETRCriterion}
+postprocess: {type: RTDETRPostprocess, num_top_queries: 300}
+data:
+  img_size: 640
+  num_workers: 4
+  train: {ann_file: "${CVLIB_HOME}/datasets/voc/voc0712_trainval.json", img_dir: "${CVLIB_HOME}/datasets/voc/images"}
+  val: {ann_file: "${CVLIB_HOME}/datasets/voc/voc07_test.json", img_dir: "${CVLIB_HOME}/datasets/voc/images"}
+augment: {pipeline: detr}
+optim: {type: AdamW, lr: 1.0e-4, base_batch: 16, weight_decay: 1.0e-4, group_lr_mult: {backbone: 0.1}}
+schedule: {type: constant, epochs: 50, warmup_steps: 500, no_aug_epochs: 0}
+train:
+  batch: 16
+  device_batch: 8
+  amp: auto
+  ema: true
+  clip_grad: 0.1
+  multi_scale: [480, 512, 544, 576, 608, 640, 640, 640, 672, 704, 736, 768, 800]
+  eval_interval: 5
+  save_interval: 10

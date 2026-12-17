@@ -47,3 +47,32 @@ def test_train_eval_and_resume(synthetic_dataset, tmp_path):
     assert t2.epoch == 2 and t2.step == steps
     t2.train()
     assert t2.epoch == 3
+
+
+def test_rtdetr_train_eval(synthetic_dataset, tmp_path):
+    torch.set_num_threads(2)
+    r = {
+        "model": str(ROOT / "configs/models/rtdetr_r18vd.yaml"),
+        "input": {"color": "rgb", "scale": 1 / 255, "resize": "stretch"},
+        "criterion": {"type": "RTDETRCriterion"},
+        "postprocess": {"type": "RTDETRPostprocess", "num_top_queries": 30},
+        "graph_overrides": {"decoder": {"num_queries": 30, "num_denoising": 10}},
+        "data": {
+            "img_size": 96, "num_workers": 0,
+            "train": {"ann_file": str(synthetic_dataset / "train.json"), "img_dir": str(synthetic_dataset / "train")},
+            "val": {"ann_file": str(synthetic_dataset / "val.json"), "img_dir": str(synthetic_dataset / "val")},
+        },
+        "augment": {"pipeline": "detr"},
+        "optim": {"type": "AdamW", "lr": 1e-4, "base_batch": 4, "weight_decay": 1e-4,
+                  "group_lr_mult": {"backbone": 0.1}},
+        "schedule": {"type": "constant", "epochs": 1, "warmup_steps": 2, "no_aug_epochs": 0},
+        "train": {"batch": 4, "amp": "fp32", "clip_grad": 0.1, "multi_scale": [64, 96, 128], "eval_interval": 1,
+                  "save_interval": 0, "log_interval": 1, "tensorboard": False},
+    }
+    t = Trainer(r, tmp_path / "run", device="cpu")
+    mults = {g["lr_mult"] for g in t.optimizer.param_groups}
+    assert mults == {0.1, 1.0}
+    metrics = t.train()
+    assert "AP" in metrics and t.step == t.steps_per_epoch
+    for g in t.optimizer.param_groups:
+        assert abs(g["lr"] - 1e-4 * g["lr_mult"]) < 1e-12

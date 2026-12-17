@@ -56,12 +56,47 @@ def yolox_official(sd: dict[str, torch.Tensor]) -> dict[str, torch.Tensor]:
     return _rename(sd, prefixes)
 
 
+def _presnet_prefixes(src: str = "") -> list[tuple[str, str]]:
+    return [(src + "conv1.", "nodes.stem.")] + [(f"{src}res_layers.{i}.", f"nodes.res{i + 2}.") for i in range(4)]
+
+
+@register("presnet_imagenet")
+def presnet_imagenet(sd: dict[str, torch.Tensor]) -> dict[str, torch.Tensor]:
+    """ImageNet-pretrained PResNet (ResNet-vd) backbone released with RT-DETR."""
+    return _rename(sd, _presnet_prefixes())
+
+
+@register("rtdetr_official")
+def rtdetr_official(sd: dict[str, torch.Tensor]) -> dict[str, torch.Tensor]:
+    """RT-DETR v1 (lyuwenyu/RT-DETR, ``rtdetr_pytorch``) with a PResNet backbone."""
+    prefixes = _presnet_prefixes("backbone.")
+    for i, lvl in enumerate((3, 4, 5)):
+        prefixes += [(f"encoder.input_proj.{i}.0.", f"nodes.proj{lvl}.conv."),
+                     (f"encoder.input_proj.{i}.1.", f"nodes.proj{lvl}.norm.")]
+    prefixes += [
+        ("encoder.encoder.0.", "nodes.aifi."),
+        ("encoder.lateral_convs.0.", "nodes.lat5."), ("encoder.lateral_convs.1.", "nodes.lat4."),
+        ("encoder.fpn_blocks.0.", "nodes.fpn4."), ("encoder.fpn_blocks.1.", "nodes.fpn3."),
+        ("encoder.downsample_convs.0.", "nodes.down3."), ("encoder.downsample_convs.1.", "nodes.down4."),
+        ("encoder.pan_blocks.0.", "nodes.pan4."), ("encoder.pan_blocks.1.", "nodes.pan5."),
+        ("decoder.decoder.", "nodes.decoder."),
+        ("decoder.", "nodes.decoder."),
+    ]
+    # buffers that cvlib recomputes on the fly
+    sd = {k: v for k, v in sd.items() if not k.endswith((".anchors", ".valid_mask")) and "pos_embed" not in k}
+    return _rename(sd, prefixes)
+
+
 def read_state_dict(path: str | Path) -> dict[str, torch.Tensor]:
+    """Load a checkpoint and return its model state dict (EMA weights when present)."""
     ckpt = torch.load(path, map_location="cpu", weights_only=True)
-    if isinstance(ckpt, dict):
-        for key in ("model", "ema", "state_dict"):
+    while isinstance(ckpt, dict):
+        for key in ("model", "ema", "state_dict", "module"):
             if isinstance(ckpt.get(key), dict):
-                return ckpt[key]
+                ckpt = ckpt[key]
+                break
+        else:
+            break
     return ckpt
 
 
@@ -99,6 +134,7 @@ def load_into(model: nn.Module, sd: dict[str, torch.Tensor]) -> LoadReport:
         else:
             to_load[k] = v
             report.loaded.append(k)
-    report.missing = [k for k in own if k not in sd]
+    # BatchNorm step counters are bookkeeping only; many official checkpoints omit them
+    report.missing = [k for k in own if k not in sd and not k.endswith("num_batches_tracked")]
     model.load_state_dict(to_load, strict=False)
     return report

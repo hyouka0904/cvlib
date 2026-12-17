@@ -14,7 +14,8 @@ from cvlib.weights.download import SOURCES, fetch
 def graph_spec_from_recipe(recipe: dict[str, Any]) -> GraphSpec:
     spec = load_graph_spec(recipe["model"]).with_scale(recipe.get("scale"))
     if recipe.get("num_classes") is not None:
-        spec = spec.override_args({recipe.get("head_node", "head"): {"num_classes": int(recipe["num_classes"])}})
+        head = recipe.get("head_node") or spec.outputs[0]  # the graph's output node is its head by default
+        spec = spec.override_args({head: {"num_classes": int(recipe["num_classes"])}})
     if recipe.get("graph_overrides"):
         spec = spec.override_args(recipe["graph_overrides"])
     return spec

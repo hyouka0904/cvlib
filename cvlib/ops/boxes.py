@@ -35,3 +35,44 @@ def iou_cxcywh(a: torch.Tensor, b: torch.Tensor) -> torch.Tensor:
     en = (tl < br).type(tl.type()).prod(dim=1)
     inter = (br - tl).prod(1) * en
     return inter / (area_a + area_b - inter + 1e-16)
+
+
+def box_area(b: torch.Tensor) -> torch.Tensor:
+    return (b[..., 2] - b[..., 0]) * (b[..., 3] - b[..., 1])
+
+
+def pairwise_iou(a: torch.Tensor, b: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+    """IoU and union between every box in ``a`` [N,4] and ``b`` [M,4] (xyxy) -> ([N,M], [N,M])."""
+    area_a, area_b = box_area(a), box_area(b)
+    lt = torch.max(a[:, None, :2], b[:, :2])
+    rb = torch.min(a[:, None, 2:], b[:, 2:])
+    wh = (rb - lt).clamp(min=0)
+    inter = wh[..., 0] * wh[..., 1]
+    union = area_a[:, None] + area_b - inter
+    return inter / union, union
+
+
+def generalized_iou(a: torch.Tensor, b: torch.Tensor) -> torch.Tensor:
+    """Pairwise generalized IoU (Rezatofighi et al., 2019) between ``a`` [N,4] and ``b`` [M,4] (xyxy)."""
+    iou, union = pairwise_iou(a, b)
+    lt = torch.min(a[:, None, :2], b[:, :2])
+    rb = torch.max(a[:, None, 2:], b[:, 2:])
+    wh = (rb - lt).clamp(min=0)
+    area = wh[..., 0] * wh[..., 1]
+    return iou - (area - union) / area
+
+
+def elementwise_generalized_iou(a: torch.Tensor, b: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+    """Generalized IoU and IoU between matched boxes ``a`` and ``b`` [N,4] (xyxy) -> ([N], [N])."""
+    area_a, area_b = box_area(a), box_area(b)
+    lt = torch.max(a[:, :2], b[:, :2])
+    rb = torch.min(a[:, 2:], b[:, 2:])
+    wh = (rb - lt).clamp(min=0)
+    inter = wh[:, 0] * wh[:, 1]
+    union = area_a + area_b - inter
+    iou = inter / union
+    lt = torch.min(a[:, :2], b[:, :2])
+    rb = torch.max(a[:, 2:], b[:, 2:])
+    wh = (rb - lt).clamp(min=0)
+    area = wh[:, 0] * wh[:, 1]
+    return iou - (area - union) / area, iou

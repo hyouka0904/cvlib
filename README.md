@@ -17,9 +17,14 @@ editing, experiment scheduling, and image / video annotation.
 - **YOLOX** (tiny, s, m, l, x presets). Parameter counts match the
   official models, and the official COCO checkpoints load with every tensor
   matched.
+- **RT-DETR** (ResNet-18-vd). Hybrid encoder, deformable-attention decoder in
+  pure PyTorch (no custom CUDA ops), contrastive denoising and the official
+  training recipe. The official COCO checkpoint loads with every tensor matched.
 - **Training engine.** Effective-batch planning with gradient accumulation,
-  automatic mixed precision, EMA, warmup + cosine schedule, checkpoint / resume,
-  DDP (Linux), COCO evaluation with pycocotools.
+  automatic mixed precision, EMA, warmup + cosine or constant schedules,
+  per-group learning rates, multi-scale training, YOLOX-style (mosaic / mixup)
+  and DETR-style augmentation, checkpoint / resume, DDP (Linux), COCO
+  evaluation with pycocotools.
 - **CLI** for graph checks, training, evaluation, image / video inference and
   weight download.
 
@@ -40,6 +45,7 @@ cvlib graph configs/models/yolox.yaml --scale s --summary
 
 # Inference with the official YOLOX-S weights (downloaded on first use)
 cvlib predict configs/recipes/yolox_s_coco.yaml path/to/image.jpg --weights yolox_s --output out.jpg
+cvlib predict configs/recipes/rtdetr_r18vd_coco.yaml path/to/image.jpg --weights rtdetr_r18vd --output out.jpg
 
 # CPU smoke run on a synthetic dataset
 python scripts/make_synthetic.py ~/.cvlib/datasets/synthetic

@@ -29,13 +29,28 @@ class WeightSource:
     license: str
 
 
-# Official COCO checkpoints. Add an entry only after checking its license.
+# Official checkpoints (COCO detectors and ImageNet backbones). Add an entry
+# only after checking its license.
 SOURCES: dict[str, WeightSource] = {
     "yolox_s": WeightSource(
         "yolox_s",
         "https://github.com/Megvii-BaseDetection/YOLOX/releases/download/0.1.1rc0/yolox_s.pth",
         "f55ded7181e1b0c13285c56e7790b8f0e8f8db590fe4edb37f0b7f345c913a30",
         "yolox_official",
+        "Apache-2.0",
+    ),
+    "rtdetr_r18vd": WeightSource(
+        "rtdetr_r18vd",
+        "https://github.com/lyuwenyu/storage/releases/download/v0.1/rtdetr_r18vd_dec3_6x_coco_from_paddle.pth",
+        "3ba8b5c909c9a1c4f21e96d0a7251ab1a485093955ca327d0061fef8d33c66f0",
+        "rtdetr_official",
+        "Apache-2.0",
+    ),
+    "resnet18_vd_imagenet": WeightSource(
+        "resnet18_vd_imagenet",
+        "https://github.com/lyuwenyu/storage/releases/download/v0.1/ResNet18_vd_pretrained_from_paddle.pth",
+        "911a745b62e173c8f4b9af513c2ea295428cf23f1bbfe9048381500f140fd720",
+        "presnet_imagenet",
         "Apache-2.0",
     ),
 }

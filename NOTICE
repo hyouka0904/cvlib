@@ -4,4 +4,11 @@ Copyright 2026 The cvlib Authors
 This product includes software derived from YOLOX
 (https://github.com/Megvii-BaseDetection/YOLOX),
 Copyright (c) 2021-2022 Megvii Inc., licensed under the Apache License 2.0.
+
+This product includes software derived from RT-DETR
+(https://github.com/lyuwenyu/RT-DETR),
+Copyright (c) 2023 lyuwenyu, licensed under the Apache License 2.0, which in
+turn includes code from DETR (Copyright (c) Facebook, Inc. and its affiliates)
+and Deformable-DETR, both licensed under the Apache License 2.0.
+
 Files containing derived code say so in their header.
