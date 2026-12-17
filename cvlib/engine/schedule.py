@@ -25,3 +25,16 @@ class WarmupCosine:
             return self.min_lr
         span = max(self.total - self.warmup - self.no_aug, 1)
         return self.min_lr + 0.5 * (self.base_lr - self.min_lr) * (1 + math.cos(math.pi * (step - self.warmup) / span))
+
+
+class WarmupConstant:
+    """Linear warmup to ``base_lr`` and then a constant learning rate (RT-DETR v1 recipe)."""
+
+    def __init__(self, base_lr: float, warmup_steps: int = 0) -> None:
+        self.base_lr = base_lr
+        self.warmup = warmup_steps
+
+    def __call__(self, step: int) -> float:
+        if step < self.warmup:
+            return self.base_lr * (step + 1) / self.warmup
+        return self.base_lr

@@ -27,8 +27,19 @@ class Detections:
     def to(self, device: torch.device | str) -> Detections:
         return Detections(self.boxes.to(device), self.scores.to(device), self.labels.to(device))
 
-    def scale_boxes(self, factor: float) -> Detections:
+    def scale_boxes(self, factor: float | tuple[float, float]) -> Detections:
+        """Multiply box coordinates by ``factor`` (a scalar or ``(fx, fy)``)."""
+        if isinstance(factor, (tuple, list)):
+            fx, fy = factor
+            factor_t = torch.tensor([fx, fy, fx, fy], dtype=self.boxes.dtype, device=self.boxes.device)
+            return Detections(self.boxes * factor_t, self.scores, self.labels)
         return Detections(self.boxes * factor, self.scores, self.labels)
+
+    def unresize(self, ratio: float | tuple[float, float]) -> Detections:
+        """Map boxes from network coordinates back to the original image (``ratio`` from the transform)."""
+        if isinstance(ratio, (tuple, list)):
+            return self.scale_boxes((1.0 / ratio[0], 1.0 / ratio[1]))
+        return self.scale_boxes(1.0 / ratio)
 
     def __len__(self) -> int:
         return int(self.boxes.shape[0])
@@ -42,6 +53,7 @@ class InputSpec:
     scale: float = 1.0  # multiply pixel values (0-255) by this
     mean: tuple[float, float, float] | None = None  # applied after scale
     std: tuple[float, float, float] | None = None
+    resize: str = "letterbox"  # "letterbox" (keep aspect, pad) | "stretch" (DETR-style)
 
     @staticmethod
     def from_cfg(cfg: dict[str, Any] | None) -> InputSpec:
@@ -76,7 +88,7 @@ class Detector(nn.Module):
 
     def forward(self, images: torch.Tensor, targets: list[dict[str, torch.Tensor]] | None = None,
                 **criterion_kwargs: Any) -> Any:
-        out = self.model(self.normalize(images))
+        out = self.model(self.normalize(images), targets=targets if self.training else None)
         if targets is None:
             return out
         if self.criterion is None:

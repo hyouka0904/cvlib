@@ -16,19 +16,27 @@ from typing import Any
 
 import numpy as np
 import torch
+import torch.nn.functional as F
 from torch import nn
 from torch.nn.parallel import DistributedDataParallel as DDP
 
 from cvlib.api import detector_from_recipe, load_pretrained
 from cvlib.data.coco import COCODetection
 from cvlib.data.loader import build_loader
-from cvlib.data.transforms import AugmentConfig, MosaicDataset, TrainTransform, ValTransform
+from cvlib.data.transforms import (
+    AugmentConfig,
+    DETRAugmentConfig,
+    DETRTrainTransform,
+    MosaicDataset,
+    TrainTransform,
+    ValTransform,
+)
 from cvlib.engine import dist
 from cvlib.engine.ema import ModelEMA
 from cvlib.engine.evaluator import COCOEvaluator
 from cvlib.engine.logger import MetricLogger, build_logger
 from cvlib.engine.precision import autocast, resolve_amp
-from cvlib.engine.schedule import WarmupCosine
+from cvlib.engine.schedule import WarmupConstant, WarmupCosine
 
 
 def seed_everything(seed: int) -> None:
@@ -37,18 +45,36 @@ def seed_everything(seed: int) -> None:
     torch.manual_seed(seed)
 
 
-def build_param_groups(model: nn.Module, weight_decay: float) -> list[dict[str, Any]]:
-    """No weight decay on normalisation layers and biases."""
-    decay, no_decay = [], []
+def build_param_groups(model: nn.Module, weight_decay: float,
+                       lr_mult: dict[int, float] | None = None) -> list[dict[str, Any]]:
+    """No weight decay on normalisation layers and biases.
+
+    ``lr_mult`` maps ``id(param)`` to a learning-rate multiplier; each group
+    carries ``lr_mult`` (default 1.0), which the trainer applies on every step.
+    """
+    lr_mult = lr_mult or {}
+    groups: dict[tuple[bool, float], list[nn.Parameter]] = {}
     for module in model.modules():
         for name, p in module.named_parameters(recurse=False):
             if not p.requires_grad:
                 continue
-            if isinstance(module, (nn.BatchNorm2d, nn.GroupNorm, nn.LayerNorm)) or name == "bias":
-                no_decay.append(p)
-            else:
-                decay.append(p)
-    return [{"params": decay, "weight_decay": weight_decay}, {"params": no_decay, "weight_decay": 0.0}]
+            no_decay = isinstance(module, (nn.BatchNorm2d, nn.GroupNorm, nn.LayerNorm)) or name == "bias"
+            groups.setdefault((no_decay, lr_mult.get(id(p), 1.0)), []).append(p)
+    return [{"params": ps, "weight_decay": 0.0 if nd else weight_decay, "lr_mult": m}
+            for (nd, m), ps in sorted(groups.items())]
+
+
+def node_group_lr_mult(detector: nn.Module, group_mult: dict[str, float]) -> dict[int, float]:
+    """Learning-rate multipliers per graph node group (e.g. ``{"backbone": 0.1}``)."""
+    if not group_mult:
+        return {}
+    graph = detector.model
+    out: dict[int, float] = {}
+    for node in graph.spec.nodes:
+        if node.group in group_mult:
+            for p in graph.nodes[node.id].parameters():
+                out[id(p)] = float(group_mult[node.group])
+    return out
 
 
 def plan_batches(total: int, device_batch: int | None, world: int) -> tuple[int, int]:
@@ -77,11 +103,23 @@ class Trainer:
         dcfg = recipe["data"]
         self.img_size = dcfg.get("img_size", 640)
         size = (self.img_size, self.img_size) if isinstance(self.img_size, int) else tuple(self.img_size)
-        self.aug = AugmentConfig.from_cfg(recipe.get("augment"))
+        acfg = dict(recipe.get("augment") or {})
+        pipeline = acfg.pop("pipeline", "yolox")
+        resize = (recipe.get("input") or {}).get("resize", "letterbox")
         self.train_set = COCODetection(dcfg["train"]["ann_file"], dcfg["train"]["img_dir"])
-        self.train_data = MosaicDataset(self.train_set, size, self.aug, TrainTransform(size, self.aug))
+        if pipeline == "yolox":
+            self.aug = AugmentConfig.from_cfg(acfg)
+            post: Any = TrainTransform(size, self.aug, resize)
+        elif pipeline == "detr":
+            self.aug = AugmentConfig(mosaic_prob=0.0, mixup_prob=0.0)
+            post = DETRTrainTransform(size, DETRAugmentConfig.from_cfg(acfg), resize)
+        else:
+            raise ValueError(f"unknown augment pipeline '{pipeline}' (expected 'yolox' or 'detr')")
+        self.train_data = MosaicDataset(self.train_set, size, self.aug, post)
+        self.multi_scale = [int(v) for v in tcfg.get("multi_scale") or []]
         val_cfg = dcfg.get("val")
-        self.val_set = COCODetection(val_cfg["ann_file"], val_cfg["img_dir"], ValTransform(size)) if val_cfg else None
+        self.val_set = (COCODetection(val_cfg["ann_file"], val_cfg["img_dir"], ValTransform(size, resize))
+                        if val_cfg else None)
         if recipe.get("num_classes") is None:
             recipe["num_classes"] = self.train_set.num_classes
         self.num_workers = int(dcfg.get("num_workers", 2))
@@ -106,7 +144,7 @@ class Trainer:
         lr = float(ocfg.pop("lr", 0.01)) * self.effective_batch / base_batch
         wd = float(ocfg.pop("weight_decay", 5e-4))
         kind = ocfg.pop("type", "SGD")
-        groups = build_param_groups(self.detector, wd)
+        groups = build_param_groups(self.detector, wd, node_group_lr_mult(self.detector, ocfg.get("group_lr_mult")))
         if kind == "SGD":
             self.optimizer = torch.optim.SGD(groups, lr=lr, momentum=ocfg.get("momentum", 0.9),
                                              nesterov=ocfg.get("nesterov", True))
@@ -118,9 +156,15 @@ class Trainer:
         self.epochs = int(scfg.get("epochs", 300))
         self.no_aug_epochs = int(scfg.get("no_aug_epochs", 15))
         self.steps_per_epoch = max(1, math.ceil(len(self.train_data) / self.effective_batch))
-        self.lr_schedule = WarmupCosine(
-            lr, self.epochs * self.steps_per_epoch, int(scfg.get("warmup_epochs", 5)) * self.steps_per_epoch,
-            self.no_aug_epochs * self.steps_per_epoch, float(scfg.get("min_lr_ratio", 0.05)))
+        stype = scfg.get("type", "cosine")
+        if stype == "cosine":
+            self.lr_schedule: Any = WarmupCosine(
+                lr, self.epochs * self.steps_per_epoch, int(scfg.get("warmup_epochs", 5)) * self.steps_per_epoch,
+                self.no_aug_epochs * self.steps_per_epoch, float(scfg.get("min_lr_ratio", 0.05)))
+        elif stype == "constant":
+            self.lr_schedule = WarmupConstant(lr, int(scfg.get("warmup_steps", 0)))
+        else:
+            raise ValueError(f"unknown schedule type '{stype}' (expected 'cosine' or 'constant')")
 
         self.amp_dtype = resolve_amp(str(tcfg.get("amp", "auto")), self.device)
         self.scaler = torch.amp.GradScaler("cuda", enabled=self.amp_dtype == torch.float16)
@@ -152,8 +196,19 @@ class Trainer:
     def _set_lr(self) -> float:
         lr = self.lr_schedule(self.step)
         for g in self.optimizer.param_groups:
-            g["lr"] = lr
+            g["lr"] = lr * g.get("lr_mult", 1.0)
         return lr
+
+    def _rescale_batch(self, images: torch.Tensor,
+                       targets: list[dict[str, torch.Tensor]]) -> tuple[torch.Tensor, list[dict[str, torch.Tensor]]]:
+        """Batch-level multi-scale training: resize the whole batch to a random square size."""
+        size = random.choice(self.multi_scale)
+        h, w = images.shape[-2:]
+        if (h, w) == (size, size):
+            return images, targets
+        images = F.interpolate(images, size=(size, size), mode="nearest")
+        scale = torch.tensor([size / w, size / h, size / w, size / h], device=images.device)
+        return images, [{**t, "boxes": t["boxes"] * scale} for t in targets]
 
     def eval_model(self) -> nn.Module:
         return self.ema.ema if self.ema else self.detector
@@ -238,6 +293,8 @@ class Trainer:
             for images, targets, _ in loader:
                 images = images.to(self.device, non_blocking=True)
                 targets = [{k: v.to(self.device) for k, v in t.items()} for t in targets]
+                if self.multi_scale:
+                    images, targets = self._rescale_batch(images, targets)
                 lr = self._set_lr()
                 with autocast(self.device, self.amp_dtype):
                     losses = self.model(images, targets, use_l1=no_aug)

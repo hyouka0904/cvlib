@@ -56,7 +56,8 @@ def cmd_eval(args: argparse.Namespace) -> int:
 
     recipe = load_recipe(args.recipe, args.set)
     val = recipe["data"]["val"]
-    dataset = COCODetection(val["ann_file"], val["img_dir"], ValTransform(recipe["data"].get("img_size", 640)))
+    resize = (recipe.get("input") or {}).get("resize", "letterbox")
+    dataset = COCODetection(val["ann_file"], val["img_dir"], ValTransform(recipe["data"].get("img_size", 640), resize))
     recipe.setdefault("num_classes", dataset.num_classes)
     device = torch.device(args.device or ("cuda" if torch.cuda.is_available() else "cpu"))
     det = detector_from_recipe(recipe, with_criterion=False).to(device)
@@ -87,7 +88,7 @@ def cmd_predict(args: argparse.Namespace) -> int:
 
     from cvlib.api import detector_from_recipe, load_pretrained
     from cvlib.core.config import load_recipe
-    from cvlib.data.transforms import letterbox
+    from cvlib.data.transforms import resize_image
     from cvlib.viz import draw_detections
 
     recipe = load_recipe(args.recipe, args.set)
@@ -100,9 +101,9 @@ def cmd_predict(args: argparse.Namespace) -> int:
     size = (size, size) if isinstance(size, int) else tuple(size)
 
     def run(frame):
-        img, r = letterbox(frame, size)
+        img, r = resize_image(frame, size, det.input_spec.resize)
         x = torch.from_numpy(img).permute(2, 0, 1).float()[None].to(device)
-        return det.predict(x)[0].to("cpu").scale_boxes(1 / r)
+        return det.predict(x)[0].to("cpu").unresize(r)
 
     src = Path(args.source)
     out = Path(args.output) if args.output else None
@@ -147,8 +148,9 @@ def cmd_weights(args: argparse.Namespace) -> int:
     from cvlib.weights.download import SOURCES, fetch
 
     if args.action == "list":
+        width = max(len(n) for n in SOURCES)
         for s in SOURCES.values():
-            print(f"{s.name:<12} {s.license:<12} {s.url}")
+            print(f"{s.name:<{width}} {s.license:<12} {s.url}")
         return 0
     print(fetch(args.name))
     return 0

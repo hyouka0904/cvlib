@@ -29,7 +29,7 @@ class COCOEvaluator:
             with autocast(device, amp_dtype):
                 dets = detector.predict(images)
             for d, meta in zip(dets, metas):
-                d = d.to("cpu").scale_boxes(1.0 / meta["ratio"])
+                d = d.to("cpu").unresize(meta["ratio"])
                 for box, score, label in zip(d.boxes.tolist(), d.scores.tolist(), d.labels.tolist()):
                     x1, y1, x2, y2 = box
                     results.append({

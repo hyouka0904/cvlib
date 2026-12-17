@@ -13,7 +13,7 @@ from __future__ import annotations
 import math
 import random
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Literal
 
 import cv2
 import numpy as np
@@ -54,6 +54,31 @@ def letterbox(image: np.ndarray, size: tuple[int, int]) -> tuple[np.ndarray, flo
     return canvas, r
 
 
+def stretch(image: np.ndarray, size: tuple[int, int]) -> tuple[np.ndarray, tuple[float, float]]:
+    """Resize to exactly ``size`` (H, W) without keeping the aspect ratio (DETR-style)."""
+    h, w = image.shape[:2]
+    out = cv2.resize(image, (size[1], size[0]), interpolation=cv2.INTER_LINEAR)
+    return out, (size[1] / w, size[0] / h)
+
+
+ResizeMode = Literal["letterbox", "stretch"]
+
+
+def resize_image(image: np.ndarray, size: tuple[int, int],
+                 mode: str = "letterbox") -> tuple[np.ndarray, tuple[float, float]]:
+    """Resize for the network. Returns the image and ``(rx, ry)``: network pixels per original pixel."""
+    if mode == "letterbox":
+        out, r = letterbox(image, size)
+        return out, (r, r)
+    if mode == "stretch":
+        return stretch(image, size)
+    raise ValueError(f"unknown resize mode '{mode}' (expected 'letterbox' or 'stretch')")
+
+
+def _scale_boxes(boxes: np.ndarray, ratio: tuple[float, float]) -> np.ndarray:
+    return boxes * np.array([ratio[0], ratio[1], ratio[0], ratio[1]], dtype=np.float32)
+
+
 def augment_hsv(img: np.ndarray, hgain: float = 5, sgain: float = 30, vgain: float = 30) -> None:
     gains = np.random.uniform(-1, 1, 3) * [hgain, sgain, vgain]
     gains *= np.random.randint(0, 2, 3)
@@ -70,24 +95,27 @@ def _to_chw_float(img: np.ndarray) -> np.ndarray:
 
 
 class ValTransform:
-    """Letterbox to ``size``. Returns ``(image CHW float32 BGR 0-255, boxes, labels, meta)``;
-    ``meta["ratio"]`` maps network coordinates back to the original image."""
+    """Resize to ``size`` (letterbox or stretch). Returns ``(image CHW float32 BGR 0-255, boxes, labels, meta)``;
+    ``meta["ratio"]`` is ``(rx, ry)``, mapping original coordinates to network coordinates."""
 
-    def __init__(self, size: tuple[int, int] | int) -> None:
+    def __init__(self, size: tuple[int, int] | int, resize: str = "letterbox") -> None:
         self.size = (size, size) if isinstance(size, int) else tuple(size)
+        self.resize = resize
 
     def __call__(self, image, boxes, labels, meta):
-        img, r = letterbox(image, self.size)
+        img, r = resize_image(image, self.size, self.resize)
         meta = {**meta, "ratio": r}
-        return _to_chw_float(img), boxes * r, labels, meta
+        return _to_chw_float(img), _scale_boxes(boxes, r), labels, meta
 
 
 class TrainTransform:
-    """HSV jitter, horizontal flip, letterbox, and removal of tiny boxes."""
+    """HSV jitter, horizontal flip, resize (letterbox or stretch), and removal of tiny boxes."""
 
-    def __init__(self, size: tuple[int, int] | int, aug: AugmentConfig | None = None) -> None:
+    def __init__(self, size: tuple[int, int] | int, aug: AugmentConfig | None = None,
+                 resize: str = "letterbox") -> None:
         self.size = (size, size) if isinstance(size, int) else tuple(size)
         self.aug = aug or AugmentConfig()
+        self.resize = resize
 
     def __call__(self, image, boxes, labels, meta):
         image = image.copy()
@@ -99,8 +127,8 @@ class TrainTransform:
                 w = image.shape[1]
                 boxes = boxes.copy()
                 boxes[:, [0, 2]] = w - boxes[:, [2, 0]]
-        img, r = letterbox(image, self.size)
-        boxes = boxes * r
+        img, r = resize_image(image, self.size, self.resize)
+        boxes = _scale_boxes(boxes, r)
         if len(boxes):
             wh = boxes[:, 2:] - boxes[:, :2]
             keep = (wh > self.aug.min_box_size).all(1)
@@ -241,3 +269,153 @@ class MosaicDataset:
                 img, boxes, labels = self._mixup(img, boxes, labels)
             return self.post(img, boxes, labels, meta)
         return self.post(*self.dataset.load(idx))
+
+
+# --------------------------------------------------------------------------- DETR-style pipeline
+# Photometric distortion, zoom-out and IoU crop follow the SSD-style ops of
+# torchvision.transforms.v2 used by RT-DETR's COCO recipe, reimplemented with
+# NumPy / OpenCV on BGR uint8 images.
+
+
+@dataclass
+class DETRAugmentConfig:
+    photometric_prob: float = 0.5
+    zoom_out_prob: float = 0.5
+    zoom_out_side: tuple[float, float] = (1.0, 4.0)
+    zoom_out_fill: int = 0
+    iou_crop_prob: float = 0.8
+    flip_prob: float = 0.5
+    min_box_size: float = 1.0
+
+    @staticmethod
+    def from_cfg(cfg: dict[str, Any] | None) -> DETRAugmentConfig:
+        cfg = dict(cfg or {})
+        if "zoom_out_side" in cfg:
+            cfg["zoom_out_side"] = tuple(cfg["zoom_out_side"])
+        return DETRAugmentConfig(**cfg)
+
+
+def photometric_distort(img: np.ndarray, p: float = 0.5) -> np.ndarray:
+    """Random brightness, contrast, saturation, hue and channel permutation (SSD-style)."""
+    x = img.astype(np.float32)
+
+    def gray(a: np.ndarray) -> np.ndarray:
+        return (0.114 * a[..., 0] + 0.587 * a[..., 1] + 0.299 * a[..., 2])[..., None]
+
+    def contrast(a: np.ndarray) -> np.ndarray:
+        f = random.uniform(0.5, 1.5)
+        return np.clip(f * a + (1 - f) * gray(a).mean(), 0, 255)
+
+    if random.random() < p:
+        x = np.clip(x * random.uniform(0.875, 1.125), 0, 255)
+    contrast_first = random.random() < 0.5
+    if contrast_first and random.random() < p:
+        x = contrast(x)
+    if random.random() < p:
+        f = random.uniform(0.5, 1.5)
+        x = np.clip(f * x + (1 - f) * gray(x), 0, 255)
+    if random.random() < p:
+        hsv = cv2.cvtColor(x.astype(np.uint8), cv2.COLOR_BGR2HSV).astype(np.int16)
+        hsv[..., 0] = (hsv[..., 0] + int(round(random.uniform(-0.05, 0.05) * 180))) % 180
+        x = cv2.cvtColor(hsv.astype(np.uint8), cv2.COLOR_HSV2BGR).astype(np.float32)
+    if not contrast_first and random.random() < p:
+        x = contrast(x)
+    if random.random() < p:
+        x = x[..., np.random.permutation(3)]
+    return np.ascontiguousarray(x.astype(np.uint8))
+
+
+def zoom_out(img: np.ndarray, boxes: np.ndarray, side: tuple[float, float], fill: int):
+    """Place the image at a random position on a larger canvas (``side`` x the original size)."""
+    h, w = img.shape[:2]
+    r = random.uniform(*side)
+    ch, cw = int(h * r), int(w * r)
+    top, left = int((ch - h) * random.random()), int((cw - w) * random.random())
+    canvas = np.full((ch, cw, 3), fill, dtype=np.uint8)
+    canvas[top:top + h, left:left + w] = img
+    if len(boxes):
+        boxes = boxes + np.array([left, top, left, top], dtype=np.float32)
+    return canvas, boxes
+
+
+def _iou_with_box(boxes: np.ndarray, box: np.ndarray) -> np.ndarray:
+    lt = np.maximum(boxes[:, :2], box[:2])
+    rb = np.minimum(boxes[:, 2:], box[2:])
+    inter = np.clip(rb - lt, 0, None).prod(1)
+    area = (boxes[:, 2:] - boxes[:, :2]).prod(1)
+    return inter / (area + (box[2:] - box[:2]).prod() - inter + 1e-9)
+
+
+IOU_CROP_OPTIONS = (0.0, 0.1, 0.3, 0.5, 0.7, 0.9, 1.0)
+
+
+def iou_crop(img: np.ndarray, boxes: np.ndarray, labels: np.ndarray, trials: int = 40, max_rounds: int = 50,
+             scale: tuple[float, float] = (0.3, 1.0), aspect: tuple[float, float] = (0.5, 2.0)):
+    """SSD random crop: keep boxes whose centres fall inside a crop that overlaps some box by
+    at least a randomly chosen IoU. Leaves the sample unchanged if it has no boxes."""
+    if not len(boxes):
+        return img, boxes, labels
+    h, w = img.shape[:2]
+    for _ in range(max_rounds):
+        min_iou = random.choice(IOU_CROP_OPTIONS)
+        if min_iou >= 1.0:
+            return img, boxes, labels
+        for _ in range(trials):
+            nw = int(w * random.uniform(*scale))
+            nh = int(h * random.uniform(*scale))
+            if nh == 0 or not aspect[0] <= nw / nh <= aspect[1]:
+                continue
+            left, top = int((w - nw) * random.random()), int((h - nh) * random.random())
+            right, bottom = left + nw, top + nh
+            if left == right or top == bottom:
+                continue
+            c = (boxes[:, :2] + boxes[:, 2:]) / 2
+            inside = (left < c[:, 0]) & (c[:, 0] < right) & (top < c[:, 1]) & (c[:, 1] < bottom)
+            if not inside.any():
+                continue
+            crop = np.array([left, top, right, bottom], dtype=np.float32)
+            if _iou_with_box(boxes[inside], crop).max() < min_iou:
+                continue
+            b = boxes[inside].copy()
+            b[:, [0, 2]] = b[:, [0, 2]].clip(left, right) - left
+            b[:, [1, 3]] = b[:, [1, 3]].clip(top, bottom) - top
+            return img[top:bottom, left:right], b, labels[inside]
+    return img, boxes, labels
+
+
+class DETRTrainTransform:
+    """Photometric distortion, zoom-out, IoU crop, flip and resize (stretch by default)."""
+
+    def __init__(self, size: tuple[int, int] | int, aug: DETRAugmentConfig | None = None,
+                 resize: str = "stretch", max_labels: int = 120) -> None:
+        self.size = (size, size) if isinstance(size, int) else tuple(size)
+        self.aug = aug or DETRAugmentConfig()
+        self.resize = resize
+        self.max_labels = max_labels
+
+    def _sanitize(self, boxes: np.ndarray, labels: np.ndarray):
+        if not len(boxes):
+            return boxes, labels
+        keep = ((boxes[:, 2:] - boxes[:, :2]) >= self.aug.min_box_size).all(1)
+        return boxes[keep], labels[keep]
+
+    def __call__(self, image, boxes, labels, meta):
+        a = self.aug
+        boxes = boxes.astype(np.float32)
+        if a.photometric_prob > 0:  # each sub-operation fires with this probability
+            image = photometric_distort(image, p=a.photometric_prob)
+        if random.random() < a.zoom_out_prob:
+            image, boxes = zoom_out(image, boxes, a.zoom_out_side, a.zoom_out_fill)
+        if random.random() < a.iou_crop_prob:
+            image, boxes, labels = iou_crop(image, boxes, labels)
+        boxes, labels = self._sanitize(boxes, labels)
+        if random.random() < a.flip_prob:
+            image = image[:, ::-1]
+            if len(boxes):
+                w = image.shape[1]
+                boxes = boxes.copy()
+                boxes[:, [0, 2]] = w - boxes[:, [2, 0]]
+        img, r = resize_image(np.ascontiguousarray(image), self.size, self.resize)
+        boxes, labels = self._sanitize(_scale_boxes(boxes, r), labels)
+        boxes, labels = boxes[: self.max_labels], labels[: self.max_labels]
+        return _to_chw_float(img), boxes.astype(np.float32), labels, {**meta, "ratio": r}

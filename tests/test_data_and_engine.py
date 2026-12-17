@@ -72,3 +72,10 @@ def test_recipe_overrides_and_paths(tmp_path, monkeypatch):
     assert cfg["data"]["train"]["ann_file"] == str(tmp_path / "home" / "a.json")
     assert cfg["data"]["train"]["img_dir"] == str((tmp_path / "imgs").resolve())
     assert parse_overrides(["a.b=[1, 2]"]) == [("a.b", [1, 2])]
+
+
+def test_warmup_constant():
+    from cvlib.engine.schedule import WarmupConstant
+
+    s = WarmupConstant(1e-4, warmup_steps=4)
+    assert s(0) == pytest.approx(2.5e-5) and s(3) == pytest.approx(1e-4) and s(1000) == pytest.approx(1e-4)
