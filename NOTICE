@@ -19,4 +19,10 @@ which includes the HGNetv2 backbone from PaddleDetection
 SCDown blocks follow D-FINE's Apache-2.0 implementation of the block designs
 proposed in YOLOv9 and YOLOv10; no code from those projects is included.
 
+This product includes software derived from torchvision
+(https://github.com/pytorch/vision),
+Copyright (c) Soumith Chintala 2016, All rights reserved, licensed under the
+BSD 3-Clause License. The FCOS head, FPN wiring, target assignment, losses and
+post-processing follow torchvision's fcos_resnet50_fpn.
+
 Files containing derived code say so in their header.

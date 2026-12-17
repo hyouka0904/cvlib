@@ -13,7 +13,8 @@ Web GUI：模型編輯、實驗排程、圖片／影片標註。
 - **YOLOX**（nano、tiny、s、m、l、x）：參數量與官方一致，官方 COCO 權重可以完整載入。
 - **RT-DETR**（ResNet-18／34／50／50-M／101-vd）：混合編碼器、純 PyTorch 的可變形注意力解碼器（不需自訂 CUDA 運算子）、對比去噪，以及官方訓練設定。所有官方 COCO 權重都能完整載入。
 - **D-FINE**（N／S／M／L／X，HGNetv2 骨幹）：細粒度分布精修（FDR）、GO-LSD 自蒸餾（FGL + DDF 損失），以及官方兩階段訓練（先強增強，最後幾個 epoch 從最佳權重重啟並更新 EMA）。所有官方 COCO 權重都能完整載入。
-- **訓練引擎：** 依等效 batch 自動換算梯度累積、自動混合精度、EMA、warmup + cosine、斷點續跑、DDP（Linux）、pycocotools 評估。
+- **FCOS**（ResNet-50 FPN，torchvision 版面配置）：P3–P7 共用的 GroupNorm head、中心取樣、focal／GIoU／centre-ness 損失、保持比例縮放（短邊 800、長邊上限 1333）與多階段學習率。head 輸出、損失與偵測結果都與 torchvision 的實作數值一致，其 COCO 權重可一對一轉換。
+- **訓練引擎：** 依等效 batch 自動換算梯度累積、自動混合精度、EMA、warmup + cosine／constant／multi-step 學習率、斷點續跑、DDP（Linux）、pycocotools 評估。
 - **CLI：** 圖結構檢查、訓練、評估、圖片／影片推論、權重下載。
 
 ## 安裝
@@ -37,7 +38,7 @@ cvlib export configs/recipes/rtdetr_r18vd_coco.yaml --weights rtdetr_r18vd -o rt
 ```
 
 ONNX 匯出需安裝 `.[export]`。輸入 `images`（float32 `[B, 3, H, W]`、BGR、0–255），正規化已內建在圖裡。
-YOLOX 輸出未經 NMS 的 `predictions`；RT-DETR 與 D-FINE 輸出 `labels`、`boxes`（xyxy 像素）、`scores`，不需 NMS。
+YOLOX 輸出未經 NMS 的 `predictions`；RT-DETR 與 D-FINE 輸出 `labels`、`boxes`（xyxy 像素）、`scores`，不需 NMS。FCOS 輸出每個點的 `boxes`（xyxy 像素）與各類別 `scores`，尚未過濾門檻與 NMS。
 
 資料集與權重放在 repo 以外的 `$CVLIB_HOME`（預設 `~/.cvlib`）。
 
