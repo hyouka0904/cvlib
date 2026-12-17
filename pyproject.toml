@@ -23,6 +23,7 @@ dependencies = [
 
 [project.optional-dependencies]
 tensorboard = ["tensorboard>=2.15"]
+export = ["onnx>=1.16", "onnxscript>=0.2", "onnxruntime>=1.18"]
 dev = ["pytest>=8", "ruff>=0.5"]
 
 [project.scripts]

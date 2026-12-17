@@ -49,6 +49,14 @@ class YOLOXPostprocess:
         self.class_agnostic = class_agnostic
         self.max_det = max_det
 
+    deploy_outputs = ["predictions"]
+
+    @staticmethod
+    def deploy(out: DenseHeadOutput) -> torch.Tensor:
+        """Export output: ``[B, A, 4 + 1 + C]`` (cxcywh pixels, objectness and class probabilities)."""
+        _, dec, _, _ = flatten_dense(out)
+        return torch.cat([dec[..., :4], dec[..., 4:].sigmoid()], dim=-1)
+
     def __call__(self, out: DenseHeadOutput) -> list[Detections]:
         _, dec, _, _ = flatten_dense(out)
         dec = dec.float()

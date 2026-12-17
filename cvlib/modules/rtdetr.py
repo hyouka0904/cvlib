@@ -163,6 +163,8 @@ class AIFI(nn.Module):
         self._pos_cache: dict[tuple[int, int, str], torch.Tensor] = {}
 
     def _pos(self, h: int, w: int, device: torch.device) -> torch.Tensor:
+        if torch.compiler.is_exporting():  # export must not mutate module attributes
+            return sincos_pos_embed_2d(w, h, self.dim, self.temperature).to(device)
         key = (h, w, str(device))
         if key not in self._pos_cache:
             self._pos_cache[key] = sincos_pos_embed_2d(w, h, self.dim, self.temperature).to(device)

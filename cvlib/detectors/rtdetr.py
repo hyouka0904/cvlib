@@ -149,7 +149,10 @@ class RTDETRPostprocess:
         self.num_top_queries = num_top_queries
         self.score_thr = score_thr
 
-    def __call__(self, out: dict[str, Any]) -> list[Detections]:
+    deploy_outputs = ["labels", "boxes", "scores"]
+
+    def deploy(self, out: dict[str, Any]) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+        """Export output: top-k ``labels`` [B, K], ``boxes`` [B, K, 4] (xyxy pixels), ``scores`` [B, K]."""
         logits, boxes = out["pred_logits"].float(), out["pred_boxes"].float()
         h, w = out["image_size"]
         boxes = cxcywh_to_xyxy(boxes) * torch.tensor([w, h, w, h], dtype=boxes.dtype, device=boxes.device)
@@ -157,9 +160,14 @@ class RTDETRPostprocess:
         scores, index = torch.topk(logits.sigmoid().flatten(1), min(self.num_top_queries, logits[0].numel()), -1)
         labels = index % num_classes
         query = index // num_classes
+        boxes = boxes.gather(1, query.unsqueeze(-1).expand(-1, -1, 4))
+        return labels, boxes, scores
+
+    def __call__(self, out: dict[str, Any]) -> list[Detections]:
+        labels, boxes, scores = self.deploy(out)
         results = []
-        for i in range(logits.shape[0]):
-            b, s, lab = boxes[i][query[i]], scores[i], labels[i]
+        for i in range(labels.shape[0]):
+            b, s, lab = boxes[i], scores[i], labels[i]
             if self.score_thr > 0:
                 keep = s >= self.score_thr
                 b, s, lab = b[keep], s[keep], lab[keep]

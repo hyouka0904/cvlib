@@ -112,6 +112,28 @@ def cmd_bench(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_export(args: argparse.Namespace) -> int:
+    from cvlib.api import detector_from_recipe, load_pretrained
+    from cvlib.core.config import load_recipe
+    from cvlib.export.onnx import check_onnx, export_onnx
+
+    recipe = load_recipe(args.recipe, args.set)
+    recipe.pop("pretrained", None)
+    det = detector_from_recipe(recipe, with_criterion=False).eval()
+    if args.weights:
+        print(f"weights: {load_pretrained(det, _weights_arg(args.weights)).summary()}", file=sys.stderr)
+    else:
+        print("warning: no --weights given, exporting random initialisation", file=sys.stderr)
+    size = args.size or (recipe.get("data") or {}).get("img_size", 640)
+    output = args.output or f"{Path(args.recipe).stem}.onnx"
+    path = export_onnx(det, output, size, batch=args.batch, opset=args.opset)
+    print(f"exported {path} (input images [{args.batch}, 3, {size}, {size}], BGR 0-255)")
+    if args.check:
+        diffs = check_onnx(det, path, size)
+        print("onnxruntime max abs diff: " + ", ".join(f"{k}={v:.3g}" for k, v in diffs.items()))
+    return 0
+
+
 def cmd_report(args: argparse.Namespace) -> int:
     from cvlib.engine.report import build_tables, load_records
 
@@ -250,6 +272,17 @@ def build_parser() -> argparse.ArgumentParser:
     b.add_argument("--name")
     b.add_argument("--set", nargs="*")
     b.set_defaults(func=cmd_bench)
+
+    x = sub.add_parser("export", help="export a detector to ONNX (needs the 'export' extra)")
+    x.add_argument("recipe")
+    x.add_argument("--weights")
+    x.add_argument("--output", "-o", help="output .onnx path (default: <recipe>.onnx)")
+    x.add_argument("--size", type=int, help="square input size (default: recipe data.img_size)")
+    x.add_argument("--batch", type=int, default=1)
+    x.add_argument("--opset", type=int, default=18)
+    x.add_argument("--check", action="store_true", help="compare onnxruntime against PyTorch")
+    x.add_argument("--set", nargs="*")
+    x.set_defaults(func=cmd_export)
 
     rp = sub.add_parser("report", help="build benchmark tables (Markdown) from result records")
     rp.add_argument("paths", nargs="+", help="result JSON files or directories")

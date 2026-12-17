@@ -30,7 +30,13 @@ cvlib predict configs/recipes/yolox_s_coco.yaml 圖片.jpg --weights yolox_s --o
 cvlib predict configs/recipes/rtdetr_r18vd_coco.yaml 圖片.jpg --weights rtdetr_r18vd --output out.jpg
 python scripts/make_synthetic.py ~/.cvlib/datasets/synthetic
 cvlib train configs/recipes/yolox_synthetic_smoke.yaml --work-dir runs/smoke
+cvlib bench configs/recipes/yolox_s_coco.yaml --save benchmarks/results/local
+cvlib report benchmarks/results --output benchmarks/TABLE.md
+cvlib export configs/recipes/rtdetr_r18vd_coco.yaml --weights rtdetr_r18vd -o rtdetr_r18vd.onnx --check
 ```
+
+ONNX 匯出需安裝 `.[export]`。輸入 `images`（float32 `[B, 3, H, W]`、BGR、0–255），正規化已內建在圖裡。
+YOLOX 輸出未經 NMS 的 `predictions`；RT-DETR 輸出 `labels`、`boxes`（xyxy 像素）、`scores`，不需 NMS。
 
 資料集與權重放在 repo 以外的 `$CVLIB_HOME`（預設 `~/.cvlib`）。
 

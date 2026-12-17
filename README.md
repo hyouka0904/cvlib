@@ -54,7 +54,19 @@ cvlib train configs/recipes/yolox_synthetic_smoke.yaml --work-dir runs/smoke
 
 # Evaluate official weights on COCO val2017
 cvlib eval configs/recipes/yolox_s_coco.yaml --weights yolox_s
+
+# Size and speed, then Markdown tables from saved records
+cvlib bench configs/recipes/yolox_s_coco.yaml --save benchmarks/results/local
+cvlib report benchmarks/results --output benchmarks/TABLE.md
+
+# ONNX export (pip install -e ".[export]"), checked against onnxruntime
+cvlib export configs/recipes/rtdetr_r18vd_coco.yaml --weights rtdetr_r18vd -o rtdetr_r18vd.onnx --check
 ```
+
+The exported graph takes `images` (float32 `[B, 3, H, W]`, BGR, 0-255) and
+does its own normalisation. YOLOX returns raw `predictions` (cxcywh, objectness,
+class probabilities; NMS left to the runtime). RT-DETR returns `labels`, `boxes`
+(xyxy pixels) and `scores`, and needs no NMS.
 
 Datasets and weights live outside the repository, under `$CVLIB_HOME`
 (default `~/.cvlib`).
