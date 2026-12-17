@@ -38,3 +38,23 @@ class WarmupConstant:
         if step < self.warmup:
             return self.base_lr * (step + 1) / self.warmup
         return self.base_lr
+
+
+class WarmupMultiStep:
+    """Linear warmup from ``warmup_factor * base_lr``, then multiply by ``gamma`` at each milestone step
+    (torchvision / Detectron "steps" schedule)."""
+
+    def __init__(self, base_lr: float, milestones: list[int], gamma: float = 0.1, warmup_steps: int = 0,
+                 warmup_factor: float = 0.001) -> None:
+        self.base_lr = base_lr
+        self.milestones = sorted(int(m) for m in milestones)
+        self.gamma = gamma
+        self.warmup = warmup_steps
+        self.warmup_factor = warmup_factor
+
+    def __call__(self, step: int) -> float:
+        lr = self.base_lr * self.gamma ** sum(step >= m for m in self.milestones)
+        if step < self.warmup:
+            alpha = step / self.warmup
+            lr *= self.warmup_factor * (1 - alpha) + alpha
+        return lr

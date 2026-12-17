@@ -24,7 +24,7 @@ def cvlib_home() -> Path:
 class WeightSource:
     name: str
     url: str
-    sha256: str
+    sha256: str  # full SHA-256, or the 8+ hex-digit prefix torchvision puts in its file names
     converter: str  # key in cvlib.weights.convert.CONVERTERS
     license: str
 
@@ -123,6 +123,22 @@ SOURCES: dict[str, WeightSource] = {
         "presnet_imagenet",
         "Apache-2.0",
     ),
+    # torchvision (BSD-3-Clause). download.pytorch.org was unreachable when these were added, so only
+    # the hash prefix from the file name is checked and the conversion has not been run on the real files.
+    "fcos_r50_fpn_torchvision": WeightSource(
+        "fcos_r50_fpn_torchvision",
+        "https://download.pytorch.org/models/fcos_resnet50_fpn_coco-99b0c9b7.pth",
+        "99b0c9b7",
+        "fcos_torchvision",
+        "BSD-3-Clause",
+    ),
+    "resnet50_imagenet_tv": WeightSource(
+        "resnet50_imagenet_tv",
+        "https://download.pytorch.org/models/resnet50-0676ba61.pth",
+        "0676ba61",
+        "torchvision_resnet",
+        "BSD-3-Clause",
+    ),
     "resnet50_vd_imagenet": WeightSource(
         "resnet50_vd_imagenet",
         "https://github.com/lyuwenyu/storage/releases/download/v0.1/ResNet50_vd_ssld_v2_pretrained_from_paddle.pth",
@@ -211,13 +227,20 @@ def sha256sum(path: Path) -> str:
     return h.hexdigest()
 
 
+def _hash_ok(digest: str, expected: str) -> bool:
+    """Full SHA-256 match, or a prefix match for hashes taken from torchvision file names (>= 8 digits)."""
+    if len(expected) < 8:
+        raise ValueError(f"expected hash '{expected}' is too short")
+    return digest == expected if len(expected) == 64 else digest.startswith(expected)
+
+
 def fetch(name: str, cache_dir: Path | None = None) -> Path:
     """Return the local path of weight ``name``, downloading it if needed."""
     src = SOURCES[name]
     cache = cache_dir or cvlib_home() / "weights"
     cache.mkdir(parents=True, exist_ok=True)
     dest = cache / Path(src.url).name
-    if dest.exists() and sha256sum(dest) == src.sha256:
+    if dest.exists() and _hash_ok(sha256sum(dest), src.sha256):
         return dest
     fd, tmp = tempfile.mkstemp(dir=cache, suffix=".part")
     os.close(fd)
@@ -225,7 +248,7 @@ def fetch(name: str, cache_dir: Path | None = None) -> Path:
         with urllib.request.urlopen(src.url) as r, open(tmp, "wb") as f:
             shutil.copyfileobj(r, f)
         digest = sha256sum(Path(tmp))
-        if digest != src.sha256:
+        if not _hash_ok(digest, src.sha256):
             raise RuntimeError(f"checksum mismatch for {name}: expected {src.sha256}, got {digest}")
         os.replace(tmp, dest)
     finally:

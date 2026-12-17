@@ -61,18 +61,43 @@ def stretch(image: np.ndarray, size: tuple[int, int]) -> tuple[np.ndarray, tuple
     return out, (size[1] / w, size[0] / h)
 
 
-ResizeMode = Literal["letterbox", "stretch"]
+def keep_ratio(image: np.ndarray, size: tuple[int, int], pad_value: Any = 0,
+               size_divisor: int = 32) -> tuple[np.ndarray, tuple[float, float]]:
+    """Scale the short side to ``size[0]`` unless the long side would exceed ``size[1]``
+    (Faster R-CNN / FCOS style), then pad bottom-right to a multiple of ``size_divisor``."""
+    h, w = image.shape[:2]
+    short, max_long = size
+    r = min(short / min(h, w), max_long / max(h, w))
+    nw, nh = max(1, int(w * r)), max(1, int(h * r))
+    resized = cv2.resize(image, (nw, nh), interpolation=cv2.INTER_LINEAR)
+    d = max(1, size_divisor)
+    ph, pw = -(-nh // d) * d, -(-nw // d) * d
+    if (ph, pw) != (nh, nw):
+        canvas = np.empty((ph, pw, 3), dtype=image.dtype)
+        canvas[:] = np.asarray(pad_value, dtype=image.dtype)
+        canvas[:nh, :nw] = resized
+        resized = canvas
+    return resized, (nw / w, nh / h)
 
 
-def resize_image(image: np.ndarray, size: tuple[int, int],
-                 mode: str = "letterbox") -> tuple[np.ndarray, tuple[float, float]]:
-    """Resize for the network. Returns the image and ``(rx, ry)``: network pixels per original pixel."""
+ResizeMode = Literal["letterbox", "stretch", "keep_ratio"]
+
+
+def resize_image(image: np.ndarray, size: tuple[int, int], mode: str = "letterbox",
+                 pad_value: Any = None) -> tuple[np.ndarray, tuple[float, float]]:
+    """Resize for the network. Returns the image and ``(rx, ry)``: network pixels per original pixel.
+
+    ``size`` is ``(H, W)`` for ``letterbox`` / ``stretch`` and ``(short side, max long side)`` for
+    ``keep_ratio`` (output padded to a multiple of 32, so its size varies per image).
+    """
     if mode == "letterbox":
         out, r = letterbox(image, size)
         return out, (r, r)
     if mode == "stretch":
         return stretch(image, size)
-    raise ValueError(f"unknown resize mode '{mode}' (expected 'letterbox' or 'stretch')")
+    if mode == "keep_ratio":
+        return keep_ratio(image, size, 0 if pad_value is None else pad_value)
+    raise ValueError(f"unknown resize mode '{mode}' (expected 'letterbox', 'stretch' or 'keep_ratio')")
 
 
 def _scale_boxes(boxes: np.ndarray, ratio: tuple[float, float]) -> np.ndarray:
@@ -90,6 +115,14 @@ def augment_hsv(img: np.ndarray, hgain: float = 5, sgain: float = 30, vgain: flo
     cv2.cvtColor(hsv.astype(img.dtype), cv2.COLOR_HSV2BGR, dst=img)
 
 
+def _pad_meta(pad_value: Any) -> tuple[float, float, float]:
+    """Per-channel (BGR) fill used when a batch of different-sized images is padded."""
+    if pad_value is None:
+        return (float(PAD_VALUE),) * 3
+    v = np.broadcast_to(np.asarray(pad_value, dtype=np.float32), (3,))
+    return (float(v[0]), float(v[1]), float(v[2]))
+
+
 def _to_chw_float(img: np.ndarray) -> np.ndarray:
     return np.ascontiguousarray(img.transpose(2, 0, 1), dtype=np.float32)
 
@@ -98,13 +131,14 @@ class ValTransform:
     """Resize to ``size`` (letterbox or stretch). Returns ``(image CHW float32 BGR 0-255, boxes, labels, meta)``;
     ``meta["ratio"]`` is ``(rx, ry)``, mapping original coordinates to network coordinates."""
 
-    def __init__(self, size: tuple[int, int] | int, resize: str = "letterbox") -> None:
+    def __init__(self, size: tuple[int, int] | int, resize: str = "letterbox", pad_value: Any = None) -> None:
         self.size = (size, size) if isinstance(size, int) else tuple(size)
         self.resize = resize
+        self.pad_value = pad_value
 
     def __call__(self, image, boxes, labels, meta):
-        img, r = resize_image(image, self.size, self.resize)
-        meta = {**meta, "ratio": r}
+        img, r = resize_image(image, self.size, self.resize, self.pad_value)
+        meta = {**meta, "ratio": r, "pad_value": _pad_meta(self.pad_value)}
         return _to_chw_float(img), _scale_boxes(boxes, r), labels, meta
 
 
@@ -112,10 +146,11 @@ class TrainTransform:
     """HSV jitter, horizontal flip, resize (letterbox or stretch), and removal of tiny boxes."""
 
     def __init__(self, size: tuple[int, int] | int, aug: AugmentConfig | None = None,
-                 resize: str = "letterbox") -> None:
+                 resize: str = "letterbox", pad_value: Any = None) -> None:
         self.size = (size, size) if isinstance(size, int) else tuple(size)
         self.aug = aug or AugmentConfig()
         self.resize = resize
+        self.pad_value = pad_value
 
     def __call__(self, image, boxes, labels, meta):
         image = image.copy()
@@ -127,14 +162,15 @@ class TrainTransform:
                 w = image.shape[1]
                 boxes = boxes.copy()
                 boxes[:, [0, 2]] = w - boxes[:, [2, 0]]
-        img, r = resize_image(image, self.size, self.resize)
+        img, r = resize_image(image, self.size, self.resize, self.pad_value)
         boxes = _scale_boxes(boxes, r)
         if len(boxes):
             wh = boxes[:, 2:] - boxes[:, :2]
             keep = (wh > self.aug.min_box_size).all(1)
             boxes, labels = boxes[keep], labels[keep]
         boxes, labels = boxes[: self.aug.max_labels], labels[: self.aug.max_labels]
-        return _to_chw_float(img), boxes.astype(np.float32), labels, {**meta, "ratio": r}
+        meta = {**meta, "ratio": r, "pad_value": _pad_meta(self.pad_value)}
+        return _to_chw_float(img), boxes.astype(np.float32), labels, meta
 
 
 def random_affine(

@@ -31,12 +31,13 @@ from cvlib.data.transforms import (
     TrainTransform,
     ValTransform,
 )
+from cvlib.detectors.base import InputSpec
 from cvlib.engine import dist
 from cvlib.engine.ema import ModelEMA
 from cvlib.engine.evaluator import COCOEvaluator
 from cvlib.engine.logger import MetricLogger, build_logger
 from cvlib.engine.precision import autocast, resolve_amp
-from cvlib.engine.schedule import WarmupConstant, WarmupCosine
+from cvlib.engine.schedule import WarmupConstant, WarmupCosine, WarmupMultiStep
 
 
 def seed_everything(seed: int) -> None:
@@ -118,10 +119,11 @@ class Trainer:
         acfg = dict(recipe.get("augment") or {})
         pipeline = acfg.pop("pipeline", "yolox")
         resize = (recipe.get("input") or {}).get("resize", "letterbox")
+        pad = InputSpec.from_cfg(recipe.get("input")).resize_pad_value()
         self.train_set = COCODetection(dcfg["train"]["ann_file"], dcfg["train"]["img_dir"])
         if pipeline == "yolox":
             self.aug = AugmentConfig.from_cfg(acfg)
-            post: Any = TrainTransform(size, self.aug, resize)
+            post: Any = TrainTransform(size, self.aug, resize, pad)
         elif pipeline == "detr":
             self.aug = AugmentConfig(mosaic_prob=0.0, mixup_prob=0.0)
             post = DETRTrainTransform(size, DETRAugmentConfig.from_cfg(acfg), resize)
@@ -134,7 +136,7 @@ class Trainer:
         self._scale_size: int | None = None
         self._scale_step = -1
         val_cfg = dcfg.get("val")
-        self.val_set = (COCODetection(val_cfg["ann_file"], val_cfg["img_dir"], ValTransform(size, resize))
+        self.val_set = (COCODetection(val_cfg["ann_file"], val_cfg["img_dir"], ValTransform(size, resize, pad))
                         if val_cfg else None)
         if recipe.get("num_classes") is None:
             recipe["num_classes"] = self.train_set.num_classes
@@ -185,8 +187,13 @@ class Trainer:
                 self.no_aug_epochs * self.steps_per_epoch, float(scfg.get("min_lr_ratio", 0.05)))
         elif stype == "constant":
             self.lr_schedule = WarmupConstant(lr, int(scfg.get("warmup_steps", 0)))
+        elif stype == "multistep":  # milestones in epochs
+            self.lr_schedule = WarmupMultiStep(
+                lr, [int(e) * self.steps_per_epoch for e in scfg.get("milestones", [])],
+                float(scfg.get("gamma", 0.1)), int(scfg.get("warmup_steps", 0)),
+                float(scfg.get("warmup_factor", 0.001)))
         else:
-            raise ValueError(f"unknown schedule type '{stype}' (expected 'cosine' or 'constant')")
+            raise ValueError(f"unknown schedule type '{stype}' (expected 'cosine', 'constant' or 'multistep')")
 
         self.amp_dtype = resolve_amp(str(tcfg.get("amp", "auto")), self.device)
         self.scaler = torch.amp.GradScaler("cuda", enabled=self.amp_dtype == torch.float16)

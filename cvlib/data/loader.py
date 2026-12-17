@@ -9,8 +9,22 @@ import torch
 from torch.utils.data import DataLoader, DistributedSampler
 
 
+def _stack(images: list[np.ndarray], metas: list[dict[str, Any]]) -> torch.Tensor:
+    """Stack CHW images; images of different sizes are padded bottom-right with each sample's ``pad_value``."""
+    shapes = {im.shape for im in images}
+    if len(shapes) == 1:
+        return torch.from_numpy(np.stack(images))
+    h = max(im.shape[1] for im in images)
+    w = max(im.shape[2] for im in images)
+    out = np.empty((len(images), images[0].shape[0], h, w), dtype=images[0].dtype)
+    for i, (im, meta) in enumerate(zip(images, metas)):
+        out[i] = np.asarray(meta.get("pad_value", 114.0), dtype=out.dtype).reshape(-1, 1, 1)
+        out[i, :, : im.shape[1], : im.shape[2]] = im
+    return torch.from_numpy(out)
+
+
 def collate(batch: list[tuple[np.ndarray, np.ndarray, np.ndarray, dict[str, Any]]]):
-    images = torch.from_numpy(np.stack([b[0] for b in batch]))
+    images = _stack([b[0] for b in batch], [b[3] for b in batch])
     targets = [{"boxes": torch.from_numpy(np.asarray(b[1], np.float32)).reshape(-1, 4),
                 "labels": torch.from_numpy(np.asarray(b[2], np.int64))} for b in batch]
     metas = [b[3] for b in batch]

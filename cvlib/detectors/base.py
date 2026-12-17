@@ -53,7 +53,7 @@ class InputSpec:
     scale: float = 1.0  # multiply pixel values (0-255) by this
     mean: tuple[float, float, float] | None = None  # applied after scale
     std: tuple[float, float, float] | None = None
-    resize: str = "letterbox"  # "letterbox" (keep aspect, pad) | "stretch" (DETR-style)
+    resize: str = "letterbox"  # "letterbox" (keep aspect, pad) | "stretch" (DETR-style) | "keep_ratio" (FCOS-style)
 
     @staticmethod
     def from_cfg(cfg: dict[str, Any] | None) -> InputSpec:
@@ -62,6 +62,20 @@ class InputSpec:
             if cfg.get(k) is not None:
                 cfg[k] = tuple(cfg[k])
         return InputSpec(**cfg)
+
+    def pad_pixel(self) -> tuple[float, float, float] | None:
+        """BGR 0-255 pixel that normalises to zero (the mean colour); ``None`` without a mean.
+
+        Padding with it matches frameworks that pad after normalisation (torchvision detection models)."""
+        if self.mean is None:
+            return None
+        rgb_or_bgr = [m / self.scale for m in self.mean]
+        bgr = rgb_or_bgr[::-1] if self.color == "rgb" else rgb_or_bgr
+        return (float(bgr[0]), float(bgr[1]), float(bgr[2]))
+
+    def resize_pad_value(self) -> tuple[float, float, float] | None:
+        """Fill for ``keep_ratio`` resizing (mean colour); ``None`` (default fill) for other modes."""
+        return self.pad_pixel() if self.resize == "keep_ratio" else None
 
 
 class Detector(nn.Module):

@@ -9,6 +9,7 @@ cannot run code while it is read.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -117,6 +118,79 @@ def dfine_official(sd: dict[str, torch.Tensor]) -> dict[str, torch.Tensor]:
     dup = ("decoder.decoder.up", "decoder.decoder.reg_scale")
     sd = {k: v for k, v in sd.items() if not k.endswith((".anchors", ".valid_mask")) and k not in dup}
     return _rename(sd, prefixes)
+
+
+# COCO category ids of the 80 contiguous classes; torchvision's COCO heads index rows by category id (91 rows)
+COCO80_IDS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 27, 28, 31, 32,
+              33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59,
+              60, 61, 62, 63, 64, 65, 67, 70, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 84, 85, 86, 87, 88, 89, 90]
+
+_TV_RESNET = re.compile(r"layer(\d)\.(\d+)\.(conv|bn)(\d)\.(.+)")
+_TV_DOWN = re.compile(r"layer(\d)\.(\d+)\.downsample\.(0|1)\.(.+)")
+
+
+def _tv_resnet_key(key: str) -> str | None:
+    """torchvision ResNet key (without prefix) to cvlib's stem / res<k> nodes; ``None`` if not a backbone key."""
+    for src, dst in (("conv1.", "nodes.stem.conv1_1.conv."), ("bn1.", "nodes.stem.conv1_1.norm.")):
+        if key.startswith(src):
+            return dst + key[len(src):]
+    m = _TV_RESNET.fullmatch(key)
+    if m:
+        layer, blk, kind, j, rest = m.groups()
+        part = "conv" if kind == "conv" else "norm"
+        return f"nodes.res{int(layer) + 1}.blocks.{blk}.branch2{'abc'[int(j) - 1]}.{part}.{rest}"
+    m = _TV_DOWN.fullmatch(key)
+    if m:
+        layer, blk, idx, rest = m.groups()
+        return f"nodes.res{int(layer) + 1}.blocks.{blk}.short.{'conv' if idx == '0' else 'norm'}.{rest}"
+    return None
+
+
+@register("torchvision_resnet")
+def torchvision_resnet(sd: dict[str, torch.Tensor]) -> dict[str, torch.Tensor]:
+    """ImageNet ResNet from torchvision (``resnet50`` etc.); the classifier ``fc`` is dropped."""
+    out: dict[str, torch.Tensor] = {}
+    for k, v in sd.items():
+        if k.startswith("fc.") or k.endswith("num_batches_tracked"):
+            continue
+        new = _tv_resnet_key(k)
+        out[new if new else "__unmapped__." + k] = v
+    return out
+
+
+_TV_FPN = re.compile(r"backbone\.fpn\.(inner|layer)_blocks\.(\d)\.(?:0\.)?(weight|bias)")
+
+
+@register("fcos_torchvision")
+def fcos_torchvision(sd: dict[str, torch.Tensor]) -> dict[str, torch.Tensor]:
+    """torchvision ``fcos_resnet50_fpn``. A 91-row COCO classifier (indexed by category id) is
+    reduced to the 80 contiguous classes."""
+    out: dict[str, torch.Tensor] = {}
+    head = [("head.classification_head.conv.", "nodes.head.cls_tower."),
+            ("head.classification_head.cls_logits.", "nodes.head.cls_logits."),
+            ("head.regression_head.conv.", "nodes.head.reg_tower."),
+            ("head.regression_head.bbox_reg.", "nodes.head.bbox_reg."),
+            ("head.regression_head.bbox_ctrness.", "nodes.head.bbox_ctrness."),
+            ("backbone.fpn.extra_blocks.p6.", "nodes.p6.conv."),
+            ("backbone.fpn.extra_blocks.p7.", "nodes.p7.conv.")]
+    for k, v in sd.items():
+        if k.endswith("num_batches_tracked"):  # present when built without pretrained weights (plain BatchNorm)
+            continue
+        new = None
+        if k.startswith("backbone.body."):
+            new = _tv_resnet_key(k[len("backbone.body."):])
+        elif (m := _TV_FPN.fullmatch(k)):
+            kind, i, p = m.groups()
+            new = f"nodes.{'lat' if kind == 'inner' else 'p'}{int(i) + 3}.conv.{p}"
+        else:
+            for src, dst in head:
+                if k.startswith(src):
+                    new = dst + k[len(src):]
+                    break
+        if new and new.startswith("nodes.head.cls_logits.") and v.shape[0] == 91:
+            v = v[COCO80_IDS]
+        out[new if new else "__unmapped__." + k] = v
+    return out
 
 
 def read_state_dict(path: str | Path) -> dict[str, torch.Tensor]:

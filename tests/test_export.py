@@ -19,13 +19,14 @@ def _tiny(recipe: str):
 
 @pytest.mark.parametrize("recipe,outputs", [("yolox_nano_coco", ["predictions"]),
                                             ("rtdetr_synthetic_smoke", ["labels", "boxes", "scores"]),
-                                            ("dfine_synthetic_smoke", ["labels", "boxes", "scores"])])
+                                            ("dfine_synthetic_smoke", ["labels", "boxes", "scores"]),
+                                            ("fcos_synthetic_smoke", ["boxes", "scores"])])
 def test_export_matches_pytorch(tmp_path, recipe, outputs):
     det = _tiny(recipe)
     path = export_onnx(det, tmp_path / "m.onnx", 128)
     diffs = check_onnx(det, path, 128)
     assert list(diffs) == outputs
-    if "boxes" in diffs:
+    if "labels" in diffs:
         # random weights give near-tied scores, so top-k may order tied queries differently;
         # compare the sets of (label, box) instead of positions
         _same_detections(det, path)

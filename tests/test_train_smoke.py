@@ -129,3 +129,29 @@ def test_dfine_train_with_no_aug_restart(synthetic_dataset, tmp_path):
     assert t.ema.decay == 0.99
     assert t.train_data.post.strong is False
     assert seen_sizes and all(epoch == 0 for epoch, _ in seen_sizes)  # no multi-scale in the no-aug epoch
+
+
+def test_fcos_train_eval_keep_ratio(synthetic_dataset, tmp_path):
+    torch.set_num_threads(2)
+    r = {
+        "model": str(ROOT / "configs/models/fcos_r50_fpn.yaml"),
+        "input": {"color": "rgb", "scale": 1 / 255, "mean": [0.485, 0.456, 0.406], "std": [0.229, 0.224, 0.225],
+                  "resize": "keep_ratio"},
+        "criterion": {"type": "FCOSCriterion"},
+        "postprocess": {"type": "FCOSPostprocess", "score_thr": 0.05},
+        "data": {
+            "img_size": [96, 128], "num_workers": 0,
+            "train": {"ann_file": str(synthetic_dataset / "train.json"), "img_dir": str(synthetic_dataset / "train")},
+            "val": {"ann_file": str(synthetic_dataset / "val.json"), "img_dir": str(synthetic_dataset / "val")},
+        },
+        "augment": {"pipeline": "yolox", "mosaic_prob": 0.0, "mixup_prob": 0.0, "hsv_prob": 0.0},
+        "optim": {"type": "SGD", "lr": 0.01, "base_batch": 4, "nesterov": False, "weight_decay": 1e-4},
+        "schedule": {"type": "multistep", "epochs": 1, "milestones": [1], "warmup_steps": 2, "no_aug_epochs": 0},
+        "train": {"batch": 4, "amp": "fp32", "ema": False, "freeze_nodes": ["stem", "res2"], "eval_interval": 1,
+                  "save_interval": 0, "log_interval": 1, "tensorboard": False},
+    }
+    t = Trainer(r, tmp_path / "run", device="cpu")
+    frozen = t.detector.model.nodes["res2"].blocks[0].branch2a.conv.weight.clone()
+    metrics = t.train()
+    assert "AP" in metrics and t.step == t.steps_per_epoch
+    assert torch.equal(frozen, t.detector.model.nodes["res2"].blocks[0].branch2a.conv.weight)

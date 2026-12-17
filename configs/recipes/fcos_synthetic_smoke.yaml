@@ -1,0 +1,16 @@
+# CPU smoke test on the synthetic dataset from scripts/make_synthetic.py.
+# Checks that the full FCOS pipeline (keep-ratio resize, padded batches, multi-step schedule) runs;
+# numbers are meaningless.
+model: ../models/fcos_r50_fpn.yaml
+input: {color: rgb, scale: 0.00392156862745098, mean: [0.485, 0.456, 0.406], std: [0.229, 0.224, 0.225], resize: keep_ratio}
+criterion: {type: FCOSCriterion}
+postprocess: {type: FCOSPostprocess, score_thr: 0.05}
+data:
+  img_size: [192, 256]
+  num_workers: 0
+  train: {ann_file: "${CVLIB_HOME}/datasets/synthetic/train.json", img_dir: "${CVLIB_HOME}/datasets/synthetic/train"}
+  val: {ann_file: "${CVLIB_HOME}/datasets/synthetic/val.json", img_dir: "${CVLIB_HOME}/datasets/synthetic/val"}
+augment: {pipeline: yolox, mosaic_prob: 0.0, mixup_prob: 0.0, hsv_prob: 0.0, flip_prob: 0.5, min_box_size: 0.0}
+optim: {type: SGD, lr: 0.01, base_batch: 16, momentum: 0.9, nesterov: false, weight_decay: 1.0e-4}
+schedule: {type: multistep, epochs: 2, milestones: [1], warmup_steps: 3, no_aug_epochs: 0}
+train: {freeze_nodes: [stem, res2], batch: 4, amp: fp32, ema: false, eval_interval: 2, save_interval: 0, log_interval: 5, tensorboard: false}

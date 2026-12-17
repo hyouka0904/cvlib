@@ -56,8 +56,11 @@ def cmd_eval(args: argparse.Namespace) -> int:
 
     recipe = load_recipe(args.recipe, args.set)
     val = recipe["data"]["val"]
-    resize = (recipe.get("input") or {}).get("resize", "letterbox")
-    dataset = COCODetection(val["ann_file"], val["img_dir"], ValTransform(recipe["data"].get("img_size", 640), resize))
+    from cvlib.detectors.base import InputSpec
+
+    spec = InputSpec.from_cfg(recipe.get("input"))
+    dataset = COCODetection(val["ann_file"], val["img_dir"],
+                            ValTransform(recipe["data"].get("img_size", 640), spec.resize, spec.resize_pad_value()))
     recipe.setdefault("num_classes", dataset.num_classes)
     device = torch.device(args.device or ("cuda" if torch.cuda.is_available() else "cpu"))
     det = detector_from_recipe(recipe, with_criterion=False).to(device)
@@ -175,7 +178,7 @@ def cmd_predict(args: argparse.Namespace) -> int:
     size = (size, size) if isinstance(size, int) else tuple(size)
 
     def run(frame):
-        img, r = resize_image(frame, size, det.input_spec.resize)
+        img, r = resize_image(frame, size, det.input_spec.resize, det.input_spec.resize_pad_value())
         x = torch.from_numpy(img).permute(2, 0, 1).float()[None].to(device)
         return det.predict(x)[0].to("cpu").unresize(r)
 
