@@ -1,0 +1,52 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { render, screen } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import "./i18n";
+import { setLang } from "./i18n";
+import { AppRoutes } from "./App";
+
+const responses: Record<string, unknown> = {
+  "/api/jobs": { jobs: [{ id: 7, name: "yolox run", kind: "train", status: "running", priority: 0, gpus: 1, recipe: "/x.yaml", recipe_id: "builtin/recipes/x.yaml", overrides: [], extra_args: [], work_dir: "/w", sweep_id: null, created_at: 1, started_at: 2, finished_at: null, pid: 1, gpu_ids: [0], exit_code: null, error: "", resume: false, restarts: 0, latest: { epoch: 3, progress: 0.5 } }], next: null },
+  "/api/leaderboard": [{ name: "D-FINE-S", family: "detr", recipe: "dfine_s_coco", recipe_id: "builtin/recipes/dfine_s_coco.yaml", weights: "dfine_s", ap: 48.5, input: 640, source: "paper", params: 10e6, gflops: 25.7, speed: null, cvlib_ap: null, verified: false }],
+  "/api/system": { version: "0.1", python: "3.12", torch: "2", platform: "linux", cpu_count: 4, cvlib_home: "/h", cuda: null, gpus: [], disk: { total: 100, free: 50 }, scheduler: { running: true, gpus: [], reserved: [], max_cpu_jobs: 1 } },
+  "/api/components": [{ name: "Focus", category: "backbone", ports_in: 1, ports_out: 1, uses_targets: false, doc: "", args_schema: {}, scaled: {} }],
+};
+
+beforeEach(() => {
+  vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+    const path = url.split("?")[0];
+    return new Response(JSON.stringify(responses[path] ?? []), { headers: { "content-type": "application/json" } });
+  }));
+  vi.stubGlobal("WebSocket", class { close() {} });
+  vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
+});
+
+function renderAt(path: string) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter initialEntries={[path]}><AppRoutes /></MemoryRouter>
+    </QueryClientProvider>,
+  );
+}
+
+describe("overview", () => {
+  it("shows the leaderboard and the running job in English", async () => {
+    setLang("en");
+    renderAt("/");
+    expect(await screen.findByRole("heading", { name: "Overview" })).toBeInTheDocument();
+    expect((await screen.findAllByText("D-FINE-S")).length).toBeGreaterThan(0);
+    expect(await screen.findByText("yolox run")).toBeInTheDocument();
+    expect(await screen.findByText("epoch 3")).toBeInTheDocument();
+    expect(await screen.findByText("1 running · 0 queued")).toBeInTheDocument();
+  });
+  it("switches to Traditional Chinese", async () => {
+    setLang("zh-TW");
+    renderAt("/");
+    expect(await screen.findByRole("heading", { name: "總覽" })).toBeInTheDocument();
+    expect(await screen.findByText("待驗證")).toBeInTheDocument();
+    setLang("en");
+  });
+});

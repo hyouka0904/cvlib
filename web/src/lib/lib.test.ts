@@ -1,0 +1,65 @@
+import { describe, expect, it } from "vitest";
+
+import en from "../locales/en.json";
+import zh from "../locales/zh-TW.json";
+import { parseGrid, splitArgs } from "./api";
+import { eta, fmtBytes, fmtParams } from "./format";
+import { seriesOf } from "./useJobMetrics";
+
+describe("parseGrid", () => {
+  it("parses one parameter per line and keeps numbers numeric", () => {
+    expect(parseGrid("optim.lr=0.005, 0.01\ntrain.batch=16,32\naugment.pipeline=yolox")).toEqual({
+      "optim.lr": [0.005, 0.01],
+      "train.batch": [16, 32],
+      "augment.pipeline": ["yolox"],
+    });
+  });
+  it("rejects lines without values", () => {
+    expect(() => parseGrid("optim.lr")).toThrow();
+    expect(() => parseGrid("optim.lr=")).toThrow();
+  });
+});
+
+describe("splitArgs", () => {
+  it("honours quotes", () => {
+    expect(splitArgs(`--weights "my weights.pt" --iters 0 'a b'`)).toEqual(["--weights", "my weights.pt", "--iters", "0", "a b"]);
+  });
+});
+
+describe("format", () => {
+  it("formats parameter counts and bytes", () => {
+    expect(fmtParams(8968255)).toBe("9.0M");
+    expect(fmtParams(912200)).toBe("912.2K");
+    expect(fmtParams(null)).toBe("—");
+    expect(fmtBytes(1536)).toBe("1.5 KB");
+  });
+  it("estimates remaining time from progress", () => {
+    expect(eta(1000, 0.25, 1100)).toBeCloseTo(300);
+    expect(eta(null, 0.5)).toBeNull();
+    expect(eta(1000, 1, 1100)).toBeNull();
+  });
+});
+
+describe("seriesOf", () => {
+  it("splits a metric by phase", () => {
+    const pts = [
+      { step: 1, phase: "train", name: "loss", value: 2 },
+      { step: 2, phase: "train", name: "loss", value: 1 },
+      { step: 2, phase: "val", name: "loss", value: 1.5 },
+      { step: 2, phase: "val", name: "AP", value: 0.3 },
+    ];
+    expect(seriesOf(pts, "loss")).toEqual([
+      { name: "loss (train)", data: [[1, 2], [2, 1]] },
+      { name: "loss (val)", data: [[2, 1.5]] },
+    ]);
+    expect(seriesOf(pts, "AP")).toEqual([{ name: "AP", data: [[2, 0.3]] }]);
+  });
+});
+
+describe("locales", () => {
+  const keys = (o: object, prefix = ""): string[] =>
+    Object.entries(o).flatMap(([k, v]) => (typeof v === "object" ? keys(v, `${prefix}${k}.`) : [`${prefix}${k}`]));
+  it("English and Traditional Chinese have the same keys", () => {
+    expect(keys(zh).sort()).toEqual(keys(en).sort());
+  });
+});

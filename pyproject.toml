@@ -37,6 +37,9 @@ version = {attr = "cvlib.__version__"}
 [tool.setuptools.packages.find]
 include = ["cvlib*"]
 
+[tool.setuptools.package-data]
+"cvlib.server" = ["static/**/*"]  # the built web GUI, when present
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-q"

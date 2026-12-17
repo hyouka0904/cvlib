@@ -1,0 +1,53 @@
+import { QueryClient, QueryClientProvider, useQueryClient } from "@tanstack/react-query";
+import type { ReactNode } from "react";
+import { BrowserRouter, Route, Routes } from "react-router-dom";
+
+import { Layout } from "./components/Layout";
+import { useLiveConnection } from "./lib/live";
+import { Compare } from "./pages/Compare";
+import { Components } from "./pages/Components";
+import { Data } from "./pages/Data";
+import { ExperimentDetail } from "./pages/ExperimentDetail";
+import { Experiments } from "./pages/Experiments";
+import { Inference } from "./pages/Inference";
+import { ModelDetail, Models } from "./pages/Models";
+import { Overview } from "./pages/Overview";
+import { Settings } from "./pages/Settings";
+
+function Live({ children }: { children: ReactNode }) {
+  useLiveConnection(useQueryClient());
+  return <>{children}</>;
+}
+
+export function AppRoutes() {
+  return (
+    <Routes>
+      <Route element={<Layout />}>
+        <Route index element={<Overview />} />
+        <Route path="data" element={<Data />} />
+        <Route path="models" element={<Models />} />
+        <Route path="models/*" element={<ModelDetail />} />
+        <Route path="components" element={<Components />} />
+        <Route path="experiments" element={<Experiments />} />
+        <Route path="experiments/:id" element={<ExperimentDetail />} />
+        <Route path="compare" element={<Compare />} />
+        <Route path="inference" element={<Inference />} />
+        <Route path="settings" element={<Settings />} />
+        <Route path="*" element={<Overview />} />
+      </Route>
+    </Routes>
+  );
+}
+
+export function App() {
+  const client = new QueryClient({ defaultOptions: { queries: { staleTime: 10_000, refetchOnWindowFocus: false } } });
+  return (
+    <QueryClientProvider client={client}>
+      <Live>
+        <BrowserRouter>
+          <AppRoutes />
+        </BrowserRouter>
+      </Live>
+    </QueryClientProvider>
+  );
+}

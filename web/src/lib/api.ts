@@ -1,0 +1,218 @@
+// Typed client for the cvlib server API (cvlib/server/app.py).
+
+export type JobStatus = "queued" | "running" | "pausing" | "cancelling" | "paused" | "done" | "failed" | "cancelled";
+export type JobKind = "train" | "eval" | "bench" | "predict" | "export";
+export const ACTIVE: JobStatus[] = ["running", "pausing", "cancelling"];
+export const UNFINISHED: JobStatus[] = ["queued", "running", "pausing", "cancelling", "paused"];
+
+export interface Job {
+  id: number;
+  name: string;
+  kind: JobKind;
+  status: JobStatus;
+  priority: number;
+  gpus: number;
+  recipe: string;
+  recipe_id: string | null;
+  overrides: string[];
+  extra_args: string[];
+  work_dir: string;
+  sweep_id: number | null;
+  created_at: number;
+  started_at: number | null;
+  finished_at: number | null;
+  pid: number | null;
+  gpu_ids: number[];
+  exit_code: number | null;
+  error: string;
+  resume: boolean;
+  restarts: number;
+  latest?: { epoch?: number; progress?: number };
+  command?: string[];
+}
+
+export interface Recipe {
+  id: string;
+  name: string;
+  model?: string;
+  scale?: string | null;
+  num_classes?: number | null;
+  img_size?: number | number[] | null;
+  train_set?: string | null;
+  val_set?: string | null;
+  epochs?: number | null;
+  schedule?: string | null;
+  augment?: string | null;
+  optimizer?: string | null;
+  lr?: number | null;
+  batch?: number | null;
+  criterion?: string | null;
+  error?: string;
+}
+
+export interface Shape { channels: number; stride: number | string; kind: string }
+export interface GraphNode {
+  id: string;
+  type: string;
+  group: string | null;
+  category: string | null;
+  inputs: string[];
+  args: Record<string, unknown>;
+  resolved_args?: Record<string, unknown>;
+  in_shapes?: Shape[];
+  out_shapes?: Shape[];
+  params?: number;
+}
+export interface Issue { node: string | null; message: string }
+export interface GraphInfo {
+  name?: string;
+  scale?: { depth: number; width: number };
+  scales?: Record<string, { depth: number; width: number }>;
+  inputs?: { id: string; channels: number }[];
+  outputs?: string[];
+  nodes: GraphNode[];
+  valid: boolean;
+  issues: Issue[];
+  total_params?: number;
+}
+export interface GraphSummary { id: string; name: string; scales?: string[]; nodes?: number; groups?: Record<string, number>; error?: string }
+
+export interface Component {
+  name: string;
+  category: string;
+  ports_in: number | "*";
+  ports_out: number;
+  uses_targets: boolean;
+  doc: string;
+  args_schema: { properties?: Record<string, SchemaProp>; required?: string[] };
+  scaled: Record<string, "width" | "depth">;
+}
+export interface SchemaProp { type?: string; default?: unknown; anyOf?: SchemaProp[]; enum?: unknown[]; items?: SchemaProp; title?: string; description?: string }
+
+export interface LeaderRow {
+  name: string;
+  family: string;
+  recipe: string;
+  recipe_id: string;
+  weights: string;
+  ap: number;
+  input: number | string;
+  source: string;
+  params: number | null;
+  gflops: number | null;
+  speed: { latency_ms?: number; fps?: number; device?: string } | null;
+  cvlib_ap: number | null;
+  verified: boolean;
+}
+
+export interface Gpu { index: number; name: string; util: number | null; memory_used: number | null; memory_total: number | null; temperature: number | null }
+export interface SystemInfo {
+  version: string;
+  python: string;
+  torch: string;
+  platform: string;
+  cpu_count: number;
+  cvlib_home: string;
+  cuda: string | null;
+  gpus: Gpu[];
+  disk: { total: number; free: number } | null;
+  scheduler: { running: boolean; gpus: number[]; reserved: number[]; max_cpu_jobs: number };
+}
+
+export interface MetricPoint { step: number; phase: string; name: string; value: number; time?: number }
+export interface Detection { box: [number, number, number, number]; score: number; label: number; name: string }
+export interface PredictResult { width: number; height: number; detections: Detection[]; time_ms: number; device: string; weights: string; class_names: string[] | null }
+
+export class ApiError extends Error {
+  constructor(public status: number, message: string) {
+    super(message);
+  }
+}
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(`/api${path}`, init);
+  if (!res.ok) {
+    let msg = res.statusText;
+    try {
+      const body = await res.json();
+      msg = typeof body.detail === "string" ? body.detail : JSON.stringify(body.detail ?? body);
+    } catch {
+      /* not JSON */
+    }
+    throw new ApiError(res.status, msg);
+  }
+  const type = res.headers.get("content-type") ?? "";
+  return (type.includes("json") ? res.json() : res.text()) as Promise<T>;
+}
+
+const post = <T>(path: string, body: unknown) =>
+  request<T>(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+
+export interface NewJob {
+  recipe: string;
+  kind: JobKind;
+  name?: string | null;
+  gpus?: number | null;
+  priority?: number | null;
+  overrides: string[];
+  extra_args: string[];
+}
+
+export const api = {
+  system: () => request<SystemInfo>("/system"),
+  recipes: () => request<Recipe[]>("/recipes"),
+  recipeText: (id: string) => request<string>(`/recipes/${id}`),
+  graphs: () => request<GraphSummary[]>("/graphs"),
+  graph: (id: string, scale?: string | null, params = false) =>
+    request<GraphInfo>(`/graphs/${id}?${new URLSearchParams({ ...(scale ? { scale } : {}), params: String(params) })}`),
+  graphRaw: (id: string) => request<string>(`/graphs/${id}?raw=true`),
+  validateGraph: (yaml: string, scale?: string | null, params = false) => post<GraphInfo>("/graph/validate", { yaml, scale, params }),
+  components: () => request<Component[]>("/components"),
+  leaderboard: () => request<LeaderRow[]>("/leaderboard"),
+  jobs: (opts: { status?: JobStatus[]; before?: number | null; limit?: number; sweep?: number } = {}) => {
+    const q = new URLSearchParams();
+    opts.status?.forEach((s) => q.append("status", s));
+    if (opts.before) q.set("before", String(opts.before));
+    if (opts.limit) q.set("limit", String(opts.limit));
+    if (opts.sweep) q.set("sweep", String(opts.sweep));
+    return request<{ jobs: Job[]; next: number | null }>(`/jobs?${q}`);
+  },
+  job: (id: number) => request<Job>(`/jobs/${id}`),
+  addJob: (job: NewJob) => post<Job>("/jobs", job),
+  addSweep: (job: NewJob & { grid: Record<string, unknown[]> }) => post<{ sweep: { id: number }; jobs: Job[] }>("/sweeps", job),
+  action: (id: number, action: "pause" | "resume" | "cancel") => post<Job>(`/jobs/${id}/${action}`, {}),
+  metrics: (id: number, after = 0) =>
+    request<{ names: string[]; last: number; points: MetricPoint[] }>(`/jobs/${id}/metrics?after=${after}`),
+  log: (id: number, offset: number) => request<{ text: string; offset: number }>(`/jobs/${id}/log?offset=${offset}`),
+  result: (id: number) => request<Record<string, unknown>>(`/jobs/${id}/result`),
+  predict: (file: Blob, recipe: string, weights: string, conf: number) => {
+    const form = new FormData();
+    form.append("file", file);
+    form.append("recipe", recipe);
+    if (weights) form.append("weights", weights);
+    form.append("conf", String(conf));
+    return request<PredictResult>("/predict", { method: "POST", body: form });
+  },
+};
+
+/** "a=1,2\nb=x" -> {a: [1, 2], b: ["x"]}; numbers stay numbers. */
+export function parseGrid(text: string): Record<string, unknown[]> {
+  const grid: Record<string, unknown[]> = {};
+  for (const line of text.split("\n").map((l) => l.trim()).filter(Boolean)) {
+    const eq = line.indexOf("=");
+    if (eq <= 0) throw new Error(`expected key=v1,v2: ${line}`);
+    const values = line.slice(eq + 1).split(",").map((v) => v.trim()).filter((v) => v !== "");
+    if (!values.length) throw new Error(`no values: ${line}`);
+    grid[line.slice(0, eq).trim()] = values.map((v) => (v !== "" && !Number.isNaN(Number(v)) ? Number(v) : v));
+  }
+  return grid;
+}
+
+/** Split a command-line string, honouring quotes. */
+export function splitArgs(text: string): string[] {
+  const out: string[] = [];
+  const re = /"([^"]*)"|'([^']*)'|(\S+)/g;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(text))) out.push(m[1] ?? m[2] ?? m[3]);
+  return out;
+}

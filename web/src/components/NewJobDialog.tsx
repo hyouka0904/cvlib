@@ -1,0 +1,134 @@
+import * as Dialog from "@radix-ui/react-dialog";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import clsx from "clsx";
+import { useEffect, useMemo, useState } from "react";
+import { useTranslation } from "react-i18next";
+import { useNavigate } from "react-router-dom";
+
+import { api, parseGrid, splitArgs, type JobKind } from "../lib/api";
+import { IconX } from "./icons";
+import { Button, ErrorBox, Field, inputCls, textareaCls } from "./ui";
+
+const KINDS: JobKind[] = ["train", "eval", "bench", "predict", "export"];
+
+export function NewJobDialog({ open, onOpenChange, initialRecipe }: { open: boolean; onOpenChange: (o: boolean) => void; initialRecipe?: string | null }) {
+  const { t } = useTranslation();
+  const qc = useQueryClient();
+  const navigate = useNavigate();
+  const recipes = useQuery({ queryKey: ["recipes"], queryFn: api.recipes, enabled: open });
+  const system = useQuery({ queryKey: ["system"], queryFn: api.system, enabled: open });
+  const [mode, setMode] = useState<"single" | "sweep">("single");
+  const [recipe, setRecipe] = useState(initialRecipe ?? "");
+  const [kind, setKind] = useState<JobKind>("train");
+  const [name, setName] = useState("");
+  const [gpus, setGpus] = useState("");
+  const [priority, setPriority] = useState("");
+  const [overrides, setOverrides] = useState("");
+  const [extra, setExtra] = useState("");
+  const [grid, setGrid] = useState("");
+
+  useEffect(() => {
+    if (initialRecipe) setRecipe(initialRecipe);
+  }, [initialRecipe]);
+  useEffect(() => {
+    if (!recipe && recipes.data?.length) setRecipe((recipes.data.find((r) => r.name.endsWith("_smoke")) ?? recipes.data[0]).id);
+  }, [recipes.data, recipe]);
+
+  const gridParsed = useMemo(() => {
+    if (mode !== "sweep") return null;
+    try {
+      const g = parseGrid(grid);
+      return { grid: g, count: Object.values(g).reduce((n, v) => n * v.length, Object.keys(g).length ? 1 : 0), error: null };
+    } catch (e) {
+      return { grid: null, count: 0, error: (e as Error).message };
+    }
+  }, [grid, mode]);
+
+  const submit = useMutation({
+    mutationFn: async () => {
+      const body = {
+        recipe, kind, name: name.trim() || null,
+        gpus: gpus === "" ? null : Number(gpus), priority: priority === "" ? null : Number(priority),
+        overrides: overrides.split("\n").map((l) => l.trim()).filter(Boolean), extra_args: splitArgs(extra),
+      };
+      if (mode === "sweep") {
+        const res = await api.addSweep({ ...body, grid: gridParsed?.grid ?? {} });
+        return res.jobs[0]?.id;
+      }
+      return (await api.addJob(body)).id;
+    },
+    onSuccess: (id) => {
+      void qc.invalidateQueries({ queryKey: ["jobs"] });
+      onOpenChange(false);
+      if (id && mode === "single") navigate(`/experiments/${id}`);
+    },
+  });
+
+  const maxGpus = system.data?.scheduler.gpus.length ?? 0;
+  const canSubmit = recipe && !submit.isPending && (mode === "single" || (gridParsed?.count ?? 0) > 0);
+
+  return (
+    <Dialog.Root open={open} onOpenChange={onOpenChange}>
+      <Dialog.Portal>
+        <Dialog.Overlay className="fixed inset-0 z-20 bg-black/50" />
+        <Dialog.Content aria-describedby={undefined} className="fixed top-1/2 left-1/2 z-30 max-h-[92vh] w-[min(640px,calc(100vw-24px))] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-[14px] border border-line bg-panel p-6">
+          <div className="mb-4 flex items-center">
+            <Dialog.Title className="m-0 text-lg font-bold">{t("exp.new")}</Dialog.Title>
+            <Dialog.Close aria-label={t("common.close")} className="ml-auto flex h-10 w-10 items-center justify-center rounded-lg text-muted hover:bg-hover"><IconX /></Dialog.Close>
+          </div>
+          <form className="flex flex-col gap-4" onSubmit={(e) => { e.preventDefault(); if (canSubmit) submit.mutate(); }}>
+            <div role="radiogroup" className="flex gap-1 rounded-[10px] bg-inner p-1">
+              {(["single", "sweep"] as const).map((m) => (
+                <button key={m} type="button" role="radio" aria-checked={mode === m} onClick={() => setMode(m)}
+                  className={clsx("h-9 flex-1 rounded-lg text-sm", mode === m ? "bg-panel text-text shadow" : "text-muted")}>
+                  {t(m === "single" ? "exp.single" : "exp.sweep")}
+                </button>
+              ))}
+            </div>
+            <Field label={t("exp.recipe")} htmlFor="nj-recipe">
+              <select id="nj-recipe" className={inputCls} value={recipe} onChange={(e) => setRecipe(e.target.value)}>
+                {(recipes.data ?? []).map((r) => <option key={r.id} value={r.id}>{r.name} ({r.id.split("/")[0]})</option>)}
+              </select>
+            </Field>
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+              <Field label={t("exp.kind")} htmlFor="nj-kind">
+                <select id="nj-kind" className={inputCls} value={kind} onChange={(e) => setKind(e.target.value as JobKind)}>
+                  {KINDS.map((k) => <option key={k} value={k}>{t(`kind.${k}`)}</option>)}
+                </select>
+              </Field>
+              <Field label={t("exp.gpus")} htmlFor="nj-gpus">
+                <select id="nj-gpus" className={inputCls} value={gpus} onChange={(e) => setGpus(e.target.value)}>
+                  <option value="">{t("exp.gpus_auto")}</option>
+                  {Array.from({ length: maxGpus + 1 }, (_, i) => <option key={i} value={i}>{i}</option>)}
+                </select>
+              </Field>
+              <Field label={t("exp.priority")} htmlFor="nj-pri">
+                <input id="nj-pri" type="number" className={inputCls} value={priority} onChange={(e) => setPriority(e.target.value)} placeholder={kind === "train" ? "0" : "10"} />
+              </Field>
+            </div>
+            <p className="-mt-2 mb-0 text-xs text-muted">{t("exp.priority_hint")}</p>
+            <Field label={t("exp.name")} htmlFor="nj-name">
+              <input id="nj-name" className={inputCls} value={name} onChange={(e) => setName(e.target.value)} placeholder={t("exp.name_ph")} />
+            </Field>
+            {mode === "sweep" && (
+              <Field label={t("exp.grid")} hint={gridParsed?.error ?? t("exp.grid_count", { n: gridParsed?.count ?? 0 })} htmlFor="nj-grid">
+                <textarea id="nj-grid" className={textareaCls} value={grid} onChange={(e) => setGrid(e.target.value)} placeholder={"optim.lr=0.005,0.01\ntrain.batch=16,32"} />
+              </Field>
+            )}
+            <Field label={t("exp.overrides")} hint={t("exp.overrides_hint")} htmlFor="nj-ov">
+              <textarea id="nj-ov" className={textareaCls} value={overrides} onChange={(e) => setOverrides(e.target.value)} placeholder="schedule.epochs=50" />
+            </Field>
+            <Field label={t("exp.extra")} hint={t("exp.extra_hint")} htmlFor="nj-extra">
+              <input id="nj-extra" className={clsx(inputCls, "font-mono")} value={extra} onChange={(e) => setExtra(e.target.value)} />
+            </Field>
+            {submit.error && <ErrorBox error={submit.error} />}
+            <div className="flex justify-end gap-3">
+              <Dialog.Close asChild><Button variant="ghost">{t("common.cancel")}</Button></Dialog.Close>
+              <Button type="submit" variant="primary" disabled={!canSubmit}>{submit.isPending ? t("exp.submitting") : t("exp.submit")}</Button>
+            </div>
+          </form>
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
+  );
+}
