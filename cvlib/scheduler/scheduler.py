@@ -154,6 +154,18 @@ class Scheduler:
                 q = q.limit(limit)
             return list(s.scalars(q))
 
+    def latest(self, job_ids: list[int], names: tuple[str, ...] = ("epoch", "progress")) -> dict[int, dict[str, float]]:
+        """Newest value of each metric in ``names`` for each job."""
+        out: dict[int, dict[str, float]] = {}
+        with self.Session() as s:
+            for jid in job_ids:
+                for name in names:
+                    q = select(Metric.value).where(Metric.job_id == jid, Metric.name == name)
+                    v = s.scalars(q.order_by(Metric.id.desc()).limit(1)).first()
+                    if v is not None:
+                        out.setdefault(jid, {})[name] = v
+        return out
+
     def metric_names(self, job_id: int) -> list[str]:
         with self.Session() as s:
             return sorted(s.scalars(select(Metric.name).where(Metric.job_id == job_id).distinct()))

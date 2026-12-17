@@ -44,6 +44,7 @@ class ServerConfig:
     results_dir: Path | None = None  # benchmark records; default <repo>/benchmarks/results
     infer_device: str | None = None
     static_dir: Path | None = None  # built web GUI; default cvlib/server/static
+    paper_file: Path | None = None  # published results; default <repo>/benchmarks/paper.yaml
 
 
 # ---------------------------------------------------------------------------- auth hook
@@ -96,6 +97,7 @@ def create_app(cfg: ServerConfig | None = None) -> FastAPI:
     if results_dir is None:
         repo_results = Path(__file__).resolve().parents[2] / "benchmarks" / "results"
         results_dir = repo_results if repo_results.is_dir() else None
+    paper_file = cfg.paper_file or Path(__file__).resolve().parents[2] / "benchmarks" / "paper.yaml"
     stop = threading.Event()
 
     def loop() -> None:
@@ -178,6 +180,10 @@ def create_app(cfg: ServerConfig | None = None) -> FastAPI:
     def benchmarks() -> list[dict[str, Any]]:
         return catalog.benchmark_records(results_dir)
 
+    @api.get("/leaderboard")
+    def leaderboard() -> list[dict[str, Any]]:
+        return catalog.leaderboard(results_dir, paper_file)
+
     @api.get("/weights")
     def weights() -> list[dict[str, Any]]:
         return catalog.weights()
@@ -187,7 +193,13 @@ def create_app(cfg: ServerConfig | None = None) -> FastAPI:
     def jobs(status: Annotated[list[str] | None, Query()] = None, before: int | None = None,
              sweep: int | None = None, limit: Annotated[int, Query(ge=1, le=500)] = 50) -> dict[str, Any]:
         rows = sch.list(tuple(status) if status else None, limit=limit, before=before, sweep_id=sweep)
-        return {"jobs": [_job(j) for j in rows], "next": rows[-1].id if len(rows) == limit else None}
+        latest = sch.latest([j.id for j in rows if j.status in ACTIVE + ("paused",)])
+        out = []
+        for j in rows:
+            d = _job(j)
+            d["latest"] = latest.get(j.id, {})
+            out.append(d)
+        return {"jobs": out, "next": rows[-1].id if len(rows) == limit else None}
 
     @api.post("/jobs", status_code=201)
     def add_job(body: JobIn) -> dict[str, Any]:
@@ -323,7 +335,9 @@ def create_app(cfg: ServerConfig | None = None) -> FastAPI:
                     key = (j.status, j.pid, tuple(j.gpu_ids or []), j.exit_code, j.restarts, j.metrics_offset)
                     if seen.get(j.id) != key:
                         seen[j.id] = key
-                        out.append(_job(j))
+                        d = _job(j)
+                        d["latest"] = sch.latest([j.id]).get(j.id, {}) if j.status in ACTIVE else {}
+                        out.append(d)
             return out
 
         def new_metrics() -> list[dict[str, Any]]:

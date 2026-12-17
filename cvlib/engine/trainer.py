@@ -408,7 +408,9 @@ class Trainer:
                 if self.step % self.log_interval == 0 or self.step == 1:
                     vals = {k: float(dist.all_reduce_mean(v.detach().float())) for k, v in losses.items()}
                     vals["lr"] = lr
-                    if self.logger:
+                    if self.logger:  # epoch / progress let the GUI show how far a run is
+                        vals["epoch"] = self.epoch + 1
+                        vals["progress"] = min(self.step / (self.epochs * self.steps_per_epoch), 1.0)
                         self.logger.log(self.step, vals, "train")
                     self._print(f"epoch {self.epoch + 1}/{self.epochs} step {self.step} "
                                 + " ".join(f"{k}={v:.4g}" for k, v in vals.items()))

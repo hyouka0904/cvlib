@@ -195,3 +195,27 @@ def weights() -> list[dict[str, Any]]:
         out.append({"name": name, "url": s.url, "converter": s.converter, "license": s.license,
                     "downloaded": (cache / Path(s.url).name).exists()})
     return out
+
+
+def leaderboard(results_dir: Path | None, paper_file: Path | None) -> list[dict[str, Any]]:
+    """Published AP per model, joined with cvlib's own records (size / speed from bench, AP from eval)."""
+    if paper_file is None or not Path(paper_file).is_file():
+        return []
+    models = (yaml.safe_load(Path(paper_file).read_text(encoding="utf-8")) or {}).get("models") or []
+    records = benchmark_records(results_dir)
+    out = []
+    for m in models:
+        mine = [r for r in records if Path(str(r.get("recipe", ""))).stem == m["recipe"]]
+        bench = next((r for r in reversed(mine) if r["kind"] == "bench"), None)
+        evals = [r for r in mine if r["kind"] == "eval" and (r.get("metrics") or {}).get("AP") is not None]
+        best = max(evals, key=lambda r: r["metrics"]["AP"], default=None)
+        speed = [r["speed"] for r in mine if r["kind"] == "bench" and r.get("speed")]
+        size = (bench or {}).get("size", {})
+        out.append({
+            **m, "recipe_id": f"builtin/recipes/{m['recipe']}.yaml",
+            "params": size.get("params"), "gflops": size.get("gflops"),
+            "speed": speed[-1] if speed else None,
+            "cvlib_ap": round(best["metrics"]["AP"] * 100, 1) if best else None,
+            "verified": bool(best) and abs(best["metrics"]["AP"] * 100 - float(m["ap"])) <= 0.3,
+        })
+    return sorted(out, key=lambda r: -float(r["ap"]))
