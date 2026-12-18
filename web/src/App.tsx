@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider, useQueryClient } from "@tanstack/react-query";
-import type { ReactNode } from "react";
+import { lazy, Suspense, type ReactNode } from "react";
 import { BrowserRouter, Route, Routes } from "react-router-dom";
 
 import { Layout } from "./components/Layout";
@@ -9,13 +9,15 @@ import { Components } from "./pages/Components";
 import { Annotate } from "./pages/Annotate";
 import { Data } from "./pages/Data";
 import { Dataset } from "./pages/Dataset";
-import { Editor } from "./pages/Editor";
 import { ExperimentDetail } from "./pages/ExperimentDetail";
 import { Experiments } from "./pages/Experiments";
 import { Inference } from "./pages/Inference";
 import { ModelDetail, Models } from "./pages/Models";
 import { Overview } from "./pages/Overview";
 import { Settings } from "./pages/Settings";
+
+// React Flow is only needed by the editor, so it loads with that page
+const Editor = lazy(() => import("./pages/Editor").then((m) => ({ default: m.Editor })));
 
 function Live({ children }: { children: ReactNode }) {
   useLiveConnection(useQueryClient());
@@ -41,7 +43,7 @@ export function AppRoutes() {
       </Route>
       <Route element={<Layout full />}>
         <Route path="annotate/:id" element={<Annotate />} />
-        <Route path="editor" element={<Editor />} />
+        <Route path="editor" element={<Suspense fallback={null}><Editor /></Suspense>} />
       </Route>
     </Routes>
   );

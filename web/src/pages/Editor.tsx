@@ -89,7 +89,7 @@ function EditorInner() {
   const theme = useTheme((s) => s.theme);
   const rf = useReactFlow();
 
-  const raw = useQuery({ queryKey: ["graph-raw", source], queryFn: () => api.graphRaw(source!), enabled: !!source, staleTime: Infinity });
+  const raw = useQuery({ queryKey: ["graph-raw", source], queryFn: () => api.graphRaw(source!), enabled: !!source, staleTime: Infinity, retry: false });
   const comps = useQuery({ queryKey: ["components"], queryFn: api.components, staleTime: Infinity });
   const compByName = useMemo(() => new Map((comps.data ?? []).map((c) => [c.name, c])), [comps.data]);
 
@@ -276,8 +276,7 @@ function EditorInner() {
   }, [t, comps.data, edit, add]);
   usePageCommands("editor", commands);
 
-  if (loadError) return <div className="p-6"><ErrorBox error={loadError} /></div>;
-  if (raw.error) return <div className="p-6"><ErrorBox error={raw.error} /></div>;
+  if (loadError || raw.error) return <div className="p-6"><ErrorBox error={loadError ?? raw.error} onRetry={raw.error ? () => void raw.refetch() : undefined} /></div>;
   if (!doc || comps.isLoading) return <div className="p-6"><Loading /></div>;
 
   const selNode = doc.nodes.find((n) => n.id === sel);
