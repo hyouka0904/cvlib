@@ -84,6 +84,11 @@
 
 各型號數字與出處見 [`benchmarks/paper.yaml`](benchmarks/paper.yaml)。
 
+**實例分割（圖片）。** YOLOX-Seg（`yolox_seg`）在 YOLOX 上加了 YOLACT 式的原型遮罩。
+它是 cvlib 自己的基準模型，沒有官方權重；Mask AP 與 Box AP 分開回報。
+整個流程都能在 GUI 完成：polygon 標註 → 選模板 → 編輯模型圖 → 排入佇列 → 看 Mask AP →
+預標註 → 修正。說明見 [Instance segmentation](docs/USAGE.md#instance-segmentation)。
+
 ## 安裝
 
 需要 Python 3.10–3.13 與 [uv](https://docs.astral.sh/uv/)（用一般的 `pip` 也可以）：

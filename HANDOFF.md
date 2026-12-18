@@ -18,6 +18,8 @@ cvlib: reproduce computer-vision papers in pure PyTorch, compare them with the p
 | FastAPI server, catalog, inference cache | `cvlib/server/` |
 | React GUI (built into `cvlib/server/static/`) | `web/` |
 | Generators for D-FINE / RT-DETR / RTMDet graphs and recipes | `scripts/gen/` |
+| Tasks (detect / instance_seg) and their compatibility checks | `cvlib/tasks.py` |
+| Instance segmentation: masks, YOLOX-Seg components, criterion / postprocess | `cvlib/ops/masks.py`, `cvlib/modules/yolox_seg.py`, `cvlib/detectors/yolox_seg.py` |
 
 P1 is merged into `main` (hyouka0904/cvlib#1). Current branch: `feat/instance-segmentation`.
 
@@ -28,6 +30,13 @@ P1 is merged into `main` (hyouka0904/cvlib#1). Current branch: `feat/instance-se
 - Scheduler not yet run on a real GPU or a real Windows machine (CI covers Windows with CPU / fake jobs).
 - Annotation editor not tried with hundreds of boxes per image; SAM 2 / masks need weights from blocked hosts. Browser playback of annotated videos depends on OpenCV having avc1 (else mp4v, which browsers will not play; the page offers a download).
 - No dependency-licence check in CI yet.
+- **Instance segmentation (branch `feat/instance-segmentation`, not merged):** verified only on the synthetic set (CPU). Not done:
+  - COCO training / Mask AP of `yolox_s_seg_coco` (no paper number to compare; cvlib baseline);
+  - GPU speed and AMP;
+  - ONNX export (refused with a message);
+  - mosaic / mixup / multi-scale for masks (refused);
+  - masks on videos (videos are pre-labelled with boxes);
+  - polygons with holes or several parts: pre-labelling keeps the largest part and fills holes.
 
 ## Key decisions (not obvious from the code)
 - Parameters live under `nodes.<node_id>.*`, so official checkpoints map by renaming prefixes. Checkpoints load with `weights_only=True`. Weights and datasets never go into the repo.
@@ -37,6 +46,13 @@ P1 is merged into `main` (hyouka0904/cvlib#1). Current branch: `feat/instance-se
 - RTMDet follows MMDetection 3.x: BGR with mean / std, letterbox 640 pad 114 (cvlib truncates the resized size, MMDetection rounds: ≤ 1 px), points without offset, mosaic from random images instead of a cache. Only tiny / s start from ImageNet weights.
 - Annotation: files are referenced in place; predictions are pending until accepted; a finished image without shapes is a negative sample; videos store keyframes only (linear interpolation, hold after the last, `_outside` ends a track). Pre-labelling is a queue job so it gets a GPU.
 - GFLOPs are 2 × MACs everywhere (MMDetection reports MACs, so its numbers are half of ours).
+- Instance segmentation:
+  - The baseline is YOLOX-Seg: YOLOX + YOLACT prototypes, written from the paper (never Ultralytics, which is AGPL). Mask R-CNN is out of scope (no RoI ops).
+  - A graph declares `task:`; `cvlib/tasks.py` is the one place for task → IoU types, primary metric, allowed criteria / postprocesses / pipelines / heads.
+  - Mask metrics are `mask_*`; box metrics keep their old names, so detection runs and checkpoints are unchanged. `best.pt` follows `mask_AP`.
+  - Box-only instances: no mask loss in training (never the rectangle as a mask); ignored crowd regions in mask eval; warned when queued.
+  - Masks are rasterised with pycocotools (the same as COCO eval), at the prototype stride (4).
+  - YOLOX detection checkpoints warm-start YOLOX-Seg: 462 tensors load; the 28 missing ones are the proto and coefficient layers.
 
 ## Verification results
 | Check | Result |
@@ -48,6 +64,9 @@ P1 is merged into `main` (hyouka0904/cvlib#1). Current branch: `feat/instance-se
 | FCOS vs torchvision (random weights) | anchors identical, head outputs within 5e-7, losses and detections match |
 | ONNX vs PyTorch | YOLOX-S 0.0055 px; RT-DETR-R18 0.001 px; D-FINE-S 0.0014 px over 261 detections (use `--check-image`, noise gives tied scores) |
 | RT-DETR fine-tune on the synthetic set | AP 0.32 / 0.95 / 0.99 at epoch 10 / 20 / 40 (overfit check) |
+| YOLOX-Seg-tiny on the synthetic set (CPU, 64 train / 16 val, 256 px) | epoch 15 / 30 / 60: mask AP 0.021 / 0.489 / 0.675, box AP 0.015 / 0.448 / 0.642 (mask AP50 0.856) |
+| Seg masks mapped to the original image | val images stretched to 400×240: median best mask IoU vs the scaled ground truth 0.735 (81 % ≥ 0.5) |
+| GUI walkthrough (Playwright, synthetic data) | polygon drawn → `yolox_seg` template → edited (16 prototypes) → saved → recipe derived → snapshot training queued (30 epochs: mask AP 0.285, box AP 0.212) → charts labelled Mask AP / Box AP → pre-label job → 7 pending polygons → one accepted with a vertex moved, one rejected; no page errors |
 
 ## Gotchas
 - pytest under xdist: `tests/conftest.py` gives each worker one torch thread (N workers × N threads ran slower than serial).
@@ -58,10 +77,11 @@ P1 is merged into `main` (hyouka0904/cvlib#1). Current branch: `feat/instance-se
 
 ## Test commands and results
 - `uvx ruff check .` — passes.
-- `uv run --no-sync pytest -n auto` — 212 passed (about 1 min on 4 cores; CPU, export tests skip without onnxruntime).
-- `cd web && npm run typecheck && npm test && npm run build` — 68 passed.
+- `uv run --no-sync pytest -n auto` — 267 passed (about 1.5 min on 4 cores; CPU, export tests skip without onnxruntime). Instance segmentation: `tests/test_instance_seg.py` plus one editor test.
+- `cd web && npm run typecheck && npm test && npm run build` — 71 passed.
 
 ## Next steps
+- Instance segmentation: review and merge `feat/instance-segmentation` when the user asks. With COCO reachable, train `yolox_s_seg_coco` and record box / mask AP.
 - With COCO reachable: `cvlib eval configs/recipes/<recipe>.yaml --weights <source>` for every model; targets in `benchmarks/paper.yaml` (accept |ΔAP| ≤ 0.3; RT-DETR-R18 compare with 46.4 from `rtdetr_pytorch`).
 - With download.pytorch.org / download.openmmlab.com reachable: fetch `fcos_r50_fpn_torchvision` and `rtmdet_*`, record full SHA-256, check that every tensor loads, evaluate (FCOS 39.2; RTMDet 41.1 / 44.6 / 49.4 / 51.5 / 52.8).
 - **Release reminder (tell the user when this comes up):** once COCO AP is verified, suggest tagging `v0.1.0` (GitHub Release with the wheel, GUI prebuilt; no PyPI or standalone installer yet; `0.x` = no compatibility promise). Before that, check how the annotation database handles schema changes (add migrations if needed); recipe / graph YAML and `nodes.<id>.*` names also bind users.

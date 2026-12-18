@@ -10,6 +10,7 @@ annotation shortcuts and the ONNX outputs.
 - [Web GUI](#web-gui)
 - [Annotation](#annotation)
 - [Component editor](#component-editor)
+- [Instance segmentation](#instance-segmentation)
 - [ONNX export](#onnx-export)
 
 ## Data and weights
@@ -43,6 +44,7 @@ cvlib graph configs/models/yolox.yaml --scale s --summary   # per-node shapes an
 | FCOS | ResNet-50 FPN | `fcos_r50_fpn_coco` | converts torchvision's weights; outputs match torchvision numerically |
 | RT-DETR | R18 / R34 / R50 / R50-M / R101 (vd) | `rtdetr_*_coco`, `*_voc` | load with every tensor matched |
 | D-FINE | N, S, M, L, X | `dfine_*_coco` | load with every tensor matched |
+| YOLOX-Seg (instance seg.) | nano … x | `yolox_s_seg_coco`, `yolox_seg_synthetic_smoke` | none (cvlib baseline; see [Instance segmentation](#instance-segmentation)) |
 
 Every family also has a `*_synthetic_smoke` recipe that trains on the synthetic
 dataset in seconds on a CPU.
@@ -168,6 +170,76 @@ Models → *Open in editor*, or `/editor?graph=<id>`.
   recipe from an existing one (same data, schedule and augmentation, new model)
   and opens the queue dialog with it.
 
+## Instance segmentation
+
+Images only. The graph declares `task: instance_seg`; the template is
+`configs/models/yolox_seg.yaml` (YOLOX-Seg).
+
+**Baseline.** YOLOX's backbone, neck and SimOTA assignment, plus YOLACT-style masks
+(Bolya et al., 2019, written from the paper): a `MaskProto` node turns the stride-8
+level into 32 prototype masks at stride 4, `YOLOXSegHead` predicts one coefficient
+per prototype for every anchor, and a detection's mask is the sigmoid of their
+product, cropped to its box. Single-stage, no RoI ops. There is no paper number to
+match; it is a baseline, not a reproduction.
+
+**From the GUI.**
+
+1. *Data & labels*: draw polygons (`G`) in the annotation editor, or import COCO
+   with *Keep polygon segmentations as polygons*. Mark images done.
+2. *Models*: filter *Instance segmentation*, open `yolox_seg`, *Open in editor*.
+3. Edit, *Save*, then *Train*: only base recipes for the same task are offered
+   (`yolox_seg_synthetic_smoke`, `yolox_s_seg_coco`).
+4. *Data & labels → dataset → Train on it*: pick the derived recipe. It goes into
+   the normal queue.
+5. *Experiments → run*: *Mask AP (segm)* and *Box AP (bbox)* charts.
+6. *Dataset → Pre-label* with the finished training job: predictions become
+   pending polygons.
+7. In the annotation editor, accept (`A`), reject (`X`) or drag vertices to fix them.
+
+**Command line.**
+
+```bash
+cvlib train configs/recipes/yolox_seg_synthetic_smoke.yaml --work-dir runs/seg
+cvlib eval configs/recipes/yolox_seg_synthetic_smoke.yaml --weights runs/seg/best.pt
+cvlib predict configs/recipes/yolox_seg_synthetic_smoke.yaml img.jpg --weights runs/seg/best.pt --output out.jpg
+```
+
+**Data rules.**
+
+- Each instance's class and polygon (or RLE) give its mask. Polygons are
+  rasterised with pycocotools, the same rasteriser COCO evaluation uses.
+- Training uses the `seg` augment pipeline: HSV, horizontal flip, resize and a
+  random affine (`affine_prob`, `degrees`, `translate`, `scale`, `shear`). Each
+  one moves the image, boxes and polygons together. Instances that leave the image
+  or get smaller than `min_box_size` are removed from boxes, classes and masks
+  together. Mosaic, mixup and `train.multi_scale` are refused for masks.
+- **Box-only instances** (a box, no polygon) keep their box and class losses.
+  They are never given their rectangle as a mask: they are left out of the mask
+  loss. For Mask AP they become ignored crowd regions; Box AP counts them
+  normally. Queueing a run warns with counts and example images. If the training
+  set has no polygons at all, the run is refused.
+
+**Checks before queueing.** The scheduler, the jobs API, *Train on it* and the
+editor's *Train* refuse, with a readable message:
+
+- a seg graph with a detection criterion, postprocess or augment pipeline (and the reverse);
+- a graph whose output head does not match its task;
+- ONNX export of a seg model.
+
+**Metrics.** Box metrics keep their names (`AP`, `AP50`, …); mask metrics are
+`mask_AP`, `mask_AP50`, …. `best.pt` is chosen by `mask_AP`.
+
+**Outputs and pre-labelling.** Masks are pasted back onto the original image (any
+resize mode). `cvlib predict` and the inference API add a `polygon` (flat
+`[x1, y1, …]`, original pixels) per detection. A mask becomes one polygon:
+
+- only its largest connected part is kept;
+- holes are filled;
+- the outline is simplified (Douglas–Peucker, 1 px) and may differ from the mask by about a pixel;
+- an empty mask gives no polygon and is counted (`empty_masks` in the pre-label log).
+
+Videos are pre-labelled with boxes.
+
 ## ONNX export
 
 ```bash
@@ -183,3 +255,4 @@ them itself. `--check` compares onnxruntime with PyTorch.
 | YOLOX | raw `predictions` (cxcywh, objectness, class probabilities); NMS left to the runtime |
 | RT-DETR, D-FINE | `labels`, `boxes` (xyxy pixels), `scores`; no NMS needed |
 | FCOS, RTMDet | `boxes` (xyxy pixels) and per-class `scores` for every point, before thresholding and NMS |
+| YOLOX-Seg | not supported yet (refused) |

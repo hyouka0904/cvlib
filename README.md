@@ -89,6 +89,12 @@ On a dataset, the same analysis marks false positives and missed boxes on images
 
 Per-model numbers and their sources: [`benchmarks/paper.yaml`](benchmarks/paper.yaml).
 
+**Instance segmentation (images).** YOLOX-Seg (`yolox_seg`): YOLOX plus YOLACT-style
+prototype masks. It is a cvlib baseline with no official weights, and it reports Mask AP
+and Box AP separately. The whole loop runs from the GUI: polygons → template →
+editor → queue → Mask AP → pre-label → fix. See
+[Instance segmentation](docs/USAGE.md#instance-segmentation).
+
 ## Install
 
 Python 3.10–3.13 and [uv](https://docs.astral.sh/uv/) (plain `pip` works too):

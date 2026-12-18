@@ -69,7 +69,7 @@ Smoke test 用產生的合成資料集或 `scripts/make_coco_subset.py` 切出�
 | P3 Web GUI | 完成 | |
 | P4 標註工具 | 完成，另含影片軌跡、polygon、錯誤分析 | |
 | P5 元件編輯器 | 完成 | 匯出成獨立 PyTorch 程式碼 |
-| P6 任務擴充 | 進行中：圖片實例分割 | 其餘任務見「範疇」 |
+| P6 任務擴充 | 圖片實例分割第一版完成（YOLOX-Seg 基準、GUI 全流程，僅合成資料驗證）；待 COCO 驗證 | 其餘任務見「範疇」 |
 
 標註工具之後的候選：SAM 2 互動式分割（權重主機被擋）、開放詞彙偵測冷啟動（Grounding DINO、OWLv2，Apache-2.0）、主動學習、標註審核流程、更多匯出格式（KITTI、CVAT XML）。SAM 3 是 Meta 自訂授權，採用前要確認條款。
 
