@@ -206,7 +206,7 @@ def cmd_annotate(args: argparse.Namespace) -> int:
         print(f"added {store.import_folder(args.dataset, args.folder)} images and videos")
     elif args.action == "import":
         res = import_annotations(store, args.dataset, args.format, read_bundle(args.path),
-                                 mode="append" if args.append else "replace")
+                                 mode="append" if args.append else "replace", polygons=args.polygons)
         print(json.dumps(res, indent=2))
     elif args.action == "export":
         data, _ = export(store, args.dataset, args.format, statuses=None if args.all else ("done", "reviewed"),
@@ -520,6 +520,7 @@ def build_parser() -> argparse.ArgumentParser:
     a.add_argument("path", help="file, folder or zip")
     a.add_argument("--format", required=True, choices=["coco", "yolo", "voc"])
     a.add_argument("--append", action="store_true")
+    a.add_argument("--polygons", action="store_true", help="COCO: keep single-polygon segmentations as polygons")
     a = ans.add_parser("export", help="export finished items")
     a.add_argument("dataset", type=int)
     a.add_argument("output")

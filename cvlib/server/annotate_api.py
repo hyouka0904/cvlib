@@ -170,11 +170,13 @@ def annotate_router(store: AnnotationStore, scheduler: Any, recipe_path: Callabl
     @r.post("/datasets/{dataset_id}/import")
     def import_file(dataset_id: int, file: Annotated[UploadFile, File()], format: Annotated[str, Form()],
                     mode: Annotated[str, Form()] = "replace",
-                    status: Annotated[str, Form()] = "done") -> dict[str, Any]:
+                    status: Annotated[str, Form()] = "done",
+                    polygons: Annotated[bool, Form()] = False) -> dict[str, Any]:
         if format not in FORMATS:
             raise HTTPException(422, f"format must be one of {', '.join(FORMATS)}")
         files = guard(lambda: bundle_from_bytes(file.file.read(), _safe_name(file.filename)))
-        return guard(lambda: import_annotations(store, dataset_id, format, files, mode, status or None))
+        return guard(lambda: import_annotations(store, dataset_id, format, files, mode, status or None,
+                                                  polygons=polygons))
 
     @r.get("/datasets/{dataset_id}/export")
     def export_file(dataset_id: int, format: str = "coco", all: bool = False, pending: bool = False,

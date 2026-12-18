@@ -15,7 +15,7 @@ from pathlib import Path, PurePosixPath
 from typing import Any
 from xml.etree import ElementTree as ET
 
-from cvlib.annotate.store import DONE, AnnotationStore
+from cvlib.annotate.store import DONE, AnnotationStore, polygon_area
 
 FORMATS = ("coco", "yolo", "voc")
 
@@ -156,10 +156,19 @@ def _labels_by_name(store: AnnotationStore, dataset_id: int, names: list[str]) -
     return have
 
 
+def _coco_shape(a: dict[str, Any], polygons: bool) -> dict[str, Any]:
+    seg = a.get("segmentation")
+    if polygons and isinstance(seg, list) and len(seg) == 1 and len(seg[0]) >= 6 and len(seg[0]) % 2 == 0 \
+            and polygon_area(seg[0]) > 0:
+        return {"shape_type": "polygon", "geometry": [float(v) for v in seg[0]]}
+    return {"shape_type": "bbox", "geometry": [float(v) for v in a["bbox"]]}
+
+
 def import_annotations(store: AnnotationStore, dataset_id: int, fmt: str, files: dict[str, bytes],
                        mode: str = "replace", status: str | None = "done",
-                       progress: Callable[[int], None] | None = None) -> dict[str, Any]:
+                       progress: Callable[[int], None] | None = None, polygons: bool = False) -> dict[str, Any]:
     """Import into existing items. ``mode``: replace the items' annotations or append to them.
+    With ``polygons``, COCO annotations whose segmentation is a single polygon are kept as polygons.
     Returns counts and the file names that matched no item."""
     if mode not in ("replace", "append"):
         raise ValueError("mode must be replace or append")
@@ -184,7 +193,7 @@ def import_annotations(store: AnnotationStore, dataset_id: int, fmt: str, files:
             for a in coco.get("annotations", []):
                 anns_of.setdefault(a["image_id"], []).append(a)
             for im in coco.get("images", []):
-                rows = [{"geometry": [float(v) for v in a["bbox"]], "label_id": ids[cat_names[a["category_id"]]],
+                rows = [{**_coco_shape(a, polygons), "label_id": ids[cat_names[a["category_id"]]],
                          "attributes": a.get("attributes") or {}, "source": a.get("source", "import"),
                          "confidence": a.get("score")} for a in anns_of.get(im["id"], [])
                         if not a.get("iscrowd") and a["bbox"][2] > 0 and a["bbox"][3] > 0]

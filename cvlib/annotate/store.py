@@ -40,6 +40,24 @@ def image_size(path: str | Path) -> tuple[int, int]:
         return 0, 0
 
 
+def polygon_area(points: Sequence[float]) -> float:
+    """Area of a polygon given as flat ``[x1, y1, x2, y2, ...]`` (shoelace formula)."""
+    xs, ys = points[0::2], points[1::2]
+    n = len(xs)
+    return abs(sum(xs[i] * ys[(i + 1) % n] - xs[(i + 1) % n] * ys[i] for i in range(n))) / 2
+
+
+def shape_box(a: dict[str, Any]) -> list[float] | None:
+    """The ``[x, y, w, h]`` box of a bbox or polygon annotation (None for other shapes)."""
+    g = a["geometry"]
+    if a.get("shape_type", "bbox") == "bbox":
+        return list(g)
+    if a.get("shape_type") == "polygon" and len(g) >= 6:
+        xs, ys = g[0::2], g[1::2]
+        return [min(xs), min(ys), max(xs) - min(xs), max(ys) - min(ys)]
+    return None
+
+
 def box_iou(a: Sequence[float], b: Sequence[float]) -> float:
     """IoU of two ``[x, y, w, h]`` boxes."""
     ax2, ay2, bx2, by2 = a[0] + a[2], a[1] + a[3], b[0] + b[2], b[1] + b[3]
@@ -297,6 +315,8 @@ class AnnotationStore:
                 geom = [float(v) for v in a.get("geometry", [])]
                 if shape == "bbox" and (len(geom) != 4 or geom[2] <= 0 or geom[3] <= 0):
                     raise ValueError("a bbox needs [x, y, w, h] with positive width and height")
+                if shape == "polygon" and (len(geom) < 6 or len(geom) % 2 or polygon_area(geom) <= 0):
+                    raise ValueError("a polygon needs at least 3 points [x1, y1, x2, y2, ...] and a positive area")
                 frame = int(a.get("frame", 0))
                 if frame < 0 or (it.kind == "video" and it.frames and frame >= it.frames):
                     raise ValueError(f"frame {a.get('frame')} is outside the item")
@@ -378,10 +398,11 @@ class AnnotationStore:
                 if a["shape_type"] == "tag":
                     per_tag[a["label_id"]] += 1
                     continue
-                if a["shape_type"] != "bbox" or is_outside(a):
+                box = shape_box(a)
+                if box is None or is_outside(a):
                     continue
                 per_label[a["label_id"]] += 1
-                area = a["geometry"][2] * a["geometry"][3]
+                area = polygon_area(a["geometry"]) if a["shape_type"] == "polygon" else box[2] * box[3]
                 sizes["small" if area < 32 ** 2 else "medium" if area < 96 ** 2 else "large"] += 1
                 side = max(it["width"], it["height"], 1)
                 hist[min(9, int(area ** 0.5 / side * 10))] += 1
@@ -419,20 +440,21 @@ class AnnotationStore:
                 known = tags if a["shape_type"] == "tag" else labels
                 if a["label_id"] not in known:
                     add("unknown_label", it, a, label_id=a["label_id"])
-                if a["shape_type"] != "bbox" or is_outside(a):
+                box = shape_box(a)
+                if box is None or is_outside(a):
                     continue
-                x, y, w, h = a["geometry"]
+                x, y, w, h = box
                 if a["status"] == "pending":
                     continue
                 if w < min_size or h < min_size:
                     add("tiny", it, a, size=[round(w, 1), round(h, 1)])
                 if it["width"] and (x < -1 or y < -1 or x + w > it["width"] + 1 or y + h > it["height"] + 1):
                     add("out_of_bounds", it, a)
-                boxes.append(a)
+                boxes.append(dict(a, box=box))
             for i, a in enumerate(boxes):
                 for b in boxes[i + 1:]:
                     if a.get("frame", 0) == b.get("frame", 0) and a["label_id"] == b["label_id"] \
-                            and box_iou(a["geometry"], b["geometry"]) >= dup_iou:
+                            and a["shape_type"] == b["shape_type"] and box_iou(a["box"], b["box"]) >= dup_iou:
                         add("duplicate", it, b, other=a["id"])
             if it["status"] in DONE and it["n_pending"]:
                 add("pending_in_done", it, count=it["n_pending"])
@@ -467,9 +489,14 @@ class AnnotationStore:
         annotations: list[dict[str, Any]] = []
 
         def add_box(a: dict[str, Any], image_id: int) -> None:
-            x, y, w, h = a["geometry"]
+            box = shape_box(a)
+            if box is None:
+                return
+            poly = a["shape_type"] == "polygon"
+            seg = {"segmentation": [list(a["geometry"])]} if poly else {}
             annotations.append({"id": len(annotations) + 1, "image_id": image_id, "category_id": a["label_id"],
-                                "bbox": [x, y, w, h], "area": w * h, "iscrowd": 0,
+                                "bbox": box, "area": polygon_area(a["geometry"]) if poly else box[2] * box[3],
+                                "iscrowd": 0, **seg,
                                 "attributes": {k: v for k, v in a["attributes"].items() if not k.startswith("_")},
                                 "source": a["source"], "reviewed": a["status"] == "accepted",
                                 "score": a["confidence"], "created_by": a["created_by"], "updated_at": a["updated_at"],
@@ -483,8 +510,7 @@ class AnnotationStore:
                 images.append({"id": it["id"], "file_name": it["path"] if absolute else it["name"],
                                "width": it["width"], "height": it["height"], "status": it["status"], "tags": tags})
                 for a in anns:
-                    if a["shape_type"] == "bbox":
-                        add_box(a, it["id"])
+                    add_box(a, it["id"])
                 continue
             by_track = tracks(anns)
             for f in annotated_frames(anns, it["frames"], frame_step):
@@ -494,8 +520,7 @@ class AnnotationStore:
                                "status": it["status"], "tags": tags, "video": it["name"], "frame": f,
                                "item_id": it["id"]})
                 for a in shapes_at(anns, f, by_track):
-                    if a["shape_type"] == "bbox":
-                        add_box(a, image_id)
+                    add_box(a, image_id)
         return {"info": {"description": project["name"], "date_created": time.strftime("%Y-%m-%d %H:%M:%S")},
                 "categories": [{"id": lb["id"], "name": lb["name"]} for lb in project["labels"]],
                 "tags": project["tags"], "images": images, "annotations": annotations}

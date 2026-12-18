@@ -17,7 +17,7 @@ from typing import Any
 from sqlalchemy import update
 
 from cvlib.annotate.db import Item
-from cvlib.annotate.store import DONE, AnnotationStore, box_iou
+from cvlib.annotate.store import DONE, AnnotationStore, box_iou, shape_box
 
 MODES = ("unlabeled", "all", "analyze")
 
@@ -102,8 +102,8 @@ def prelabel(store: AnnotationStore, dataset_id: int, recipe: str | Path, weight
             kept = [dict(a, flag="") for a in store.get_annotations(it["id"])
                     if not (a["status"] == "pending" and a["source"] == "model")]
             if mode == "analyze":
-                gts = [a for a in kept if a["status"] == "accepted" and a["shape_type"] == "bbox"]
-                fp, fn = match(preds, gts, iou_thr)
+                gts = [a for a in kept if a["status"] == "accepted" and shape_box(a) is not None]
+                fp, fn = match(preds, [dict(g, geometry=shape_box(g)) for g in gts], iou_thr)
                 preds = [dict(preds[i], flag="fp") for i in sorted(fp)]
                 for j in fn:
                     gts[j]["flag"] = "fn"
