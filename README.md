@@ -4,7 +4,7 @@
 
 cvlib reimplements object detection papers in plain PyTorch, compares them under
 one set of benchmark rules, and comes with a web GUI for experiment scheduling,
-inference, image annotation and a visual model editor.
+inference, image and video annotation and a visual model editor.
 
 > Status: early development (milestones P1-P5). Accuracy against COCO is not
 > verified yet. See
@@ -64,6 +64,10 @@ inference, image annotation and a visual model editor.
   boxes and false positives. Snapshots freeze the finished images into
   train / val files and queue training on them, which closes the loop
   label -> train -> pre-label -> fix.
+  Videos (mp4, avi, mov, mkv, webm) are annotated with tracks: draw a box,
+  move it on a later frame to add a keyframe, and the frames in between are
+  interpolated; a track can end and come back. Exports and snapshots take
+  the keyframes plus every Nth frame a track covers (`--frame-step`).
 - **Component editor** (Models page -> Open in editor, or `/editor`): edit a
   model graph as a flow chart. Drag components from the palette, wire outputs
   to inputs, edit arguments in a form generated from each component's schema,
@@ -140,6 +144,7 @@ cvlib annotate import 1 labels.zip --format yolo
 cvlib annotate snapshot 1 --val 0.2                     # prints the --set entries to train on it
 cvlib prelabel configs/recipes/yolox_s_coco.yaml --dataset 1 --weights yolox_s --conf 0.4
 cvlib annotate export 1 out.json --format coco
+cvlib annotate export 1 out.zip --format coco --frame-step 5   # datasets with videos: frames go into the zip
 ```
 
 The exported graph takes `images` (float32 `[B, 3, H, W]`, BGR, 0-255) and
