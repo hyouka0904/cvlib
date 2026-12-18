@@ -333,7 +333,7 @@ function EditorInner() {
       return next;
     });
     window.setTimeout(() => setSel(id), 0);
-  }, [compByName, edit, rf, sel]);
+  }, [compByName, edit, rf, sel, setSel]);
 
   const onDrop = (e: DragEvent) => {
     e.preventDefault();

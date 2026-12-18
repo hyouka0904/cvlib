@@ -40,8 +40,8 @@ export function Annotate() {
   const data = useQuery({ queryKey: ["ann", "item", id, status], queryFn: () => ann.item(id, status), staleTime: 0, gcTime: 0 });
   const dsId = data.data?.item.dataset_id;
   const ds = useQuery({ queryKey: ["ann", "dataset", dsId], queryFn: () => ann.dataset(dsId!), enabled: dsId != null });
-  const labels = ds.data?.project.labels ?? [];
-  const tags = ds.data?.project.tags ?? [];
+  const labels = useMemo(() => ds.data?.project.labels ?? [], [ds.data]);
+  const tags = useMemo(() => ds.data?.project.tags ?? [], [ds.data]);
   const labelById = useMemo(() => new Map(labels.map((l) => [l.id, l])), [labels]);
 
   const [hist, setHist] = useState<History>(initHistory([]));
@@ -70,7 +70,8 @@ export function Annotate() {
     }
   }, [data.data]);
   useEffect(() => {
-    if (current == null && labels.length) setCurrent(labels[0].id);
+    // also when the label in use was removed from the project meanwhile
+    if (labels.length && (current == null || !labels.some((l) => l.id === current))) setCurrent(labels[0].id);
   }, [labels, current]);
 
   // ------------------------------------------------------------------ saving
@@ -89,6 +90,8 @@ export function Annotate() {
       void qc.invalidateQueries({ queryKey: ["ann", "items"] });
       return true;
     } catch (e) {
+      // keep the unsaved edit queued (unless a newer one replaced it) so leaving warns and the next save retries
+      pendingSave.current ??= { id: job.id, anns: job.anns, status: statusChange ?? job.status };
       setSave("error");
       setMessage((e as Error).message);
       return false;
