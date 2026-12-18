@@ -77,6 +77,8 @@ def recipe_summary(rid: str, path: Path) -> dict[str, Any]:
         r = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
     except (OSError, yaml.YAMLError) as e:
         return {"id": rid, "name": path.stem, "error": str(e)}
+    if not isinstance(r, dict):
+        return {"id": rid, "name": path.stem, "error": "a recipe is a YAML mapping"}
     model = r.get("model")
     model_id = config_id((path.parent / model).resolve()) if isinstance(model, str) else None
     return {

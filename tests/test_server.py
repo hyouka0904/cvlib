@@ -230,3 +230,36 @@ def test_upload_and_video_predict_job(client, synthetic_dataset, tmp_path):
     assert len(dets["results"]) == len(frames) and dets["results"][1]["frame"] == 1
     video = client.get(f"/api/jobs/{j['id']}/files/output.mp4")
     assert video.status_code == 200 and len(video.content) > 1000
+
+
+def test_inference_cache_reloads_a_rewritten_checkpoint(tmp_path):
+    """best.pt is rewritten while a run trains: the GUI must not keep serving the first copy."""
+    import os
+
+    import torch
+
+    from cvlib.api import detector_from_recipe
+    from cvlib.core.config import load_recipe
+    from cvlib.server.app import _recipe_path
+    from cvlib.server.inference import InferenceService
+
+    recipe = _recipe_path(SMOKE)
+    det = detector_from_recipe(load_recipe(recipe), with_criterion=False)
+    ckpt = tmp_path / "best.pt"
+    torch.save({"model": det.state_dict()}, ckpt)
+    svc = InferenceService(device="cpu")
+    first = svc.load(recipe, str(ckpt))
+    assert svc.load(recipe, str(ckpt)) is first
+    torch.save({"model": det.state_dict()}, ckpt)
+    st = ckpt.stat()
+    os.utime(ckpt, ns=(st.st_atime_ns, st.st_mtime_ns + 10**9))
+    assert svc.load(recipe, str(ckpt)) is not first
+
+
+def test_a_broken_user_recipe_does_not_hide_the_others(client, tmp_path):
+    user = tmp_path / "home" / "configs" / "recipes"
+    user.mkdir(parents=True)
+    (user / "list.yaml").write_text("- just\n- a list\n")
+    recipes = {r["id"]: r for r in client.get("/api/recipes").json()}
+    assert "error" in recipes["user/recipes/list.yaml"]
+    assert "builtin/recipes/yolox_s_coco.yaml" in recipes
