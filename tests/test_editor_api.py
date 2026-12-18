@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import time
 from pathlib import Path
 
@@ -113,3 +114,52 @@ def rec_path(client, rid: str) -> str:
     from cvlib.server import catalog
 
     return str(catalog.resolve_config(rid))
+
+
+def test_instance_seg_template_in_the_editor(client, synthetic_dataset, tmp_path):
+    """Open the YOLOX-Seg template, save an edited copy, derive a recipe from a seg base recipe and queue it;
+    task mismatches are refused before anything is queued."""
+    graphs = {g["id"]: g for g in client.get("/api/graphs").json()}
+    assert graphs["builtin/models/yolox_seg.yaml"]["task"] == "instance_seg"
+    assert graphs["builtin/models/yolox.yaml"]["task"] == "detect"
+    recipes = {r["name"]: r for r in client.get("/api/recipes").json()}
+    assert recipes["yolox_seg_synthetic_smoke"]["task"] == "instance_seg"
+    assert recipes["yolox_s_coco"]["task"] == "detect"
+
+    g = yaml.safe_load(client.get("/api/graphs/builtin/models/yolox_seg.yaml", params={"raw": True}).text)
+    info = client.post("/api/graph/validate", json={"yaml": yaml.safe_dump(g), "scale": "tiny"}).json()
+    assert info["valid"] and info["task"] == "instance_seg"
+    proto = next(n for n in info["nodes"] if n["id"] == "proto")
+    assert proto["out_shapes"][0] == {"channels": 32, "stride": 4, "kind": "proto"}
+    g["name"] = "yolox_seg_edit"
+    next(n for n in g["nodes"] if n["id"] == "proto")["args"]["num_protos"] = 16
+    saved = client.post("/api/graphs", json={"name": "yolox_seg_edit", "yaml": yaml.safe_dump(g)}).json()
+    assert saved["valid"]
+
+    # a detection head on an instance-seg graph, or the seg task on a detection graph, is an issue
+    bad = yaml.safe_load(client.get("/api/graphs/builtin/models/yolox.yaml", params={"raw": True}).text)
+    bad["task"] = "instance_seg"
+    issues = client.post("/api/graph/validate", json={"yaml": yaml.safe_dump(bad)}).json()["issues"]
+    assert issues and issues[0]["node"] == "head" and "YOLOXSegHead" in issues[0]["message"]
+
+    # a detection base recipe does not fit the seg graph
+    r = client.post("/api/recipes", json={"base": "builtin/recipes/yolox_synthetic_smoke.yaml",
+                                          "graph": saved["id"], "name": "wrong"})
+    assert r.status_code == 422 and "yolox_seg_synthetic_smoke" in r.json()["detail"]
+    rec = client.post("/api/recipes", json={"base": "builtin/recipes/yolox_seg_synthetic_smoke.yaml",
+                                            "graph": saved["id"], "name": "seg_edit_smoke"}).json()
+    assert rec["task"] == "instance_seg"
+
+    # queue it on data with one box-only instance: queued, with a warning
+    data = json.loads((synthetic_dataset / "train.json").read_text())
+    data["annotations"][0].pop("segmentation")
+    (tmp_path / "mixed.json").write_text(json.dumps(data))
+    over = [f"data.train.ann_file={tmp_path / 'mixed.json'}", f"data.val.ann_file={synthetic_dataset / 'val.json'}"]
+    job = client.post("/api/jobs", json={"recipe": rec["id"], "kind": "train", "overrides": over})
+    assert job.status_code == 201 and "box but no polygon" in job.json()["warnings"][0]
+    # the wrong criterion is refused before queueing
+    bad_job = client.post("/api/jobs", json={"recipe": rec["id"], "kind": "train",
+                                             "overrides": over + ["criterion.type=YOLOXCriterion"]})
+    assert bad_job.status_code == 422 and "YOLOXSegCriterion" in bad_job.json()["detail"]
+    export = client.post("/api/jobs", json={"recipe": rec["id"], "kind": "export"})
+    assert export.status_code == 422 and "ONNX" in export.json()["detail"]

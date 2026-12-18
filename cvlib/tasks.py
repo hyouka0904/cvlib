@@ -28,6 +28,7 @@ class Task:
     criteria: tuple[str, ...] = ()  # criterion types made for the task (empty: any not claimed by a task)
     postprocesses: tuple[str, ...] = ()
     pipelines: tuple[str, ...] = ()  # augment pipelines (empty: any not claimed by a task)
+    heads: tuple[str, ...] = ()  # component types allowed as the graph's output (empty: any not claimed)
     needs_masks: bool = False
 
 
@@ -35,12 +36,13 @@ TASKS: dict[str, Task] = {
     "detect": Task("detect", "Object detection", ("bbox",), "AP"),
     "instance_seg": Task("instance_seg", "Instance segmentation", ("bbox", "segm"), "mask_AP",
                          criteria=("YOLOXSegCriterion",), postprocesses=("YOLOXSegPostprocess",),
-                         pipelines=("seg",), needs_masks=True),
+                         pipelines=("seg",), heads=("YOLOXSegHead",), needs_masks=True),
 }
 
 _CLAIMED_CRITERIA = {c for t in TASKS.values() for c in t.criteria}
 _CLAIMED_POST = {p for t in TASKS.values() for p in t.postprocesses}
 _CLAIMED_PIPELINES = {p for t in TASKS.values() for p in t.pipelines}
+_CLAIMED_HEADS = {h for t in TASKS.values() for h in t.heads}
 # annotation files larger than this are not scanned when a job is queued (the trainer still checks)
 SCAN_LIMIT_BYTES = 64 * 1024 * 1024
 
@@ -60,6 +62,23 @@ def recipe_task(recipe: dict[str, Any]) -> Task:
 
 def _fits(value: str, own: tuple[str, ...], claimed: set[str]) -> bool:
     return value in own if own else value not in claimed
+
+
+def check_graph(spec: Any) -> list[tuple[str | None, str]]:
+    """``(node id, message)`` issues of a graph spec against its declared task: unknown task, or an output
+    node whose component does not produce what the task's criterion and postprocess expect."""
+    if spec.task not in TASKS:
+        return [(None, f"unknown task '{spec.task}' (expected one of {', '.join(TASKS)})")]
+    task = TASKS[spec.task]
+    types = {n.id: n.type for n in spec.nodes}
+    issues: list[tuple[str | None, str]] = []
+    for out in spec.outputs:
+        kind = types.get(out)
+        if kind and not _fits(kind, task.heads, _CLAIMED_HEADS):
+            want = " or ".join(task.heads) if task.heads else "a detection head"
+            issues.append((out, f"a {task.label.lower()} graph needs {want} as its output, not {kind} "
+                                f"(or change the graph's task)"))
+    return issues
 
 
 def check_compatibility(task: Task, recipe: dict[str, Any]) -> list[str]:
@@ -151,11 +170,14 @@ def _scan(ann_file: Any, split: str, limit: int | None) -> tuple[list[str], list
 def check_recipe(recipe: dict[str, Any], kind: str = "train", scan_limit: int | None = SCAN_LIMIT_BYTES,
                  scan_data: bool = True) -> tuple[list[str], list[str]]:
     """``(errors, warnings)`` for running ``kind`` (train / eval / predict / ...) with ``recipe``."""
+    from cvlib.graph.spec import load_graph_spec
+
     try:
-        task = recipe_task(recipe)
+        spec = load_graph_spec(recipe["model"])
+        task = get_task(spec.task)
     except ValueError as exc:
         return [str(exc)], []
-    errors = check_compatibility(task, recipe)
+    errors = [msg for _, msg in check_graph(spec)] + check_compatibility(task, recipe)
     warnings: list[str] = []
     if kind == "export" and task.name != "detect":
         errors.append(f"ONNX export of {task.label.lower()} models is not supported yet")
