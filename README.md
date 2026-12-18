@@ -4,10 +4,10 @@
 
 cvlib reimplements object detection papers in plain PyTorch, compares them under
 one set of benchmark rules, and comes with a web GUI for experiment scheduling,
-inference and image annotation (a visual model editor is next).
+inference, image annotation and a visual model editor.
 
-> Status: early development (milestones P1-P4; P5, the component editor, is
-> next). Accuracy against COCO is not verified yet. See
+> Status: early development (milestones P1-P5). Accuracy against COCO is not
+> verified yet. See
 > [docs/PLAN.md](docs/PLAN.md) for the full plan (in Traditional Chinese).
 
 ## What works today
@@ -51,7 +51,7 @@ inference and image annotation (a visual model editor is next).
 - **Web GUI** (`cvlib serve`): overview with live experiment queue, GPU status
   and a leaderboard of published vs cvlib-verified AP; experiments with live
   metric curves, logs and pause / resume / cancel; run comparison; image
-  and video inference; read-only model graphs and the component library.
+  and video inference; model graphs and the component library.
   English and Traditional Chinese, dark and light themes; phones get a
   monitoring view.
 - **Annotation tool** (Data page, or `cvlib annotate`): projects with box
@@ -64,6 +64,13 @@ inference and image annotation (a visual model editor is next).
   boxes and false positives. Snapshots freeze the finished images into
   train / val files and queue training on them, which closes the loop
   label -> train -> pre-label -> fix.
+- **Component editor** (Models page -> Open in editor, or `/editor`): edit a
+  model graph as a flow chart. Drag components from the palette, wire outputs
+  to inputs, edit arguments in a form generated from each component's schema,
+  and see channels, strides, parameters and wiring errors update as you type;
+  the YAML view stays in sync. Save the graph under `$CVLIB_HOME/configs/models`,
+  then Train derives a recipe from an existing one (same data, schedule and
+  augmentations, new model) and opens the queue dialog with it.
 - **CLI** for graph checks, training, evaluation, image / video inference,
   weight download, the experiment queue, annotation projects and pre-labelling.
 
