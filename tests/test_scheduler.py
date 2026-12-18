@@ -384,3 +384,21 @@ def test_queue_cli(tmp_path, monkeypatch, capsys):
     cli_main(["queue", "--db", db, "ls", "--all"])
     assert "done" in capsys.readouterr().out
     assert json.loads((tmp_path / "home" / "runs" / "00001-b1" / "result.json").read_text())["size"]["params"] > 0
+
+
+def test_predict_source_and_cancel_while_pausing(tmp_path):
+    from cvlib.scheduler.db import Job
+
+    sch = make(tmp_path)
+    # options before the source: "0.3" is the value of --conf, not the file
+    job = sch.add(RECIPE, kind="predict", gpus=0, extra_args=["--conf", "0.3", "clip.mp4"])
+    cmd = sch.command(job)
+    assert cmd[cmd.index("--output") + 1] == str(Path(job.work_dir) / "output.mp4")
+    job = sch.add(RECIPE, kind="predict", gpus=0, extra_args=["--conf=0.3", "a.png"])
+    cmd = sch.command(job)
+    assert cmd[cmd.index("--output") + 1] == str(Path(job.work_dir) / "output.png")
+
+    job = sch.add(RECIPE, gpus=0)
+    with sch.Session.begin() as s:
+        s.get(Job, job.id).status = "pausing"
+    assert sch.cancel(job.id).status == "cancelling"  # the stop under way now ends as cancelled

@@ -142,6 +142,7 @@ def test_metrics_and_websocket(client):
         jobs_msg = next(x for x in msgs if x["type"] == "jobs")
         assert jobs_msg["jobs"][0]["id"] == job["id"]
         assert any(x["type"] == "gpus" for x in msgs)
+        ws.send_json({"watch": {"not a number": 0}})  # ignored; the connection keeps going
         ws.send_json({"watch": {str(job["id"]): 0}})
         msg = ws.receive_json()
         while msg["type"] != "metrics":
@@ -194,6 +195,7 @@ def test_spa_static(tmp_path, monkeypatch):
         assert c.get("/experiments/3").text == "<html>cvlib</html>"  # client-side route
         assert c.get("/assets/app.js").text == "console.log(1)"
         assert c.get("/api/health").json()["ok"]
+        assert c.get("/api/no-such-thing").status_code == 404  # not the GUI page
 
 
 def test_upload_and_video_predict_job(client, synthetic_dataset, tmp_path):

@@ -66,6 +66,20 @@ def _locked(fn):
     return wrapper
 
 
+def _first_positional(args: list[str]) -> str:
+    """The first argument that is neither an option nor an option's value (every predict option takes one)."""
+    it = iter(args)
+    for a in it:
+        if a == "--set":
+            return ""  # the rest are overrides
+        if a.startswith("-"):
+            if "=" not in a:
+                next(it, None)
+            continue
+        return a
+    return ""
+
+
 def _slug(text: str) -> str:
     return re.sub(r"[^A-Za-z0-9_.-]+", "-", text).strip("-")[:60] or "job"
 
@@ -144,10 +158,11 @@ class Scheduler:
 
     def metrics(self, job_id: int, name: str | None = None, after_id: int = 0,
                 limit: int | None = None) -> list[Metric]:
-        """Metrics of a job by step; ``after_id`` returns only rows added since an earlier call."""
+        """Metrics of a job in the order they were logged; ``after_id`` (the id of the last row seen)
+        returns only rows added since. Ordering by id keeps that cursor valid when a page is cut short
+        by ``limit`` or a resumed run logs lower steps again; readers sort by step."""
         with self.Session() as s:
-            q = select(Metric).where(Metric.job_id == job_id, Metric.id > after_id)
-            q = q.order_by(Metric.id if after_id else Metric.step, Metric.id)
+            q = select(Metric).where(Metric.job_id == job_id, Metric.id > after_id).order_by(Metric.id)
             if name:
                 q = q.where(Metric.name == name)
             if limit:
@@ -203,6 +218,8 @@ class Scheduler:
                 job.stop_requested_at = time.time()
                 if job.pid:
                     terminate_tree(job.pid)
+            elif job.status == "pausing" and final == "cancelled":  # already stopping: end as cancelled
+                job.status = stopping
             elif job.status in FINAL and final == "paused":
                 raise ValueError(f"job {job_id} already finished ({job.status})")
             return job
@@ -311,7 +328,7 @@ class Scheduler:
         elif job.kind == "export":
             args += ["--output", str(wd / "model.onnx")]
         elif job.kind == "predict" and "--output" not in (job.extra_args or []):
-            source = next((a for a in job.extra_args or [] if not a.startswith("-")), "")
+            source = _first_positional(job.extra_args or [])
             suffix = Path(source).suffix.lower()
             video = suffix in (".mp4", ".avi", ".mov", ".mkv", ".webm", ".m4v")
             args += ["--output", str(wd / ("output.mp4" if video else f"output{suffix or '.jpg'}")),

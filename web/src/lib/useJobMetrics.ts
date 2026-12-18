@@ -3,6 +3,18 @@ import { useEffect, useState } from "react";
 import { api, type MetricPoint } from "./api";
 import { watchMetrics } from "./live";
 
+/** Every point logged so far: the server answers in pages (in logging order), so follow the cursor. */
+async function loadAll(jobId: number, cancelled: () => boolean): Promise<{ points: MetricPoint[]; last: number }> {
+  let points: MetricPoint[] = [];
+  let last = 0;
+  for (;;) {
+    const res = await api.metrics(jobId, last);
+    points = points.concat(res.points);
+    if (!res.points.length || res.last === last || cancelled()) return { points, last };
+    last = res.last;
+  }
+}
+
 /** All metric points of a job: loaded once over HTTP, then streamed over the WebSocket. */
 export function useJobMetrics(jobId: number | null, live = true) {
   const [points, setPoints] = useState<MetricPoint[]>([]);
@@ -15,7 +27,7 @@ export function useJobMetrics(jobId: number | null, live = true) {
     let cancelled = false;
     setPoints([]);
     setLoading(true);
-    api.metrics(jobId).then(
+    loadAll(jobId, () => cancelled).then(
       (res) => {
         if (cancelled) return;
         setPoints(res.points);
@@ -38,14 +50,18 @@ export function useJobMetrics(jobId: number | null, live = true) {
   return { points, loading, error };
 }
 
-/** Group points into chart series: one per (phase, name), [step, value] pairs. */
+/** Group points into chart series: one per (phase, name), [step, value] pairs sorted by step. Points
+ * arrive in logging order and a resumed run logs the steps after its checkpoint again: the newest wins. */
 export function seriesOf(points: MetricPoint[], name: string, label?: string) {
-  const byPhase = new Map<string, [number, number][]>();
+  const byStep = new Map<string, Map<number, number>>();
   for (const p of points) {
     if (p.name !== name) continue;
-    if (!byPhase.has(p.phase)) byPhase.set(p.phase, []);
-    byPhase.get(p.phase)!.push([p.step, p.value]);
+    if (!byStep.has(p.phase)) byStep.set(p.phase, new Map());
+    byStep.get(p.phase)!.set(p.step, p.value);
   }
+  const byPhase = new Map<string, [number, number][]>(
+    [...byStep.entries()].map(([phase, m]) => [phase, [...m.entries()].sort((a, b) => a[0] - b[0])]),
+  );
   return [...byPhase.entries()].map(([phase, data]) => ({ name: label ?? (byPhase.size > 1 ? `${name} (${phase})` : name), data }));
 }
 

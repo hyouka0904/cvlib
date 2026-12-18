@@ -373,10 +373,14 @@ def create_app(cfg: ServerConfig | None = None) -> FastAPI:
             while True:
                 msg = await socket.receive_json()
                 req = msg.get("watch") if isinstance(msg, dict) else None
-                if isinstance(req, list):  # [ids], all from metric id `after`
-                    req = {i: msg.get("after", 0) for i in req}
-                if isinstance(req, dict):  # {job id: last metric id the client has}
-                    wanted = {int(k): int(v or 0) for k, v in list(req.items())[:20]}
+                try:
+                    if isinstance(req, list):  # [ids], all from metric id `after`
+                        req = {i: msg.get("after", 0) for i in req}
+                    wanted = {int(k): int(v or 0) for k, v in list(req.items())[:20]} \
+                        if isinstance(req, dict) else None  # {job id: last metric id the client has}
+                except (TypeError, ValueError):  # a malformed request must not end the live updates
+                    continue
+                if wanted is not None:
                     for i in list(watch):
                         if i not in wanted:
                             watch.pop(i)
@@ -440,8 +444,8 @@ def create_app(cfg: ServerConfig | None = None) -> FastAPI:
                 try:
                     return await super().get_response(path, scope)
                 except StarletteHTTPException as e:
-                    if e.status_code != 404:
-                        raise
+                    if e.status_code != 404 or path == "api" or path.startswith("api/"):
+                        raise  # an unknown API path is a 404, not the GUI
                 return FileResponse(index)
 
         app.mount("/", SPA(directory=static, html=True), name="web")

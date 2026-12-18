@@ -41,6 +41,10 @@ describe("format", () => {
 });
 
 describe("seriesOf", () => {
+  it("sorts by step and keeps the newest value of a step logged twice (a resumed run)", () => {
+    const pt = (step: number, value: number) => ({ step, phase: "train", name: "loss", value, time: 0 });
+    expect(seriesOf([pt(1, 5), pt(3, 3), pt(2, 4), pt(3, 2.5)], "loss")).toEqual([{ name: "loss", data: [[1, 5], [2, 4], [3, 2.5]] }]);
+  });
   it("splits a metric by phase", () => {
     const pts = [
       { step: 1, phase: "train", name: "loss", value: 2 },
