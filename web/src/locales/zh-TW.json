@@ -247,7 +247,7 @@
     "new_dataset": "新增資料集",
     "dataset": "資料集",
     "summary": "{{items}} 張圖片 · {{done}} 張完成 · {{pending}} 個預測待確認",
-    "add_images": "加入圖片",
+    "add_images": "加入圖片或影片",
     "prelabel": "預標",
     "snapshot_train": "拿來訓練",
     "annotate": "開始標註",
@@ -343,7 +343,10 @@
     "attributes": "屬性",
     "add_label": "新增類別",
     "accept_all": "接受所有預測",
-    "reject_all": "拒絕所有預測"
+    "reject_all": "拒絕所有預測",
+    "n_frames_other": "{{count}} 格",
+    "frame_step": "影片取樣間隔",
+    "frame_step_hint": "僅影片：取關鍵影格，以及軌跡涵蓋範圍內每 N 格一張。"
   },
   "palette": {
     "placeholder": "搜尋或輸入指令…",
@@ -400,7 +403,23 @@
     "reject_all": "拒絕這張圖的所有預測",
     "clear": "移除這張圖的所有框",
     "toggle_pending": "顯示或隱藏預測",
-    "back": "回到資料集"
+    "back": "回到資料集",
+    "track_n": "軌跡 #{{id}}",
+    "end_track": "在此結束軌跡",
+    "remove_key": "移除關鍵影格",
+    "delete_track": "刪除軌跡",
+    "tracks_other": "{{count}} 條軌跡",
+    "video_hint": "畫一個框即開始一條軌跡。在後面的影格移動它就會加入關鍵影格，中間的影格自動內插。",
+    "video_shortcuts": ", / . 或 ← / →  上一格 / 下一格（Shift ×10）\n[ / ]  上一個 / 下一個關鍵影格\nP  播放 / 暫停 · Home / End  第一格 / 最後一格\nO  在此結束選取的軌跡",
+    "timeline": "時間軸",
+    "prev_key": "上一個關鍵影格",
+    "next_key": "下一個關鍵影格",
+    "prev_frame": "上一格",
+    "next_frame": "下一格",
+    "play": "播放",
+    "pause": "暫停",
+    "frame": "影格",
+    "n_keys_other": "{{count}} 個關鍵影格"
   },
   "editor": {
     "open": "在編輯器中開啟",

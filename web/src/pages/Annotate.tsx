@@ -11,6 +11,10 @@ import {
   accept, commit, fromCorners, handlePoint, HANDLES, hitTest, initHistory, MIN_BOX, moveBox, newBox, redo, resizeBox, toggleTag, undo,
   type Box, type Handle, type History,
 } from "../lib/editor";
+import {
+  endTrack, fmtTime, isOutside, keyFrames, nextTrackId, relabelTrack, removeKey, removeTrack, setKey, shapesAt, tracks, trackSpans,
+  type Shown,
+} from "../lib/video";
 
 type Drag =
   | { kind: "draw"; x: number; y: number }
@@ -38,7 +42,9 @@ export function Annotate() {
 
   const [hist, setHist] = useState<History>(initHistory([]));
   const [item, setItem] = useState<Item | null>(null);
-  const [sel, setSel] = useState(-1);
+  const [selKey, setSelKey] = useState<string | null>(null);
+  const [frame, setFrame] = useState(0);
+  const [playing, setPlaying] = useState(false);
   const [current, setCurrent] = useState<number | null>(null); // label for new boxes
   const [showPending, setShowPending] = useState(true);
   const [save, setSave] = useState<SaveState>("saved");
@@ -52,7 +58,9 @@ export function Annotate() {
       loadedFor.current = data.data.item.id;
       setHist(initHistory(data.data.annotations));
       setItem(data.data.item);
-      setSel(-1);
+      setSelKey(null);
+      setFrame(0);
+      setPlaying(false);
       setSave("saved");
       setMessage("");
     }
@@ -116,7 +124,7 @@ export function Annotate() {
       }
       return next;
     });
-    setSel(-1);
+    setSelKey(null);
   };
 
   const go = useCallback(async (target: number | null | undefined, statusChange?: ItemStatus) => {
@@ -130,6 +138,14 @@ export function Annotate() {
 
   // ------------------------------------------------------------------ canvas
   const anns = hist.present;
+  const video = item?.kind === "video";
+  const frames = item?.frames ?? 0;
+  // what the canvas shows: an image's shapes, or a video frame's (keyframes and interpolated ones)
+  const shown = useMemo<Shown[]>(() => (video ? shapesAt(anns, frame)
+    : anns.map((a, i) => ({ ann: a, index: i, key: `i:${i}` })).filter((x) => x.ann.shape_type !== "tag")), [anns, frame, video]);
+  const sel = shown.findIndex((x) => x.key === selKey);
+  const setSel = (i: number) => setSelKey(i >= 0 ? shown[i]?.key ?? null : null);
+  const shownAnns = useMemo(() => shown.map((x) => x.ann), [shown]);
   const boxVisible = useCallback((a: Ann) => a.shape_type === "bbox" && (showPending || a.status !== "pending"), [showPending]);
   const wrap = useRef<HTMLDivElement | null>(null);
   const [wrapEl, setWrapEl] = useState<HTMLDivElement | null>(null); // the canvas mounts after the data loads
@@ -180,15 +196,15 @@ export function Annotate() {
       return;
     }
     const [x, y] = toImage(e);
-    if (sel >= 0 && anns[sel] && boxVisible(anns[sel])) {
-      const b = anns[sel].geometry as Box;
+    if (sel >= 0 && boxVisible(shownAnns[sel])) {
+      const b = shownAnns[sel].geometry as Box;
       const h = HANDLES.find((hd) => { const [hx, hy] = handlePoint(b, hd); return Math.abs(hx - x) <= handleSize && Math.abs(hy - y) <= handleSize; });
       if (h) { setDrag({ kind: "resize", index: sel, handle: h, box: b }); setDraft(b); return; }
     }
-    const hit = hitTest(anns, x, y, boxVisible);
+    const hit = hitTest(shownAnns, x, y, boxVisible);
     if (hit >= 0) {
       setSel(hit);
-      setDrag({ kind: "move", index: hit, x, y, box: anns[hit].geometry as Box, moved: false });
+      setDrag({ kind: "move", index: hit, x, y, box: shownAnns[hit].geometry as Box, moved: false });
       return;
     }
     setSel(-1);
@@ -211,11 +227,16 @@ export function Annotate() {
   const onUp = () => {
     if (drag && draft) {
       if (drag.kind === "draw" && draft[2] >= MIN_BOX && draft[3] >= MIN_BOX && current != null) {
-        update((a) => [...a, newBox(draft, current)]);
-        setSel(anns.length);
-      } else if ((drag.kind === "move" && drag.moved) || drag.kind === "resize") {
-        const i = drag.index;
-        if (draft[2] >= MIN_BOX && draft[3] >= MIN_BOX) update((a) => a.map((v, j) => (j === i ? { ...v, geometry: draft.map((n) => Math.round(n * 10) / 10) } : v)));
+        if (video) {
+          const tid = nextTrackId(anns);
+          update((a) => [...a, { ...newBox(draft, current), track_id: tid, frame }]);
+          setSelKey(`t:${tid}`);
+        } else {
+          update((a) => [...a, newBox(draft, current)]);
+          setSelKey(`i:${anns.length}`);
+        }
+      } else if (((drag.kind === "move" && drag.moved) || drag.kind === "resize") && draft[2] >= MIN_BOX && draft[3] >= MIN_BOX) {
+        patchShown(drag.index, { geometry: draft.map((n) => Math.round(n * 10) / 10) });
       }
     }
     setDrag(null);
@@ -223,14 +244,60 @@ export function Annotate() {
   };
 
   // ------------------------------------------------------------------ actions
+  const trackOf = (i: number) => (video ? shown[i]?.ann.track_id ?? null : null);
+  /** Change a shown shape: a video track gets a keyframe on this frame, anything else is edited in place. */
+  function patchShown(i: number, patch: Partial<Ann>) {
+    const x = shown[i];
+    if (!x) return;
+    const tid = trackOf(i);
+    if (tid != null) update((a) => setKey(a, tid, frame, patch, x.ann));
+    else update((a) => a.map((v, j) => (j === x.index ? { ...v, ...patch } : v)));
+  }
   const setLabel = (labelId: number) => {
-    if (sel >= 0 && anns[sel]?.shape_type === "bbox") update((a) => a.map((v, i) => (i === sel ? { ...v, label_id: labelId } : v)));
+    if (sel >= 0 && shown[sel].ann.shape_type === "bbox") {
+      const tid = trackOf(sel), index = shown[sel].index;
+      if (tid != null) update((a) => relabelTrack(a, tid, labelId));
+      else update((a) => a.map((v, i) => (i === index ? { ...v, label_id: labelId } : v)));
+    }
     setCurrent(labelId);
   };
-  const remove = (i: number) => { update((a) => a.filter((_, j) => j !== i)); setSel(-1); };
-  const acceptAt = (i?: number) => update((a) => accept(a, i));
-  const rejectPending = () => { update((a) => a.filter((v) => v.status !== "pending")); setSel(-1); };
-  const setAttr = (name: string, value: unknown) => update((a) => a.map((v, i) => (i === sel ? { ...v, attributes: { ...v.attributes, [name]: value } } : v)));
+  const remove = (i: number) => {
+    const tid = trackOf(i), index = shown[i]?.index ?? -1;
+    if (tid != null) update((a) => removeTrack(a, tid));
+    else if (index >= 0) update((a) => a.filter((_, j) => j !== index));
+    setSelKey(null);
+  };
+  const acceptAt = (i?: number) => {
+    if (i === undefined) update((a) => accept(a));
+    else if (shown[i]?.index >= 0) update((a) => accept(a, shown[i].index));
+  };
+  const rejectPending = () => { update((a) => a.filter((v) => v.status !== "pending")); setSelKey(null); };
+  const setAttr = (name: string, value: unknown) => {
+    if (sel >= 0) patchShown(sel, { attributes: { ...shown[sel].ann.attributes, [name]: value } });
+  };
+
+  // ------------------------------------------------------------------ video
+  const seek = useCallback((f: number) => setFrame(Math.max(0, Math.min(Math.max(frames - 1, 0), Math.round(f)))), [frames]);
+  const selTrack = sel >= 0 ? trackOf(sel) : (selKey?.startsWith("t:") ? Number(selKey.slice(2)) : null);
+  const jumpKey = (dir: 1 | -1) => {
+    const ks = keyFrames(anns, selTrack);
+    const f = dir > 0 ? ks.find((k) => k > frame) : [...ks].reverse().find((k) => k < frame);
+    if (f !== undefined) seek(f);
+  };
+  const endSelected = () => { if (sel >= 0 && trackOf(sel) != null) { const x = shown[sel]; update((a) => endTrack(a, x.ann.track_id!, frame, x.ann)); setSelKey(null); } };
+  const frameUrl = useCallback((f: number) => ann.frameUrl(id, f), [id]);
+  const loaded = useLoadedImage(video ? frameUrl(frame) : "");
+  useEffect(() => {
+    if (!video || !playing) return;
+    if (loaded !== frameUrl(frame)) return; // wait until the frame is on screen
+    if (frame >= frames - 1) { setPlaying(false); return; }
+    const h = window.setTimeout(() => setFrame((f) => Math.min(f + 1, frames - 1)), 1000 / (item?.fps || 25));
+    return () => window.clearTimeout(h);
+  }, [video, playing, loaded, frame, frames, frameUrl, item?.fps]);
+  useEffect(() => { // fetch the next frames ahead (the frame endpoint is cacheable)
+    if (!video) return;
+    for (let k = 1; k <= (playing ? 8 : 2); k++) if (frame + k < frames) new Image().src = frameUrl(frame + k);
+  }, [video, frame, playing, frames, frameUrl]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -243,16 +310,26 @@ export function Annotate() {
       if (mod && k.toLowerCase() === "y") { e.preventDefault(); history(redo); return; }
       if (mod && k.toLowerCase() === "s") { e.preventDefault(); void flush(); return; }
       if (mod) return;
+      if (video && (k === "," || k === "." || k === "ArrowLeft" || k === "ArrowRight")) {
+        e.preventDefault();
+        setPlaying(false);
+        seek(frame + (k === "," || k === "ArrowLeft" ? -1 : 1) * (e.shiftKey ? 10 : 1));
+        return;
+      }
+      if (video && (k === "[" || k === "]")) { setPlaying(false); jumpKey(k === "]" ? 1 : -1); return; }
+      if (video && (k === "p" || k === "P")) { setPlaying((v) => !v); return; }
+      if (video && (k === "o" || k === "O")) { endSelected(); return; }
+      if (video && (k === "Home" || k === "End")) { e.preventDefault(); seek(k === "Home" ? 0 : frames - 1); return; }
       if (/^[1-9]$/.test(k) && labels[Number(k) - 1]) setLabel(labels[Number(k) - 1].id);
       else if ((k === "Delete" || k === "Backspace") && sel >= 0) remove(sel);
       else if (k === "Escape") { setSel(-1); setDrag(null); setDraft(null); }
       else if (k === "a" || k === "A") acceptAt(e.shiftKey || sel < 0 ? undefined : sel);
-      else if (k === "x" || k === "X") { if (sel >= 0 && anns[sel]?.status === "pending") remove(sel); else if (e.shiftKey) rejectPending(); }
+      else if (k === "x" || k === "X") { if (sel >= 0 && shown[sel].ann.status === "pending") remove(sel); else if (e.shiftKey) rejectPending(); }
       else if (k === "h" || k === "H") setShowPending((v) => !v);
       else if (k === "f" || k === "F") fit();
       else if (k === "Tab") {
         e.preventDefault();
-        const vis = anns.map((a, i) => [a, i] as const).filter(([a]) => boxVisible(a)).map(([, i]) => i);
+        const vis = shownAnns.map((a, i) => [a, i] as const).filter(([a]) => boxVisible(a)).map(([, i]) => i);
         if (vis.length) { const p = vis.indexOf(sel); setSel(vis[(p + (e.shiftKey ? vis.length - 1 : 1)) % vis.length]); }
       } else if (k === "ArrowRight" || k === "PageDown") void go(next);
       else if (k === "ArrowLeft" || k === "PageUp") void go(prev);
@@ -281,9 +358,10 @@ export function Annotate() {
   if (data.error) return <div className="p-6"><ErrorBox error={data.error} onRetry={() => data.refetch()} /></div>;
   if (!item || !ds.data) return <div className="p-6"><Loading /></div>;
 
-  const selected = sel >= 0 ? anns[sel] : undefined;
+  const selected = sel >= 0 ? shown[sel].ann : undefined;
   const selLabel = selected ? labelById.get(selected.label_id) : undefined;
-  const boxes = anns.map((a, i) => [a, i] as const).filter(([a]) => a.shape_type === "bbox");
+  const boxes = shownAnns.map((a, i) => [a, i] as const).filter(([a]) => a.shape_type === "bbox");
+  const objectCount = video ? tracks(anns).size : boxes.length;
   const pendingCount = anns.filter((a) => a.status === "pending").length;
   const tagIds = new Set(anns.filter((a) => a.shape_type === "tag").map((a) => a.label_id));
   const stroke = 2 / view.s;
@@ -303,7 +381,7 @@ export function Annotate() {
         <button type="button" onClick={() => void go(prev)} disabled={!prev} title="←" aria-label={t("annotate.prev")} className={clsx(compactCls, "w-9 disabled:opacity-40")}>‹</button>
         <button type="button" onClick={() => void go(next)} disabled={!next} title="→" aria-label={t("annotate.next")} className={clsx(compactCls, "w-9 disabled:opacity-40")}>›</button>
         <button type="button" onClick={() => finish("done")} title="Enter" className="h-9 rounded-lg bg-accent px-3 text-sm font-bold text-accent-ink hover:bg-accent-hi">
-          {boxes.length ? t("annotate.done_next") : t("annotate.negative_next")}
+          {objectCount ? t("annotate.done_next") : t("annotate.negative_next")}
         </button>
       </header>
       {message && <div role="status" className="bg-gold-soft px-4 py-1.5 text-sm text-gold">{message}</div>}
@@ -314,26 +392,28 @@ export function Annotate() {
         <button type="button" onClick={() => setStrip((v) => !v)} aria-label={t("annotate.toggle_strip")} className="w-3 shrink-0 border-r border-line text-[10px] text-muted hover:bg-hover">{strip ? "‹" : "›"}</button>
 
         {/* canvas */}
-        <div ref={wrapRef} className="relative min-w-0 flex-1 overflow-hidden bg-inner" onWheel={onWheel} onContextMenu={(e) => e.preventDefault()}>
+        <div className="flex min-w-0 flex-1 flex-col">
+        <div ref={wrapRef} className="relative min-h-0 flex-1 overflow-hidden bg-inner" onWheel={onWheel} onContextMenu={(e) => e.preventDefault()}>
           <svg
             className={clsx("absolute inset-0 h-full w-full touch-none select-none", drag?.kind === "pan" ? "cursor-grabbing" : "cursor-crosshair")}
             onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerLeave={() => setHover(null)}
             role="application" aria-label={t("annotate.canvas")}
           >
             <g transform={`translate(${view.ox} ${view.oy}) scale(${view.s})`}>
-              <image href={ann.imageUrl(item.id)} width={W} height={H} preserveAspectRatio="none" pointerEvents="none" />
+              <image href={video ? loaded || frameUrl(frame) : ann.imageUrl(item.id)} width={W} height={H} preserveAspectRatio="none" pointerEvents="none" />
               {boxes.map(([a, i]) => {
                 if (!boxVisible(a)) return null;
                 const g = drag && "index" in drag && drag.index === i && draft ? draft : (a.geometry as Box);
                 const lb = labelById.get(a.label_id);
                 const color = a.flag ? "var(--red)" : lb?.color ?? "#999";
                 const pending = a.status === "pending";
+                const interp = a.source === "interpolated";
                 return (
                   <g key={i}>
                     <rect x={g[0]} y={g[1]} width={g[2]} height={g[3]} fill={color} fillOpacity={i === sel ? 0.18 : 0.06} stroke={color}
-                      strokeWidth={(i === sel ? 1.25 : 0.75) * stroke} strokeDasharray={pending ? `${6 / view.s} ${4 / view.s}` : undefined} />
+                      strokeWidth={(i === sel ? 1.25 : 0.75) * stroke} strokeDasharray={pending ? `${6 / view.s} ${4 / view.s}` : interp ? `${2 / view.s} ${3 / view.s}` : undefined} />
                     <text x={g[0]} y={g[1] - 4 / view.s} fill={color} fontSize={12 / view.s} fontWeight={600} paintOrder="stroke" stroke="rgba(0,0,0,.7)" strokeWidth={3 / view.s}>
-                      {lb?.name ?? a.label_id}{pending && a.confidence != null ? ` ${(a.confidence * 100).toFixed(0)}%` : ""}{a.flag ? ` · ${a.flag.toUpperCase()}` : ""}
+                      {lb?.name ?? a.label_id}{a.track_id != null && video ? ` #${a.track_id}` : ""}{pending && a.confidence != null ? ` ${(a.confidence * 100).toFixed(0)}%` : ""}{a.flag ? ` · ${a.flag.toUpperCase()}` : ""}
                     </text>
                   </g>
                 );
@@ -356,6 +436,11 @@ export function Annotate() {
           <div className="pointer-events-none absolute bottom-2 left-2 rounded bg-black/60 px-2 py-0.5 text-[11px] text-white">
             {W}×{H} · {Math.round(view.s * 100)}%{hover ? ` · ${Math.round(hover[0])}, ${Math.round(hover[1])}` : ""}
           </div>
+        </div>
+        {video && (
+          <Timeline frames={frames} fps={item.fps} frame={frame} playing={playing} anns={anns} track={selTrack}
+            onSeek={(f) => { setPlaying(false); seek(f); }} onPlay={() => setPlaying((v) => !v)} onKey={(d) => { setPlaying(false); jumpKey(d); }} />
+        )}
         </div>
 
         {/* side panel */}
@@ -403,16 +488,31 @@ export function Annotate() {
                   <button type="button" onClick={() => remove(sel)} className="h-8 flex-1 rounded-md border border-line2 text-xs">{t("annotate.reject")} (X)</button>
                 </div>
               )}
+              {video && selected.track_id != null && (
+                <div className="mb-2 flex flex-col gap-1.5 text-xs">
+                  <span className="text-muted">{t("annotate.track_n", { id: selected.track_id })}</span>
+                  <div className="flex flex-wrap gap-1.5">
+                    <button type="button" onClick={endSelected} title="O" className={clsx(compactCls, "h-7 text-xs")}>{t("annotate.end_track")} (O)</button>
+                    {shown[sel].index >= 0 && keyFrames(anns, selected.track_id).length > 1 && (
+                      <button type="button" onClick={() => update((a) => removeKey(a, selected.track_id!, frame))} className={clsx(compactCls, "h-7 text-xs")}>{t("annotate.remove_key")}</button>
+                    )}
+                  </div>
+                </div>
+              )}
               <Attributes label={selLabel} values={selected.attributes} onChange={setAttr} />
-              <button type="button" onClick={() => remove(sel)} className="mt-2 text-xs text-red hover:underline">{t("common.delete")} (Del)</button>
+              <button type="button" onClick={() => remove(sel)} className="mt-2 text-xs text-red hover:underline">{video && selected.track_id != null ? t("annotate.delete_track") : t("common.delete")} (Del)</button>
             </section>
           )}
 
           <section className="min-h-0 flex-1 p-3">
             <div className="mb-2 flex items-center">
-              <h2 className="m-0 text-[13px] font-bold text-muted">{t("annotate.objects", { count: boxes.length })}</h2>
+              <h2 className="m-0 text-[13px] font-bold text-muted">{video ? t("annotate.tracks", { count: objectCount }) : t("annotate.objects", { count: boxes.length })}</h2>
               {pendingCount > 0 && <button type="button" onClick={() => acceptAt()} className="ml-auto text-xs text-accent hover:underline">{t("annotate.accept_n", { count: pendingCount })}</button>}
             </div>
+            {video ? (
+              <TrackList anns={anns} frame={frame} labelById={labelById} selected={selTrack}
+                onPick={(tid, first) => { setSelKey(`t:${tid}`); if (!shown.some((x) => x.key === `t:${tid}`)) { setPlaying(false); seek(first); } }} />
+            ) : (
             <ul className="m-0 flex list-none flex-col gap-0.5 p-0">
               {boxes.map(([a, i]) => {
                 const lb = labelById.get(a.label_id);
@@ -428,11 +528,13 @@ export function Annotate() {
                 );
               })}
             </ul>
-            {!boxes.length && <p className="m-0 text-[13px] text-muted">{t("annotate.empty_hint")}</p>}
+            )}
+            {!objectCount && <p className="m-0 text-[13px] text-muted">{video ? t("annotate.video_hint") : t("annotate.empty_hint")}</p>}
           </section>
           <details className="border-t border-line p-3 text-xs text-muted">
             <summary className="cursor-pointer">{t("annotate.shortcuts")}</summary>
             <p className="mb-0 whitespace-pre-line leading-5">{t("annotate.shortcut_list")}</p>
+            {video && <p className="mb-0 whitespace-pre-line leading-5">{t("annotate.video_shortcuts")}</p>}
           </details>
         </aside>
       </div>
@@ -493,11 +595,89 @@ function Strip({ datasetId, status, current, onPick }: { datasetId: number; stat
             <button type="button" onClick={() => onPick(it.id)} title={it.name} aria-current={it.id === current}
               className={clsx("relative h-full w-full overflow-hidden rounded-md border-2 bg-inner p-0", it.id === current ? "border-accent" : "border-transparent")}>
               <img src={ann.imageUrl(it.id, 128)} alt="" loading="lazy" className="h-full w-full object-cover" />
+              {it.kind === "video" && <span className="absolute bottom-1 left-1 rounded bg-black/70 px-1 text-[10px] text-white">▶ {it.frames}</span>}
               <span className={clsx("absolute top-1 right-1 h-2 w-2 rounded-full", { unlabeled: "bg-line2", in_progress: "bg-blue", done: "bg-accent", reviewed: "bg-gold" }[it.status])} />
             </button>
           </div>
         ))}
       </div>
     </div>
+  );
+}
+
+/** The URL once the browser has the image, so a new frame replaces the old one without a blank. */
+function useLoadedImage(url: string): string {
+  const [ready, setReady] = useState("");
+  useEffect(() => {
+    if (!url) return;
+    let live = true;
+    const img = new Image();
+    img.onload = img.onerror = () => { if (live) setReady(url); };
+    img.src = url;
+    return () => { live = false; };
+  }, [url]);
+  return ready;
+}
+
+function Timeline({ frames, fps, frame, playing, anns, track, onSeek, onPlay, onKey }: {
+  frames: number; fps: number; frame: number; playing: boolean; anns: Ann[]; track: number | null;
+  onSeek: (f: number) => void; onPlay: () => void; onKey: (dir: 1 | -1) => void;
+}) {
+  const { t } = useTranslation();
+  const last = Math.max(frames - 1, 1);
+  const pct = (f: number) => `${(f / last) * 100}%`;
+  const lane = track != null ? trackSpans(anns, track, frames) : null;
+  const allKeys = useMemo(() => keyFrames(anns), [anns]);
+  const btn = clsx(compactCls, "h-8 w-9 px-0");
+  return (
+    <div className="flex shrink-0 flex-col gap-1.5 border-t border-line bg-panel px-3 py-2" aria-label={t("annotate.timeline")}>
+      <div className="flex items-center gap-1.5">
+        <button type="button" onClick={() => onKey(-1)} title="[" aria-label={t("annotate.prev_key")} className={btn}>⏮</button>
+        <button type="button" onClick={() => onSeek(frame - 1)} title=", / ←" aria-label={t("annotate.prev_frame")} className={btn}>‹</button>
+        <button type="button" onClick={onPlay} title="P" aria-label={playing ? t("annotate.pause") : t("annotate.play")} className={clsx(btn, "w-11 border-accent text-accent")}>{playing ? "❚❚" : "▶"}</button>
+        <button type="button" onClick={() => onSeek(frame + 1)} title=". / →" aria-label={t("annotate.next_frame")} className={btn}>›</button>
+        <button type="button" onClick={() => onKey(1)} title="]" aria-label={t("annotate.next_key")} className={btn}>⏭</button>
+        <input type="range" min={0} max={last} value={frame} onChange={(e) => onSeek(Number(e.target.value))} aria-label={t("annotate.frame")} className="mx-2 min-w-0 flex-1 accent-[var(--accent)]" />
+        <span className="num w-40 shrink-0 text-right text-xs text-muted">{t("annotate.frame")} {frame + 1} / {frames} · {fmtTime(frame, fps)}</span>
+      </div>
+      <div className="relative h-4 cursor-pointer rounded bg-inner" role="presentation"
+        onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); onSeek(((e.clientX - r.left) / r.width) * last); }}>
+        {lane ? (
+          <>
+            {lane.spans.map(([a, b]) => <div key={a} className="absolute top-1 h-2 rounded-sm bg-accent/40" style={{ left: pct(a), width: `calc(${pct(Math.min(b, frames) - 1)} - ${pct(a)} + 2px)` }} />)}
+            {lane.keys.map((k) => <div key={k} className={clsx("absolute top-0.5 h-3 w-1.5 -translate-x-1/2 rounded-sm", lane.outs.includes(k) ? "bg-red" : "bg-accent")} style={{ left: pct(k) }} title={`${k + 1}`} />)}
+          </>
+        ) : allKeys.map((k) => <div key={k} className="absolute top-1 h-2 w-px bg-muted" style={{ left: pct(k) }} />)}
+        <div className="pointer-events-none absolute -top-0.5 h-5 w-0.5 -translate-x-1/2 bg-text" style={{ left: pct(frame) }} />
+      </div>
+    </div>
+  );
+}
+
+function TrackList({ anns, frame, labelById, selected, onPick }: {
+  anns: Ann[]; frame: number; labelById: Map<number, Label>; selected: number | null; onPick: (track: number, firstFrame: number) => void;
+}) {
+  const { t } = useTranslation();
+  const visible = new Set(shapesAt(anns, frame).map((x) => x.ann.track_id));
+  const rows = [...tracks(anns)].map(([tid, ids]) => {
+    const keys = ids.map((i) => anns[i]);
+    return { tid, label: keys[0].label_id, keys: keys.filter((a) => !isOutside(a)).length, first: keys[0].frame ?? 0 };
+  });
+  return (
+    <ul className="m-0 flex list-none flex-col gap-0.5 p-0">
+      {rows.map((r) => {
+        const lb = labelById.get(r.label);
+        return (
+          <li key={r.tid}>
+            <button type="button" onClick={() => onPick(r.tid, r.first)} className={clsx("flex h-8 w-full items-center gap-2 rounded-md px-2 text-left text-[13px]", r.tid === selected ? "bg-hover" : "hover:bg-hover", !visible.has(r.tid) && "opacity-50")}>
+              <span className="h-2.5 w-2.5 rounded-sm" style={{ background: lb?.color }} />
+              <span className="truncate">{lb?.name ?? r.label}</span>
+              <span className="num text-xs text-muted">#{r.tid}</span>
+              <span className="num ml-auto text-xs text-muted">{t("annotate.n_keys", { count: r.keys })}</span>
+            </button>
+          </li>
+        );
+      })}
+    </ul>
   );
 }

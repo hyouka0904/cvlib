@@ -248,7 +248,7 @@
     "new_dataset": "New dataset",
     "dataset": "Dataset",
     "summary": "{{items}} images · {{done}} finished · {{pending}} predictions to review",
-    "add_images": "Add images",
+    "add_images": "Add images or videos",
     "prelabel": "Pre-label",
     "snapshot_train": "Train on it",
     "annotate": "Annotate",
@@ -348,7 +348,11 @@
     "attributes": "Attributes",
     "add_label": "Add label",
     "accept_all": "Accept all predictions",
-    "reject_all": "Reject all predictions"
+    "reject_all": "Reject all predictions",
+    "n_frames_one": "{{count}} frame",
+    "n_frames_other": "{{count}} frames",
+    "frame_step": "Video frame step",
+    "frame_step_hint": "Videos only: use keyframes plus every Nth frame a track covers."
   },
   "palette": {
     "placeholder": "Search or type a command…",
@@ -407,7 +411,25 @@
     "reject_all": "Reject all predictions on this image",
     "clear": "Remove all boxes from this image",
     "toggle_pending": "Show or hide predictions",
-    "back": "Back to the dataset"
+    "back": "Back to the dataset",
+    "track_n": "Track #{{id}}",
+    "end_track": "End track here",
+    "remove_key": "Remove keyframe",
+    "delete_track": "Delete track",
+    "tracks_one": "{{count}} track",
+    "tracks_other": "{{count}} tracks",
+    "video_hint": "Draw a box to start a track. Move it on a later frame to add a keyframe; frames in between are interpolated.",
+    "video_shortcuts": ", / . or ← / →  previous / next frame (Shift ×10)\n[ / ]  previous / next keyframe\nP  play / pause · Home / End  first / last frame\nO  end the selected track here",
+    "timeline": "Timeline",
+    "prev_key": "Previous keyframe",
+    "next_key": "Next keyframe",
+    "prev_frame": "Previous frame",
+    "next_frame": "Next frame",
+    "play": "Play",
+    "pause": "Pause",
+    "frame": "Frame",
+    "n_keys_one": "{{count}} key",
+    "n_keys_other": "{{count}} keys"
   },
   "editor": {
     "open": "Open in editor",

@@ -37,6 +37,8 @@ export interface Item {
   name: string;
   width: number;
   height: number;
+  frames: number;
+  fps: number;
   status: ItemStatus;
   n_ann: number;
   n_pending: number;
@@ -122,12 +124,12 @@ export const ann = {
     form.append("mode", mode);
     return req<{ items: number; annotations: number; unmatched: string[]; unmatched_count: number }>(`/datasets/${id}/import`, { method: "POST", body: form });
   },
-  exportUrl: (id: number, format: string, all: boolean) => `${BASE}/datasets/${id}/export?format=${format}&all=${all}`,
+  exportUrl: (id: number, format: string, all: boolean, frameStep = 1) => `${BASE}/datasets/${id}/export?format=${format}&all=${all}${frameStep > 1 ? `&frame_step=${frameStep}` : ""}`,
   stats: (id: number) => req<Stats>(`/datasets/${id}/stats`),
   checks: (id: number) => req<Checks>(`/datasets/${id}/checks`),
   pending: (id: number, accept: boolean, min_confidence = 0, label_ids?: number[]) =>
     send<{ changed: number }>("POST", `/datasets/${id}/pending`, { accept, min_confidence, label_ids }),
-  snapshot: (id: number, body: { name?: string; val_fraction: number; seed?: number }) => send<Snapshot>("POST", `/datasets/${id}/snapshots`, body),
+  snapshot: (id: number, body: { name?: string; val_fraction: number; seed?: number; frame_step?: number }) => send<Snapshot>("POST", `/datasets/${id}/snapshots`, body),
   train: (snapshotId: number, body: { recipe: string; name?: string; overrides: string[]; weights?: string; gpus?: number | null }) =>
     send<Job>("POST", `/snapshots/${snapshotId}/train`, body),
   prelabel: (id: number, body: { recipe?: string; weights?: string; job_id?: number; conf: number; mode: string }) =>
@@ -139,6 +141,7 @@ export const ann = {
   setStatus: (ids: number[], status: ItemStatus) => send<{ changed: number }>("POST", "/items/status", { ids, status }),
   deleteItems: (ids: number[]) => send<{ deleted: number }>("POST", "/items/delete", { ids }),
   imageUrl: (id: number, thumb?: 128 | 256 | 512) => `${BASE}/items/${id}/image${thumb ? `?thumb=${thumb}` : ""}`,
+  frameUrl: (id: number, frame: number) => `${BASE}/items/${id}/frame/${frame}`,
 };
 
 export const STATUS_TONE: Record<ItemStatus, "muted" | "blue" | "accent" | "gold"> = {

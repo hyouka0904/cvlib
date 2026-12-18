@@ -162,6 +162,7 @@ function Thumb({ item, onOpen }: { item: Item; onOpen: () => void }) {
   return (
     <button type="button" onClick={onOpen} title={item.name} className="group relative h-full w-full overflow-hidden rounded-lg border border-line bg-inner p-0 text-left">
       <img src={ann.imageUrl(item.id, 256)} alt={item.name} loading="lazy" className="h-full w-full object-cover opacity-90 group-hover:opacity-100" />
+      {item.kind === "video" && <span className="absolute left-1.5 top-1.5 rounded bg-black/70 px-1.5 text-[11px] text-white">▶ {t("data.n_frames", { count: item.frames })}</span>}
       <div className="absolute inset-x-0 bottom-0 flex items-center gap-1 bg-gradient-to-t from-black/80 to-transparent px-1.5 pt-4 pb-1 text-[11px] text-white">
         <span className="truncate">{item.name.split("/").pop()}</span>
         <span className="ml-auto flex gap-1">
@@ -279,7 +280,7 @@ function AddImagesDialog({ open, onClose, id }: { open: boolean; onClose: () => 
       <div className="flex flex-col gap-5">
         <div>
           <h3 className="mt-0 mb-2 text-sm font-bold">{t("data.from_browser")}</h3>
-          <input ref={input} type="file" accept="image/*" multiple hidden onChange={(e) => { const f = [...(e.target.files ?? [])]; if (f.length) upload.mutate(f); }} />
+          <input ref={input} type="file" accept="image/*,video/*,.mp4,.avi,.mov,.mkv,.webm" multiple hidden onChange={(e) => { const f = [...(e.target.files ?? [])]; if (f.length) upload.mutate(f); }} />
           <Button variant="primary" onClick={() => input.current?.click()} disabled={upload.isPending}>{upload.isPending ? t("inf.uploading") : t("data.choose_files")}</Button>
           <p className="mb-0 text-xs text-muted">{t("data.from_browser_hint")}</p>
         </div>
@@ -335,6 +336,7 @@ function ExportDialog({ open, onClose, id }: { open: boolean; onClose: () => voi
   const { t } = useTranslation();
   const [format, setFormat] = useState<string>("coco");
   const [allItems, setAll] = useState(false);
+  const [step, setStep] = useState(1);
   return (
     <Modal open={open} onOpenChange={(o) => !o && onClose()} title={t("data.export")}>
       <div className="flex flex-col gap-4">
@@ -344,8 +346,9 @@ function ExportDialog({ open, onClose, id }: { open: boolean; onClose: () => voi
           </select>
         </Field>
         <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={allItems} onChange={(e) => setAll(e.target.checked)} />{t("data.export_all")}</label>
+        <FrameStep id="ex-step" value={step} onChange={setStep} />
         <div className="flex justify-end">
-          <a href={ann.exportUrl(id, format, allItems)} download className="inline-flex h-10 items-center rounded-[10px] bg-accent px-4 text-sm font-bold text-accent-ink no-underline hover:bg-accent-hi">{t("data.download")}</a>
+          <a href={ann.exportUrl(id, format, allItems, step)} download className="inline-flex h-10 items-center rounded-[10px] bg-accent px-4 text-sm font-bold text-accent-ink no-underline hover:bg-accent-hi">{t("data.download")}</a>
         </div>
       </div>
     </Modal>
@@ -424,12 +427,13 @@ function TrainDialog({ open, onClose, d, snapshot }: { open: boolean; onClose: (
   const qc = useQueryClient();
   const recipes = useRecipes(open);
   const [val, setVal] = useState(0.2);
+  const [step, setStep] = useState(5);
   const [recipe, setRecipe] = useState("builtin/recipes/yolox_s_voc.yaml");
   const [weights, setWeights] = useState("");
   const [epochs, setEpochs] = useState("");
   const run = useMutation({
     mutationFn: async () => {
-      const snap = snapshot ?? (await ann.snapshot(d.id, { val_fraction: val }));
+      const snap = snapshot ?? (await ann.snapshot(d.id, { val_fraction: val, frame_step: step }));
       return ann.train(snap.id, { recipe, weights: weights || undefined, overrides: epochs ? [`schedule.epochs=${epochs}`] : [] });
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: ["jobs"] }),
@@ -444,6 +448,7 @@ function TrainDialog({ open, onClose, d, snapshot }: { open: boolean; onClose: (
             <input id="tr-val" type="range" min={0} max={0.5} step={0.05} value={val} onChange={(e) => setVal(Number(e.target.value))} />
           </Field>
         )}
+        {!snapshot && <FrameStep id="tr-step" value={step} onChange={setStep} />}
         <Field label={t("inf.recipe")} htmlFor="tr-recipe" hint={t("data.recipe_hint")}>
           <select id="tr-recipe" value={recipe} onChange={(e) => setRecipe(e.target.value)} className={inputCls}>
             {(recipes.data ?? []).map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
@@ -516,5 +521,14 @@ function LabelsDialog({ open, onClose, d }: { open: boolean; onClose: () => void
         <div className="flex justify-end"><Button type="submit" variant="primary" disabled={save.isPending}>{t("common.save")}</Button></div>
       </form>
     </Modal>
+  );
+}
+
+function FrameStep({ id, value, onChange }: { id: string; value: number; onChange: (v: number) => void }) {
+  const { t } = useTranslation();
+  return (
+    <Field label={t("data.frame_step")} htmlFor={id} hint={t("data.frame_step_hint")}>
+      <input id={id} type="number" min={1} value={value} onChange={(e) => onChange(Math.max(1, Number(e.target.value) || 1))} className={inputCls} />
+    </Field>
   );
 }
