@@ -213,7 +213,7 @@ def annotate_router(store: AnnotationStore, scheduler: Any, recipe_path: Callabl
         job = guard(lambda: scheduler.add(recipe_path(body.recipe), kind="train",
                                           name=body.name or f"snapshot-{snapshot_id}", gpus=body.gpus,
                                           overrides=overrides, extra_args=extra))
-        return job_view(job)
+        return {**job_view(job), "warnings": getattr(job, "warnings", [])}
 
     @r.post("/datasets/{dataset_id}/prelabel", status_code=201)
     def prelabel(dataset_id: int, body: PrelabelIn) -> dict[str, Any]:

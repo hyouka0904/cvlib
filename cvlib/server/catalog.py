@@ -82,7 +82,8 @@ def recipe_summary(rid: str, path: Path) -> dict[str, Any]:
     model = r.get("model")
     model_id = config_id((path.parent / model).resolve()) if isinstance(model, str) else None
     return {
-        "id": rid, "name": path.stem, "model": model_id or model, "scale": r.get("scale"),
+        "id": rid, "name": path.stem, "model": model_id or model, "task": _graph_task(path, model),
+        "scale": r.get("scale"),
         "num_classes": r.get("num_classes"), "img_size": _get(r, "data", "img_size"),
         "train_set": _get(r, "data", "train", "ann_file"), "val_set": _get(r, "data", "val", "ann_file"),
         "epochs": _get(r, "schedule", "epochs"), "schedule": _get(r, "schedule", "type"),
@@ -90,6 +91,17 @@ def recipe_summary(rid: str, path: Path) -> dict[str, Any]:
         "lr": _get(r, "optim", "lr"), "batch": _get(r, "train", "batch"),
         "criterion": _get(r, "criterion", "type"), "pretrained": r.get("pretrained"),
     }
+
+
+def _graph_task(recipe_path: Path, model: Any) -> str | None:
+    """Task declared by a recipe's model graph (None when the graph cannot be read)."""
+    if not isinstance(model, str):
+        return None
+    try:
+        g = yaml.safe_load((recipe_path.parent / os.path.expandvars(model)).resolve().read_text(encoding="utf-8"))
+        return str((g or {}).get("task", "detect"))
+    except (OSError, yaml.YAMLError, AttributeError):
+        return None
 
 
 def list_recipes() -> list[dict[str, Any]]:
@@ -105,8 +117,8 @@ def list_graphs() -> list[dict[str, Any]]:
             groups: dict[str, int] = {}
             for n in nodes:
                 groups[n.get("group") or "other"] = groups.get(n.get("group") or "other", 0) + 1
-            out.append({"id": gid, "name": g.get("name", p.stem), "scales": sorted(g.get("scales") or {}),
-                        "nodes": len(nodes), "groups": groups})
+            out.append({"id": gid, "name": g.get("name", p.stem), "task": g.get("task", "detect"),
+                        "scales": sorted(g.get("scales") or {}), "nodes": len(nodes), "groups": groups})
         except (OSError, yaml.YAMLError, AttributeError) as e:
             out.append({"id": gid, "name": p.stem, "error": str(e)})
     return out
@@ -145,11 +157,16 @@ def graph_info(source: str | Path | dict[str, Any], scale: str | None = None, pa
                   for n in spec.nodes],
         "valid": True, "issues": [],
     }
+    from cvlib.tasks import check_graph
+
+    task_issues = [{"node": n, "message": m} for n, m in check_graph(spec)]
+    if task_issues:
+        info["valid"], info["issues"] = False, task_issues
     try:
         graph = resolve(spec)
     except GraphError as e:
         info["valid"] = False
-        info["issues"] = [{"node": i.node, "message": i.message} for i in e.issues]
+        info["issues"] = task_issues + [{"node": i.node, "message": i.message} for i in e.issues]
         return info
     by_id = {n["id"]: n for n in info["nodes"]}
     for rn in graph.order:
@@ -213,6 +230,7 @@ def derive_recipe(base_ref: str, graph_ref: str, name: str, overwrite: bool = Fa
         return node
 
     data = fix(data)
+    _check_task(data, graph, base_ref)
     path = _user_file("recipes", name, overwrite)
     try:
         data["model"] = Path(os.path.relpath(graph, path.parent)).as_posix()
@@ -223,6 +241,20 @@ def derive_recipe(base_ref: str, graph_ref: str, name: str, overwrite: bool = Fa
     path.write_text(header + yaml.safe_dump(data, sort_keys=False, allow_unicode=True), encoding="utf-8")
     rid = config_id(path)
     return recipe_summary(rid, path)
+
+
+def _check_task(recipe: dict[str, Any], graph: Path, base_ref: str) -> None:
+    """Refuse a base recipe whose criterion / postprocess / augmentation do not fit the graph's task."""
+    from cvlib.graph.spec import load_graph_spec
+    from cvlib.tasks import check_compatibility, get_task
+
+    task = get_task(load_graph_spec(graph).task)
+    errors = check_compatibility(task, recipe)
+    if errors:
+        fitting = [r["name"] for r in list_recipes() if r.get("task") == task.name and not r.get("error")]
+        hint = f" Pick a base recipe made for {task.label.lower()}" + (f", e.g. {', '.join(fitting[:3])}." if fitting
+                                                                       else ".")
+        raise ValueError(f"base recipe {base_ref} does not fit this graph: {'; '.join(errors)}.{hint}")
 
 
 def components() -> list[dict[str, Any]]:

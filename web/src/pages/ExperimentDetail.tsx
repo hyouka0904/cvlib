@@ -55,23 +55,30 @@ function LogView({ job }: { job: Job }) {
 }
 
 // AP / AP50 / AP75 share one chart; COCO's size- and recall-breakdowns stay behind "all metrics".
+// Instance segmentation logs box metrics (AP, ...) and mask metrics (mask_AP, ...): two labelled charts.
 const AP_MAIN = ["AP", "AP50", "AP75"];
-const SECONDARY = /^(AP[sml]|AR\w*)$/;
+const MASK_MAIN = ["mask_AP", "mask_AP50", "mask_AP75"];
+const SECONDARY = /^(mask_)?(AP[sml]|AR\w*)$/;
+
+/** Charts for a run's metric names: box AP (and mask AP for instance segmentation) first, then losses, others, lr. */
+export function metricCharts(names: string[], all: boolean, t: (k: string) => string): { title: string; names: string[] }[] {
+  const rank = (n: string) => (n.includes("loss") || n === "total" ? 1 : n === "lr" ? 3 : 2);
+  const rest = names.filter((n) => !AP_MAIN.includes(n) && !MASK_MAIN.includes(n) && (all || !SECONDARY.test(n)));
+  rest.sort((a, b) => rank(a) - rank(b) || a.localeCompare(b));
+  const out: { title: string; names: string[] }[] = [];
+  const ap = AP_MAIN.filter((n) => names.includes(n));
+  const mask = MASK_MAIN.filter((n) => names.includes(n));
+  if (mask.length) out.push({ title: t("exp.mask_ap"), names: mask });
+  if (ap.length) out.push({ title: mask.length ? t("exp.box_ap") : "AP", names: ap });
+  return out.concat(rest.map((n) => ({ title: n, names: [n] })));
+}
 
 function MetricsView({ job }: { job: Job }) {
   const { t } = useTranslation();
   const [all, setAll] = useState(false);
   const { points, loading, error } = useJobMetrics(job.id, ACTIVE.includes(job.status) || job.status === "queued");
   const names = useMemo(() => [...new Set(points.map((p) => p.name))].filter((n) => !HIDDEN_METRICS.has(n)), [points]);
-  const charts = useMemo(() => {
-    const rank = (n: string) => (n.includes("loss") || n === "total" ? 1 : n === "lr" ? 3 : 2);
-    const rest = names.filter((n) => !AP_MAIN.includes(n) && (all || !SECONDARY.test(n)));
-    rest.sort((a, b) => rank(a) - rank(b) || a.localeCompare(b));
-    const out: { title: string; names: string[] }[] = [];
-    const ap = AP_MAIN.filter((n) => names.includes(n));
-    if (ap.length) out.push({ title: "AP", names: ap });
-    return out.concat(rest.map((n) => ({ title: n, names: [n] })));
-  }, [names, all]);
+  const charts = useMemo(() => metricCharts(names, all, t), [names, all, t]);
   const hidden = names.filter((n) => SECONDARY.test(n)).length;
   if (loading) return <Loading />;
   if (error) return <ErrorBox error={error} />;

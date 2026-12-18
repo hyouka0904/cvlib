@@ -4,7 +4,7 @@
 
 **Reproduce object-detection papers, compare them on one benchmark, and label your own data, all in one place.**
 
-[![CI](https://github.com/hyouka0904/cvlib/actions/workflows/ci.yml/badge.svg?branch=feat/p1-core-framework)](https://github.com/hyouka0904/cvlib/actions/workflows/ci.yml)
+[![CI](https://github.com/hyouka0904/cvlib/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/hyouka0904/cvlib/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
 ![Python](https://img.shields.io/badge/python-3.10%E2%80%933.13-blue)
 ![Platforms](https://img.shields.io/badge/platform-Linux%20%7C%20Windows-lightgrey)
@@ -88,6 +88,12 @@ On a dataset, the same analysis marks false positives and missed boxes on images
 | [D-FINE](https://arxiv.org/abs/2410.13842) | N · S · M · L · X | 42.8 – 55.8 | ✅ every tensor matched |
 
 Per-model numbers and their sources: [`benchmarks/paper.yaml`](benchmarks/paper.yaml).
+
+**Instance segmentation (images).** YOLOX-Seg (`yolox_seg`): YOLOX plus YOLACT-style
+prototype masks. It is a cvlib baseline with no official weights, and it reports Mask AP
+and Box AP separately. The whole loop runs from the GUI: polygons → template →
+editor → queue → Mask AP → pre-label → fix. See
+[Instance segmentation](docs/USAGE.md#instance-segmentation).
 
 ## Install
 

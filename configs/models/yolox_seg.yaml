@@ -1,0 +1,48 @@
+# YOLOX-Seg: YOLOX (Ge et al., 2021) with YOLACT-style prototype masks (Bolya et al., 2019)
+# for instance segmentation. Backbone and neck are YOLOX's (same node ids, so YOLOX detection
+# weights load into them); a protonet on the stride-8 level outputs 32 prototypes at stride 4,
+# and the head also predicts 32 mask coefficients per anchor.
+# Channel counts and repeats are written for width = depth = 1.0 and scaled by the chosen preset.
+name: yolox_seg
+task: instance_seg
+scale: {depth: 0.33, width: 0.50}
+scales:
+  nano: {depth: 0.33, width: 0.25}
+  tiny: {depth: 0.33, width: 0.375}
+  s: {depth: 0.33, width: 0.50}
+  m: {depth: 0.67, width: 0.75}
+  l: {depth: 1.0, width: 1.0}
+  x: {depth: 1.33, width: 1.25}
+inputs:
+  - {id: image, channels: 3}
+nodes:
+  # ---------------------------------------------------------------- backbone
+  - {id: stem, type: Focus, in: [image], args: {out_ch: 64, k: 3}, group: backbone}
+  - {id: dark2_down, type: Conv, in: [stem], args: {out_ch: 128, k: 3, s: 2}, group: backbone}
+  - {id: dark2, type: CSPLayer, in: [dark2_down], args: {out_ch: 128, n: 3}, group: backbone}
+  - {id: dark3_down, type: Conv, in: [dark2], args: {out_ch: 256, k: 3, s: 2}, group: backbone}
+  - {id: dark3, type: CSPLayer, in: [dark3_down], args: {out_ch: 256, n: 9}, group: backbone}
+  - {id: dark4_down, type: Conv, in: [dark3], args: {out_ch: 512, k: 3, s: 2}, group: backbone}
+  - {id: dark4, type: CSPLayer, in: [dark4_down], args: {out_ch: 512, n: 9}, group: backbone}
+  - {id: dark5_down, type: Conv, in: [dark4], args: {out_ch: 1024, k: 3, s: 2}, group: backbone}
+  - {id: spp, type: SPPBottleneck, in: [dark5_down], args: {out_ch: 1024}, group: backbone}
+  - {id: dark5, type: CSPLayer, in: [spp], args: {out_ch: 1024, n: 3, shortcut: false}, group: backbone}
+  # ---------------------------------------------------------------- neck (PAFPN)
+  - {id: lateral_conv0, type: Conv, in: [dark5], args: {out_ch: 512, k: 1}, group: neck}
+  - {id: up0, type: Upsample, in: [lateral_conv0], group: neck}
+  - {id: cat_p4, type: Concat, in: [up0, dark4], group: neck}
+  - {id: C3_p4, type: CSPLayer, in: [cat_p4], args: {out_ch: 512, n: 3, shortcut: false}, group: neck}
+  - {id: reduce_conv1, type: Conv, in: [C3_p4], args: {out_ch: 256, k: 1}, group: neck}
+  - {id: up1, type: Upsample, in: [reduce_conv1], group: neck}
+  - {id: cat_p3, type: Concat, in: [up1, dark3], group: neck}
+  - {id: C3_p3, type: CSPLayer, in: [cat_p3], args: {out_ch: 256, n: 3, shortcut: false}, group: neck}
+  - {id: bu_conv2, type: Conv, in: [C3_p3], args: {out_ch: 256, k: 3, s: 2}, group: neck}
+  - {id: cat_n3, type: Concat, in: [bu_conv2, reduce_conv1], group: neck}
+  - {id: C3_n3, type: CSPLayer, in: [cat_n3], args: {out_ch: 512, n: 3, shortcut: false}, group: neck}
+  - {id: bu_conv1, type: Conv, in: [C3_n3], args: {out_ch: 512, k: 3, s: 2}, group: neck}
+  - {id: cat_n4, type: Concat, in: [bu_conv1, lateral_conv0], group: neck}
+  - {id: C3_n4, type: CSPLayer, in: [cat_n4], args: {out_ch: 1024, n: 3, shortcut: false}, group: neck}
+  # ---------------------------------------------------------------- head
+  - {id: proto, type: MaskProto, in: [C3_p3], args: {hidden: 256, num_protos: 32}, group: head}
+  - {id: head, type: YOLOXSegHead, in: [C3_p3, C3_n3, C3_n4, proto], args: {num_classes: 80, hidden: 256}, group: head}
+outputs: [head]

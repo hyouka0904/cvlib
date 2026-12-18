@@ -1,0 +1,19 @@
+# YOLOX-Seg-S on COCO instance segmentation (cvlib baseline; there is no paper number to match).
+# The seg pipeline has no mosaic / mixup / multi-scale (not implemented for masks): flip, HSV and a
+# random affine move image, boxes and polygons together. Reports Box AP (AP, AP50, ...) and
+# Mask AP (mask_AP, mask_AP50, ...); best.pt is chosen by mask_AP.
+model: ../models/yolox_seg.yaml
+scale: s
+num_classes: 80
+input: {color: bgr, scale: 1.0}
+criterion: {type: YOLOXSegCriterion, reg_weight: 5.0, center_radius: 1.5, mask_weight: 2.0}
+postprocess: {type: YOLOXSegPostprocess, score_thr: 0.01, nms_iou: 0.65, max_det: 100}
+data:
+  img_size: 640
+  num_workers: 4
+  train: {ann_file: "${CVLIB_HOME}/datasets/coco/annotations/instances_train2017.json", img_dir: "${CVLIB_HOME}/datasets/coco/train2017"}
+  val: {ann_file: "${CVLIB_HOME}/datasets/coco/annotations/instances_val2017.json", img_dir: "${CVLIB_HOME}/datasets/coco/val2017"}
+augment: {pipeline: seg, hsv_prob: 1.0, flip_prob: 0.5, affine_prob: 0.5, degrees: 10.0, translate: 0.1, scale: [0.5, 1.5], shear: 2.0}
+optim: {type: SGD, lr: 0.01, base_batch: 64, momentum: 0.9, nesterov: true, weight_decay: 5.0e-4}
+schedule: {epochs: 100, warmup_epochs: 3, no_aug_epochs: 10, min_lr_ratio: 0.05}
+train: {batch: 64, amp: auto, ema: true, ema_decay: 0.9999, eval_interval: 10, save_interval: 10}

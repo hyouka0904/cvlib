@@ -1,7 +1,8 @@
 """Model pre-labelling and error analysis over a dataset (docs/PLAN.md §8.3.4, §8.3.5).
 
 Predictions are stored as *pending* annotations: the editor shows them for review
-and only accepted ones count as labels. In ``analyze`` mode the model runs on
+and only accepted ones count as labels. Instance segmentation models pre-label still
+images with polygons (mask outlines); videos always get boxes. In ``analyze`` mode the model runs on
 finished items instead and the result marks false positives (stored as pending
 boxes flagged ``fp``) and missed boxes (accepted boxes flagged ``fn``).
 """
@@ -84,14 +85,25 @@ def prelabel(store: AnnotationStore, dataset_id: int, recipe: str | Path, weight
     statuses = {"unlabeled": ("unlabeled",), "all": ("unlabeled", "in_progress"), "analyze": DONE}[mode]
     todo = [it for it, _ in store.iter_annotations(dataset_id, statuses)]
     totals = {"items": 0, "predictions": 0, "dropped_classes": 0, "fp": 0, "fn": 0, "unreadable": 0,
-              "videos": 0, "tracks": 0}
+              "videos": 0, "tracks": 0, "empty_masks": 0}
 
-    def detect(img: Any) -> list[dict[str, Any]]:
+    def detect(img: Any, polygons: bool = False) -> list[dict[str, Any]]:
+        """Pending predictions. With ``polygons`` (still images), an instance segmentation model's
+        predictions become polygons: the outline of the largest part of each mask (see
+        cvlib.ops.masks.mask_to_polygon); a prediction whose mask is empty is dropped and counted."""
         res = svc.predict(img, Path(recipe), weights, conf, overrides)
         preds = []
         for d in res["detections"]:
             if d["label"] not in mapping:
                 totals["dropped_classes"] += 1
+                continue
+            if polygons and "polygon" in d:
+                if d["polygon"] is None:
+                    totals["empty_masks"] += 1
+                else:
+                    preds.append({"shape_type": "polygon", "geometry": d["polygon"],
+                                  "label_id": mapping[d["label"]], "attributes": {},
+                                  "confidence": d["score"], "source": "model", "status": "pending"})
                 continue
             x1, y1, x2, y2 = d["box"]
             if x2 > x1 and y2 > y1:
@@ -138,13 +150,14 @@ def prelabel(store: AnnotationStore, dataset_id: int, recipe: str | Path, weight
         if img is None:
             totals["unreadable"] += 1
         else:
-            preds = detect(img)
+            preds = detect(img, polygons=True)
             # keep what people made; replace earlier predictions and flags
             kept = [dict(a, flag="") for a in store.get_annotations(it["id"])
                     if not (a["status"] == "pending" and a["source"] == "model")]
             if mode == "analyze":
                 gts = [a for a in kept if a["status"] == "accepted" and shape_box(a) is not None]
-                fp, fn = match(preds, [dict(g, geometry=shape_box(g)) for g in gts], iou_thr)
+                fp, fn = match([dict(p, geometry=shape_box(p)) for p in preds],
+                               [dict(g, geometry=shape_box(g)) for g in gts], iou_thr)
                 preds = [dict(preds[i], flag="fp") for i in sorted(fp)]
                 for j in fn:
                     gts[j]["flag"] = "fn"

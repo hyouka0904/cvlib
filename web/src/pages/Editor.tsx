@@ -23,6 +23,8 @@ import { useTheme } from "../lib/theme";
 
 const GROUPS = ["backbone", "neck", "head"];
 const GROUP_COLOR: Record<string, string> = { backbone: "var(--blue)", neck: "var(--accent)", head: "var(--gold)" };
+// tasks a graph can declare (cvlib/tasks.py); the task decides which criterion, postprocess and metrics apply
+const TASKS = ["detect", "instance_seg"];
 const EMPTY: GDoc = { name: "new_model", task: "detect", scale: { depth: 1, width: 1 }, inputs: [{ id: "image", channels: 3 }], nodes: [], outputs: [], layout: { image: [0, 0] } };
 
 interface CompData extends Record<string, unknown> { node: GNode; comp?: Component; info?: GraphNode; issues: string[]; output: boolean }
@@ -462,7 +464,7 @@ function EditorInner() {
       </div>
       <SaveDialog open={dialog === "save"} onClose={() => setDialog(null)} doc={doc} yaml={yamlText} source={source}
         onSaved={(id) => { setSavedId(id); setDirty(false); }} />
-      <TrainDialog open={dialog === "train"} onClose={() => setDialog(null)} issues={info?.issues.length ?? 0} graphId={savedId} source={source} dirty={dirty || !savedId}
+      <TrainDialog open={dialog === "train"} onClose={() => setDialog(null)} issues={info?.issues.length ?? 0} graphId={savedId} source={source} task={doc?.task ?? "detect"} dirty={dirty || !savedId}
         onNeedSave={() => setDialog("save")} onQueued={(rid) => navigate(`/experiments?new=${encodeURIComponent(rid)}`)} />
     </div>
   );
@@ -688,6 +690,11 @@ function GraphPanel({ doc, info, edit, onPick }: { doc: GDoc; info?: GraphInfo; 
       <Field label={t("editor.graph_name")} htmlFor="gp-name">
         <input id="gp-name" value={name} onChange={(e) => setName(e.target.value)} onBlur={() => name.trim() && name !== doc.name && edit((d) => ({ ...d, name: name.trim() }))} className={compactCls} />
       </Field>
+      <Field label={t("models.task_filter")} htmlFor="gp-task" hint={t("editor.task_hint")}>
+        <select id="gp-task" value={doc.task ?? "detect"} onChange={(e) => { const task = e.target.value; edit((d) => ({ ...d, task })); }} className={compactCls}>
+          {TASKS.map((k) => <option key={k} value={k}>{t(`task.${k}`)}</option>)}
+        </select>
+      </Field>
       <div className="flex flex-wrap gap-1.5">{Object.entries(groups).map(([g, n]) => <Tag key={g}>{t(`group.${g}`, { defaultValue: g })} {n}</Tag>)}</div>
       <div>
         <div className="mb-1 text-xs text-muted">{t("editor.outputs")}</div>
@@ -771,17 +778,20 @@ function SaveDialog({ open, onClose, doc, yaml, source, onSaved }: { open: boole
   );
 }
 
-function TrainDialog({ open, onClose, issues, graphId, source, dirty, onNeedSave, onQueued }: {
-  open: boolean; onClose: () => void; issues: number; graphId: string | null; source: string | null; dirty: boolean; onNeedSave: () => void; onQueued: (recipeId: string) => void;
+function TrainDialog({ open, onClose, issues, graphId, source, task, dirty, onNeedSave, onQueued }: {
+  open: boolean; onClose: () => void; issues: number; graphId: string | null; source: string | null; task: string; dirty: boolean; onNeedSave: () => void; onQueued: (recipeId: string) => void;
 }) {
   const { t } = useTranslation();
   const recipes = useQuery({ queryKey: ["recipes"], queryFn: api.recipes, enabled: open });
-  const related = (recipes.data ?? []).filter((r) => r.model === source || r.model === graphId);
-  const others = (recipes.data ?? []).filter((r) => !related.includes(r));
+  // a base recipe brings the criterion / postprocess / augmentation: only those made for the graph's task fit
+  const fitting = (recipes.data ?? []).filter((r) => (r.task ?? "detect") === task);
+  const hiddenOther = (recipes.data ?? []).length - fitting.length;
+  const related = fitting.filter((r) => r.model === source || r.model === graphId);
+  const others = fitting.filter((r) => !related.includes(r));
   const [base, setBase] = useState("");
   const [name, setName] = useState("");
   useEffect(() => {
-    if (open && !base && recipes.data) setBase((related.find((r) => r.name.endsWith("_smoke")) ?? related[0] ?? recipes.data[0])?.id ?? "");
+    if (open && !base && recipes.data) setBase((related.find((r) => r.name.endsWith("_smoke")) ?? related[0] ?? others.find((r) => r.name.endsWith("_smoke")) ?? others[0])?.id ?? "");
   }, [open, recipes.data]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (graphId && base) setName(safeName(`${base.split("/").pop()!.replace(/\.yaml$/, "")}__${graphId.split("/").pop()!.replace(/\.yaml$/, "")}`));
@@ -808,6 +818,7 @@ function TrainDialog({ open, onClose, issues, graphId, source, dirty, onNeedSave
               <optgroup label={t("editor.other_recipes")}>{others.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}</optgroup>
             </select>
           </Field>
+          {hiddenOther > 0 && <p className="m-0 text-xs text-muted">{t("editor.other_task", { task: t(`task.${task}`, { defaultValue: task }) })}</p>}
           <Field label={t("editor.recipe_name")} htmlFor="tr-name">
             <input id="tr-name" value={name} onChange={(e) => setName(safeName(e.target.value))} className={inputCls} />
           </Field>

@@ -12,6 +12,28 @@ from cvlib.engine import dist
 from cvlib.engine.precision import autocast
 
 COCO_STAT_NAMES = ["AP", "AP50", "AP75", "APs", "APm", "APl", "AR1", "AR10", "AR100", "ARs", "ARm", "ARl"]
+# metric-name prefix per COCO IoU type: box metrics keep the plain names (AP, AP50, ...) so detection
+# runs, logs and checkpoints stay as they were; mask metrics are mask_AP, mask_AP50, ...
+IOU_PREFIX = {"bbox": "", "segm": "mask_"}
+
+
+def stat_names(iou_types: tuple[str, ...] | list[str] = ("bbox",)) -> list[str]:
+    return [IOU_PREFIX[t] + n for t in iou_types for n in COCO_STAT_NAMES]
+
+
+def segm_ground_truth(data: dict[str, Any]) -> tuple[dict[str, Any], int]:
+    """Ground truth for mask evaluation: instances annotated with a box only are turned into crowd
+    (``iscrowd=1``) regions shaped like their box, so detections on them are ignored rather than counted
+    as false positives, and they are not counted as missed masks. The box is *not* used as a true mask.
+    Returns the new data and how many instances were converted."""
+    anns, converted = [], 0
+    for a in data.get("annotations", []):
+        if not a.get("segmentation") and not a.get("iscrowd", 0):
+            x, y, w, h = a["bbox"]
+            a = {**a, "iscrowd": 1, "segmentation": [[x, y, x + w, y, x + w, y + h, x, y + h]]}
+            converted += 1
+        anns.append(a)
+    return {**data, "annotations": anns}, converted
 
 
 def merge_ranks(parts: list[list[dict[str, Any]]]) -> list[dict[str, Any]]:
@@ -28,9 +50,16 @@ def merge_ranks(parts: list[list[dict[str, Any]]]) -> list[dict[str, Any]]:
 
 
 class COCOEvaluator:
-    def __init__(self, ann_file: str, cat_ids: list[int]) -> None:
+    """COCO evaluation of detections (``iou_types=("bbox",)``) or, for instance segmentation, of boxes and
+    masks (``("bbox", "segm")``): detections then carry an RLE ``segmentation`` on the original image."""
+
+    def __init__(self, ann_file: str, cat_ids: list[int], iou_types: tuple[str, ...] | list[str] = ("bbox",)) -> None:
         self.ann_file = ann_file
         self.cat_ids = cat_ids
+        self.iou_types = tuple(iou_types)
+        unknown = set(self.iou_types) - set(IOU_PREFIX)
+        if unknown:
+            raise ValueError(f"unknown COCO IoU type(s) {sorted(unknown)}; expected 'bbox' or 'segm'")
         self.last_results: list[dict[str, Any]] = []  # detections of the last evaluate(), for errors()
 
     @torch.no_grad()
@@ -49,7 +78,8 @@ class COCOEvaluator:
                     b = d.boxes
                     d.boxes = torch.stack([b[:, 0].clamp(0, w), b[:, 1].clamp(0, h),
                                            b[:, 2].clamp(0, w), b[:, 3].clamp(0, h)], 1)
-                for box, score, label in zip(d.boxes.tolist(), d.scores.tolist(), d.labels.tolist()):
+                rles = self._rles(d, meta) if "segm" in self.iou_types else None
+                for j, (box, score, label) in enumerate(zip(d.boxes.tolist(), d.scores.tolist(), d.labels.tolist())):
                     x1, y1, x2, y2 = box
                     results.append({
                         "image_id": int(meta["image_id"]),
@@ -57,27 +87,67 @@ class COCOEvaluator:
                         "bbox": [x1, y1, x2 - x1, y2 - y1],
                         "score": float(score),
                     })
+                    if rles is not None:
+                        results[-1]["segmentation"] = rles[j]
         return merge_ranks(dist.all_gather_objects(results))
 
+    @staticmethod
+    def _rles(d: Any, meta: dict[str, Any]) -> list[dict[str, Any]]:
+        """RLE of each detection's mask on the original image (``d`` already unresized)."""
+        import numpy as np
+        from pycocotools import mask as mask_utils
+
+        if d.masks is None:
+            raise ValueError("mask evaluation needs an instance segmentation model (detections have no masks)")
+        out: list[dict[str, Any]] = []
+        for k in range(0, len(d), 50):  # bounded memory: 50 full-size masks at a time
+            part = type(d)(d.boxes[k:k + 50], d.scores[k:k + 50], d.labels[k:k + 50], d.masks[k:k + 50],
+                           d.mask_stride).image_masks(meta["ratio"], meta["orig_size"])
+            arr = np.asfortranarray(part.numpy().transpose(1, 2, 0).astype(np.uint8))
+            for rle in mask_utils.encode(arr):
+                rle["counts"] = rle["counts"].decode("ascii")
+                out.append(rle)
+        return out
+
     def score(self, results: list[dict[str, Any]], image_ids: list[int] | None = None) -> dict[str, float]:
+        import json
+        from pathlib import Path
+
         from pycocotools.coco import COCO
         from pycocotools.cocoeval import COCOeval
 
-        with contextlib.redirect_stdout(io.StringIO()):
-            gt = COCO(self.ann_file)
         if not results:
-            return {k: 0.0 for k in COCO_STAT_NAMES}
-        buf = io.StringIO()
-        with contextlib.redirect_stdout(buf):
-            dt = gt.loadRes(results)
-            ev = COCOeval(gt, dt, "bbox")
-            if image_ids is not None:
-                ev.params.imgIds = image_ids
-            ev.evaluate()
-            ev.accumulate()
-            ev.summarize()
-        stats = {name: float(v) for name, v in zip(COCO_STAT_NAMES, ev.stats)}
-        stats["_summary"] = buf.getvalue()  # type: ignore[assignment]
+            return {k: 0.0 for k in stat_names(self.iou_types)}
+        data = json.loads(Path(self.ann_file).read_text(encoding="utf-8"))
+        stats: dict[str, Any] = {}
+        summary = []
+        for iou_type in self.iou_types:
+            gt_data, converted = segm_ground_truth(data) if iou_type == "segm" else (data, 0)
+            with contextlib.redirect_stdout(io.StringIO()):
+                gt = COCO()
+                gt.dataset = gt_data
+                gt.createIndex()
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                # mask results go in without their box, so pycocotools takes area and box from the mask
+                dets = ([{k: v for k, v in r.items() if k != "bbox"} for r in results if "segmentation" in r]
+                        if iou_type == "segm" else [{k: v for k, v in r.items() if k != "segmentation"}
+                                                    for r in results])
+                if not dets:
+                    raise ValueError("mask evaluation got no masks: is this an instance segmentation model?")
+                dt = gt.loadRes(dets)
+                ev = COCOeval(gt, dt, iou_type)
+                if image_ids is not None:
+                    ev.params.imgIds = image_ids
+                ev.evaluate()
+                ev.accumulate()
+                ev.summarize()
+            prefix = IOU_PREFIX[iou_type]
+            stats.update({prefix + name: float(v) for name, v in zip(COCO_STAT_NAMES, ev.stats)})
+            title = {"bbox": "Box", "segm": "Mask"}[iou_type]
+            note = f" ({converted} box-only instances ignored as crowd regions)" if converted else ""
+            summary.append(f"{title} AP{note}:\n{buf.getvalue()}" if len(self.iou_types) > 1 else buf.getvalue())
+        stats["_summary"] = "".join(summary)
         return stats
 
     def evaluate(self, detector: Any, loader: Any, device: torch.device,

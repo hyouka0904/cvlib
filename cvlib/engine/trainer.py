@@ -31,6 +31,8 @@ from cvlib.data.transforms import (
     MosaicDataset,
     RTMDetAugmentConfig,
     RTMDetTrainDataset,
+    SegAugmentConfig,
+    SegTrainTransform,
     TrainTransform,
     ValTransform,
 )
@@ -41,6 +43,7 @@ from cvlib.engine.evaluator import COCOEvaluator
 from cvlib.engine.logger import MetricLogger, build_logger
 from cvlib.engine.precision import autocast, resolve_amp
 from cvlib.engine.schedule import WarmupConstant, WarmupCosine, WarmupFlatCosine, WarmupMultiStep
+from cvlib.tasks import MaskStats, check_recipe, mask_messages, recipe_task
 
 
 def seed_everything(seed: int) -> None:
@@ -132,16 +135,29 @@ class Trainer:
         pipeline = acfg.pop("pipeline", "yolox")
         resize = (recipe.get("input") or {}).get("resize", "letterbox")
         pad = InputSpec.from_cfg(recipe.get("input")).resize_pad_value()
-        self.train_set = COCODetection(dcfg["train"]["ann_file"], dcfg["train"]["img_dir"])
-        if pipeline == "yolox":
+        self.task = recipe_task(recipe)
+        errors, _ = check_recipe(recipe, "train", scan_data=False)
+        if errors:
+            raise ValueError("; ".join(errors))
+        self.train_set = COCODetection(dcfg["train"]["ann_file"], dcfg["train"]["img_dir"],
+                                       with_masks=self.task.needs_masks)
+        if self.task.needs_masks:
+            self._check_masks(val_cfg=dcfg.get("val"))
+        if pipeline == "seg":
+            self.aug = AugmentConfig(mosaic_prob=0.0, mixup_prob=0.0)
+            post = SegTrainTransform(size, SegAugmentConfig.from_cfg(acfg), resize, pad)
+            self.train_data = MosaicDataset(self.train_set, size, self.aug, post)
+        elif pipeline == "yolox":
             self.aug = AugmentConfig.from_cfg(acfg)
             post: Any = TrainTransform(size, self.aug, resize, pad)
         elif pipeline == "detr":
             self.aug = AugmentConfig(mosaic_prob=0.0, mixup_prob=0.0)
             post = DETRTrainTransform(size, DETRAugmentConfig.from_cfg(acfg), resize)
         elif pipeline != "rtmdet":
-            raise ValueError(f"unknown augment pipeline '{pipeline}' (expected 'yolox', 'detr' or 'rtmdet')")
-        if pipeline == "rtmdet":
+            raise ValueError(f"unknown augment pipeline '{pipeline}' (expected 'yolox', 'detr', 'rtmdet' or 'seg')")
+        if pipeline == "seg":
+            pass
+        elif pipeline == "rtmdet":
             raug = RTMDetAugmentConfig.from_cfg(acfg)
             self.aug = AugmentConfig(mosaic_prob=raug.mosaic_prob, mixup_prob=raug.mixup_prob)
             self.train_data: Any = RTMDetTrainDataset(self.train_set, size, raug)
@@ -173,6 +189,11 @@ class Trainer:
             report = load_pretrained(self.detector, recipe["pretrained"])
             self._print(f"pretrained: {report.summary()}")
         self.frozen_nodes = freeze_nodes(self.detector, tcfg.get("freeze_nodes") or [])
+        if pipeline == "seg":  # mask targets are made at the model's prototype stride
+            strides = [m.proto_stride for m in self.detector.modules() if hasattr(m, "proto_stride")]
+            if not strides:
+                raise ValueError("augment pipeline 'seg' needs a model with a mask branch (MaskProto + YOLOXSegHead)")
+            self.train_data.post.mask_stride = int(strides[0])
         self.model: nn.Module = self.detector
         if self.world > 1:
             # DETR heads skip their denoising embedding on batches without objects
@@ -243,6 +264,20 @@ class Trainer:
                                  if dist.is_main() else None)
         if dist.is_main():
             self._write_run_info(resume)
+
+    def _check_masks(self, val_cfg: dict[str, Any] | None) -> None:
+        """Instance segmentation: refuse training data without polygons, warn about box-only instances."""
+        n = sum(len(t[1]) for t in self.train_set._targets)
+        with_mask = sum(sum(1 for parts in t[2] if parts) for t in self.train_set._targets)
+        examples = tuple(im["file_name"] for im, t in zip(self.train_set.images, self.train_set._targets)
+                         if any(not parts for parts in t[2]))[:5]
+        errors, warnings = mask_messages(MaskStats(n, with_mask, examples), "train")
+        if errors:
+            raise ValueError("; ".join(errors))
+        if val_cfg:
+            warnings += check_recipe({**self.recipe, "data": {"val": val_cfg}}, "eval", scan_limit=None)[1]
+        for w in warnings:
+            self._print(f"WARNING: {w}")
 
     # ------------------------------------------------------------------ utils
     def _write_run_info(self, resume: str | Path | None) -> None:
@@ -355,7 +390,7 @@ class Trainer:
             return {}
         loader = build_loader(self.val_set, self.device_batch, shuffle=False, num_workers=self.num_workers,
                               distributed=self.world > 1)
-        self.evaluator = COCOEvaluator(self.val_set.ann_file.as_posix(), self.val_set.cat_ids)
+        self.evaluator = COCOEvaluator(self.val_set.ann_file.as_posix(), self.val_set.cat_ids, self.task.iou_types)
         return self.evaluator.evaluate(self.eval_model(), loader, self.device, self.amp_dtype)
 
     def _save_errors(self) -> None:
@@ -470,9 +505,13 @@ class Trainer:
                     last_metrics = metrics
                     if self.logger:
                         self.logger.log(self.step, metrics, "val")
-                    self._print(f"val AP={metrics['AP']:.4f} AP50={metrics['AP50']:.4f}\n{summary}")
-                    if metrics["AP"] > self.best_ap:
-                        self.best_ap = metrics["AP"]
+                    line = f"val box AP={metrics['AP']:.4f} AP50={metrics['AP50']:.4f}"
+                    if "mask_AP" in metrics:
+                        line += f" | mask AP={metrics['mask_AP']:.4f} AP50={metrics['mask_AP50']:.4f}"
+                    self._print(f"{line}\n{summary}")
+                    primary = metrics[self.task.primary_metric]
+                    if primary > self.best_ap:  # best.pt by the task's primary metric (mask_AP for segmentation)
+                        self.best_ap = primary
                         self.save_checkpoint("best.pt")
                     if self.epoch == self.epochs or stop:
                         self._save_errors()

@@ -179,6 +179,22 @@ def random_affine(
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """Random rotation / scale / shear / translation. Returns image, boxes and kept-index mask."""
     h_out, w_out = out_size
+    M = random_affine_matrix(out_size, degrees, translate, scales, shear)
+    img = cv2.warpAffine(img, M, dsize=(w_out, h_out), borderValue=(PAD_VALUE,) * 3)
+    n = len(boxes)
+    keep = np.ones(n, dtype=bool)
+    if n:
+        new = affine_boxes(boxes, M, out_size)
+        wh = new[:, 2:] - new[:, :2]
+        keep = (wh > 1).all(1)
+        boxes = new.astype(np.float32)
+    return img, boxes, keep
+
+
+def random_affine_matrix(out_size: tuple[int, int], degrees: float, translate: float,
+                         scales: tuple[float, float], shear: float) -> np.ndarray:
+    """``2x3`` matrix of a random rotation (about the origin), scale, shear and translation."""
+    h_out, w_out = out_size
     angle = random.uniform(-degrees, degrees)
     scale = random.uniform(*scales)
     R = cv2.getRotationMatrix2D(angle=angle, center=(0, 0), scale=scale)
@@ -189,21 +205,129 @@ def random_affine(
     M[1] = R[1] + sx * R[0]
     M[0, 2] = random.uniform(-translate, translate) * w_out
     M[1, 2] = random.uniform(-translate, translate) * h_out
-    img = cv2.warpAffine(img, M, dsize=(w_out, h_out), borderValue=(PAD_VALUE,) * 3)
+    return M
+
+
+def affine_boxes(boxes: np.ndarray, M: np.ndarray, out_size: tuple[int, int]) -> np.ndarray:
+    """Boxes enclosing the transformed corners of ``boxes``, clipped to ``out_size`` (H, W)."""
     n = len(boxes)
-    keep = np.ones(n, dtype=bool)
-    if n:
-        corners = np.ones((4 * n, 3))
-        corners[:, :2] = boxes[:, [0, 1, 2, 3, 0, 3, 2, 1]].reshape(4 * n, 2)
-        corners = (corners @ M.T).reshape(n, 8)
-        xs, ys = corners[:, [0, 2, 4, 6]], corners[:, [1, 3, 5, 7]]
-        new = np.stack([xs.min(1), ys.min(1), xs.max(1), ys.max(1)], 1)
-        new[:, [0, 2]] = new[:, [0, 2]].clip(0, w_out)
-        new[:, [1, 3]] = new[:, [1, 3]].clip(0, h_out)
-        wh = new[:, 2:] - new[:, :2]
-        keep = (wh > 1).all(1)
-        boxes = new.astype(np.float32)
-    return img, boxes, keep
+    corners = np.ones((4 * n, 3))
+    corners[:, :2] = boxes[:, [0, 1, 2, 3, 0, 3, 2, 1]].reshape(4 * n, 2)
+    corners = (corners @ M.T).reshape(n, 8)
+    xs, ys = corners[:, [0, 2, 4, 6]], corners[:, [1, 3, 5, 7]]
+    new = np.stack([xs.min(1), ys.min(1), xs.max(1), ys.max(1)], 1)
+    new[:, [0, 2]] = new[:, [0, 2]].clip(0, out_size[1])
+    new[:, [1, 3]] = new[:, [1, 3]].clip(0, out_size[0])
+    return new
+
+
+# --------------------------------------------------------------------------- instance segmentation
+@dataclass
+class SegAugmentConfig:
+    """Augmentations of the ``seg`` pipeline. Each one moves the image, the boxes and the instance
+    polygons together; mosaic / mixup / multi-scale are not part of it."""
+
+    hsv_prob: float = 1.0
+    flip_prob: float = 0.5
+    affine_prob: float = 0.5
+    degrees: float = 10.0
+    translate: float = 0.1
+    scale: tuple[float, float] = (0.5, 1.5)
+    shear: float = 2.0
+    min_box_size: float = 2.0
+    max_labels: int = 120
+
+    @staticmethod
+    def from_cfg(cfg: dict[str, Any] | None) -> SegAugmentConfig:
+        cfg = dict(cfg or {})
+        unsupported = sorted(set(cfg) & {"mosaic_prob", "mixup_prob", "mosaic_scale", "mixup_scale"})
+        if any(float(cfg[k]) > 0 for k in unsupported if k.endswith("_prob")):
+            raise ValueError(f"the 'seg' augment pipeline does not support {', '.join(unsupported)}: "
+                             "mosaic and mixup are not implemented for masks; remove them from the recipe")
+        for k in unsupported:
+            cfg.pop(k)
+        if "scale" in cfg:
+            cfg["scale"] = tuple(cfg["scale"])
+        return SegAugmentConfig(**cfg)
+
+
+class SegTrainTransform:
+    """Training transform for instance segmentation (``augment.pipeline: seg``).
+
+    Takes the items of ``COCODetection(with_masks=True)``: HSV jitter, horizontal flip, resize and an
+    optional random affine are applied to the image, the boxes and the polygons. Polygons are then
+    rasterised at the network resolution, each instance's box is recomputed from its mask, and the masks
+    are area-downsampled to ``mask_stride`` (the model's prototype stride). Instances that become too small
+    are removed from boxes, labels, masks and ``has_mask`` together.
+
+    Instances without a polygon (box-only annotations) keep their box and class; their mask is empty and
+    ``has_mask`` is False, so the criterion leaves them out of the mask loss.
+
+    Set ``strong = False`` for the final no-augmentation epochs (HSV and affine off, flip kept)."""
+
+    def __init__(self, size: tuple[int, int] | int, aug: SegAugmentConfig | None = None,
+                 resize: str = "letterbox", pad_value: Any = None, mask_stride: int = 4) -> None:
+        self.size = (size, size) if isinstance(size, int) else tuple(size)
+        self.aug = aug or SegAugmentConfig()
+        self.resize = resize
+        self.pad_value = pad_value
+        self.mask_stride = mask_stride
+        self.strong = True
+
+    def __call__(self, image, boxes, labels, meta):
+        from cvlib.ops.masks import downsample, mask_box, rasterize
+
+        meta = dict(meta)
+        polygons = meta.pop("polygons", None)
+        has_mask = meta.pop("has_mask", None)
+        n = len(boxes)
+        if polygons is None:
+            polygons = [[] for _ in range(n)]
+            has_mask = np.zeros(n, bool)
+        polygons = [[q.astype(np.float32).copy() for q in parts] for parts in polygons]
+        boxes = boxes.astype(np.float32).copy()
+        image = image.copy()
+        if self.strong and random.random() < self.aug.hsv_prob:
+            augment_hsv(image)
+        if random.random() < self.aug.flip_prob:
+            image = image[:, ::-1].copy()
+            w = image.shape[1]
+            if n:
+                boxes[:, [0, 2]] = w - boxes[:, [2, 0]]
+            for parts in polygons:
+                for q in parts:
+                    q[:, 0] = w - q[:, 0]
+        img, r = resize_image(image, self.size, self.resize, self.pad_value)
+        boxes = _scale_boxes(boxes, r)
+        scale = np.array(r, np.float32)
+        polygons = [[q * scale for q in parts] for parts in polygons]
+        h, w = img.shape[:2]
+        if self.strong and random.random() < self.aug.affine_prob:
+            M = random_affine_matrix((h, w), self.aug.degrees, self.aug.translate, self.aug.scale, self.aug.shear)
+            fill = _pad_meta(self.pad_value)
+            img = cv2.warpAffine(img, M, dsize=(w, h), borderValue=fill)
+            if n:
+                boxes = affine_boxes(boxes, M, (h, w)).astype(np.float32)
+            polygons = [[(q @ M[:, :2].T + M[:, 2]).astype(np.float32) for q in parts] for parts in polygons]
+        ms = self.mask_stride
+        masks = np.zeros((n, -(-h // ms), -(-w // ms)), np.uint8)
+        keep = np.zeros(n, bool)
+        for i in range(n):
+            if has_mask[i]:
+                full = rasterize(polygons[i], h, w)
+                box = mask_box(full)
+                if box is None:  # the whole instance left the image
+                    continue
+                boxes[i] = box
+                masks[i] = downsample(full, ms)
+            else:
+                boxes[i, [0, 2]] = boxes[i, [0, 2]].clip(0, w)
+                boxes[i, [1, 3]] = boxes[i, [1, 3]].clip(0, h)
+            keep[i] = bool(((boxes[i, 2:] - boxes[i, :2]) > self.aug.min_box_size).all())
+        idx = np.flatnonzero(keep)[: self.aug.max_labels]
+        meta.update(ratio=r, pad_value=_pad_meta(self.pad_value), masks=masks[idx],
+                    has_mask=np.asarray(has_mask, bool)[idx], mask_stride=ms)
+        return _to_chw_float(img), boxes[idx], labels[idx], meta
 
 
 class MosaicDataset:

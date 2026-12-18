@@ -74,12 +74,33 @@ class InferenceService:
             x = torch.from_numpy(img).permute(2, 0, 1).float()[None].to(m.device)
             d = m.det.predict(x)[0].to("cpu").unresize(r)
         ms = (time.perf_counter() - t0) * 1000
+        keep = d.scores >= conf
+        d = type(d)(d.boxes[keep], d.scores[keep], d.labels[keep],
+                    d.masks[keep] if d.masks is not None else None, d.mask_stride)
+        polygons = detection_polygons(d, r, image.shape[:2])
         dets = []
-        for b, s, lab in zip(d.boxes.tolist(), d.scores.tolist(), d.labels.tolist()):
-            if s < conf:
-                continue
+        for i, (b, s, lab) in enumerate(zip(d.boxes.tolist(), d.scores.tolist(), d.labels.tolist())):
             lab = int(lab)
             name = m.names[lab] if m.names and 0 <= lab < len(m.names) else str(lab)
             dets.append({"box": [round(v, 1) for v in b], "score": round(s, 4), "label": lab, "name": name})
+            if polygons is not None:  # instance segmentation: the mask outline, or None when it is empty
+                dets[-1]["polygon"] = polygons[i]
         return {"width": int(image.shape[1]), "height": int(image.shape[0]), "detections": dets,
-                "time_ms": round(ms, 1), "device": str(m.device), "weights": m.weights, "class_names": m.names}
+                "time_ms": round(ms, 1), "device": str(m.device), "weights": m.weights, "class_names": m.names,
+                "task": "instance_seg" if d.masks is not None else "detect"}
+
+
+def detection_polygons(d: Any, ratio: Any, orig_size: tuple[int, int]) -> list[list[float] | None] | None:
+    """Mask outline of each detection as a flat polygon in original pixels (see
+    :func:`cvlib.ops.masks.mask_to_polygon` for the limits), or None for a detection-only model.
+    ``d`` must already be unresized to the original image."""
+    from cvlib.ops.masks import mask_to_polygon
+
+    if d.masks is None:
+        return None
+    out: list[list[float] | None] = []
+    for k in range(0, len(d), 32):
+        part = type(d)(d.boxes[k:k + 32], d.scores[k:k + 32], d.labels[k:k + 32], d.masks[k:k + 32], d.mask_stride)
+        for m in part.image_masks(ratio, orig_size).numpy():
+            out.append(mask_to_polygon(m)[0])
+    return out

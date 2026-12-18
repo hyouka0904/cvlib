@@ -593,7 +593,8 @@ class AnnotationStore:
             img_set = {im["id"] for im in part["images"]}
             part["annotations"] = [a for a in full["annotations"] if a["image_id"] in img_set]
             (out / f"{split}.json").write_text(json.dumps(part), encoding="utf-8")
-            counts[split] = {"images": len(part["images"]), "boxes": len(part["annotations"])}
+            counts[split] = {"images": len(part["images"]), "boxes": len(part["annotations"]),
+                             "polygons": sum(1 for a in part["annotations"] if a.get("segmentation"))}
         if not val_ids:  # nothing held out: validate on the training images
             (out / "val.json").write_text((out / "train.json").read_text(encoding="utf-8"), encoding="utf-8")
             counts["val"] = dict(counts["train"])

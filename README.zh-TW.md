@@ -4,7 +4,7 @@
 
 **重現物件偵測論文、在同一套基準下比較，再拿自己的資料標註與訓練，全部在同一個地方完成。**
 
-[![CI](https://github.com/hyouka0904/cvlib/actions/workflows/ci.yml/badge.svg?branch=feat/p1-core-framework)](https://github.com/hyouka0904/cvlib/actions/workflows/ci.yml)
+[![CI](https://github.com/hyouka0904/cvlib/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/hyouka0904/cvlib/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
 ![Python](https://img.shields.io/badge/python-3.10%E2%80%933.13-blue)
 ![Platforms](https://img.shields.io/badge/platform-Linux%20%7C%20Windows-lightgrey)
@@ -83,6 +83,11 @@
 | [D-FINE](https://arxiv.org/abs/2410.13842) | N · S · M · L · X | 42.8 – 55.8 | ✅ 所有張量對齊 |
 
 各型號數字與出處見 [`benchmarks/paper.yaml`](benchmarks/paper.yaml)。
+
+**實例分割（圖片）。** YOLOX-Seg（`yolox_seg`）在 YOLOX 上加了 YOLACT 式的原型遮罩。
+它是 cvlib 自己的基準模型，沒有官方權重；Mask AP 與 Box AP 分開回報。
+整個流程都能在 GUI 完成：polygon 標註 → 選模板 → 編輯模型圖 → 排入佇列 → 看 Mask AP →
+預標註 → 修正。說明見 [Instance segmentation](docs/USAGE.md#instance-segmentation)。
 
 ## 安裝
 

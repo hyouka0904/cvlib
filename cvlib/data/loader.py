@@ -28,6 +28,15 @@ def collate(batch: list[tuple[np.ndarray, np.ndarray, np.ndarray, dict[str, Any]
     targets = [{"boxes": torch.from_numpy(np.asarray(b[1], np.float32)).reshape(-1, 4),
                 "labels": torch.from_numpy(np.asarray(b[2], np.int64))} for b in batch]
     metas = [b[3] for b in batch]
+    if batch and "masks" in metas[0]:  # instance segmentation: masks at 1/mask_stride, padded like the images
+        stride = int(metas[0].get("mask_stride", 4))
+        hm, wm = -(-images.shape[2] // stride), -(-images.shape[3] // stride)
+        for t, meta in zip(targets, metas):
+            m = np.asarray(meta.pop("masks"), np.uint8)
+            out = np.zeros((m.shape[0], hm, wm), np.uint8)
+            out[:, : m.shape[1], : m.shape[2]] = m[:, :hm, :wm]
+            t["masks"] = torch.from_numpy(out)
+            t["has_mask"] = torch.from_numpy(np.asarray(meta.pop("has_mask"), bool))
     return images, targets, metas
 
 

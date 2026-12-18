@@ -91,6 +91,7 @@ export function Inference() {
           {run.data && (
             <div className="text-xs text-muted">
               <div>{t("inf.detections", { n: dets.length })} · {t("inf.time", { ms: run.data.time_ms, device: run.data.device })}</div>
+              {run.data.task === "instance_seg" && <div className="mt-1">{t("inf.masks")}</div>}
               <div className="mt-1 break-all">{run.data.weights}</div>
             </div>
           )}

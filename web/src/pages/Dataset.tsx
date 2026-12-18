@@ -7,7 +7,7 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 import { usePageCommands, type PaletteItem } from "../components/CommandPalette";
 import { Modal } from "../components/Modal";
 import { VirtualGrid } from "../components/VirtualGrid";
-import { Bar, Button, Card, Empty, ErrorBox, Field, Loading, PageHeader, StatusBadge, Tag, compactCls, inputCls } from "../components/ui";
+import { Bar, Button, Card, Empty, ErrorBox, Field, Loading, PageHeader, StatusBadge, Tag, WarningList, compactCls, inputCls } from "../components/ui";
 import { api, type Job } from "../lib/api";
 import { ann, ITEM_STATUSES, parseNames, STATUS_TONE, type AttrDef, type DatasetInfo, type Item, type ItemOrder, type Label, type Snapshot } from "../lib/annotate";
 import { useLive } from "../lib/live";
@@ -407,7 +407,7 @@ function PrelabelDialog({ open, onClose, d }: { open: boolean; onClose: () => vo
           <>
             <Field label={t("inf.recipe")} htmlFor="pl-recipe">
               <select id="pl-recipe" value={recipe} onChange={(e) => setRecipe(e.target.value)} className={inputCls}>
-                {(recipes.data ?? []).map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
+                {(recipes.data ?? []).map((r) => <option key={r.id} value={r.id}>{r.name}{r.task && r.task !== "detect" ? ` · ${t(`task.${r.task}`)}` : ""}</option>)}
               </select>
             </Field>
             <Field label={t("inf.weights")} htmlFor="pl-weights" hint={t("data.class_match_hint")}>
@@ -461,7 +461,7 @@ function TrainDialog({ open, onClose, d, snapshot }: { open: boolean; onClose: (
         {!snapshot && <FrameStep id="tr-step" value={step} onChange={setStep} />}
         <Field label={t("inf.recipe")} htmlFor="tr-recipe" hint={t("data.recipe_hint")}>
           <select id="tr-recipe" value={recipe} onChange={(e) => setRecipe(e.target.value)} className={inputCls}>
-            {(recipes.data ?? []).map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
+            {(recipes.data ?? []).map((r) => <option key={r.id} value={r.id}>{r.name}{r.task && r.task !== "detect" ? ` · ${t(`task.${r.task}`)}` : ""}</option>)}
           </select>
         </Field>
         <Field label={t("data.init_weights")} htmlFor="tr-weights" hint={t("data.init_weights_hint")}>
@@ -471,6 +471,7 @@ function TrainDialog({ open, onClose, d, snapshot }: { open: boolean; onClose: (
           <input id="tr-epochs" type="number" min={1} value={epochs} onChange={(e) => setEpochs(e.target.value)} placeholder={t("data.from_recipe")} className={inputCls} />
         </Field>
         {run.data && <p role="status" className="m-0 text-sm text-accent">{t("data.queued")} <Link to={`/experiments/${run.data.id}`}>#{run.data.id}</Link></p>}
+        <WarningList items={run.data?.warnings} />
         {run.error && <ErrorBox error={run.error} />}
         <div className="flex justify-end"><Button type="submit" variant="primary" disabled={run.isPending || (!snapshot && !done)}>{t("data.queue")}</Button></div>
       </form>
