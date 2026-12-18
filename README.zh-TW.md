@@ -1,79 +1,143 @@
+<div align="center">
+
 # cvlib
 
-[English](README.md)
+**重現物件偵測論文、在同一套基準下比較，再拿自己的資料標註與訓練，全部在同一個地方完成。**
 
-cvlib 以純 PyTorch 復現物件偵測論文，在統一的基準規則下比較，並提供 Web GUI：
-實驗排程、推論、圖片標註與視覺化的模型編輯器。
+[![CI](https://github.com/hyouka0904/cvlib/actions/workflows/ci.yml/badge.svg?branch=feat/p1-core-framework)](https://github.com/hyouka0904/cvlib/actions/workflows/ci.yml)
+[![License](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
+![Python](https://img.shields.io/badge/python-3.10%E2%80%933.13-blue)
+![Platforms](https://img.shields.io/badge/platform-Linux%20%7C%20Windows-lightgrey)
 
-> 狀態：開發初期（P1–P5）。尚未在 COCO 上驗證準確率。完整計畫見 [docs/PLAN.md](docs/PLAN.md)。
+[English](README.md) · 繁體中文
 
-## 目前可用的功能
+<img src="docs/images/overview.webp" alt="cvlib 總覽頁：快速推論、基準排行榜與實驗佇列" width="900">
 
-- **圖結構模型：** 模型是由已註冊元件組成的 YAML 圖，節點用名稱連線。載入時會做靜態驗證（連線、port 數量、channel 與 stride 推導），再建構成 `nn.Module`。
-- **YOLOX**（nano、tiny、s、m、l、x）：參數量與官方一致，官方 COCO 權重可以完整載入。
-- **RT-DETR**（ResNet-18／34／50／50-M／101-vd）：混合編碼器、純 PyTorch 的可變形注意力解碼器（不需自訂 CUDA 運算子）、對比去噪，以及官方訓練設定。所有官方 COCO 權重都能完整載入。
-- **D-FINE**（N／S／M／L／X，HGNetv2 骨幹）：細粒度分布精修（FDR）、GO-LSD 自蒸餾（FGL + DDF 損失），以及官方兩階段訓練（先強增強，最後幾個 epoch 從最佳權重重啟並更新 EMA）。所有官方 COCO 權重都能完整載入。
-- **FCOS**（ResNet-50 FPN，torchvision 版面配置）：P3–P7 共用的 GroupNorm head、中心取樣、focal／GIoU／centre-ness 損失、保持比例縮放（短邊 800、長邊上限 1333）與多階段學習率。head 輸出、損失與偵測結果都與 torchvision 的實作數值一致，其 COCO 權重可一對一轉換。
-- **RTMDet**（tiny／s／m／l／x）：CSPNeXt 骨幹與 PAFPN、跨層共用卷積但每層獨立 BatchNorm 的 head、動態軟標籤指派、quality focal loss，以及 MMDetection 的兩階段資料增強（mosaic + 快取 mixup，之後改為大尺度抖動）。參數量與 MMDetection model zoo 一致；參數名稱沿用 MMDetection，其權重可直接對應。
-- **訓練引擎：** 依等效 batch 自動換算梯度累積、自動混合精度、EMA、warmup + cosine／constant／multi-step／flat-cosine 學習率、斷點續跑、DDP（Linux）、pycocotools 評估。
-- **實驗排程：** 工作（訓練／評估／跑分／推論／匯出／預標）存在資料庫（預設 SQLite），依優先序分配到空閒 GPU，支援回填、保留 GPU 與多卡 DDP（Linux）。排程器重啟後工作仍會被接管，中斷的訓練會從最後的 checkpoint 接續。可暫停、恢復、取消，也能做超參數網格搜尋。
-- **Web GUI**（`cvlib serve`）：總覽頁有即時實驗佇列、GPU 狀態，以及論文數字與 cvlib 驗證結果的跑分表；實驗頁有即時指標曲線、日誌與暫停／繼續／取消；實驗比較；圖片與影片推論；模型圖結構與元件庫。介面支援英文與繁體中文、深色與淺色主題；手機可監看實驗。
-- **標註工具**（Data 頁面，或 `cvlib annotate`）：專案定義框的類別、各類別的屬性與圖片標籤；資料集可上傳圖片，或直接引用 server 上的資料夾（不複製）；以鍵盤操作的畫框編輯器，自動存檔、可復原；圖片狀態（未標註／標註中／完成／已審核，「完成但沒有框」代表背景圖）；COCO／YOLO／VOC 匯入匯出；統計與自動檢查。模型預標的框以「待確認」顯示，接受後才算正式標註；錯誤分析會標出漏標與誤報。快照會把完成的圖片凍結成 train／val 檔案並排入訓練，形成「標註 → 訓練 → 預標 → 修正」的閉環。
-- **元件編輯器**（模型頁 → 在編輯器中開啟，或 `/editor`）：以流程圖編輯模型圖。從元件庫拖曳元件、把輸出連到輸入，用依各元件 schema 產生的表單修改參數；channel、stride、參數量與連線錯誤會即時更新，YAML 檢視同步。節點依分組（骨幹／頸部／頭部）框起來；可以 Shift+拖曳框選多個節點，複製、剪下、貼上或複製一份，也能貼到另一張圖。YAML 裡的註解存檔後會保留。圖存到 `$CVLIB_HOME/configs/models` 後，「訓練」會以既有配方為基礎（資料、排程與資料增強不變，換成新模型）產生新配方，並帶著它開啟排入佇列的對話框。
-- **CLI：** 圖結構檢查、訓練、評估、圖片／影片推論、權重下載、實驗排程、標註專案與預標。
+</div>
+
+> [!NOTE]
+> 早期開發中。各模型都能載入官方權重，但 cvlib 尚未自行驗證 COCO 精度，
+> 排行榜上顯示的是論文數字，並標為「待驗證」。
+
+## 為什麼是 cvlib
+
+偵測框架負責訓練、標註工具負責標註，兩者通常只靠匯出檔案銜接。cvlib 把整個循環放在同一個程式裡：
+
+**設計模型 → 訓練 → 與論文比較 → 標註資料 → 用自己的模型預標 → 看它錯在哪 → 再訓練**
+
+- **純 PyTorch**：不需編譯擴充、沒有自訂 CUDA 運算子，Linux 與 Windows 都能跑。
+- **模型即圖**：架構是 YAML 圖，可在流程圖編輯器裡修改。
+- **數字可追溯**：每筆結果都記錄 git commit、recipe 雜湊與硬體；論文 AP 與自行驗證的 AP 分開呈現。
+- **安裝簡單**：`pip install` 後 `cvlib serve` 即可，不需 Docker 或資料庫伺服器。
+
+## 功能
+
+<table>
+<tr>
+<td width="50%" valign="top">
+
+**元件編輯器**<br>
+拖曳元件、連線，通道數、步幅與參數量隨輸入即時更新。存檔後可沿用既有 recipe 直接訓練。
+
+<img src="docs/images/editor.webp" alt="元件編輯器顯示 YOLOX 圖">
+
+</td>
+<td width="50%" valign="top">
+
+**標註**<br>
+圖片支援框與多邊形；影片以關鍵影格加內插的軌跡標註。可用自己的模型預標後逐一接受或拒絕，匯出 COCO / YOLO / VOC / MOT。
+
+<img src="docs/images/annotate.webp" alt="標註編輯器中的多邊形與框">
+
+</td>
+</tr>
+<tr>
+<td colspan="2" valign="top">
+
+**AP 去哪了**<br>
+每次訓練結束後，cvlib 會把損失的 AP50 拆成類別錯誤、定位、重複、背景誤判與漏偵（參考 TIDE 的概念）。
+在資料集上，同樣的分析會在圖片與影片影格中標出誤報與漏標。
+
+<img src="docs/images/errors.webp" alt="錯誤分析：修正各類錯誤可獲得的 AP50">
+
+</td>
+</tr>
+</table>
+
+| | |
+| --- | --- |
+| **訓練** | 有效批次規劃與梯度累積、AMP、EMA、warmup + cosine / multi-step / flat-cosine、mosaic / mixup 與 DETR 式增強、續訓、Linux 上的 DDP |
+| **實驗佇列** | 依優先序在空閒 GPU 上啟動，重啟後保留並續訓；暫停、取消、超參數掃描；即時曲線與日誌 |
+| **基準測試** | COCO 評估、錯誤分析、參數量、GFLOPs 與延遲，從保存的紀錄產生 Markdown 表格 |
+| **部署** | 匯出 ONNX 並以 onnxruntime 核對 |
+| **介面** | 英文與繁體中文、深色與淺色主題、指令面板（Ctrl+K）、新手引導、手機監看介面 |
+
+## 模型
+
+| 系列 | 型號 | 論文 COCO AP | 官方權重 |
+| --- | --- | --- | --- |
+| [YOLOX](https://arxiv.org/abs/2107.08430) | nano · tiny · s · m · l · x | 25.8 – 51.1 | ✅ 所有張量對齊 |
+| [RTMDet](https://arxiv.org/abs/2212.07784) | tiny · s · m · l · x | 41.1 – 52.8 | ⏳ 參數名稱沿用 MMDetection，尚未下載 |
+| [FCOS](https://arxiv.org/abs/1904.01355) | R50-FPN | 39.2 | ⏳ 數值與 torchvision 一致，尚未下載 |
+| [RT-DETR](https://arxiv.org/abs/2304.08069) | R18 · R34 · R50-M · R50 · R101 | 46.5 – 54.3 | ✅ 所有張量對齊 |
+| [D-FINE](https://arxiv.org/abs/2410.13842) | N · S · M · L · X | 42.8 – 55.8 | ✅ 所有張量對齊 |
+
+各型號數字與出處見 [`benchmarks/paper.yaml`](benchmarks/paper.yaml)。
 
 ## 安裝
 
+需要 Python 3.10–3.13 與 [uv](https://docs.astral.sh/uv/)（用一般的 `pip` 也可以）：
+
 ```bash
+git clone https://github.com/hyouka0904/cvlib.git
+cd cvlib
 uv venv --python 3.12
-uv pip install -e ".[dev]"
+uv pip install -e ".[server]"
 ```
 
-### Web GUI
+建置一次網頁介面（需 Node 20 以上）：
 
 ```bash
-uv pip install -e ".[server]"
-cd web && npm ci && npm run build && cd ..   # 建置到 cvlib/server/static
-cvlib serve                                  # http://127.0.0.1:8765，API 文件在 /docs
+cd web && npm ci && npm run build && cd ..
 ```
 
-伺服器會在背景執行實驗排程器；工作是獨立的子程序，伺服器重啟也不會中斷。`--reserve 0` 可把 GPU 0 保留給 GUI 推論。目前還沒有登入機制：請維持預設的 `127.0.0.1`，遠端伺服器請用 SSH tunnel 連線（標註工具可以登錄 server 能讀取的任何資料夾）。開發前端時在 `web/` 執行 `npm run dev`，搭配 `cvlib serve`（Vite 會代理 `/api`）。
+其他 extras：`export`（ONNX）、`tensorboard`、`dev`（測試與 lint）。
 
 ## 快速開始
 
+啟動介面並開啟 http://127.0.0.1:8765。第一次進入會有簡短的新手引導，也可以直接跳過：
+
 ```bash
-cvlib graph configs/models/yolox.yaml --scale s --summary
-cvlib predict configs/recipes/yolox_s_coco.yaml 圖片.jpg --weights yolox_s --output out.jpg
-cvlib predict configs/recipes/rtdetr_r18vd_coco.yaml 圖片.jpg --weights rtdetr_r18vd --output out.jpg
-# 影片也可以；--save 會把每一幀的偵測結果寫成 JSON
-cvlib predict configs/recipes/yolox_s_coco.yaml 影片.mp4 --weights yolox_s --output out.mp4 --save dets.json
-python scripts/make_synthetic.py ~/.cvlib/datasets/synthetic
-cvlib train configs/recipes/yolox_synthetic_smoke.yaml --work-dir runs/smoke
-cvlib bench configs/recipes/yolox_s_coco.yaml --save benchmarks/results/local
-cvlib report benchmarks/results --output benchmarks/TABLE.md
-cvlib export configs/recipes/rtdetr_r18vd_coco.yaml --weights rtdetr_r18vd -o rtdetr_r18vd.onnx --check
-
-# 實驗排程：先加入工作，再啟動排程器（Ctrl+C 只停排程器，執行中的工作不受影響）
-cvlib queue add configs/recipes/yolox_s_voc.yaml --gpus 1
-cvlib queue add configs/recipes/yolox_s_coco.yaml --kind eval -- --weights yolox_s
-cvlib queue sweep configs/recipes/yolox_s_voc.yaml --grid optim.lr=0.005,0.01 train.batch=16,32
-cvlib queue run
-cvlib queue ls          # 另有 show / log / pause / resume / cancel <id>
-
-# 以命令列標註（GUI 的 Data 頁面功能相同）
-cvlib annotate new traffic --labels car person bike     # 建立專案 1 與資料集 1
-cvlib annotate add-images 1 /data/traffic/images        # 只記錄路徑
-cvlib annotate import 1 labels.zip --format yolo
-cvlib annotate snapshot 1 --val 0.2                     # 會印出拿來訓練所需的 --set 參數
-cvlib prelabel configs/recipes/yolox_s_coco.yaml --dataset 1 --weights yolox_s --conf 0.4
-cvlib annotate export 1 out.json --format coco
+cvlib serve
 ```
 
-ONNX 匯出需安裝 `.[export]`。輸入 `images`（float32 `[B, 3, H, W]`、BGR、0–255），正規化已內建在圖裡。
-YOLOX 輸出未經 NMS 的 `predictions`；RT-DETR 與 D-FINE 輸出 `labels`、`boxes`（xyxy 像素）、`scores`，不需 NMS。FCOS 與 RTMDet 輸出每個點的 `boxes`（xyxy 像素）與各類別 `scores`，尚未過濾門檻與 NMS。
+用官方 YOLOX-S 權重偵測物件（第一次使用時自動下載）：
 
-資料集與權重放在 repo 以外的 `$CVLIB_HOME`（預設 `~/.cvlib`）。
+```bash
+cvlib predict configs/recipes/yolox_s_coco.yaml image.jpg --weights yolox_s --output out.jpg
+```
+
+在 CPU 上用小型合成資料集訓練，約一分鐘：
+
+```bash
+python scripts/make_synthetic.py ~/.cvlib/datasets/synthetic
+cvlib train configs/recipes/yolox_synthetic_smoke.yaml --work-dir runs/smoke
+```
+
+評估、基準測試、佇列、標註、匯出與快捷鍵請見 **[docs/USAGE.md](docs/USAGE.md)**（英文）。
+
+> [!WARNING]
+> 目前還沒有登入機制。請保留預設的 `127.0.0.1`，或透過 SSH 通道連到遠端伺服器。
+
+## 文件
+
+| | |
+| --- | --- |
+| [docs/USAGE.md](docs/USAGE.md) | 所有指令、介面、標註快捷鍵、ONNX 輸出格式（英文） |
+| [docs/COMPARISON.md](docs/COMPARISON.md) | 與 mmdetection、detectron2、CVAT、Label Studio 等專案的比較 |
+| [docs/PLAN.md](docs/PLAN.md) | 設計與路線圖 |
+| [benchmarks/](benchmarks/README.md) | 基準規則與結果表 |
 
 ## 授權
 
-Apache License 2.0，見 [LICENSE](LICENSE) 與 [NOTICE](NOTICE)。
+[Apache License 2.0](LICENSE)，第三方聲明見 [NOTICE](NOTICE)。官方權重沿用其各自的授權。
