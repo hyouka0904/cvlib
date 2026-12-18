@@ -1,0 +1,37 @@
+{
+  "kind": "bench",
+  "name": "fcos_r50_fpn_coco",
+  "recipe": "configs/recipes/fcos_r50_fpn_coco.yaml",
+  "weights": null,
+  "size": {
+    "params": 32244245,
+    "gflops": 427.84,
+    "input": [
+      800,
+      1333
+    ]
+  },
+  "speed": null,
+  "provenance": {
+    "env": {
+      "time": "2026-12-17T22:50:52+00:00",
+      "cvlib": "0.1.0.dev0",
+      "git": {
+        "commit": "d6c56be5fda1a8fd71ebdc13c32295a48e112b50",
+        "branch": "feat/p1-core-framework",
+        "dirty": false
+      },
+      "python": "3.12.3",
+      "torch": "2.15.0+cu132",
+      "platform": "Linux-6.18.44-fc-v2836-x86_64-with-glibc2.39",
+      "processor": "x86_64",
+      "gpu": {
+        "cuda_available": false,
+        "devices": []
+      }
+    },
+    "recipe_sha256": "8862b8c01255a9b7ac170ebb4456f2c3675144425b184213faf5b6d5762b9bf6",
+    "recipe_path": "configs/recipes/fcos_r50_fpn_coco.yaml",
+    "recipe_file_sha256": "920ce00c9a0e53a8ecab192a64fd7dd6e816f0a7ce57093d55fd2c2fccaabe5f"
+  }
+}

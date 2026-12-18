@@ -1,0 +1,238 @@
+"""Model pre-labelling and error analysis over a dataset (docs/PLAN.md §8.3.4, §8.3.5).
+
+Predictions are stored as *pending* annotations: the editor shows them for review
+and only accepted ones count as labels. In ``analyze`` mode the model runs on
+finished items instead and the result marks false positives (stored as pending
+boxes flagged ``fp``) and missed boxes (accepted boxes flagged ``fn``).
+"""
+
+from __future__ import annotations
+
+import json
+import time
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
+
+from sqlalchemy import update
+
+from cvlib.annotate.db import Item
+from cvlib.annotate.store import DONE, AnnotationStore, box_iou, shape_box
+from cvlib.annotate.video import READER, is_outside, link_tracks, shapes_at, tracks
+
+MODES = ("unlabeled", "all", "analyze")
+
+
+def class_mapping(model_names: list[str] | None, labels: list[dict[str, Any]],
+                  num_classes: int | None) -> dict[int, int]:
+    """Model class index -> project label id: by name (case-insensitive), else by position when the counts match."""
+    by_name = {lb["name"].lower(): lb["id"] for lb in labels}
+    if model_names:
+        out = {i: by_name[n.lower()] for i, n in enumerate(model_names) if n.lower() in by_name}
+        if out:
+            return out
+    n = len(model_names) if model_names else num_classes
+    if n == len(labels):
+        return {i: lb["id"] for i, lb in enumerate(labels)}
+    return {}
+
+
+def match(preds: list[dict[str, Any]], gts: list[dict[str, Any]], iou_thr: float) -> tuple[set[int], set[int]]:
+    """Greedy same-label matching by score. Returns (indices of unmatched predictions, of unmatched ground truth)."""
+    order = sorted(range(len(preds)), key=lambda i: -preds[i]["confidence"])
+    free = set(range(len(gts)))
+    fp: set[int] = set()
+    for i in order:
+        p = preds[i]
+        best, best_iou = None, iou_thr
+        for j in free:
+            if gts[j]["label_id"] == p["label_id"]:
+                iou = box_iou(p["geometry"], gts[j]["geometry"])
+                if iou >= best_iou:
+                    best, best_iou = j, iou
+        if best is None:
+            fp.add(i)
+        else:
+            free.discard(best)
+    return fp, free
+
+
+def prelabel(store: AnnotationStore, dataset_id: int, recipe: str | Path, weights: str | None = None,
+             conf: float = 0.3, mode: str = "unlabeled", iou_thr: float = 0.5, device: str | None = None,
+             overrides: list[str] | None = None, progress: Callable[[int, int], None] | None = None,
+             video_step: int = 5) -> dict[str, Any]:
+    """Run a model over a dataset's items. Videos are sampled every ``video_step`` frames: pre-labelling
+    links the detections into pending tracks; ``analyze`` compares them with the tracks on those frames
+    and on every keyframe."""
+    import cv2
+
+    from cvlib.server.inference import InferenceService
+
+    if mode not in MODES:
+        raise ValueError(f"mode must be one of {', '.join(MODES)}")
+    ds = store.get_dataset(dataset_id)
+    labels = ds["project"]["labels"]
+    if not labels:
+        raise ValueError("the project has no labels")
+    svc = InferenceService(device=device, cache_size=1)
+    loaded = svc.load(Path(recipe), weights, overrides)
+    mapping = class_mapping(loaded.names, labels, loaded.num_classes)
+    if not mapping:
+        raise ValueError("no model class matches a project label; name the labels like the model's classes "
+                         f"({', '.join((loaded.names or [])[:10])}...) or use a model trained on this project")
+
+    statuses = {"unlabeled": ("unlabeled",), "all": ("unlabeled", "in_progress"), "analyze": DONE}[mode]
+    todo = [it for it, _ in store.iter_annotations(dataset_id, statuses)]
+    totals = {"items": 0, "predictions": 0, "dropped_classes": 0, "fp": 0, "fn": 0, "unreadable": 0,
+              "videos": 0, "tracks": 0}
+
+    def detect(img: Any) -> list[dict[str, Any]]:
+        res = svc.predict(img, Path(recipe), weights, conf, overrides)
+        preds = []
+        for d in res["detections"]:
+            if d["label"] not in mapping:
+                totals["dropped_classes"] += 1
+                continue
+            x1, y1, x2, y2 = d["box"]
+            if x2 > x1 and y2 > y1:
+                preds.append({"shape_type": "bbox", "geometry": [x1, y1, x2 - x1, y2 - y1],
+                              "label_id": mapping[d["label"]], "attributes": {},
+                              "confidence": d["score"], "source": "model", "status": "pending"})
+        return preds
+
+    t0 = time.time()
+    for n, it in enumerate(todo):
+        if it["kind"] == "video" and mode == "analyze":
+            res = _analyze_video(store, it, detect, max(1, int(video_step)), iou_thr)
+            if res is None:
+                totals["unreadable"] += 1
+            else:
+                totals["videos"] += 1
+                totals["fp"] += res[0]
+                totals["fn"] += res[1]
+            if progress:
+                progress(n + 1, len(todo))
+            continue
+        if it["kind"] == "video":
+            kept = [a for a in store.get_annotations(it["id"])
+                    if not (a["status"] == "pending" and a["source"] == "model")]
+            per_frame = []
+            for f in range(0, max(it["frames"], 1), max(1, int(video_step))):
+                img = READER.read(it["path"], f)
+                if img is None:
+                    break
+                per_frame.append((f, detect(img)))
+            if not per_frame:
+                totals["unreadable"] += 1
+            else:
+                first = max((a["track_id"] for a in kept if a.get("track_id") is not None), default=0) + 1
+                preds = link_tracks(per_frame, first_id=first)
+                store.save_annotations(it["id"], kept + preds, status=it["status"])
+                totals["videos"] += 1
+                totals["tracks"] += len({p["track_id"] for p in preds})
+                totals["predictions"] += sum(1 for p in preds if not p["attributes"])
+            if progress:
+                progress(n + 1, len(todo))
+            continue
+        img = cv2.imread(it["path"], cv2.IMREAD_COLOR)
+        if img is None:
+            totals["unreadable"] += 1
+        else:
+            preds = detect(img)
+            # keep what people made; replace earlier predictions and flags
+            kept = [dict(a, flag="") for a in store.get_annotations(it["id"])
+                    if not (a["status"] == "pending" and a["source"] == "model")]
+            if mode == "analyze":
+                gts = [a for a in kept if a["status"] == "accepted" and shape_box(a) is not None]
+                fp, fn = match(preds, [dict(g, geometry=shape_box(g)) for g in gts], iou_thr)
+                preds = [dict(preds[i], flag="fp") for i in sorted(fp)]
+                for j in fn:
+                    gts[j]["flag"] = "fn"
+                store.save_annotations(it["id"], kept + preds, status=it["status"])
+                with store.Session.begin() as s:
+                    s.execute(update(Item).where(Item.id == it["id"]).values({"fp": len(fp), "fn": len(fn)}))
+                totals["fp"] += len(fp)
+                totals["fn"] += len(fn)
+            else:
+                store.save_annotations(it["id"], kept + preds, status=it["status"])
+            totals["items"] += 1
+            totals["predictions"] += len(preds)
+        if progress:
+            progress(n + 1, len(todo))
+    totals.update(mode=mode, conf=conf, seconds=round(time.time() - t0, 1), weights=loaded.weights,
+                  total=len(todo), mapped_classes=len(mapping))
+    return totals
+
+
+def _analyze_video(store: AnnotationStore, it: dict[str, Any], detect: Callable[[Any], list[dict[str, Any]]],
+                   step: int, iou_thr: float) -> tuple[int, int] | None:
+    """Error analysis of one finished video. Predictions no box explains become pending ``fp`` boxes on
+    their frame; a missed box is flagged ``fn`` on its keyframe, and a missed interpolated box gets a
+    keyframe of its own at the same place (linear interpolation through it is unchanged) to carry the flag.
+    Returns ``(fp, fn)``, or None when no frame could be read."""
+    kept = [dict(a, flag="") for a in store.get_annotations(it["id"])
+            if not (a["status"] == "pending" and a["source"] == "model")]
+    kept = _drop_redundant_pins(kept)
+    accepted = [a for a in kept if a["status"] == "accepted" and a["shape_type"] != "tag"]
+    by_track = tracks(accepted)
+    keyframes = {int(a.get("frame", 0)) for a in accepted if not is_outside(a)}
+    frames = sorted(f for f in set(range(0, it["frames"], step)) | keyframes if f < max(it["frames"], 1))
+    stored = {id(a) for a in accepted}
+    fps: list[dict[str, Any]] = []
+    added: list[dict[str, Any]] = []
+    n_fn, read = 0, 0
+    for f in frames:
+        img = READER.read(it["path"], f)
+        if img is None:
+            continue
+        read += 1
+        preds = detect(img)
+        gts = [a for a in shapes_at(accepted, f, by_track) if shape_box(a) is not None]
+        fp, fn = match(preds, [dict(g, geometry=shape_box(g)) for g in gts], iou_thr)
+        fps += [dict(preds[i], frame=f, flag="fp") for i in sorted(fp)]
+        for j in fn:
+            g = gts[j]
+            if id(g) in stored:
+                g["flag"] = "fn"
+            else:  # an interpolated box: pin it with a keyframe that carries the flag
+                added.append({k: v for k, v in g.items() if k != "id"} | {"source": "analysis", "flag": "fn"})
+        n_fn += len(fn)
+    if not read:
+        return None
+    store.save_annotations(it["id"], kept + added + fps, status=it["status"])
+    with store.Session.begin() as s:
+        s.execute(update(Item).where(Item.id == it["id"]).values({"fp": len(fps), "fn": n_fn}))
+    return len(fps), n_fn
+
+
+def _drop_redundant_pins(anns: list[dict[str, Any]], tol: float = 0.5) -> list[dict[str, Any]]:
+    """Remove keyframes an earlier analysis pinned (``source: analysis``) that still lie on the track as
+    interpolated without them, i.e. nobody moved them: the new analysis pins again what is still missed,
+    so the old pins do not pile up and do not hold a track in place once its neighbours change."""
+    out = list(anns)
+    for a in [a for a in anns if a.get("source") == "analysis" and a.get("track_id") is not None]:
+        rest = [b for b in out if b is not a]
+        accepted = [b for b in rest if b.get("status", "accepted") == "accepted"]
+        same = [b for b in shapes_at(accepted, int(a.get("frame", 0))) if b.get("track_id") == a["track_id"]]
+        if (same and len(same[0]["geometry"]) == len(a["geometry"])
+                and all(abs(x - y) <= tol for x, y in zip(same[0]["geometry"], a["geometry"], strict=True))):
+            out = rest
+    return out
+
+
+def progress_writer(path: str | Path | None) -> Callable[[int, int], None] | None:
+    """Writes ``progress`` lines to a ``metrics.jsonl`` so the scheduler and the GUI can show them."""
+    if path is None:
+        return None
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    last = [-1.0]
+
+    def write(done: int, total: int) -> None:
+        frac = done / total if total else 1.0
+        if frac - last[0] >= 0.01 or done == total:
+            last[0] = frac
+            with path.open("a", encoding="utf-8") as f:
+                f.write(json.dumps({"time": time.time(), "step": done, "phase": "prelabel",
+                                    "progress": round(frac, 4)}) + "\n")
+    return write

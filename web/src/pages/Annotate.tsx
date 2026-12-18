@@ -1,0 +1,786 @@
+import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
+import clsx from "clsx";
+import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as RPointerEvent } from "react";
+import { useTranslation } from "react-i18next";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
+
+import { usePageCommands, type PaletteItem } from "../components/CommandPalette";
+import { ErrorBox, Loading, Tag, compactCls } from "../components/ui";
+import { ann, STATUS_TONE, type Ann, type Item, type ItemStatus, type Label } from "../lib/annotate";
+import {
+  accept, commit, fromCorners, handlePoint, HANDLES, hitTest, initHistory, insertVertex, isShape, midpoints, MIN_BOX, moveBox, movePolygon,
+  newBox, newPolygon, polygonArea, redo, removeVertex, resizeBox, setVertex, shapeBox, toggleTag, undo,
+  type Box, type Handle, type History,
+} from "../lib/editor";
+import {
+  endTrack, flagFrames, fmtTime, isOutside, keyFrames, nextFlag, nextTrackId, relabelTrack, removeKey, removeTrack, setKey, shapesAt, tracks, trackSpans,
+  type Shown,
+} from "../lib/video";
+
+type Drag =
+  | { kind: "draw"; x: number; y: number }
+  | { kind: "move"; index: number; x: number; y: number; geom: number[]; poly: boolean; moved: boolean }
+  | { kind: "resize"; index: number; handle: Handle; box: Box }
+  | { kind: "vertex"; index: number; vi: number; geom: number[]; moved: boolean }
+  | { kind: "pan"; cx: number; cy: number; ox: number; oy: number };
+
+interface View { s: number; ox: number; oy: number }
+type SaveState = "saved" | "dirty" | "saving" | "error";
+type Tool = "box" | "polygon";
+const TOOL_KEY = "cvlib.annotate.tool";
+
+export function Annotate() {
+  const { t } = useTranslation();
+  const id = Number(useParams().id);
+  const [params] = useSearchParams();
+  const status = params.get("status") ?? undefined;
+  const navigate = useNavigate();
+  const qc = useQueryClient();
+
+  const data = useQuery({ queryKey: ["ann", "item", id, status], queryFn: () => ann.item(id, status), staleTime: 0, gcTime: 0 });
+  const dsId = data.data?.item.dataset_id;
+  const ds = useQuery({ queryKey: ["ann", "dataset", dsId], queryFn: () => ann.dataset(dsId!), enabled: dsId != null });
+  const labels = useMemo(() => ds.data?.project.labels ?? [], [ds.data]);
+  const tags = useMemo(() => ds.data?.project.tags ?? [], [ds.data]);
+  const labelById = useMemo(() => new Map(labels.map((l) => [l.id, l])), [labels]);
+
+  const [hist, setHist] = useState<History>(initHistory([]));
+  const [item, setItem] = useState<Item | null>(null);
+  const [selKey, setSelKey] = useState<string | null>(null);
+  const [frame, setFrame] = useState(0);
+  const [playing, setPlaying] = useState(false);
+  const [current, setCurrent] = useState<number | null>(null); // label for new boxes
+  const [showPending, setShowPending] = useState(true);
+  const [save, setSave] = useState<SaveState>("saved");
+  const [message, setMessage] = useState("");
+  const [strip, setStrip] = useState(true);
+  const loadedFor = useRef<number | null>(null);
+
+  // load the item into the editor (once per item)
+  useEffect(() => {
+    if (data.data && loadedFor.current !== data.data.item.id) {
+      loadedFor.current = data.data.item.id;
+      setHist(initHistory(data.data.annotations));
+      setItem(data.data.item);
+      setSelKey(null);
+      setFrame(0);
+      setPlaying(false);
+      setSave("saved");
+      setMessage("");
+    }
+  }, [data.data]);
+  useEffect(() => {
+    // also when the label in use was removed from the project meanwhile
+    if (labels.length && (current == null || !labels.some((l) => l.id === current))) setCurrent(labels[0].id);
+  }, [labels, current]);
+
+  // ------------------------------------------------------------------ saving
+  const pendingSave = useRef<{ id: number; anns: Ann[]; status?: ItemStatus } | null>(null);
+  const timer = useRef<number | undefined>(undefined);
+  const flush = useCallback(async (statusChange?: ItemStatus) => {
+    window.clearTimeout(timer.current);
+    const job = pendingSave.current ?? (statusChange && item ? { id: item.id, anns: hist.present } : null);
+    pendingSave.current = null;
+    if (!job) return true;
+    setSave("saving");
+    try {
+      const res = await ann.save(job.id, job.anns, statusChange ?? job.status);
+      if (res.item.id === loadedFor.current) setItem(res.item);
+      setSave("saved");
+      void qc.invalidateQueries({ queryKey: ["ann", "items"] });
+      return true;
+    } catch (e) {
+      // keep the unsaved edit queued (unless a newer one replaced it) so leaving warns and the next save retries
+      pendingSave.current ??= { id: job.id, anns: job.anns, status: statusChange ?? job.status };
+      setSave("error");
+      setMessage((e as Error).message);
+      return false;
+    }
+  }, [item, hist.present, qc]);
+
+  const update = useCallback((fn: (anns: Ann[]) => Ann[]) => {
+    setHist((h) => {
+      const next = fn(h.present);
+      if (next === h.present) return h;
+      if (loadedFor.current != null) {
+        pendingSave.current = { id: loadedFor.current, anns: next };
+        setSave("dirty");
+        window.clearTimeout(timer.current);
+        timer.current = window.setTimeout(() => void flushRef.current(), 700);
+      }
+      return commit(h, next);
+    });
+  }, []);
+  const flushRef = useRef(flush);
+  flushRef.current = flush;
+  useEffect(() => () => { void flushRef.current(); }, []);
+  useEffect(() => {
+    const warn = (e: BeforeUnloadEvent) => { if (pendingSave.current) { e.preventDefault(); } };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, []);
+
+  const history = (fn: (h: History) => History) => {
+    setHist((h) => {
+      const next = fn(h);
+      if (next !== h && loadedFor.current != null) {
+        pendingSave.current = { id: loadedFor.current, anns: next.present };
+        setSave("dirty");
+        window.clearTimeout(timer.current);
+        timer.current = window.setTimeout(() => void flushRef.current(), 700);
+      }
+      return next;
+    });
+    setSelKey(null);
+  };
+
+  const go = useCallback(async (target: number | null | undefined, statusChange?: ItemStatus) => {
+    const ok = await flush(statusChange);
+    if (!ok) return;
+    if (target) navigate(`/annotate/${target}${status ? `?status=${status}` : ""}`);
+    else if (statusChange) setMessage(t("annotate.end"));
+  }, [flush, navigate, status, t]);
+  const prev = data.data?.prev, next = data.data?.next;
+  const finish = (s: ItemStatus) => void go(next, s);
+
+  // ------------------------------------------------------------------ canvas
+  const anns = hist.present;
+  const video = item?.kind === "video";
+  const frames = item?.frames ?? 0;
+  // what the canvas shows: an image's shapes, or a video frame's (keyframes and interpolated ones)
+  const shown = useMemo<Shown[]>(() => (video ? shapesAt(anns, frame)
+    : anns.map((a, i) => ({ ann: a, index: i, key: `i:${i}` })).filter((x) => x.ann.shape_type !== "tag")), [anns, frame, video]);
+  const sel = shown.findIndex((x) => x.key === selKey);
+  const setSel = (i: number) => setSelKey(i >= 0 ? shown[i]?.key ?? null : null);
+  const shownAnns = useMemo(() => shown.map((x) => x.ann), [shown]);
+  const boxVisible = useCallback((a: Ann) => isShape(a) && (showPending || a.status !== "pending"), [showPending]);
+  const [tool, setToolState] = useState<Tool>(() => (localStorage.getItem(TOOL_KEY) === "polygon" ? "polygon" : "box"));
+  const [poly, setPoly] = useState<number[] | null>(null); // the polygon being drawn
+  const setTool = (v: Tool) => { setToolState(v); setPoly(null); localStorage.setItem(TOOL_KEY, v); };
+  const wrap = useRef<HTMLDivElement | null>(null);
+  const [wrapEl, setWrapEl] = useState<HTMLDivElement | null>(null); // the canvas mounts after the data loads
+  const wrapRef = useCallback((el: HTMLDivElement | null) => { wrap.current = el; setWrapEl(el); }, []);
+  const [view, setView] = useState<View>({ s: 1, ox: 0, oy: 0 });
+  const [drag, setDrag] = useState<Drag | null>(null);
+  const [draft, setDraft] = useState<number[] | null>(null);
+  const [hover, setHover] = useState<[number, number] | null>(null);
+  const space = useRef(false);
+  const W = item?.width || 1, H = item?.height || 1;
+
+  const fit = useCallback(() => {
+    const el = wrap.current;
+    if (!el || !item || !el.clientWidth) return;
+    const s = Math.min(el.clientWidth / W, el.clientHeight / H) * 0.96;
+    setView({ s, ox: (el.clientWidth - W * s) / 2, oy: (el.clientHeight - H * s) / 2 });
+  }, [item, W, H]);
+  useEffect(() => { fit(); }, [fit, wrapEl, item?.id]);
+  useEffect(() => {
+    if (!wrapEl) return;
+    const ro = new ResizeObserver(() => fit());
+    ro.observe(wrapEl);
+    return () => ro.disconnect();
+  }, [fit, wrapEl]);
+
+  const toImage = (e: { clientX: number; clientY: number }): [number, number] => {
+    const r = wrap.current!.getBoundingClientRect();
+    return [(e.clientX - r.left - view.ox) / view.s, (e.clientY - r.top - view.oy) / view.s];
+  };
+
+  const onWheel = (e: React.WheelEvent) => {
+    const r = wrap.current!.getBoundingClientRect();
+    const mx = e.clientX - r.left, my = e.clientY - r.top;
+    const k = Math.exp(-e.deltaY * 0.0015);
+    setView((v) => {
+      const s = Math.min(40, Math.max(0.05, v.s * k));
+      return { s, ox: mx - ((mx - v.ox) / v.s) * s, oy: my - ((my - v.oy) / v.s) * s };
+    });
+  };
+
+  const handleSize = 7 / view.s;
+  const onDown = (e: RPointerEvent<SVGSVGElement>) => {
+    if (!item) return;
+    e.preventDefault();
+    e.currentTarget.setPointerCapture?.(e.pointerId);
+    if (e.button === 1 || e.button === 2 || space.current) {
+      setDrag({ kind: "pan", cx: e.clientX, cy: e.clientY, ox: view.ox, oy: view.oy });
+      return;
+    }
+    const [x, y] = toImage(e);
+    const near = (px: number, py: number) => Math.abs(px - x) <= handleSize && Math.abs(py - y) <= handleSize;
+    if (poly) { // placing points: close on the first one
+      if (poly.length >= 6 && near(poly[0], poly[1])) closePolygon(poly);
+      else setPoly([...poly, Math.min(W, Math.max(0, x)), Math.min(H, Math.max(0, y))]);
+      return;
+    }
+    if (sel >= 0 && boxVisible(shownAnns[sel])) {
+      const a = shownAnns[sel], g = a.geometry;
+      if (a.shape_type === "polygon") {
+        const vi = g.findIndex((_, i) => i % 2 === 0 && near(g[i], g[i + 1]));
+        if (vi >= 0 && e.altKey) { patchShown(sel, { geometry: removeVertex(g, vi / 2) }); return; }
+        if (vi >= 0) { setDrag({ kind: "vertex", index: sel, vi: vi / 2, geom: g, moved: false }); setDraft(g); return; }
+        const mi = midpoints(g).findIndex(([mx, my]) => near(mx, my));
+        if (mi >= 0) {
+          const geom = insertVertex(g, mi, ...midpoints(g)[mi]);
+          setDrag({ kind: "vertex", index: sel, vi: mi + 1, geom, moved: false });
+          setDraft(geom);
+          return;
+        }
+      } else {
+        const b = g as Box;
+        const h = HANDLES.find((hd) => near(...handlePoint(b, hd)));
+        if (h) { setDrag({ kind: "resize", index: sel, handle: h, box: b }); setDraft(b); return; }
+      }
+    }
+    const hit = e.shiftKey ? -1 : hitTest(shownAnns, x, y, boxVisible);
+    if (hit >= 0) {
+      setSel(hit);
+      const a = shownAnns[hit];
+      setDrag({ kind: "move", index: hit, x, y, geom: a.geometry, poly: a.shape_type === "polygon", moved: false });
+      return;
+    }
+    setSel(-1);
+    if (tool === "polygon") {
+      if (current != null) setPoly([Math.min(W, Math.max(0, x)), Math.min(H, Math.max(0, y))]);
+      return;
+    }
+    setDrag({ kind: "draw", x, y });
+    setDraft(null);
+  };
+  const onMove = (e: RPointerEvent<SVGSVGElement>) => {
+    const [x, y] = toImage(e);
+    setHover([x, y]);
+    if (!drag) return;
+    if (drag.kind === "pan") setView((v) => ({ ...v, ox: drag.ox + e.clientX - drag.cx, oy: drag.oy + e.clientY - drag.cy }));
+    else if (drag.kind === "draw") setDraft(fromCorners(drag.x, drag.y, x, y, W, H));
+    else if (drag.kind === "move") {
+      if (Math.abs(x - drag.x) * view.s > 2 || Math.abs(y - drag.y) * view.s > 2 || drag.moved) {
+        if (!drag.moved) setDrag({ ...drag, moved: true });
+        setDraft(drag.poly ? movePolygon(drag.geom, x - drag.x, y - drag.y, W, H) : moveBox(drag.geom as Box, x - drag.x, y - drag.y, W, H));
+      }
+    } else if (drag.kind === "resize") setDraft(resizeBox(drag.box, drag.handle, x, y, W, H));
+    else if (drag.kind === "vertex") {
+      if (!drag.moved) setDrag({ ...drag, moved: true });
+      setDraft(setVertex(drag.geom, drag.vi, x, y, W, H));
+    }
+  };
+  /** Add a drawn shape: on a video it starts a track at this frame. */
+  function addShape(a: Ann) {
+    if (video) {
+      const tid = nextTrackId(anns);
+      update((v) => [...v, { ...a, track_id: tid, frame }]);
+      setSelKey(`t:${tid}`);
+    } else {
+      update((v) => [...v, a]);
+      setSelKey(`i:${anns.length}`);
+    }
+  }
+  function closePolygon(points: number[]) {
+    if (points.length >= 6 && polygonArea(points) > 1 && current != null) addShape(newPolygon(points, current));
+    setPoly(null);
+  }
+  const onUp = () => {
+    if (drag && draft) {
+      const round = () => draft.map((n) => Math.round(n * 10) / 10);
+      const okBox = draft[2] >= MIN_BOX && draft[3] >= MIN_BOX;
+      if (drag.kind === "draw" && okBox && current != null) addShape(newBox(draft as Box, current));
+      else if (drag.kind === "move" && drag.moved && (drag.poly || okBox)) patchShown(drag.index, { geometry: round() });
+      else if (drag.kind === "resize" && okBox) patchShown(drag.index, { geometry: round() });
+      else if (drag.kind === "vertex" && (drag.moved || draft.length !== shownAnns[drag.index]?.geometry.length) && polygonArea(draft) > 0) {
+        patchShown(drag.index, { geometry: round() });
+      }
+    }
+    setDrag(null);
+    setDraft(null);
+  };
+
+  // ------------------------------------------------------------------ actions
+  const trackOf = (i: number) => (video ? shown[i]?.ann.track_id ?? null : null);
+  /** Change a shown shape: a video track gets a keyframe on this frame, anything else is edited in place. */
+  function patchShown(i: number, patch: Partial<Ann>) {
+    const x = shown[i];
+    if (!x) return;
+    const tid = trackOf(i);
+    if (tid != null) update((a) => setKey(a, tid, frame, patch, x.ann));
+    else update((a) => a.map((v, j) => (j === x.index ? { ...v, ...patch } : v)));
+  }
+  const setLabel = (labelId: number) => {
+    if (sel >= 0 && isShape(shown[sel].ann)) {
+      const tid = trackOf(sel), index = shown[sel].index;
+      if (tid != null) update((a) => relabelTrack(a, tid, labelId));
+      else update((a) => a.map((v, i) => (i === index ? { ...v, label_id: labelId } : v)));
+    }
+    setCurrent(labelId);
+  };
+  const remove = (i: number) => {
+    const tid = trackOf(i), index = shown[i]?.index ?? -1;
+    if (tid != null) update((a) => removeTrack(a, tid));
+    else if (index >= 0) update((a) => a.filter((_, j) => j !== index));
+    setSelKey(null);
+  };
+  const acceptAt = (i?: number) => {
+    if (i === undefined) update((a) => accept(a));
+    else if (trackOf(i) != null) { const tid = trackOf(i); update((a) => a.map((v) => (v.track_id === tid && v.status === "pending" ? { ...v, status: "accepted", flag: "" } : v))); }
+    else if (shown[i]?.index >= 0) update((a) => accept(a, shown[i].index));
+  };
+  const rejectPending = () => { update((a) => a.filter((v) => v.status !== "pending")); setSelKey(null); };
+  const setAttr = (name: string, value: unknown) => {
+    if (sel >= 0) patchShown(sel, { attributes: { ...shown[sel].ann.attributes, [name]: value } });
+  };
+
+  // ------------------------------------------------------------------ video
+  const seek = useCallback((f: number) => setFrame(Math.max(0, Math.min(Math.max(frames - 1, 0), Math.round(f)))), [frames]);
+  const selTrack = sel >= 0 ? trackOf(sel) : (selKey?.startsWith("t:") ? Number(selKey.slice(2)) : null);
+  const jumpKey = (dir: 1 | -1) => {
+    const ks = keyFrames(anns, selTrack);
+    const f = dir > 0 ? ks.find((k) => k > frame) : [...ks].reverse().find((k) => k < frame);
+    if (f !== undefined) seek(f);
+  };
+  const endSelected = () => { if (sel >= 0 && trackOf(sel) != null) { const x = shown[sel]; update((a) => endTrack(a, x.ann.track_id!, frame, x.ann)); setSelKey(null); } };
+  const frameUrl = useCallback((f: number) => ann.frameUrl(id, f), [id]);
+  const loaded = useLoadedImage(video ? frameUrl(frame) : "");
+  useEffect(() => {
+    if (!video || !playing) return;
+    if (loaded !== frameUrl(frame)) return; // wait until the frame is on screen
+    if (frame >= frames - 1) { setPlaying(false); return; }
+    const h = window.setTimeout(() => setFrame((f) => Math.min(f + 1, frames - 1)), 1000 / (item?.fps || 25));
+    return () => window.clearTimeout(h);
+  }, [video, playing, loaded, frame, frames, frameUrl, item?.fps]);
+  useEffect(() => { // fetch the next frames ahead (the frame endpoint is cacheable)
+    if (!video) return;
+    for (let k = 1; k <= (playing ? 8 : 2); k++) if (frame + k < frames) new Image().src = frameUrl(frame + k);
+  }, [video, frame, playing, frames, frameUrl]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement).tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || (e.target as HTMLElement).isContentEditable) return;
+      const k = e.key;
+      const mod = e.ctrlKey || e.metaKey;
+      if (k === " ") { space.current = true; e.preventDefault(); return; }
+      if (mod && k.toLowerCase() === "z") { e.preventDefault(); history(e.shiftKey ? redo : undo); return; }
+      if (mod && k.toLowerCase() === "y") { e.preventDefault(); history(redo); return; }
+      if (mod && k.toLowerCase() === "s") { e.preventDefault(); void flush(); return; }
+      if (mod) return;
+      if (poly) { // placing polygon points
+        if (k === "Enter") { e.preventDefault(); closePolygon(poly); return; }
+        if (k === "Escape") { setPoly(null); return; }
+        if (k === "Backspace" || k === "Delete") { e.preventDefault(); setPoly(poly.length > 2 ? poly.slice(0, -2) : null); return; }
+      }
+      if (k === "b" || k === "B") { setTool("box"); return; }
+      if (k === "g" || k === "G") { setTool("polygon"); return; }
+      if (video && (k === "," || k === "." || k === "ArrowLeft" || k === "ArrowRight")) {
+        e.preventDefault();
+        setPlaying(false);
+        seek(frame + (k === "," || k === "ArrowLeft" ? -1 : 1) * (e.shiftKey ? 10 : 1));
+        return;
+      }
+      if (video && (k === "[" || k === "]")) { setPlaying(false); jumpKey(k === "]" ? 1 : -1); return; }
+      if (video && (k === "p" || k === "P")) { setPlaying((v) => !v); return; }
+      if (video && (k === "o" || k === "O")) { endSelected(); return; }
+      if (video && (k === "e" || k === "E")) { const f = nextFlag(anns, frame); if (f != null) { setPlaying(false); seek(f); } return; }
+      if (video && (k === "Home" || k === "End")) { e.preventDefault(); seek(k === "Home" ? 0 : frames - 1); return; }
+      if (/^[1-9]$/.test(k) && labels[Number(k) - 1]) setLabel(labels[Number(k) - 1].id);
+      else if ((k === "Delete" || k === "Backspace") && sel >= 0) remove(sel);
+      else if (k === "Escape") { setSel(-1); setDrag(null); setDraft(null); setPoly(null); }
+      else if (k === "a" || k === "A") acceptAt(e.shiftKey || sel < 0 ? undefined : sel);
+      else if (k === "x" || k === "X") { if (sel >= 0 && shown[sel].ann.status === "pending") remove(sel); else if (e.shiftKey) rejectPending(); }
+      else if (k === "h" || k === "H") setShowPending((v) => !v);
+      else if (k === "f" || k === "F") fit();
+      else if (k === "Tab") {
+        e.preventDefault();
+        const vis = shownAnns.map((a, i) => [a, i] as const).filter(([a]) => boxVisible(a)).map(([, i]) => i);
+        if (vis.length) { const p = vis.indexOf(sel); setSel(vis[(p + (e.shiftKey ? vis.length - 1 : 1)) % vis.length]); }
+      } else if (k === "ArrowRight" || k === "PageDown") void go(next);
+      else if (k === "ArrowLeft" || k === "PageUp") void go(prev);
+      else if (k === "Enter") finish(e.shiftKey ? "reviewed" : "done");
+    };
+    const onKeyUp = (e: KeyboardEvent) => { if (e.key === " ") space.current = false; };
+    window.addEventListener("keydown", onKey);
+    window.addEventListener("keyup", onKeyUp);
+    return () => { window.removeEventListener("keydown", onKey); window.removeEventListener("keyup", onKeyUp); };
+  });
+
+  const commands = useMemo<PaletteItem[]>(() => {
+    const g = t("annotate.title");
+    return [
+      { id: "an:done", group: g, label: t("annotate.mark_done"), hint: "Enter", run: () => finish("done") },
+      { id: "an:reviewed", group: g, label: t("annotate.mark_reviewed"), hint: "Shift Enter", run: () => finish("reviewed") },
+      { id: "an:accept", group: g, label: t("annotate.accept_all"), hint: "Shift A", run: () => acceptAt() },
+      { id: "an:reject", group: g, label: t("annotate.reject_all"), hint: "Shift X", run: rejectPending },
+      { id: "an:clear", group: g, label: t("annotate.clear"), run: () => update(() => []) },
+      { id: "an:pending", group: g, label: t("annotate.toggle_pending"), hint: "H", run: () => setShowPending((v) => !v) },
+      { id: "an:back", group: g, label: t("annotate.back"), run: () => void flush().then(() => navigate(`/data/${dsId}`)) },
+    ];
+  }, [t, dsId, next]); // eslint-disable-line react-hooks/exhaustive-deps
+  usePageCommands("annotate", commands);
+
+  if (data.error) return <div className="p-6"><ErrorBox error={data.error} onRetry={() => data.refetch()} /></div>;
+  if (!item || !ds.data) return <div className="p-6"><Loading /></div>;
+
+  const selected = sel >= 0 ? shown[sel].ann : undefined;
+  const selLabel = selected ? labelById.get(selected.label_id) : undefined;
+  const boxes = shownAnns.map((a, i) => [a, i] as const).filter(([a]) => isShape(a));
+  const objectCount = video ? tracks(anns).size : boxes.length;
+  const pendingCount = anns.filter((a) => a.status === "pending").length;
+  const tagIds = new Set(anns.filter((a) => a.shape_type === "tag").map((a) => a.label_id));
+  const stroke = 2 / view.s;
+
+  return (
+    <div className="flex h-full flex-col">
+      {/* top bar */}
+      <header className="flex h-14 shrink-0 items-center gap-2 border-b border-line bg-panel px-3">
+        <Link to={`/data/${item.dataset_id}`} onClick={() => void flush()} className="shrink-0 text-sm no-underline">← {ds.data.name}</Link>
+        <span className="min-w-0 truncate text-sm" title={item.path}>{item.name}</span>
+        <Tag tone={STATUS_TONE[item.status]}>{item.status === "done" && !item.n_ann ? t("data.negative") : t(`data.s_${item.status}`)}</Tag>
+        <span className={clsx("text-xs", save === "error" ? "text-red" : "text-muted")} role="status">{t(`annotate.${save}`)}</span>
+        <div className="flex-1" />
+        <div role="group" aria-label={t("annotate.tool")} className="flex overflow-hidden rounded-lg border border-line2">
+          {(["box", "polygon"] as const).map((v) => (
+            <button key={v} type="button" onClick={() => setTool(v)} aria-pressed={tool === v} title={v === "box" ? "B" : "G"}
+              className={clsx("h-9 px-3 text-sm", tool === v ? "bg-accent-soft text-accent" : "text-muted hover:bg-hover hover:text-text")}>
+              {t(`annotate.tool_${v}`)}
+            </button>
+          ))}
+        </div>
+        <button type="button" onClick={() => history(undo)} disabled={!hist.past.length} title="Ctrl Z" className={clsx(compactCls, "disabled:opacity-40")}>{t("annotate.undo")}</button>
+        <button type="button" onClick={() => history(redo)} disabled={!hist.future.length} title="Ctrl Shift Z" className={clsx(compactCls, "disabled:opacity-40")}>{t("annotate.redo")}</button>
+        <button type="button" onClick={fit} title="F" className={compactCls}>{t("annotate.fit")}</button>
+        <button type="button" onClick={() => void go(prev)} disabled={!prev} title="←" aria-label={t("annotate.prev")} className={clsx(compactCls, "w-9 disabled:opacity-40")}>‹</button>
+        <button type="button" onClick={() => void go(next)} disabled={!next} title="→" aria-label={t("annotate.next")} className={clsx(compactCls, "w-9 disabled:opacity-40")}>›</button>
+        <button type="button" onClick={() => finish("done")} title="Enter" className="h-9 rounded-lg bg-accent px-3 text-sm font-bold text-accent-ink hover:bg-accent-hi">
+          {objectCount ? t("annotate.done_next") : t("annotate.negative_next")}
+        </button>
+      </header>
+      {message && <div role="status" className="bg-gold-soft px-4 py-1.5 text-sm text-gold">{message}</div>}
+
+      <div className="flex min-h-0 flex-1">
+        {/* thumbnails */}
+        {strip && <Strip datasetId={item.dataset_id} status={status} current={item.id} onPick={(i) => void go(i)} />}
+        <button type="button" onClick={() => setStrip((v) => !v)} aria-label={t("annotate.toggle_strip")} className="w-3 shrink-0 border-r border-line text-[10px] text-muted hover:bg-hover">{strip ? "‹" : "›"}</button>
+
+        {/* canvas */}
+        <div className="flex min-w-0 flex-1 flex-col">
+        <div ref={wrapRef} className="relative min-h-0 flex-1 overflow-hidden bg-inner" onWheel={onWheel} onContextMenu={(e) => e.preventDefault()}>
+          <svg
+            className={clsx("absolute inset-0 h-full w-full touch-none select-none", drag?.kind === "pan" ? "cursor-grabbing" : "cursor-crosshair")}
+            onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerLeave={() => setHover(null)}
+            role="application" aria-label={t("annotate.canvas")}
+          >
+            <g transform={`translate(${view.ox} ${view.oy}) scale(${view.s})`}>
+              <image href={video ? loaded || frameUrl(frame) : ann.imageUrl(item.id)} width={W} height={H} preserveAspectRatio="none" pointerEvents="none" />
+              {boxes.map(([a, i]) => {
+                if (!boxVisible(a)) return null;
+                const g = drag && "index" in drag && drag.index === i && draft ? draft : a.geometry;
+                const isPoly = a.shape_type === "polygon";
+                const [bx, by] = isPoly ? shapeBox({ shape_type: "polygon", geometry: g }) : g;
+                const lb = labelById.get(a.label_id);
+                const color = a.flag ? "var(--red)" : lb?.color ?? "#999";
+                const pending = a.status === "pending";
+                const interp = a.source === "interpolated";
+                return (
+                  <g key={i}>
+                    {(() => {
+                      const look = { fill: color, fillOpacity: i === sel ? 0.18 : isPoly ? 0.12 : 0.06, stroke: color, strokeWidth: (i === sel ? 1.25 : 0.75) * stroke,
+                        strokeDasharray: pending ? `${6 / view.s} ${4 / view.s}` : interp ? `${2 / view.s} ${3 / view.s}` : undefined, strokeLinejoin: "round" as const };
+                      return isPoly ? <polygon points={g.join(" ")} {...look} /> : <rect x={g[0]} y={g[1]} width={g[2]} height={g[3]} {...look} />;
+                    })()}
+                    <text x={bx} y={by - 4 / view.s} fill={color} fontSize={12 / view.s} fontWeight={600} paintOrder="stroke" stroke="rgba(0,0,0,.7)" strokeWidth={3 / view.s}>
+                      {lb?.name ?? a.label_id}{a.track_id != null && video ? ` #${a.track_id}` : ""}{pending && a.confidence != null ? ` ${(a.confidence * 100).toFixed(0)}%` : ""}{a.flag ? ` · ${a.flag.toUpperCase()}` : ""}
+                    </text>
+                  </g>
+                );
+              })}
+              {selected && boxVisible(selected) && selected.shape_type === "bbox" && !(drag && drag.kind !== "pan" && drag.kind !== "draw" && draft) && HANDLES.map((hd) => {
+                const [hx, hy] = handlePoint(selected.geometry as Box, hd);
+                return <rect key={hd} x={hx - handleSize / 2} y={hy - handleSize / 2} width={handleSize} height={handleSize} fill="#fff" stroke="#000" strokeWidth={stroke / 2} />;
+              })}
+              {selected && boxVisible(selected) && selected.shape_type === "polygon" && (() => {
+                const g = drag && "index" in drag && drag.index === sel && draft ? draft : selected.geometry;
+                return (
+                  <g pointerEvents="none">
+                    {!drag && midpoints(g).map(([mx, my], k) => <circle key={`m${k}`} cx={mx} cy={my} r={handleSize / 2.6} fill="#fff" fillOpacity={0.55} stroke="#000" strokeWidth={stroke / 3} />)}
+                    {g.map((_, k) => (k % 2 ? null : <circle key={k} cx={g[k]} cy={g[k + 1]} r={handleSize / 2} fill="#fff" stroke="#000" strokeWidth={stroke / 2} />))}
+                  </g>
+                );
+              })()}
+              {poly && (() => {
+                const color = labelById.get(current ?? -1)?.color ?? "#fff";
+                const pts = hover ? [...poly, ...hover] : poly;
+                const closing = hover && poly.length >= 6 && Math.abs(hover[0] - poly[0]) <= handleSize && Math.abs(hover[1] - poly[1]) <= handleSize;
+                return (
+                  <g pointerEvents="none">
+                    <polygon points={pts.join(" ")} fill={color} fillOpacity={0.1} stroke="none" />
+                    <polyline points={pts.join(" ")} fill="none" stroke={color} strokeWidth={stroke} strokeLinejoin="round" />
+                    {poly.map((_, k) => (k % 2 ? null : <circle key={k} cx={poly[k]} cy={poly[k + 1]} r={(k === 0 ? (closing ? 1 : 0.7) : 0.45) * handleSize} fill={k === 0 ? color : "#fff"} stroke="#000" strokeWidth={stroke / 2} />))}
+                  </g>
+                );
+              })()}
+              {drag?.kind === "draw" && draft && (
+                <rect x={draft[0]} y={draft[1]} width={draft[2]} height={draft[3]} fill="none" stroke={labelById.get(current ?? -1)?.color ?? "#fff"} strokeWidth={stroke} />
+              )}
+              {hover && !drag && (
+                <g stroke="rgba(255,255,255,.35)" strokeWidth={1 / view.s} pointerEvents="none">
+                  <line x1={0} x2={W} y1={hover[1]} y2={hover[1]} />
+                  <line y1={0} y2={H} x1={hover[0]} x2={hover[0]} />
+                </g>
+              )}
+            </g>
+          </svg>
+          <div className="pointer-events-none absolute bottom-2 left-2 rounded bg-black/60 px-2 py-0.5 text-[11px] text-white">
+            {W}×{H} · {Math.round(view.s * 100)}%{hover ? ` · ${Math.round(hover[0])}, ${Math.round(hover[1])}` : ""}
+          </div>
+          {poly && <div role="status" className="pointer-events-none absolute top-2 left-1/2 -translate-x-1/2 rounded bg-black/70 px-3 py-1 text-xs text-white">{t("annotate.polygon_drawing", { count: poly.length / 2 })}</div>}
+        </div>
+        {video && (
+          <Timeline frames={frames} fps={item.fps} frame={frame} playing={playing} anns={anns} track={selTrack}
+            onSeek={(f) => { setPlaying(false); seek(f); }} onPlay={() => setPlaying((v) => !v)} onKey={(d) => { setPlaying(false); jumpKey(d); }}
+            onFlag={() => { const f = nextFlag(anns, frame); if (f != null) { setPlaying(false); seek(f); } }} />
+        )}
+        </div>
+
+        {/* side panel */}
+        <aside className="flex w-72 shrink-0 flex-col overflow-y-auto border-l border-line bg-panel">
+          <section className="border-b border-line p-3">
+            <h2 className="mt-0 mb-2 text-[13px] font-bold text-muted">{t("annotate.labels")}</h2>
+            {!labels.length && <p className="m-0 text-[13px] text-gold">{t("annotate.no_labels")} <Link to={`/data/${item.dataset_id}`}>{t("data.edit_labels")}</Link></p>}
+            <ul className="m-0 flex list-none flex-col gap-0.5 p-0">
+              {labels.map((l, i) => (
+                <li key={l.id}>
+                  <button type="button" onClick={() => setLabel(l.id)} aria-pressed={(selected ? selected.label_id : current) === l.id}
+                    className={clsx("flex h-8 w-full items-center gap-2 rounded-md px-2 text-left text-sm", (selected ? selected.label_id : current) === l.id ? "bg-hover text-text" : "text-text hover:bg-hover")}>
+                    <span className="num w-4 text-xs text-muted">{i < 9 ? i + 1 : ""}</span>
+                    <span className="h-2.5 w-2.5 rounded-full" style={{ background: l.color }} />
+                    <span className="truncate">{l.name}</span>
+                    <span className="num ml-auto text-xs text-muted">{boxes.filter(([a]) => a.label_id === l.id && a.status === "accepted").length || ""}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </section>
+
+          {tags.length > 0 && (
+            <section className="border-b border-line p-3">
+              <h2 className="mt-0 mb-2 text-[13px] font-bold text-muted">{t("annotate.image_tags")}</h2>
+              <div className="flex flex-wrap gap-1.5">
+                {tags.map((tg) => (
+                  <button key={tg.id} type="button" aria-pressed={tagIds.has(tg.id)} onClick={() => update((a) => toggleTag(a, tg.id))}
+                    className={clsx("h-7 rounded-md border px-2 text-xs", tagIds.has(tg.id) ? "border-accent bg-accent-soft text-accent" : "border-line2 text-muted hover:text-text")}>{tg.name}</button>
+                ))}
+              </div>
+            </section>
+          )}
+
+          {selected && isShape(selected) && (
+            <section className="border-b border-line p-3">
+              <h2 className="mt-0 mb-2 text-[13px] font-bold text-muted">{t("annotate.selected")}</h2>
+              <div className="mb-2 text-xs text-muted">
+                {selected.shape_type === "polygon" ? t("annotate.n_points", { count: selected.geometry.length / 2 }) : selected.geometry.map((v) => Math.round(v)).join(", ")} · {t(`annotate.src_${selected.source}`, { defaultValue: selected.source })}
+                {selected.confidence != null && ` · ${(selected.confidence * 100).toFixed(0)}%`}
+              </div>
+              {selected.status === "pending" && (
+                <div className="mb-2 flex gap-2">
+                  <button type="button" onClick={() => acceptAt(sel)} className="h-8 flex-1 rounded-md bg-accent text-xs font-bold text-accent-ink">{t("annotate.accept")} (A)</button>
+                  <button type="button" onClick={() => remove(sel)} className="h-8 flex-1 rounded-md border border-line2 text-xs">{t("annotate.reject")} (X)</button>
+                </div>
+              )}
+              {video && selected.track_id != null && (
+                <div className="mb-2 flex flex-col gap-1.5 text-xs">
+                  <span className="text-muted">{t("annotate.track_n", { id: selected.track_id })}</span>
+                  <div className="flex flex-wrap gap-1.5">
+                    <button type="button" onClick={endSelected} title="O" className={clsx(compactCls, "h-7 text-xs")}>{t("annotate.end_track")} (O)</button>
+                    {shown[sel].index >= 0 && keyFrames(anns, selected.track_id).length > 1 && (
+                      <button type="button" onClick={() => update((a) => removeKey(a, selected.track_id!, frame))} className={clsx(compactCls, "h-7 text-xs")}>{t("annotate.remove_key")}</button>
+                    )}
+                  </div>
+                </div>
+              )}
+              <Attributes label={selLabel} values={selected.attributes} onChange={setAttr} />
+              <button type="button" onClick={() => remove(sel)} className="mt-2 text-xs text-red hover:underline">{video && selected.track_id != null ? t("annotate.delete_track") : t("common.delete")} (Del)</button>
+            </section>
+          )}
+
+          <section className="min-h-0 flex-1 p-3">
+            <div className="mb-2 flex items-center">
+              <h2 className="m-0 text-[13px] font-bold text-muted">{video ? t("annotate.tracks", { count: objectCount }) : t("annotate.objects", { count: boxes.length })}</h2>
+              {pendingCount > 0 && <button type="button" onClick={() => acceptAt()} className="ml-auto text-xs text-accent hover:underline">{t("annotate.accept_n", { count: pendingCount })}</button>}
+            </div>
+            {video ? (
+              <TrackList anns={anns} frame={frame} labelById={labelById} selected={selTrack}
+                onPick={(tid, first) => { setSelKey(`t:${tid}`); if (!shown.some((x) => x.key === `t:${tid}`)) { setPlaying(false); seek(first); } }} />
+            ) : (
+            <ul className="m-0 flex list-none flex-col gap-0.5 p-0">
+              {boxes.map(([a, i]) => {
+                const lb = labelById.get(a.label_id);
+                return (
+                  <li key={i}>
+                    <button type="button" onClick={() => setSel(i)} className={clsx("flex h-8 w-full items-center gap-2 rounded-md px-2 text-left text-[13px]", i === sel ? "bg-hover" : "hover:bg-hover", !boxVisible(a) && "opacity-50")}>
+                      <span className={clsx("h-2.5 w-2.5 rounded-sm", a.status === "pending" && "border border-dashed")} style={{ background: a.status === "pending" ? "transparent" : lb?.color, borderColor: lb?.color }} />
+                      <span className="truncate">{lb?.name ?? a.label_id}</span>
+                      {a.flag && <Tag tone="red">{a.flag.toUpperCase()}</Tag>}
+                      <span className="num ml-auto text-xs text-muted">{a.confidence != null ? `${(a.confidence * 100).toFixed(0)}%` : ""}</span>
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+            )}
+            {!objectCount && <p className="m-0 text-[13px] text-muted">{video ? t("annotate.video_hint") : t("annotate.empty_hint")}</p>}
+          </section>
+          <details className="border-t border-line p-3 text-xs text-muted">
+            <summary className="cursor-pointer">{t("annotate.shortcuts")}</summary>
+            <p className="mb-0 whitespace-pre-line leading-5">{t("annotate.shortcut_list")}</p>
+            <p className="mb-0 whitespace-pre-line leading-5">{t("annotate.polygon_shortcuts")}</p>
+            {video && <p className="mb-0 whitespace-pre-line leading-5">{t("annotate.video_shortcuts")}</p>}
+          </details>
+        </aside>
+      </div>
+    </div>
+  );
+}
+
+function Attributes({ label, values, onChange }: { label?: Label; values: Record<string, unknown>; onChange: (name: string, v: unknown) => void }) {
+  if (!label?.attributes.length) return null;
+  return (
+    <div className="flex flex-col gap-1.5">
+      {label.attributes.map((a) => (
+        <label key={a.name} className="flex items-center gap-2 text-[13px]">
+          {a.type === "bool" && <input type="checkbox" checked={Boolean(values[a.name])} onChange={(e) => onChange(a.name, e.target.checked)} />}
+          <span className="w-24 truncate">{a.name}</span>
+          {a.type === "select" && (
+            <select value={String(values[a.name] ?? "")} onChange={(e) => onChange(a.name, e.target.value || undefined)} className={clsx(compactCls, "h-8 flex-1")}>
+              <option value="">—</option>
+              {(a.options ?? []).map((o) => <option key={o} value={o}>{o}</option>)}
+            </select>
+          )}
+          {a.type === "text" && <input value={String(values[a.name] ?? "")} onChange={(e) => onChange(a.name, e.target.value)} className={clsx(compactCls, "h-8 flex-1")} />}
+        </label>
+      ))}
+    </div>
+  );
+}
+
+function Strip({ datasetId, status, current, onPick }: { datasetId: number; status?: string; current: number; onPick: (id: number) => void }) {
+  const { t } = useTranslation();
+  const items = useInfiniteQuery({
+    queryKey: ["ann", "items", datasetId, status ?? "all", "strip"],
+    queryFn: ({ pageParam }) => ann.items(datasetId, { status, after: pageParam, limit: 200 }),
+    initialPageParam: null as number | null,
+    getNextPageParam: (last) => last.next,
+  });
+  const all = items.data?.pages.flatMap((p) => p.items) ?? [];
+  const ref = useRef<HTMLDivElement>(null);
+  const ROW = 92;
+  const [top, setTop] = useState(0);
+  const [h, setH] = useState(600);
+  const idx = all.findIndex((i) => i.id === current);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    setH(el.clientHeight);
+    if (idx >= 0 && (idx * ROW < el.scrollTop || (idx + 1) * ROW > el.scrollTop + el.clientHeight)) el.scrollTop = Math.max(0, idx * ROW - el.clientHeight / 2);
+  }, [idx]);
+  const first = Math.max(0, Math.floor(top / ROW) - 3), last = Math.min(all.length, Math.ceil((top + h) / ROW) + 3);
+  useEffect(() => {
+    if (last >= all.length - 5 && items.hasNextPage && !items.isFetchingNextPage) void items.fetchNextPage();
+  }, [last, all.length, items]);
+  return (
+    <div ref={ref} onScroll={(e) => setTop(e.currentTarget.scrollTop)} className="relative w-28 shrink-0 overflow-y-auto bg-panel" aria-label={t("data.items")} role="list">
+      <div style={{ height: all.length * ROW, position: "relative" }}>
+        {all.slice(first, last).map((it, k) => (
+          <div key={it.id} role="listitem" style={{ position: "absolute", top: (first + k) * ROW, left: 6, right: 6, height: ROW - 6 }}>
+            <button type="button" onClick={() => onPick(it.id)} title={it.name} aria-current={it.id === current}
+              className={clsx("relative h-full w-full overflow-hidden rounded-md border-2 bg-inner p-0", it.id === current ? "border-accent" : "border-transparent")}>
+              <img src={ann.imageUrl(it.id, 128)} alt="" loading="lazy" className="h-full w-full object-cover" />
+              {it.kind === "video" && <span className="absolute bottom-1 left-1 rounded bg-black/70 px-1 text-[10px] text-white">▶ {it.frames}</span>}
+              <span className={clsx("absolute top-1 right-1 h-2 w-2 rounded-full", { unlabeled: "bg-line2", in_progress: "bg-blue", done: "bg-accent", reviewed: "bg-gold" }[it.status])} />
+            </button>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/** The URL once the browser has the image, so a new frame replaces the old one without a blank. */
+function useLoadedImage(url: string): string {
+  const [ready, setReady] = useState("");
+  useEffect(() => {
+    if (!url) return;
+    let live = true;
+    const img = new Image();
+    img.onload = img.onerror = () => { if (live) setReady(url); };
+    img.src = url;
+    return () => { live = false; };
+  }, [url]);
+  return ready;
+}
+
+function Timeline({ frames, fps, frame, playing, anns, track, onSeek, onPlay, onKey, onFlag }: {
+  frames: number; fps: number; frame: number; playing: boolean; anns: Ann[]; track: number | null;
+  onSeek: (f: number) => void; onPlay: () => void; onKey: (dir: 1 | -1) => void; onFlag: () => void;
+}) {
+  const { t } = useTranslation();
+  const last = Math.max(frames - 1, 1);
+  const pct = (f: number) => `${(f / last) * 100}%`;
+  const lane = track != null ? trackSpans(anns, track, frames) : null;
+  const allKeys = useMemo(() => keyFrames(anns), [anns]);
+  const flags = useMemo(() => flagFrames(anns), [anns]);
+  const btn = clsx(compactCls, "h-8 w-9 px-0");
+  return (
+    <div className="flex shrink-0 flex-col gap-1.5 border-t border-line bg-panel px-3 py-2" aria-label={t("annotate.timeline")}>
+      <div className="flex items-center gap-1.5">
+        <button type="button" onClick={() => onKey(-1)} title="[" aria-label={t("annotate.prev_key")} className={btn}>⏮</button>
+        <button type="button" onClick={() => onSeek(frame - 1)} title=", / ←" aria-label={t("annotate.prev_frame")} className={btn}>‹</button>
+        <button type="button" onClick={onPlay} title="P" aria-label={playing ? t("annotate.pause") : t("annotate.play")} className={clsx(btn, "w-11 border-accent text-accent")}>{playing ? "❚❚" : "▶"}</button>
+        <button type="button" onClick={() => onSeek(frame + 1)} title=". / →" aria-label={t("annotate.next_frame")} className={btn}>›</button>
+        <button type="button" onClick={() => onKey(1)} title="]" aria-label={t("annotate.next_key")} className={btn}>⏭</button>
+        {flags.length > 0 && (
+          <button type="button" onClick={onFlag} title="E" aria-label={t("annotate.next_error")} className={clsx(compactCls, "h-8 gap-1 px-2 text-xs text-red")}>
+            ⚑ {t("annotate.n_errors", { count: flags.length })}
+          </button>
+        )}
+        <input type="range" min={0} max={last} value={frame} onChange={(e) => onSeek(Number(e.target.value))} aria-label={t("annotate.frame")} className="mx-2 min-w-0 flex-1 accent-[var(--accent)]" />
+        <span className="num w-40 shrink-0 text-right text-xs text-muted">{t("annotate.frame")} {frame + 1} / {frames} · {fmtTime(frame, fps)}</span>
+      </div>
+      <div className="relative h-4 cursor-pointer rounded bg-inner" role="presentation"
+        onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); onSeek(((e.clientX - r.left) / r.width) * last); }}>
+        {lane ? (
+          <>
+            {lane.spans.map(([a, b]) => <div key={a} className="absolute top-1 h-2 rounded-sm bg-accent/40" style={{ left: pct(a), width: `calc(${pct(Math.min(b, frames) - 1)} - ${pct(a)} + 2px)` }} />)}
+            {lane.keys.map((k) => <div key={k} className={clsx("absolute top-0.5 h-3 w-1.5 -translate-x-1/2 rounded-sm", lane.outs.includes(k) ? "bg-red" : "bg-accent")} style={{ left: pct(k) }} title={`${k + 1}`} />)}
+          </>
+        ) : allKeys.map((k) => <div key={k} className="absolute top-1 h-2 w-px bg-muted" style={{ left: pct(k) }} />)}
+        {flags.map((f) => <div key={`f${f}`} className="pointer-events-none absolute -top-1 h-1.5 w-1.5 -translate-x-1/2 rounded-full bg-red" style={{ left: pct(f) }} />)}
+        <div className="pointer-events-none absolute -top-0.5 h-5 w-0.5 -translate-x-1/2 bg-text" style={{ left: pct(frame) }} />
+      </div>
+    </div>
+  );
+}
+
+function TrackList({ anns, frame, labelById, selected, onPick }: {
+  anns: Ann[]; frame: number; labelById: Map<number, Label>; selected: number | null; onPick: (track: number, firstFrame: number) => void;
+}) {
+  const { t } = useTranslation();
+  const visible = new Set(shapesAt(anns, frame).map((x) => x.ann.track_id));
+  const rows = [...tracks(anns)].map(([tid, ids]) => {
+    const keys = ids.map((i) => anns[i]);
+    return { tid, label: keys[0].label_id, keys: keys.filter((a) => !isOutside(a)).length, first: keys[0].frame ?? 0 };
+  });
+  return (
+    <ul className="m-0 flex list-none flex-col gap-0.5 p-0">
+      {rows.map((r) => {
+        const lb = labelById.get(r.label);
+        return (
+          <li key={r.tid}>
+            <button type="button" onClick={() => onPick(r.tid, r.first)} className={clsx("flex h-8 w-full items-center gap-2 rounded-md px-2 text-left text-[13px]", r.tid === selected ? "bg-hover" : "hover:bg-hover", !visible.has(r.tid) && "opacity-50")}>
+              <span className="h-2.5 w-2.5 rounded-sm" style={{ background: lb?.color }} />
+              <span className="truncate">{lb?.name ?? r.label}</span>
+              <span className="num text-xs text-muted">#{r.tid}</span>
+              <span className="num ml-auto text-xs text-muted">{t("annotate.n_keys", { count: r.keys })}</span>
+            </button>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}

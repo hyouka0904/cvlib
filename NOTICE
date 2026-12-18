@@ -1,0 +1,34 @@
+cvlib
+Copyright 2026 The cvlib Authors
+
+This product includes software derived from YOLOX
+(https://github.com/Megvii-BaseDetection/YOLOX),
+Copyright (c) 2021-2022 Megvii Inc., licensed under the Apache License 2.0.
+
+This product includes software derived from RT-DETR
+(https://github.com/lyuwenyu/RT-DETR),
+Copyright (c) 2023 lyuwenyu, licensed under the Apache License 2.0, which in
+turn includes code from DETR (Copyright (c) Facebook, Inc. and its affiliates)
+and Deformable-DETR, both licensed under the Apache License 2.0.
+
+This product includes software derived from D-FINE
+(https://github.com/Peterande/D-FINE),
+Copyright (c) 2024 The D-FINE Authors, licensed under the Apache License 2.0,
+which includes the HGNetv2 backbone from PaddleDetection
+(Copyright (c) PaddlePaddle Authors, Apache License 2.0). The RepNCSPELAN4 and
+SCDown blocks follow D-FINE's Apache-2.0 implementation of the block designs
+proposed in YOLOv9 and YOLOv10; no code from those projects is included.
+
+This product includes software derived from MMDetection
+(https://github.com/open-mmlab/mmdetection),
+Copyright (c) OpenMMLab, licensed under the Apache License 2.0. The RTMDet
+backbone, neck, head, dynamic soft-label assignment, quality focal loss and
+training pipeline follow MMDetection's implementation.
+
+This product includes software derived from torchvision
+(https://github.com/pytorch/vision),
+Copyright (c) Soumith Chintala 2016, All rights reserved, licensed under the
+BSD 3-Clause License. The FCOS head, FPN wiring, target assignment, losses and
+post-processing follow torchvision's fcos_resnet50_fpn.
+
+Files containing derived code say so in their header.

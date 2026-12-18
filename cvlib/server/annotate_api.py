@@ -1,0 +1,330 @@
+"""REST endpoints of the annotation tool, under ``/api/annotate``."""
+
+from __future__ import annotations
+
+import re
+import shutil
+import uuid
+from collections.abc import Callable
+from pathlib import Path
+from typing import Annotated, Any
+
+from fastapi import APIRouter, File, Form, HTTPException, Query, UploadFile
+from fastapi.responses import FileResponse, Response
+from pydantic import BaseModel, Field
+
+from cvlib.annotate import AnnotationStore
+from cvlib.annotate.formats import FORMATS, bundle_from_bytes, export, import_annotations
+from cvlib.annotate.prelabel import MODES
+from cvlib.annotate.store import cache_key
+from cvlib.annotate.video import READER
+
+THUMB_SIZES = (128, 256, 512)
+
+
+class ProjectIn(BaseModel):
+    name: str
+    labels: list[dict[str, Any] | str] = Field(default_factory=list)
+    tags: list[dict[str, Any] | str] = Field(default_factory=list)
+    dataset: str | None = "default"  # create a first dataset with this name
+
+
+class ProjectPatch(BaseModel):
+    name: str | None = None
+    labels: list[dict[str, Any]] | None = None
+    tags: list[dict[str, Any]] | None = None
+
+
+class NameIn(BaseModel):
+    name: str
+
+
+class FolderIn(BaseModel):
+    path: str
+    recursive: bool = True
+
+
+class SaveIn(BaseModel):
+    annotations: list[dict[str, Any]]
+    status: str | None = None
+
+
+class StatusIn(BaseModel):
+    ids: list[int]
+    status: str
+
+
+class IdsIn(BaseModel):
+    ids: list[int]
+
+
+class PendingIn(BaseModel):
+    accept: bool
+    min_confidence: float = 0.0
+    label_ids: list[int] | None = None
+
+
+class SnapshotIn(BaseModel):
+    name: str | None = None
+    val_fraction: float = Field(0.2, ge=0.0, lt=1.0)
+    seed: int = 0
+    frame_step: int = Field(5, ge=1, le=10000)  # videos: every n-th frame a track covers
+
+
+class TrainIn(BaseModel):
+    recipe: str
+    name: str | None = None
+    gpus: int | None = Field(None, ge=0)
+    overrides: list[str] = Field(default_factory=list)
+    weights: str | None = None  # initial weights (fine-tuning), passed as --weights
+
+
+class PrelabelIn(BaseModel):
+    recipe: str | None = None
+    weights: str | None = None
+    job_id: int | None = None  # use a finished train job: its recipe, overrides and best.pt
+    conf: float = Field(0.3, ge=0.0, le=1.0)
+    mode: str = "unlabeled"
+    gpus: int | None = Field(None, ge=0)
+    video_step: int = Field(5, ge=1)
+
+
+def _safe_name(name: str | None) -> str:
+    return re.sub(r"[^A-Za-z0-9_.-]+", "_", Path(name or "file").name)[-80:] or "file"
+
+
+def annotate_router(store: AnnotationStore, scheduler: Any, recipe_path: Callable[[str], Path],
+                    job_view: Callable[[Any], dict[str, Any]]) -> APIRouter:
+    r = APIRouter(prefix="/annotate")
+
+    def guard(fn: Callable[[], Any]) -> Any:
+        try:
+            return fn()
+        except KeyError as e:
+            raise HTTPException(404, str(e).strip("'\"")) from None
+        except ValueError as e:
+            raise HTTPException(422, str(e)) from None
+
+    # ------------------------------------------------------------------ projects
+    @r.get("/projects")
+    def projects() -> list[dict[str, Any]]:
+        return store.list_projects()
+
+    @r.post("/projects", status_code=201)
+    def create_project(body: ProjectIn) -> dict[str, Any]:
+        p = guard(lambda: store.create_project(body.name, body.labels, body.tags))
+        p["datasets"] = [store.create_dataset(p["id"], body.dataset)] if body.dataset else []
+        return p
+
+    @r.get("/projects/{project_id}")
+    def get_project(project_id: int) -> dict[str, Any]:
+        return guard(lambda: store.get_project(project_id))
+
+    @r.patch("/projects/{project_id}")
+    def patch_project(project_id: int, body: ProjectPatch) -> dict[str, Any]:
+        return guard(lambda: store.update_project(project_id, body.name, body.labels, body.tags))
+
+    @r.delete("/projects/{project_id}", status_code=204)
+    def delete_project(project_id: int) -> None:
+        guard(lambda: store.delete_project(project_id))
+
+    @r.post("/projects/{project_id}/datasets", status_code=201)
+    def create_dataset(project_id: int, body: NameIn) -> dict[str, Any]:
+        return guard(lambda: store.create_dataset(project_id, body.name))
+
+    # ------------------------------------------------------------------ datasets
+    @r.get("/datasets/{dataset_id}")
+    def get_dataset(dataset_id: int) -> dict[str, Any]:
+        return guard(lambda: store.get_dataset(dataset_id))
+
+    @r.delete("/datasets/{dataset_id}", status_code=204)
+    def delete_dataset(dataset_id: int) -> None:
+        guard(lambda: store.delete_dataset(dataset_id))
+
+    @r.get("/datasets/{dataset_id}/items")
+    def items(dataset_id: int, status: str | None = None, after: int | None = None,
+              limit: Annotated[int, Query(ge=1, le=1000)] = 200, order: str = "id",
+              q: str | None = None) -> dict[str, Any]:
+        if order not in ("id", "errors", "pending"):
+            raise HTTPException(422, "order must be id, errors or pending")
+        return guard(lambda: store.list_items(dataset_id, status, after, limit, order, q))
+
+    @r.post("/datasets/{dataset_id}/folder")
+    def import_folder(dataset_id: int, body: FolderIn) -> dict[str, Any]:
+        """Register the images of a folder on the server (files stay where they are)."""
+        return {"added": guard(lambda: store.import_folder(dataset_id, body.path, body.recursive))}
+
+    @r.post("/datasets/{dataset_id}/upload")
+    def upload(dataset_id: int, files: Annotated[list[UploadFile], File()]) -> dict[str, Any]:
+        """Copy uploaded images and videos to $CVLIB_HOME/annotate/files/<dataset> and register them."""
+        guard(lambda: store.get_dataset(dataset_id))
+        folder = store.files_dir / "files" / f"{dataset_id:05d}"
+        folder.mkdir(parents=True, exist_ok=True)
+        paths = []
+        for f in files:
+            dest = folder / f"{uuid.uuid4().hex[:8]}-{_safe_name(f.filename)}"
+            with dest.open("wb") as out:
+                shutil.copyfileobj(f.file, out, 1 << 20)
+            paths.append(dest)
+        added = store.add_files(dataset_id, paths, root=folder)
+        return {"added": added, "skipped": len(paths) - added}
+
+    @r.post("/datasets/{dataset_id}/import")
+    def import_file(dataset_id: int, file: Annotated[UploadFile, File()], format: Annotated[str, Form()],
+                    mode: Annotated[str, Form()] = "replace",
+                    status: Annotated[str, Form()] = "done",
+                    polygons: Annotated[bool, Form()] = False) -> dict[str, Any]:
+        if format not in FORMATS:
+            raise HTTPException(422, f"format must be one of {', '.join(FORMATS)}")
+        files = guard(lambda: bundle_from_bytes(file.file.read(), _safe_name(file.filename)))
+        return guard(lambda: import_annotations(store, dataset_id, format, files, mode, status or None,
+                                                  polygons=polygons))
+
+    @r.get("/datasets/{dataset_id}/export")
+    def export_file(dataset_id: int, format: str = "coco", all: bool = False, pending: bool = False,
+                    frame_step: Annotated[int, Query(ge=1, le=10000)] = 1) -> Response:
+        data, name = guard(lambda: export(store, dataset_id, format, None if all else ("done", "reviewed"), pending,
+                                          frame_step))
+        media = "application/json" if name.endswith(".json") else "application/zip"
+        return Response(data, media_type=media, headers={"Content-Disposition": f'attachment; filename="{name}"'})
+
+    @r.get("/datasets/{dataset_id}/stats")
+    def stats(dataset_id: int) -> dict[str, Any]:
+        return guard(lambda: store.stats(dataset_id))
+
+    @r.get("/datasets/{dataset_id}/checks")
+    def checks(dataset_id: int, min_size: float = 4.0, dup_iou: float = 0.9) -> dict[str, Any]:
+        return guard(lambda: store.checks(dataset_id, min_size, dup_iou))
+
+    @r.post("/datasets/{dataset_id}/pending")
+    def pending(dataset_id: int, body: PendingIn) -> dict[str, Any]:
+        n = guard(lambda: store.resolve_pending(dataset_id, body.accept, body.min_confidence, body.label_ids))
+        return {"changed": n}
+
+    @r.post("/datasets/{dataset_id}/snapshots", status_code=201)
+    def snapshot(dataset_id: int, body: SnapshotIn) -> dict[str, Any]:
+        return guard(lambda: store.snapshot(dataset_id, body.name, body.val_fraction, body.seed, body.frame_step))
+
+    @r.post("/snapshots/{snapshot_id}/train", status_code=201)
+    def train(snapshot_id: int, body: TrainIn) -> dict[str, Any]:
+        """Queue a training job on a snapshot: the recipe's data paths and num_classes are overridden."""
+        overrides = guard(lambda: store.snapshot_overrides(snapshot_id)) + body.overrides
+        extra = ["--weights", body.weights] if body.weights else []
+        job = guard(lambda: scheduler.add(recipe_path(body.recipe), kind="train",
+                                          name=body.name or f"snapshot-{snapshot_id}", gpus=body.gpus,
+                                          overrides=overrides, extra_args=extra))
+        return job_view(job)
+
+    @r.post("/datasets/{dataset_id}/prelabel", status_code=201)
+    def prelabel(dataset_id: int, body: PrelabelIn) -> dict[str, Any]:
+        """Queue a pre-labelling (or error analysis) job."""
+        if body.mode not in MODES:
+            raise HTTPException(422, f"mode must be one of {', '.join(MODES)}")
+        guard(lambda: store.get_dataset(dataset_id))
+        overrides: list[str] = []
+        weights = body.weights
+        if body.job_id is not None:
+            src = guard(lambda: scheduler.get(body.job_id))
+            best = Path(src.work_dir) / "best.pt"
+            ckpt = best if best.exists() else Path(src.work_dir) / "last.pt"
+            if src.kind != "train" or not ckpt.exists():
+                raise HTTPException(422, f"job {body.job_id} is not a train job with a checkpoint")
+            recipe, overrides, weights = Path(src.recipe), list(src.overrides or []), str(ckpt)
+        elif body.recipe:
+            recipe = recipe_path(body.recipe)
+        else:
+            raise HTTPException(422, "give a recipe or a job_id")
+        extra = ["--dataset", str(dataset_id), "--conf", str(body.conf), "--mode", body.mode,
+                 "--video-step", str(body.video_step)]
+        if weights:
+            extra += ["--weights", weights]
+        name = f"{'analyze' if body.mode == 'analyze' else 'prelabel'} dataset {dataset_id}"
+        job = guard(lambda: scheduler.add(recipe, kind="prelabel", name=name, gpus=body.gpus,
+                                          overrides=overrides, extra_args=extra))
+        return job_view(job)
+
+    # ------------------------------------------------------------------ items
+    @r.get("/items/{item_id}")
+    def item(item_id: int, status: str | None = None) -> dict[str, Any]:
+        """The item, its annotations and its neighbours (among items with ``status``, if given)."""
+        it = guard(lambda: store.get_item(item_id))
+        return {"item": it, "annotations": store.get_annotations(item_id), **store.neighbours(item_id, status)}
+
+    @r.put("/items/{item_id}/annotations")
+    def save(item_id: int, body: SaveIn) -> dict[str, Any]:
+        return guard(lambda: store.save_annotations(item_id, body.annotations, body.status))
+
+    @r.post("/items/status")
+    def set_status(body: StatusIn) -> dict[str, Any]:
+        return {"changed": guard(lambda: store.set_status(body.ids, body.status))}
+
+    @r.post("/items/delete")
+    def delete_items(body: IdsIn) -> dict[str, Any]:
+        return {"deleted": store.delete_items(body.ids)}
+
+    def decode(it: dict[str, Any], frame: int = 0) -> Any:
+        import cv2
+
+        src = Path(it["path"])
+        if not src.is_file():
+            raise HTTPException(404, "the file is missing")
+        img = READER.read(src, frame) if it["kind"] == "video" else cv2.imread(str(src), cv2.IMREAD_COLOR)
+        if img is None:
+            msg = f"cannot read frame {frame}" if it["kind"] == "video" else "cannot decode the image"
+            raise HTTPException(422, msg)
+        return img
+
+    def shrink(img: Any, thumb: int | None) -> Any:
+        import cv2
+
+        if thumb is None:
+            return img
+        if thumb not in THUMB_SIZES:
+            raise HTTPException(422, f"thumb must be one of {THUMB_SIZES}")
+        h, w = img.shape[:2]
+        s = thumb / max(h, w)
+        if s < 1:
+            img = cv2.resize(img, (max(1, round(w * s)), max(1, round(h * s))), interpolation=cv2.INTER_AREA)
+        return img
+
+    @r.get("/items/{item_id}/image")
+    def image(item_id: int, thumb: int | None = None) -> Response:
+        """The original image, or a cached JPEG thumbnail whose longer side is ``thumb`` (128 / 256 / 512).
+        For a video: its first frame."""
+        import cv2
+
+        it = guard(lambda: store.get_item(item_id))
+        src = Path(it["path"])
+        if not src.is_file():
+            raise HTTPException(404, "the file is missing")
+        if thumb is None:
+            if it["kind"] == "video":
+                return frame_response(item_id, 0, None)
+            return FileResponse(src)
+        if thumb not in THUMB_SIZES:
+            raise HTTPException(422, f"thumb must be one of {THUMB_SIZES}")
+        dest = store.files_dir / "thumbs" / f"{item_id // 1000:04d}" / f"{item_id}-{cache_key(src)}-{thumb}.jpg"
+        if not dest.exists():
+            img = shrink(decode(it), thumb)
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            tmp = dest.with_suffix(".tmp.jpg")
+            cv2.imwrite(str(tmp), img, [cv2.IMWRITE_JPEG_QUALITY, 85])
+            tmp.replace(dest)
+        return FileResponse(dest, headers={"Cache-Control": "max-age=86400"})
+
+    @r.get("/items/{item_id}/frame/{frame}")
+    def frame_response(item_id: int, frame: int, thumb: int | None = None) -> Response:
+        """One frame of a video as JPEG (decoded exactly, whatever codecs the browser plays)."""
+        import cv2
+
+        it = guard(lambda: store.get_item(item_id))
+        if it["kind"] != "video":
+            raise HTTPException(422, "not a video")
+        if frame < 0 or (it["frames"] and frame >= it["frames"]):
+            raise HTTPException(404, f"the video has {it['frames']} frames")
+        ok, buf = cv2.imencode(".jpg", shrink(decode(it, frame), thumb), [cv2.IMWRITE_JPEG_QUALITY, 90])
+        if not ok:
+            raise HTTPException(500, "cannot encode the frame")
+        return Response(buf.tobytes(), media_type="image/jpeg", headers={"Cache-Control": "max-age=3600"})
+
+    return r

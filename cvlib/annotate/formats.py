@@ -1,0 +1,330 @@
+"""Import and export of annotations: COCO JSON, YOLO txt and Pascal VOC XML (docs/PLAN.md §8.3.8).
+
+The internal format is COCO-like (see ``AnnotationStore.coco``); YOLO and VOC are
+converted only at the boundary. Imports match files to existing items by their
+name relative to the import root, then by bare file name.
+"""
+
+from __future__ import annotations
+
+import io
+import json
+import zipfile
+from collections.abc import Callable
+from pathlib import Path, PurePosixPath
+from typing import Any
+from xml.etree import ElementTree as ET
+
+from cvlib.annotate.store import DONE, AnnotationStore, polygon_area, shape_box
+from cvlib.annotate.video import shapes_at, tracks
+
+FORMATS = ("coco", "yolo", "voc")  # import and export
+EXPORT_FORMATS = (*FORMATS, "mot")  # MOT: video tracks only
+
+
+# ---------------------------------------------------------------------- bundles
+def read_bundle(path: str | Path) -> dict[str, bytes]:
+    """Files of a zip, a folder or a single file as ``{relative posix path: bytes}``."""
+    path = Path(path)
+    if path.is_dir():
+        return {f.relative_to(path).as_posix(): f.read_bytes() for f in sorted(path.rglob("*")) if f.is_file()}
+    data = path.read_bytes()
+    return bundle_from_bytes(data, path.name)
+
+
+def bundle_from_bytes(data: bytes, name: str) -> dict[str, bytes]:
+    if zipfile.is_zipfile(io.BytesIO(data)):
+        out = {}
+        with zipfile.ZipFile(io.BytesIO(data)) as z:
+            for info in z.infolist():
+                n = PurePosixPath(info.filename)
+                if info.is_dir() or ".." in n.parts or n.is_absolute():
+                    continue
+                if info.file_size > 512 * 1024 * 1024:
+                    raise ValueError(f"{info.filename} is too large")
+                out[n.as_posix()] = z.read(info)
+        return out
+    return {name: data}
+
+
+def _zip(files: dict[str, str | bytes]) -> bytes:
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+        for name, content in files.items():
+            z.writestr(name, content)
+    return buf.getvalue()
+
+
+# ---------------------------------------------------------------------- export
+def export(store: AnnotationStore, dataset_id: int, fmt: str, statuses: tuple[str, ...] | None = DONE,
+           include_pending: bool = False, frame_step: int = 1) -> tuple[bytes, str]:
+    """Returns ``(content, file name)``. COCO is one JSON file (a zip with the frames when the dataset
+    holds videos); YOLO, VOC and MOT are zips."""
+    if fmt == "mot":
+        return _mot(store, dataset_id, statuses, include_pending), "mot.zip"
+    coco = store.coco(dataset_id, statuses, include_pending, absolute=False, frame_step=frame_step)
+    # video frames are not files the user has, so they travel in the archive under images/
+    frames: dict[str, str | bytes] = {}
+    items: dict[int, dict[str, Any]] = {}
+    for im in coco["images"]:
+        if "video" in im:
+            it = items.get(im["item_id"]) or items.setdefault(im["item_id"], store.get_item(im["item_id"]))
+            frames[f"images/{im['file_name']}"] = store.frame_path(it, im["frame"]).read_bytes()
+    if fmt == "coco":
+        text = json.dumps(coco, indent=1)
+        if frames:
+            return _zip({"annotations.json": text, **frames}), "coco.zip"
+        return text.encode(), "annotations.json"
+    by_image: dict[int, list[dict[str, Any]]] = {}
+    for a in coco["annotations"]:
+        by_image.setdefault(a["image_id"], []).append(a)
+    cats = coco["categories"]
+    if fmt == "yolo":
+        index = {c["id"]: i for i, c in enumerate(cats)}
+        names = ", ".join(json.dumps(c["name"]) for c in cats)
+        data_yaml = ("# Ultralytics-style dataset file: point train / val at your image folders; labels/ mirrors them\n"
+                     f"path: .\ntrain: images\nval: images\nnc: {len(cats)}\nnames: [{names}]\n")
+        files: dict[str, str | bytes] = {"classes.txt": "\n".join(c["name"] for c in cats) + "\n",
+                                         "data.yaml": data_yaml, **frames}
+        for im in coco["images"]:
+            w, h = max(im["width"], 1), max(im["height"], 1)
+            lines = []
+            for a in by_image.get(im["id"], []):
+                x, y, bw, bh = a["bbox"]
+                lines.append(f"{index[a['category_id']]} {(x + bw / 2) / w:.6f} {(y + bh / 2) / h:.6f} "
+                             f"{bw / w:.6f} {bh / h:.6f}")
+            files[f"labels/{PurePosixPath(im['file_name']).with_suffix('.txt')}"] = "\n".join(lines) + (
+                "\n" if lines else "")
+        return _zip(files), "yolo.zip"
+    if fmt == "voc":
+        names = {c["id"]: c["name"] for c in cats}
+        files = dict(frames)
+        for im in coco["images"]:
+            root = ET.Element("annotation")
+            ET.SubElement(root, "filename").text = PurePosixPath(im["file_name"]).name
+            size = ET.SubElement(root, "size")
+            for k, v in (("width", im["width"]), ("height", im["height"]), ("depth", 3)):
+                ET.SubElement(size, k).text = str(v)
+            for a in by_image.get(im["id"], []):
+                x, y, bw, bh = a["bbox"]
+                obj = ET.SubElement(root, "object")
+                ET.SubElement(obj, "name").text = names[a["category_id"]]
+                ET.SubElement(obj, "difficult").text = "1" if a["attributes"].get("difficult") else "0"
+                box = ET.SubElement(obj, "bndbox")
+                for k, v in (("xmin", x), ("ymin", y), ("xmax", x + bw), ("ymax", y + bh)):
+                    ET.SubElement(box, k).text = f"{v:.1f}"
+            ET.indent(root)
+            files[f"Annotations/{PurePosixPath(im['file_name']).with_suffix('.xml')}"] = ET.tostring(
+                root, encoding="unicode")
+        return _zip(files), "voc.zip"
+    raise ValueError(f"format must be one of {', '.join(EXPORT_FORMATS)}")
+
+
+def _mot(store: AnnotationStore, dataset_id: int, statuses: tuple[str, ...] | None,
+         include_pending: bool) -> bytes:
+    """MOTChallenge ground truth, one sequence per video: ``<video>/gt/gt.txt`` with a line per box and
+    frame (``frame,id,x,y,w,h,1,class,1``, frames from 1, interpolated boxes included), ``seqinfo.ini``,
+    and ``labels.txt`` for the class numbers (project label order, from 1)."""
+    project = store.get_dataset(dataset_id)["project"]
+    cls = {lb["id"]: i + 1 for i, lb in enumerate(project["labels"])}
+    files: dict[str, str | bytes] = {"labels.txt": "\n".join(lb["name"] for lb in project["labels"]) + "\n"}
+    for it, anns in store.iter_annotations(dataset_id, statuses, include_pending):
+        if it["kind"] != "video":
+            continue
+        by_track = tracks(anns)
+        # boxes outside any track get ids of their own, after the track ids
+        loose = iter(range(max(by_track, default=0) + 1, 1 << 31))
+        loose_ids: dict[int, int] = {}
+        lines = []
+        for f in range(it["frames"]):
+            for a in shapes_at(anns, f, by_track):
+                box = shape_box(a)
+                if box is None or a["label_id"] not in cls:  # a removed label
+                    continue
+                tid = a.get("track_id")
+                if tid is None:
+                    tid = loose_ids.setdefault(id(a), next(loose))
+                x, y, w, h = box
+                lines.append(f"{f + 1},{tid},{x:.2f},{y:.2f},{w:.2f},{h:.2f},1,{cls[a['label_id']]},1")
+        name = stem = PurePosixPath(it["name"]).stem
+        n = 1
+        while f"{name}/gt/gt.txt" in files:  # clips of the same name in different folders
+            n += 1
+            name = f"{stem}-{n}"
+        files[f"{name}/gt/gt.txt"] = "\n".join(lines) + ("\n" if lines else "")
+        files[f"{name}/seqinfo.ini"] = (f"[Sequence]\nname={name}\nimDir=img1\nframeRate={it['fps'] or 25:g}\n"
+                                        f"seqLength={it['frames']}\nimWidth={it['width']}\nimHeight={it['height']}\n"
+                                        "imExt=.jpg\n")
+    if len(files) == 1:
+        raise ValueError("MOT export needs finished videos with tracks; this dataset has none")
+    return _zip(files)
+
+
+# ---------------------------------------------------------------------- import
+class _Matcher:
+    """Finds the item a file in an import refers to."""
+
+    def __init__(self, store: AnnotationStore, dataset_id: int) -> None:
+        self.by_name: dict[str, dict[str, Any]] = {}
+        self.by_stem: dict[str, dict[str, Any]] = {}
+        self.by_base: dict[str, dict[str, Any] | None] = {}
+        self.by_base_stem: dict[str, dict[str, Any] | None] = {}
+        for it, _ in store.iter_annotations(dataset_id, include_pending=False):
+            p = PurePosixPath(it["name"])
+            self.by_name[it["name"]] = it
+            self.by_stem[str(p.with_suffix(""))] = it
+            # a bare name that is not unique cannot be matched
+            for table, key in ((self.by_base, p.name), (self.by_base_stem, p.stem)):
+                table[key] = None if key in table else it
+
+    def file(self, name: str) -> dict[str, Any] | None:
+        name = name.replace("\\", "/")
+        return self.by_name.get(name) or self.by_base.get(PurePosixPath(name).name)
+
+    def stem(self, rel: str) -> dict[str, Any] | None:
+        """For label files: ``labels/a/b.txt`` matches item ``a/b.jpg`` (or ``b.jpg`` if unique)."""
+        p = PurePosixPath(rel.replace("\\", "/")).with_suffix("")
+        for i in range(len(p.parts)):
+            hit = self.by_stem.get(str(PurePosixPath(*p.parts[i:])))
+            if hit:
+                return hit
+        return self.by_base_stem.get(p.name)
+
+
+def _labels_by_name(store: AnnotationStore, dataset_id: int, names: list[str]) -> dict[str, int]:
+    """Map label names to ids, adding the ones the project does not have yet."""
+    project = store.get_dataset(dataset_id)["project"]
+    labels = list(project["labels"])
+    have = {lb["name"]: lb["id"] for lb in labels}
+    missing = [n for n in dict.fromkeys(names) if n not in have]
+    if missing:
+        labels += [{"name": n} for n in missing]
+        labels = store.update_project(project["id"], labels=labels)["labels"]
+        have = {lb["name"]: lb["id"] for lb in labels}
+    return have
+
+
+def _coco_shape(a: dict[str, Any], polygons: bool) -> dict[str, Any]:
+    seg = a.get("segmentation")
+    if polygons and isinstance(seg, list) and len(seg) == 1 and len(seg[0]) >= 6 and len(seg[0]) % 2 == 0 \
+            and polygon_area(seg[0]) > 0:
+        return {"shape_type": "polygon", "geometry": [float(v) for v in seg[0]]}
+    return {"shape_type": "bbox", "geometry": [float(v) for v in a["bbox"]]}
+
+
+def _text(data: bytes) -> str:
+    """Decode a text file; Windows editors often start UTF-8 files with a byte-order mark."""
+    return data.decode("utf-8-sig")
+
+
+def import_annotations(store: AnnotationStore, dataset_id: int, fmt: str, files: dict[str, bytes],
+                       mode: str = "replace", status: str | None = "done",
+                       progress: Callable[[int], None] | None = None, polygons: bool = False) -> dict[str, Any]:
+    """Import into existing items. See ``_import``. A malformed file raises ValueError (a missing key
+    would otherwise surface as KeyError, which the API reports as "not found")."""
+    store.get_dataset(dataset_id)  # an unknown dataset stays a KeyError
+    try:
+        return _import(store, dataset_id, fmt, files, mode, status, progress, polygons)
+    except (KeyError, IndexError, TypeError) as e:
+        raise ValueError(f"malformed {fmt} file: {type(e).__name__} {e}") from None
+
+
+def _import(store: AnnotationStore, dataset_id: int, fmt: str, files: dict[str, bytes],
+            mode: str, status: str | None, progress: Callable[[int], None] | None, polygons: bool) -> dict[str, Any]:
+    """Import into existing items. ``mode``: replace the items' annotations or append to them.
+    With ``polygons``, COCO annotations whose segmentation is a single polygon are kept as polygons.
+    Returns counts and the file names that matched no item."""
+    if mode not in ("replace", "append"):
+        raise ValueError("mode must be replace or append")
+    match = _Matcher(store, dataset_id)
+    per_item: dict[int, list[dict[str, Any]]] = {}
+    unmatched: list[str] = []
+
+    def put(it: dict[str, Any] | None, name: str, anns: list[dict[str, Any]]) -> None:
+        if it is None:
+            unmatched.append(name)
+        else:
+            per_item.setdefault(it["id"], []).extend(anns)
+
+    if fmt == "coco":
+        for fname, data in files.items():
+            if not fname.lower().endswith(".json"):
+                continue
+            coco = json.loads(data)
+            cat_names = {c["id"]: c["name"] for c in coco.get("categories", [])}
+            ids = _labels_by_name(store, dataset_id, list(cat_names.values()))
+            anns_of: dict[Any, list[dict[str, Any]]] = {}
+            for a in coco.get("annotations", []):
+                anns_of.setdefault(a["image_id"], []).append(a)
+            for im in coco.get("images", []):
+                rows = [{**_coco_shape(a, polygons), "label_id": ids[cat_names[a["category_id"]]],
+                         "attributes": a.get("attributes") or {}, "source": a.get("source", "import"),
+                         "confidence": a.get("score")} for a in anns_of.get(im["id"], [])
+                        if not a.get("iscrowd") and a["bbox"][2] > 0 and a["bbox"][3] > 0]
+                put(match.file(im["file_name"]), im["file_name"], rows)
+    elif fmt == "yolo":
+        names_file = next((files[k] for k in files if PurePosixPath(k).name in ("classes.txt", "obj.names")), None)
+        project = store.get_dataset(dataset_id)["project"]
+        if names_file is not None:
+            class_names = [ln.strip() for ln in _text(names_file).splitlines() if ln.strip()]
+            ids = _labels_by_name(store, dataset_id, class_names)
+            index = [ids[n] for n in class_names]
+        else:
+            index = [lb["id"] for lb in project["labels"]]
+        for fname, data in files.items():
+            if not fname.endswith(".txt") or PurePosixPath(fname).name in ("classes.txt", "obj.names"):
+                continue
+            it = match.stem(fname)
+            rows = []
+            for ln in _text(data).splitlines():
+                parts = ln.split()
+                if len(parts) < 5:
+                    continue
+                c, cx, cy, w, h = int(parts[0]), *map(float, parts[1:5])
+                if it is None or not 0 <= c < len(index):
+                    if it is not None:
+                        raise ValueError(f"{fname}: class {c} is not in the class list")
+                    continue
+                W, H = it["width"], it["height"]
+                rows.append({"geometry": [(cx - w / 2) * W, (cy - h / 2) * H, w * W, h * H], "label_id": index[c],
+                             "source": "import", "confidence": float(parts[5]) if len(parts) > 5 else None})
+            put(it, fname, rows)
+    elif fmt == "voc":
+        parsed = []
+        for fname, data in files.items():
+            if fname.lower().endswith(".xml"):
+                try:
+                    root = ET.fromstring(data)
+                except ET.ParseError as e:
+                    raise ValueError(f"{fname}: not valid XML ({e})") from None
+                if root.tag == "annotation":
+                    parsed.append((fname, root))
+        ids = _labels_by_name(store, dataset_id, [o.findtext("name", "").strip() for _, r in parsed
+                                                  for o in r.iter("object")])
+        for fname, root in parsed:
+            rows = []
+            for o in root.iter("object"):
+                b = o.find("bndbox")
+                if b is None:
+                    continue
+                x1, y1, x2, y2 = (float(b.findtext(k, "0")) for k in ("xmin", "ymin", "xmax", "ymax"))
+                if x2 > x1 and y2 > y1:
+                    attrs = {"difficult": True} if o.findtext("difficult", "0").strip() == "1" else {}
+                    label = ids[o.findtext("name", "").strip()]
+                    rows.append({"geometry": [x1, y1, x2 - x1, y2 - y1], "label_id": label, "attributes": attrs,
+                                 "source": "import"})
+            it = match.file(root.findtext("filename", "")) or match.stem(fname)
+            put(it, fname, rows)
+    else:
+        raise ValueError(f"format must be one of {', '.join(FORMATS)}")
+
+    boxes = 0
+    for n, (iid, rows) in enumerate(per_item.items()):
+        if mode == "append":
+            rows = [a for a in store.get_annotations(iid)] + rows
+        store.save_annotations(iid, rows, status=status)
+        boxes += len(rows)
+        if progress:
+            progress(n + 1)
+    return {"items": len(per_item), "annotations": boxes, "unmatched": unmatched[:100],
+            "unmatched_count": len(unmatched)}

@@ -1,0 +1,278 @@
+"""Map official checkpoints onto cvlib graph parameter names.
+
+cvlib keeps parameters under ``nodes.<node_id>.*``. Each converter rewrites the
+key prefixes of an official checkpoint to those node ids.
+
+Checkpoints are always loaded with ``weights_only=True`` so a downloaded file
+cannot run code while it is read.
+"""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from pathlib import Path
+
+import torch
+from torch import nn
+
+Converter = Callable[[dict[str, torch.Tensor]], dict[str, torch.Tensor]]
+CONVERTERS: dict[str, Converter] = {}
+
+
+def register(name: str) -> Callable[[Converter], Converter]:
+    def deco(fn: Converter) -> Converter:
+        CONVERTERS[name] = fn
+        return fn
+
+    return deco
+
+
+def _rename(sd: dict[str, torch.Tensor], prefixes: list[tuple[str, str]]) -> dict[str, torch.Tensor]:
+    out: dict[str, torch.Tensor] = {}
+    for key, value in sd.items():
+        for old, new in prefixes:
+            if key.startswith(old):
+                out[new + key[len(old):]] = value
+                break
+        else:
+            out["__unmapped__." + key] = value
+    return out
+
+
+@register("yolox_official")
+def yolox_official(sd: dict[str, torch.Tensor]) -> dict[str, torch.Tensor]:
+    bb = "backbone.backbone."
+    prefixes = [
+        (bb + "stem.", "nodes.stem."),
+        (bb + "dark2.0.", "nodes.dark2_down."), (bb + "dark2.1.", "nodes.dark2."),
+        (bb + "dark3.0.", "nodes.dark3_down."), (bb + "dark3.1.", "nodes.dark3."),
+        (bb + "dark4.0.", "nodes.dark4_down."), (bb + "dark4.1.", "nodes.dark4."),
+        (bb + "dark5.0.", "nodes.dark5_down."), (bb + "dark5.1.", "nodes.spp."), (bb + "dark5.2.", "nodes.dark5."),
+    ]
+    for name in ("lateral_conv0", "C3_p4", "reduce_conv1", "C3_p3", "bu_conv2", "C3_n3", "bu_conv1", "C3_n4"):
+        prefixes.append((f"backbone.{name}.", f"nodes.{name}."))
+    prefixes.append(("head.", "nodes.head."))
+    return _rename(sd, prefixes)
+
+
+def _presnet_prefixes(src: str = "") -> list[tuple[str, str]]:
+    return [(src + "conv1.", "nodes.stem.")] + [(f"{src}res_layers.{i}.", f"nodes.res{i + 2}.") for i in range(4)]
+
+
+@register("presnet_imagenet")
+def presnet_imagenet(sd: dict[str, torch.Tensor]) -> dict[str, torch.Tensor]:
+    """ImageNet-pretrained PResNet (ResNet-vd) backbone released with RT-DETR."""
+    return _rename(sd, _presnet_prefixes())
+
+
+@register("rtdetr_official")
+def rtdetr_official(sd: dict[str, torch.Tensor]) -> dict[str, torch.Tensor]:
+    """RT-DETR v1 (lyuwenyu/RT-DETR, ``rtdetr_pytorch``) with a PResNet backbone."""
+    prefixes = _presnet_prefixes("backbone.")
+    for i, lvl in enumerate((3, 4, 5)):
+        prefixes += [(f"encoder.input_proj.{i}.0.", f"nodes.proj{lvl}.conv."),
+                     (f"encoder.input_proj.{i}.1.", f"nodes.proj{lvl}.norm.")]
+    prefixes += [
+        ("encoder.encoder.0.", "nodes.aifi."),
+        ("encoder.lateral_convs.0.", "nodes.lat5."), ("encoder.lateral_convs.1.", "nodes.lat4."),
+        ("encoder.fpn_blocks.0.", "nodes.fpn4."), ("encoder.fpn_blocks.1.", "nodes.fpn3."),
+        ("encoder.downsample_convs.0.", "nodes.down3."), ("encoder.downsample_convs.1.", "nodes.down4."),
+        ("encoder.pan_blocks.0.", "nodes.pan4."), ("encoder.pan_blocks.1.", "nodes.pan5."),
+        ("decoder.decoder.", "nodes.decoder."),
+        ("decoder.", "nodes.decoder."),
+    ]
+    # buffers that cvlib recomputes on the fly
+    sd = {k: v for k, v in sd.items() if not k.endswith((".anchors", ".valid_mask")) and "pos_embed" not in k}
+    return _rename(sd, prefixes)
+
+
+def _hgnetv2_prefixes(src: str = "") -> list[tuple[str, str]]:
+    return [(src + "stem.", "nodes.stem.")] + [(f"{src}stages.{i}.", f"nodes.stage{i + 1}.") for i in range(4)]
+
+
+@register("hgnetv2_imagenet")
+def hgnetv2_imagenet(sd: dict[str, torch.Tensor]) -> dict[str, torch.Tensor]:
+    """ImageNet-pretrained HGNetv2 ("stage1") backbone released with D-FINE."""
+    return _rename(sd, _hgnetv2_prefixes())
+
+
+@register("dfine_official")
+def dfine_official(sd: dict[str, torch.Tensor]) -> dict[str, torch.Tensor]:
+    """D-FINE (Peterande/D-FINE) with an HGNetv2 backbone; two (N) or three (S-X) encoder levels."""
+    n = len({k.split(".")[2] for k in sd if k.startswith("encoder.input_proj.")})
+    levels = list(range(6 - n, 6))  # [4, 5] or [3, 4, 5]
+    prefixes = _hgnetv2_prefixes("backbone.")
+    prefixes += [(f"encoder.input_proj.{i}.", f"nodes.proj{lvl}.") for i, lvl in enumerate(levels)]
+    prefixes.append(("encoder.encoder.0.", "nodes.aifi."))
+    top_down = levels[::-1][:-1]  # 5, 4 (lateral) -> fpn 4, 3
+    for i, lvl in enumerate(top_down):
+        prefixes += [(f"encoder.lateral_convs.{i}.", f"nodes.lat{lvl}."),
+                     (f"encoder.fpn_blocks.{i}.", f"nodes.fpn{lvl - 1}.")]
+    for i, lvl in enumerate(levels[:-1]):
+        prefixes += [(f"encoder.downsample_convs.{i}.0.", f"nodes.down{lvl}."),
+                     (f"encoder.pan_blocks.{i}.", f"nodes.pan{lvl + 1}.")]
+    prefixes += [("decoder.decoder.", "nodes.decoder."), ("decoder.", "nodes.decoder.")]
+    # buffers recomputed on the fly, and up / reg_scale duplicated under decoder.decoder
+    dup = ("decoder.decoder.up", "decoder.decoder.reg_scale")
+    sd = {k: v for k, v in sd.items() if not k.endswith((".anchors", ".valid_mask")) and k not in dup}
+    return _rename(sd, prefixes)
+
+
+# COCO category ids of the 80 contiguous classes; torchvision's COCO heads index rows by category id (91 rows)
+COCO80_IDS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 27, 28, 31, 32,
+              33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59,
+              60, 61, 62, 63, 64, 65, 67, 70, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 84, 85, 86, 87, 88, 89, 90]
+
+_TV_RESNET = re.compile(r"layer(\d)\.(\d+)\.(conv|bn)(\d)\.(.+)")
+_TV_DOWN = re.compile(r"layer(\d)\.(\d+)\.downsample\.(0|1)\.(.+)")
+
+
+def _tv_resnet_key(key: str) -> str | None:
+    """torchvision ResNet key (without prefix) to cvlib's stem / res<k> nodes; ``None`` if not a backbone key."""
+    for src, dst in (("conv1.", "nodes.stem.conv1_1.conv."), ("bn1.", "nodes.stem.conv1_1.norm.")):
+        if key.startswith(src):
+            return dst + key[len(src):]
+    m = _TV_RESNET.fullmatch(key)
+    if m:
+        layer, blk, kind, j, rest = m.groups()
+        part = "conv" if kind == "conv" else "norm"
+        return f"nodes.res{int(layer) + 1}.blocks.{blk}.branch2{'abc'[int(j) - 1]}.{part}.{rest}"
+    m = _TV_DOWN.fullmatch(key)
+    if m:
+        layer, blk, idx, rest = m.groups()
+        return f"nodes.res{int(layer) + 1}.blocks.{blk}.short.{'conv' if idx == '0' else 'norm'}.{rest}"
+    return None
+
+
+@register("torchvision_resnet")
+def torchvision_resnet(sd: dict[str, torch.Tensor]) -> dict[str, torch.Tensor]:
+    """ImageNet ResNet from torchvision (``resnet50`` etc.); the classifier ``fc`` is dropped."""
+    out: dict[str, torch.Tensor] = {}
+    for k, v in sd.items():
+        if k.startswith("fc.") or k.endswith("num_batches_tracked"):
+            continue
+        new = _tv_resnet_key(k)
+        out[new if new else "__unmapped__." + k] = v
+    return out
+
+
+_TV_FPN = re.compile(r"backbone\.fpn\.(inner|layer)_blocks\.(\d)\.(?:0\.)?(weight|bias)")
+
+
+@register("fcos_torchvision")
+def fcos_torchvision(sd: dict[str, torch.Tensor]) -> dict[str, torch.Tensor]:
+    """torchvision ``fcos_resnet50_fpn``. A 91-row COCO classifier (indexed by category id) is
+    reduced to the 80 contiguous classes."""
+    out: dict[str, torch.Tensor] = {}
+    head = [("head.classification_head.conv.", "nodes.head.cls_tower."),
+            ("head.classification_head.cls_logits.", "nodes.head.cls_logits."),
+            ("head.regression_head.conv.", "nodes.head.reg_tower."),
+            ("head.regression_head.bbox_reg.", "nodes.head.bbox_reg."),
+            ("head.regression_head.bbox_ctrness.", "nodes.head.bbox_ctrness."),
+            ("backbone.fpn.extra_blocks.p6.", "nodes.p6.conv."),
+            ("backbone.fpn.extra_blocks.p7.", "nodes.p7.conv.")]
+    for k, v in sd.items():
+        if k.endswith("num_batches_tracked"):  # present when built without pretrained weights (plain BatchNorm)
+            continue
+        new = None
+        if k.startswith("backbone.body."):
+            new = _tv_resnet_key(k[len("backbone.body."):])
+        elif (m := _TV_FPN.fullmatch(k)):
+            kind, i, p = m.groups()
+            new = f"nodes.{'lat' if kind == 'inner' else 'p'}{int(i) + 3}.conv.{p}"
+        else:
+            for src, dst in head:
+                if k.startswith(src):
+                    new = dst + k[len(src):]
+                    break
+        if new and new.startswith("nodes.head.cls_logits.") and v.shape[0] == 91:
+            v = v[COCO80_IDS]
+        out[new if new else "__unmapped__." + k] = v
+    return out
+
+
+def _cspnext_prefixes() -> list[tuple[str, str]]:
+    bb = "backbone."
+    prefixes = [(f"{bb}stem.{i}.", f"nodes.stem{i}.") for i in range(3)]
+    for k in (1, 2, 3):
+        prefixes += [(f"{bb}stage{k}.0.", f"nodes.stage{k}_down."), (f"{bb}stage{k}.1.", f"nodes.stage{k}.")]
+    prefixes += [(f"{bb}stage4.0.", "nodes.stage4_down."), (f"{bb}stage4.1.", "nodes.spp."),
+                 (f"{bb}stage4.2.", "nodes.stage4.")]
+    return prefixes
+
+
+@register("cspnext_imagenet")
+def cspnext_imagenet(sd: dict[str, torch.Tensor]) -> dict[str, torch.Tensor]:
+    """ImageNet-pretrained CSPNeXt (MMPretrain format, ``backbone.*``) released with RTMDet; the classifier is
+    dropped."""
+    return _rename({k: v for k, v in sd.items() if k.startswith("backbone.")}, _cspnext_prefixes())
+
+
+@register("rtmdet_official")
+def rtmdet_official(sd: dict[str, torch.Tensor]) -> dict[str, torch.Tensor]:
+    """RTMDet (MMDetection 3.x) with the P5 CSPNeXt backbone."""
+    n = "neck."
+    prefixes = _cspnext_prefixes() + [
+        (f"{n}reduce_layers.0.", "nodes.reduce5."), (f"{n}reduce_layers.1.", "nodes.reduce4."),
+        (f"{n}top_down_blocks.0.", "nodes.td4."), (f"{n}top_down_blocks.1.", "nodes.td3."),
+        (f"{n}downsamples.0.", "nodes.down3."), (f"{n}downsamples.1.", "nodes.down4."),
+        (f"{n}bottom_up_blocks.0.", "nodes.pan4."), (f"{n}bottom_up_blocks.1.", "nodes.pan5."),
+        (f"{n}out_convs.0.", "nodes.out3."), (f"{n}out_convs.1.", "nodes.out4."), (f"{n}out_convs.2.", "nodes.out5."),
+        ("bbox_head.", "nodes.head."),
+    ]
+    return _rename(sd, prefixes)
+
+
+def read_state_dict(path: str | Path) -> dict[str, torch.Tensor]:
+    """Load a checkpoint and return its model state dict (EMA weights when present)."""
+    ckpt = torch.load(path, map_location="cpu", weights_only=True)
+    while isinstance(ckpt, dict):
+        for key in ("ema", "model", "state_dict", "module"):  # prefer EMA weights
+            if isinstance(ckpt.get(key), dict):
+                ckpt = ckpt[key]
+                break
+        else:
+            break
+    return ckpt
+
+
+def convert_state_dict(path: str | Path, converter: str) -> dict[str, torch.Tensor]:
+    return CONVERTERS[converter](read_state_dict(path))
+
+
+@dataclass
+class LoadReport:
+    loaded: list[str] = field(default_factory=list)
+    missing: list[str] = field(default_factory=list)  # in model, not in checkpoint
+    unexpected: list[str] = field(default_factory=list)  # in checkpoint, not in model
+    shape_mismatch: list[str] = field(default_factory=list)
+
+    @property
+    def complete(self) -> bool:
+        return not (self.missing or self.unexpected or self.shape_mismatch)
+
+    def summary(self) -> str:
+        return (f"loaded {len(self.loaded)}, missing {len(self.missing)}, "
+                f"unexpected {len(self.unexpected)}, shape mismatch {len(self.shape_mismatch)}")
+
+
+def load_into(model: nn.Module, sd: dict[str, torch.Tensor]) -> LoadReport:
+    """Partially load ``sd`` into ``model``: matching names and shapes are loaded,
+    everything else is reported (e.g. after editing the graph or changing num_classes)."""
+    own = model.state_dict()
+    report = LoadReport()
+    to_load = {}
+    for k, v in sd.items():
+        if k not in own:
+            report.unexpected.append(k)
+        elif own[k].shape != v.shape:
+            report.shape_mismatch.append(k)
+        else:
+            to_load[k] = v
+            report.loaded.append(k)
+    # BatchNorm step counters are bookkeeping only; many official checkpoints omit them
+    report.missing = [k for k in own if k not in sd and not k.endswith("num_batches_tracked")]
+    model.load_state_dict(to_load, strict=False)
+    return report

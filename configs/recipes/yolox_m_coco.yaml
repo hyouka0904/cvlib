@@ -1,0 +1,18 @@
+# YOLOX-M (Ge et al., 2021), paper setting: COCO train2017, 300 epochs, batch 128,
+# multi-scale training, evaluated at 640x640 with score threshold 0.01 and NMS 0.65.
+model: ../models/yolox.yaml
+scale: m
+num_classes: 80
+input: {color: bgr, scale: 1.0}
+criterion: {type: YOLOXCriterion, reg_weight: 5.0, center_radius: 1.5}
+postprocess: {type: YOLOXPostprocess, score_thr: 0.01, nms_iou: 0.65}
+data:
+  img_size: 640
+  num_workers: 4
+  train: {ann_file: "${CVLIB_HOME}/datasets/coco/annotations/instances_train2017.json", img_dir: "${CVLIB_HOME}/datasets/coco/train2017"}
+  val: {ann_file: "${CVLIB_HOME}/datasets/coco/annotations/instances_val2017.json", img_dir: "${CVLIB_HOME}/datasets/coco/val2017"}
+augment: {mosaic_prob: 1.0, mixup_prob: 1.0, hsv_prob: 1.0, flip_prob: 0.5, degrees: 10.0, translate: 0.1, mosaic_scale: [0.1, 2.0], mixup_scale: [0.5, 1.5], shear: 2.0}
+optim: {type: SGD, lr: 0.01, base_batch: 64, momentum: 0.9, nesterov: true, weight_decay: 5.0e-4}
+schedule: {epochs: 300, warmup_epochs: 5, no_aug_epochs: 15, min_lr_ratio: 0.05}
+train: {batch: 128, amp: auto, ema: true, ema_decay: 0.9999, eval_interval: 10, save_interval: 10,
+        multi_scale: [480, 512, 544, 576, 608, 640, 672, 704, 736, 768, 800], multi_scale_mode: bilinear, multi_scale_interval: 10}

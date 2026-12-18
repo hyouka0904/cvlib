@@ -1,0 +1,16 @@
+# CPU smoke test on the synthetic dataset from scripts/make_synthetic.py.
+# Checks that the full RT-DETR pipeline runs; numbers are meaningless.
+model: ../models/rtdetr_r18vd.yaml
+input: {color: rgb, scale: 0.00392156862745098, resize: stretch}
+criterion: {type: RTDETRCriterion}
+postprocess: {type: RTDETRPostprocess, num_top_queries: 100}
+graph_overrides: {decoder: {num_queries: 100, num_denoising: 20}}
+data:
+  img_size: 256
+  num_workers: 0
+  train: {ann_file: "${CVLIB_HOME}/datasets/synthetic/train.json", img_dir: "${CVLIB_HOME}/datasets/synthetic/train"}
+  val: {ann_file: "${CVLIB_HOME}/datasets/synthetic/val.json", img_dir: "${CVLIB_HOME}/datasets/synthetic/val"}
+augment: {pipeline: detr}
+optim: {type: AdamW, lr: 1.0e-4, base_batch: 16, weight_decay: 1.0e-4, group_lr_mult: {backbone: 0.1}}
+schedule: {type: constant, epochs: 2, warmup_steps: 5, no_aug_epochs: 0}
+train: {batch: 4, amp: fp32, ema: true, clip_grad: 0.1, multi_scale: [224, 256, 288], eval_interval: 2, save_interval: 0, log_interval: 5, tensorboard: false}

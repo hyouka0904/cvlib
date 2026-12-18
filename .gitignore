@@ -1,0 +1,35 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+build/
+dist/
+.pytest_cache/
+.ruff_cache/
+
+# Weights and checkpoints never go into the repository
+*.pt
+*.pth
+*.ckpt
+*.onnx
+*.engine
+*.safetensors
+
+# Run outputs and data
+runs/
+datasets/
+*.part
+
+# Frontend
+node_modules/
+web/dist/
+*.tsbuildinfo
+# built web GUI (npm run build in web/); bundled into release packages, not committed
+cvlib/server/static/
+
+# OS / editors
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/

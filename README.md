@@ -1,0 +1,150 @@
+<div align="center">
+
+# cvlib
+
+**Reproduce object-detection papers, compare them on one benchmark, and label your own data, all in one place.**
+
+[![CI](https://github.com/hyouka0904/cvlib/actions/workflows/ci.yml/badge.svg?branch=feat/p1-core-framework)](https://github.com/hyouka0904/cvlib/actions/workflows/ci.yml)
+[![License](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
+![Python](https://img.shields.io/badge/python-3.10%E2%80%933.13-blue)
+![Platforms](https://img.shields.io/badge/platform-Linux%20%7C%20Windows-lightgrey)
+
+English · [繁體中文](README.zh-TW.md)
+
+<img src="docs/images/overview.webp" alt="cvlib overview page: quick inference, benchmark leaderboard and experiment queue" width="900">
+
+</div>
+
+> [!NOTE]
+> Early development. The models load the official checkpoints, but cvlib has
+> **not** verified their COCO accuracy yet, so the leaderboard shows the
+> published numbers marked *pending*.
+
+## Why cvlib
+
+Detection toolboxes train models, labelling tools label data, and the two only
+meet through exported files. cvlib keeps the whole loop in one program:
+
+**design a model → train → compare with the paper → label data → pre-label with your model → see its errors → train again**
+
+- **Plain PyTorch.** No compiled extensions, no custom CUDA ops. Runs on Linux and Windows.
+- **Models as graphs.** Architectures are YAML graphs you can edit in a flow-chart editor.
+- **Traceable numbers.** Every result records its git commit, recipe hash and hardware; published and verified AP are kept apart.
+- **One install.** `pip install` and `cvlib serve`; no Docker, no database server.
+
+## Features
+
+<table>
+<tr>
+<td width="50%" valign="top">
+
+**Component editor**<br>
+Drag components, wire them up and watch channels, strides and parameter counts
+update as you type. Save the graph and train it with an existing recipe.
+
+<img src="docs/images/editor.webp" alt="Component editor showing the YOLOX graph">
+
+</td>
+<td width="50%" valign="top">
+
+**Annotation**<br>
+Boxes and polygons on images; tracks with interpolated keyframes on videos.
+Pre-label with your own model, accept or reject, export to COCO / YOLO / VOC / MOT.
+
+<img src="docs/images/annotate.webp" alt="Annotation editor with a polygon and a box">
+
+</td>
+</tr>
+<tr>
+<td colspan="2" valign="top">
+
+**Where the AP goes**<br>
+After every training run cvlib splits the AP50 that was lost into wrong class,
+localisation, duplicates, background and missed objects, in the spirit of TIDE.
+On a dataset, the same analysis marks false positives and missed boxes on images and video frames.
+
+<img src="docs/images/errors.webp" alt="Error breakdown: AP50 gained by fixing each error type">
+
+</td>
+</tr>
+</table>
+
+| | |
+| --- | --- |
+| **Training** | effective-batch planning with gradient accumulation, AMP, EMA, warmup + cosine / multi-step / flat-cosine, mosaic / mixup and DETR-style augmentation, resume, DDP on Linux |
+| **Experiment queue** | jobs start by priority on free GPUs, survive restarts and resume; pause, cancel, sweeps; live curves and logs |
+| **Benchmarks** | COCO evaluation, error breakdown, parameters, GFLOPs and latency, Markdown tables from saved records |
+| **Deployment** | ONNX export checked against onnxruntime |
+| **GUI** | English and Traditional Chinese, dark and light themes, command palette (Ctrl+K), guided tour, phone view for monitoring |
+
+## Models
+
+| Family | Variants | Published COCO AP | Official weights |
+| --- | --- | --- | --- |
+| [YOLOX](https://arxiv.org/abs/2107.08430) | nano · tiny · s · m · l · x | 25.8 – 51.1 | ✅ every tensor matched |
+| [RTMDet](https://arxiv.org/abs/2212.07784) | tiny · s · m · l · x | 41.1 – 52.8 | ⏳ names follow MMDetection; not fetched yet |
+| [FCOS](https://arxiv.org/abs/1904.01355) | R50-FPN | 39.2 | ⏳ matches torchvision numerically; not fetched yet |
+| [RT-DETR](https://arxiv.org/abs/2304.08069) | R18 · R34 · R50-M · R50 · R101 | 46.5 – 54.3 | ✅ every tensor matched |
+| [D-FINE](https://arxiv.org/abs/2410.13842) | N · S · M · L · X | 42.8 – 55.8 | ✅ every tensor matched |
+
+Per-model numbers and their sources: [`benchmarks/paper.yaml`](benchmarks/paper.yaml).
+
+## Install
+
+Python 3.10–3.13 and [uv](https://docs.astral.sh/uv/) (plain `pip` works too):
+
+```bash
+git clone https://github.com/hyouka0904/cvlib.git
+cd cvlib
+uv venv --python 3.12
+uv pip install -e ".[server]"
+```
+
+Build the web GUI once (Node 20+):
+
+```bash
+cd web && npm ci && npm run build && cd ..
+```
+
+Other extras: `export` (ONNX), `tensorboard`, `dev` (tests and lint).
+
+## Quick start
+
+Start the GUI and open http://127.0.0.1:8765. A short tour shows you around, and you can skip it:
+
+```bash
+cvlib serve
+```
+
+Detect objects with the official YOLOX-S weights (downloaded on first use):
+
+```bash
+cvlib predict configs/recipes/yolox_s_coco.yaml image.jpg --weights yolox_s --output out.jpg
+```
+
+Train on a tiny synthetic dataset on a CPU, in about a minute:
+
+```bash
+python scripts/make_synthetic.py ~/.cvlib/datasets/synthetic
+cvlib train configs/recipes/yolox_synthetic_smoke.yaml --work-dir runs/smoke
+```
+
+Evaluation, benchmarks, the queue, annotation, export and keyboard shortcuts
+are covered in **[docs/USAGE.md](docs/USAGE.md)**.
+
+> [!WARNING]
+> There is no login yet. Keep the default `127.0.0.1`, or reach a remote server through an SSH tunnel.
+
+## Documentation
+
+| | |
+| --- | --- |
+| [docs/USAGE.md](docs/USAGE.md) | every command, the GUI, annotation shortcuts, ONNX outputs |
+| [docs/COMPARISON.md](docs/COMPARISON.md) | cvlib next to mmdetection, detectron2, CVAT, Label Studio and others (Traditional Chinese) |
+| [docs/PLAN.md](docs/PLAN.md) | design and roadmap (Traditional Chinese) |
+| [benchmarks/](benchmarks/README.md) | benchmark rules and result tables |
+
+## License
+
+[Apache License 2.0](LICENSE); third-party notices are in [NOTICE](NOTICE).
+Official checkpoints keep their own licenses.

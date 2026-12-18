@@ -1,0 +1,41 @@
+# RT-DETR (Zhao et al., CVPR 2024) with a ResNet-34-vd backbone.
+# Same graph layout as rtdetr_r18vd.yaml; 4 decoder layers.
+name: rtdetr_r34vd
+task: detect
+inputs:
+  - {id: image, channels: 3}
+nodes:
+  # ---------------------------------------------------------------- backbone (ResNet-34-vd)
+  - {id: stem, type: ResNetStem, in: [image], args: {out_ch: 64, deep: true}, group: backbone}
+  - {id: res2, type: ResStage, in: [stem], args: {block: basic, width: 64, n: 3, s: 1}, group: backbone}
+  - {id: res3, type: ResStage, in: [res2], args: {block: basic, width: 128, n: 4, s: 2}, group: backbone}
+  - {id: res4, type: ResStage, in: [res3], args: {block: basic, width: 256, n: 6, s: 2}, group: backbone}
+  - {id: res5, type: ResStage, in: [res4], args: {block: basic, width: 512, n: 3, s: 2}, group: backbone}
+  # ---------------------------------------------------------------- hybrid encoder
+  - {id: proj3, type: ConvNorm, in: [res3], args: {out_ch: 256}, group: neck}
+  - {id: proj4, type: ConvNorm, in: [res4], args: {out_ch: 256}, group: neck}
+  - {id: proj5, type: ConvNorm, in: [res5], args: {out_ch: 256}, group: neck}
+  - {id: aifi, type: AIFI, in: [proj5], args: {num_layers: 1, nhead: 8, ffn: 1024, act: gelu}, group: neck}
+  # top-down
+  - {id: lat5, type: ConvNorm, in: [aifi], args: {out_ch: 256, act: silu}, group: neck}
+  - {id: up5, type: Upsample, in: [lat5], group: neck}
+  - {id: cat4, type: Concat, in: [up5, proj4], group: neck}
+  - {id: fpn4, type: CSPRepLayer, in: [cat4], args: {out_ch: 256, n: 3, expansion: 0.5}, group: neck}
+  - {id: lat4, type: ConvNorm, in: [fpn4], args: {out_ch: 256, act: silu}, group: neck}
+  - {id: up4, type: Upsample, in: [lat4], group: neck}
+  - {id: cat3, type: Concat, in: [up4, proj3], group: neck}
+  - {id: fpn3, type: CSPRepLayer, in: [cat3], args: {out_ch: 256, n: 3, expansion: 0.5}, group: neck}
+  # bottom-up
+  - {id: down3, type: ConvNorm, in: [fpn3], args: {out_ch: 256, k: 3, s: 2, act: silu}, group: neck}
+  - {id: catn4, type: Concat, in: [down3, lat4], group: neck}
+  - {id: pan4, type: CSPRepLayer, in: [catn4], args: {out_ch: 256, n: 3, expansion: 0.5}, group: neck}
+  - {id: down4, type: ConvNorm, in: [pan4], args: {out_ch: 256, k: 3, s: 2, act: silu}, group: neck}
+  - {id: catn5, type: Concat, in: [down4, lat5], group: neck}
+  - {id: pan5, type: CSPRepLayer, in: [catn5], args: {out_ch: 256, n: 3, expansion: 0.5}, group: neck}
+  # ---------------------------------------------------------------- decoder
+  - id: decoder
+    type: RTDETRDecoder
+    in: [fpn3, pan4, pan5]
+    args: {num_classes: 80, hidden: 256, num_queries: 300, num_layers: 4, num_points: 4, num_denoising: 100}
+    group: head
+outputs: [decoder]

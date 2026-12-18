@@ -1,0 +1,19 @@
+# CPU smoke test on the synthetic dataset from scripts/make_synthetic.py.
+# Checks that the full D-FINE pipeline runs, including the no-aug phase
+# (restart from the best checkpoint, EMA decay switch); numbers are meaningless.
+model: ../models/dfine_n.yaml
+input: {color: rgb, scale: 0.00392156862745098, resize: stretch}
+criterion: {type: DFINECriterion}
+postprocess: {type: RTDETRPostprocess, num_top_queries: 100}
+graph_overrides: {decoder: {num_queries: 100, num_denoising: 20}}
+data:
+  img_size: 256
+  num_workers: 0
+  train: {ann_file: "${CVLIB_HOME}/datasets/synthetic/train.json", img_dir: "${CVLIB_HOME}/datasets/synthetic/train"}
+  val: {ann_file: "${CVLIB_HOME}/datasets/synthetic/val.json", img_dir: "${CVLIB_HOME}/datasets/synthetic/val"}
+augment: {pipeline: detr}
+optim: {type: AdamW, lr: 4.0e-4, base_batch: 16, weight_decay: 1.0e-4, group_lr_mult: {backbone: 0.5}}
+schedule: {type: constant, epochs: 3, warmup_steps: 5, no_aug_epochs: 1}
+train: {batch: 4, amp: fp32, ema: true, ema_ramp: 100, ema_restart_decay: 0.999, no_aug_reload_best: true,
+        clip_grad: 0.1, multi_scale: [224, 256, 288], multi_scale_in_no_aug: false, eval_interval: 1,
+        save_interval: 0, log_interval: 5, tensorboard: false}

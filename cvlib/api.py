@@ -1,0 +1,46 @@
+"""High-level helpers that turn a recipe into ready-to-use objects."""
+
+from __future__ import annotations
+
+from typing import Any
+
+import cvlib.modules  # noqa: F401  (register components)
+from cvlib.detectors import Detector, build_detector
+from cvlib.graph.spec import GraphSpec, load_graph_spec
+from cvlib.weights.convert import LoadReport, convert_state_dict, load_into, read_state_dict
+from cvlib.weights.download import SOURCES, fetch
+
+
+def graph_spec_from_recipe(recipe: dict[str, Any]) -> GraphSpec:
+    spec = load_graph_spec(recipe["model"]).with_scale(recipe.get("scale"))
+    if recipe.get("num_classes") is not None:
+        head = recipe.get("head_node") or spec.outputs[0]  # the graph's output node is its head by default
+        spec = spec.override_args({head: {"num_classes": int(recipe["num_classes"])}})
+    if recipe.get("graph_overrides"):
+        spec = spec.override_args(recipe["graph_overrides"])
+    return spec
+
+
+def detector_from_recipe(recipe: dict[str, Any], with_criterion: bool = True) -> Detector:
+    return build_detector(graph_spec_from_recipe(recipe), recipe, with_criterion=with_criterion)
+
+
+def load_pretrained(detector: Detector, cfg: str | dict[str, Any]) -> LoadReport:
+    """Load weights described by ``cfg``.
+
+    * ``"yolox_s"`` or ``{"source": "yolox_s"}``: an official checkpoint from
+      :data:`cvlib.weights.download.SOURCES` (downloaded and converted).
+    * ``{"path": ..., "converter": ...}``: a local official checkpoint.
+    * ``{"path": ...}``: a cvlib checkpoint.
+    """
+    if isinstance(cfg, str):
+        cfg = {"source": cfg}
+    if "source" in cfg:
+        src = SOURCES[cfg["source"]]
+        sd = convert_state_dict(fetch(src.name), src.converter)
+    elif cfg.get("converter"):
+        sd = convert_state_dict(cfg["path"], cfg["converter"])
+    else:
+        sd = read_state_dict(cfg["path"])
+        sd = {k[len("model."):] if k.startswith("model.") else k: v for k, v in sd.items()}
+    return load_into(detector.model, sd)

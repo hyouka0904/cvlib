@@ -1,0 +1,79 @@
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import torch
+
+from cvlib.api import detector_from_recipe
+from cvlib.cli.main import main
+from cvlib.engine.bench import count_flops, count_params, measure_speed
+from cvlib.engine.provenance import provenance, recipe_hash
+from cvlib.engine.report import build_tables, load_records, save_record
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def tiny_detector():
+    return detector_from_recipe({"model": str(ROOT / "configs/models/yolox.yaml"), "scale": "nano",
+                                 "num_classes": 3, "postprocess": {"type": "YOLOXPostprocess"}},
+                                with_criterion=False)
+
+
+def test_flops_and_params_do_not_change_state():
+    det = tiny_detector()
+    before = {k: v.clone() for k, v in det.state_dict().items()}
+    flops = count_flops(det, 64)
+    assert flops > 0 and count_params(det.model) > 0
+    assert all(torch.equal(before[k], v) for k, v in det.state_dict().items())
+    assert count_flops(det, 128) > 3.5 * flops  # convolutions scale with the input area
+
+
+def test_flops_count_attention():
+    rec = {"model": str(ROOT / "configs/models/rtdetr_r18vd.yaml"), "num_classes": 3,
+           "graph_overrides": {"decoder": {"num_queries": 10}}, "postprocess": {"type": "RTDETRPostprocess"}}
+    det = detector_from_recipe(rec, with_criterion=False)
+    aifi = det.model.nodes["aifi"]
+    with torch.utils.flop_counter.FlopCounterMode(display=False) as fc:
+        for m in aifi.modules():
+            if isinstance(m, torch.nn.MultiheadAttention):
+                m.train()
+        aifi(torch.zeros(1, 256, 4, 4))
+    assert fc.get_total_flops() > 0
+    assert count_flops(det, 64) > 0
+
+
+def test_measure_speed():
+    r = measure_speed(tiny_detector(), size=64, warmup=1, iters=3)
+    assert r.latency_ms >= r.model_ms > 0 and r.iters == 3 and r.device == "cpu"
+
+
+def test_provenance_and_recipe_hash():
+    p = provenance({"a": 1, "b": [1, 2]}, seed=3)
+    assert p["seed"] == 3 and p["env"]["torch"] == torch.__version__
+    assert recipe_hash({"a": 1, "b": 2}) == recipe_hash({"b": 2, "a": 1})
+
+
+def test_report_tables(tmp_path):
+    env = {"env": {"git": {"commit": "0123456789abcdef"}}}
+    size = {"params": 9e6, "gflops": 26.8, "input": 640}
+    save_record(tmp_path / "a.json", {"kind": "eval", "name": "m1", "dataset": "val", "provenance": env,
+                                      "metrics": {"AP": 0.405, "AP50": 0.6}, "size": size})
+    speed = {"device": "cpu", "dtype": "float32", "size": 640, "latency_ms": 10.0, "latency_p50_ms": 9.9,
+             "latency_p90_ms": 11.0, "model_ms": 9.0, "fps": 100.0}
+    save_record(tmp_path / "b.json", {"kind": "bench", "name": "m1", "speed": speed})
+    (tmp_path / "other.json").write_text("[1, 2]")
+    text = build_tables(load_records([tmp_path]))
+    assert "| m1 | val | 40.5 | 60.0 |" in text and "01234567" in text
+    assert "## Speed: cpu / float32" in text and "| m1 | 640 | 10.00 |" in text
+
+
+def test_cli_bench_and_report(tmp_path, capsys):
+    out = tmp_path / "r.json"
+    rc = main(["bench", str(ROOT / "configs/recipes/yolox_synthetic_smoke.yaml"), "--size", "64", "--warmup", "1",
+               "--iters", "2", "--device", "cpu", "--save", str(out), "--name", "smoke"])
+    assert rc == 0
+    rec = json.loads(out.read_text())
+    assert rec["kind"] == "bench" and rec["size"]["gflops"] > 0 and rec["speed"]["iters"] == 2
+    assert main(["report", str(tmp_path), "--output", str(tmp_path / "t.md")]) == 0
+    assert "smoke" in (tmp_path / "t.md").read_text()

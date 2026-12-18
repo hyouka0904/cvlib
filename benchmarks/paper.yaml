@@ -1,0 +1,26 @@
+# Published COCO val2017 box AP of each model, from its paper or official model zoo.
+# The GUI shows these next to cvlib's own results until cvlib has verified them.
+# recipe: configs/recipes/<recipe>.yaml; weights: weight source name (cvlib weights list).
+models:
+  - {name: YOLOX-Nano, family: yolo, recipe: yolox_nano_coco, weights: yolox_nano, ap: 25.8, input: 416, source: "YOLOX model zoo"}
+  - {name: YOLOX-Tiny, family: yolo, recipe: yolox_tiny_coco, weights: yolox_tiny, ap: 32.8, input: 416, source: "YOLOX model zoo"}
+  - {name: YOLOX-S, family: yolo, recipe: yolox_s_coco, weights: yolox_s, ap: 40.5, input: 640, source: "YOLOX model zoo"}
+  - {name: YOLOX-M, family: yolo, recipe: yolox_m_coco, weights: yolox_m, ap: 46.9, input: 640, source: "YOLOX model zoo"}
+  - {name: YOLOX-L, family: yolo, recipe: yolox_l_coco, weights: yolox_l, ap: 49.7, input: 640, source: "YOLOX model zoo"}
+  - {name: YOLOX-X, family: yolo, recipe: yolox_x_coco, weights: yolox_x, ap: 51.1, input: 640, source: "YOLOX model zoo"}
+  - {name: RTMDet-Tiny, family: yolo, recipe: rtmdet_tiny_coco, weights: rtmdet_tiny, ap: 41.1, input: 640, source: "MMDetection model zoo"}
+  - {name: RTMDet-S, family: yolo, recipe: rtmdet_s_coco, weights: rtmdet_s, ap: 44.6, input: 640, source: "MMDetection model zoo"}
+  - {name: RTMDet-M, family: yolo, recipe: rtmdet_m_coco, weights: rtmdet_m, ap: 49.4, input: 640, source: "MMDetection model zoo"}
+  - {name: RTMDet-L, family: yolo, recipe: rtmdet_l_coco, weights: rtmdet_l, ap: 51.5, input: 640, source: "MMDetection model zoo"}
+  - {name: RTMDet-X, family: yolo, recipe: rtmdet_x_coco, weights: rtmdet_x, ap: 52.8, input: 640, source: "MMDetection model zoo"}
+  - {name: RT-DETR-R18, family: detr, recipe: rtdetr_r18vd_coco, weights: rtdetr_r18vd, ap: 46.5, input: 640, source: "RT-DETR paper"}
+  - {name: RT-DETR-R34, family: detr, recipe: rtdetr_r34vd_coco, weights: rtdetr_r34vd, ap: 48.9, input: 640, source: "RT-DETR paper"}
+  - {name: RT-DETR-R50-M, family: detr, recipe: rtdetr_r50vd_m_coco, weights: rtdetr_r50vd_m, ap: 51.3, input: 640, source: "RT-DETR paper"}
+  - {name: RT-DETR-R50, family: detr, recipe: rtdetr_r50vd_coco, weights: rtdetr_r50vd, ap: 53.1, input: 640, source: "RT-DETR paper"}
+  - {name: RT-DETR-R101, family: detr, recipe: rtdetr_r101vd_coco, weights: rtdetr_r101vd, ap: 54.3, input: 640, source: "RT-DETR paper"}
+  - {name: D-FINE-N, family: detr, recipe: dfine_n_coco, weights: dfine_n, ap: 42.8, input: 640, source: "D-FINE paper"}
+  - {name: D-FINE-S, family: detr, recipe: dfine_s_coco, weights: dfine_s, ap: 48.5, input: 640, source: "D-FINE paper"}
+  - {name: D-FINE-M, family: detr, recipe: dfine_m_coco, weights: dfine_m, ap: 52.3, input: 640, source: "D-FINE paper"}
+  - {name: D-FINE-L, family: detr, recipe: dfine_l_coco, weights: dfine_l, ap: 54.0, input: 640, source: "D-FINE paper"}
+  - {name: D-FINE-X, family: detr, recipe: dfine_x_coco, weights: dfine_x, ap: 55.8, input: 640, source: "D-FINE paper"}
+  - {name: FCOS-R50-FPN, family: classic, recipe: fcos_r50_fpn_coco, weights: fcos_r50_fpn_torchvision, ap: 39.2, input: "800x1333", source: "torchvision"}

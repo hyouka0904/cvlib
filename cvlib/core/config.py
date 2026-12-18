@@ -1,0 +1,76 @@
+"""Recipe loading.
+
+A recipe holds everything outside the model structure: data, augmentation,
+criterion, postprocess, optimizer, schedule. Relative paths inside it are
+resolved against the recipe file; ``${VAR}`` is expanded from the environment
+(``${CVLIB_HOME}`` defaults to ``~/.cvlib``).
+"""
+
+from __future__ import annotations
+
+import copy
+import os
+from pathlib import Path
+from typing import Any
+
+import yaml
+
+from cvlib.weights.download import cvlib_home
+
+PATH_KEYS = {"model", "ann_file", "img_dir", "path"}
+
+
+def _expand(value: str) -> str:
+    env = dict(os.environ)
+    env.setdefault("CVLIB_HOME", str(cvlib_home()))
+    out = value
+    for k, v in env.items():
+        out = out.replace("${" + k + "}", v)
+    return os.path.expanduser(out)
+
+
+def _resolve_paths(node: Any, base: Path) -> Any:
+    if isinstance(node, dict):
+        out = {}
+        for k, v in node.items():
+            if k in PATH_KEYS and isinstance(v, str):
+                p = Path(_expand(v))
+                out[k] = str(p if p.is_absolute() else (base / p).resolve())
+            else:
+                out[k] = _resolve_paths(v, base)
+        return out
+    if isinstance(node, list):
+        return [_resolve_paths(v, base) for v in node]
+    return node
+
+
+def set_by_path(cfg: dict[str, Any], dotted: str, value: Any) -> None:
+    keys = dotted.split(".")
+    cur = cfg
+    for k in keys[:-1]:
+        cur = cur.setdefault(k, {})
+        if not isinstance(cur, dict):
+            raise KeyError(f"cannot set '{dotted}': '{k}' is not a mapping")
+    cur[keys[-1]] = value
+
+
+def parse_overrides(items: list[str] | None) -> list[tuple[str, Any]]:
+    out = []
+    for item in items or []:
+        if "=" not in item:
+            raise ValueError(f"override must look like key.path=value, got '{item}'")
+        k, v = item.split("=", 1)
+        out.append((k.strip(), yaml.safe_load(v)))
+    return out
+
+
+def load_recipe(path: str | Path, overrides: list[str] | None = None) -> dict[str, Any]:
+    path = Path(path).resolve()
+    with path.open("r", encoding="utf-8") as f:
+        cfg = yaml.safe_load(f) or {}
+    cfg = copy.deepcopy(cfg)
+    for k, v in parse_overrides(overrides):
+        set_by_path(cfg, k, v)
+    cfg = _resolve_paths(cfg, path.parent)
+    cfg["_recipe_path"] = str(path)
+    return cfg

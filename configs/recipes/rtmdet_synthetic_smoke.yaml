@@ -1,0 +1,18 @@
+# CPU smoke test on the synthetic dataset from scripts/make_synthetic.py.
+# Checks that the full RTMDet pipeline (mosaic / resize / crop / cached mixup, then the
+# large-scale-jitter stage) runs; numbers are meaningless.
+model: ../models/rtmdet.yaml
+scale: tiny
+graph_overrides: {head: {exp_on_reg: false}}
+input: {color: bgr, scale: 1.0, mean: [103.53, 116.28, 123.675], std: [57.375, 57.12, 58.395]}
+criterion: {type: RTMDetCriterion}
+postprocess: {type: RTMDetPostprocess, score_thr: 0.001}
+data:
+  img_size: 256
+  num_workers: 0
+  train: {ann_file: "${CVLIB_HOME}/datasets/synthetic/train.json", img_dir: "${CVLIB_HOME}/datasets/synthetic/train"}
+  val: {ann_file: "${CVLIB_HOME}/datasets/synthetic/val.json", img_dir: "${CVLIB_HOME}/datasets/synthetic/val"}
+augment: {pipeline: rtmdet, resize_ratio: [0.5, 2.0], mixup_cache: 10}
+optim: {type: AdamW, lr: 0.004, base_batch: 256, weight_decay: 0.05}
+schedule: {type: flat_cosine, epochs: 4, flat_epochs: 2, warmup_steps: 3, no_aug_epochs: 1}
+train: {batch: 8, amp: fp32, ema: true, ema_decay: 0.9998, eval_interval: 2, save_interval: 0, log_interval: 5, tensorboard: false}

@@ -1,0 +1,116 @@
+import * as Dialog from "@radix-ui/react-dialog";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
+import { useTranslation } from "react-i18next";
+import { Link, useNavigate } from "react-router-dom";
+
+import { IconX } from "../components/icons";
+import { Button, Card, Empty, ErrorBox, Field, Loading, PageHeader, inputCls, textareaCls } from "../components/ui";
+import { ann, parseNames } from "../lib/annotate";
+
+export function Data() {
+  const { t } = useTranslation();
+  const projects = useQuery({ queryKey: ["ann", "projects"], queryFn: ann.projects });
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <PageHeader title={t("data.title")} subtitle={t("data.subtitle")}>
+        <Button variant="primary" onClick={() => setOpen(true)}>{t("data.new_project")}</Button>
+      </PageHeader>
+      {projects.isLoading && <Loading />}
+      {projects.error && <ErrorBox error={projects.error} onRetry={() => projects.refetch()} />}
+      {projects.data && !projects.data.length && (
+        <Card><Empty><div className="mb-2 text-text">{t("data.empty")}</div><div>{t("data.empty_hint")}</div></Empty></Card>
+      )}
+      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+        {projects.data?.map((p) => (
+          <Card key={p.id} title={p.name} extra={<span className="text-muted">{t("data.n_items", { count: p.items ?? 0 })}</span>}>
+            <div className="mb-3 flex flex-wrap gap-1.5">
+              {p.labels.slice(0, 12).map((lb) => (
+                <span key={lb.id} className="inline-flex items-center gap-1.5 rounded-md bg-inner px-2 py-0.5 text-xs">
+                  <span className="h-2 w-2 rounded-full" style={{ background: lb.color }} />{lb.name}
+                </span>
+              ))}
+              {p.labels.length > 12 && <span className="text-xs text-muted">+{p.labels.length - 12}</span>}
+              {!p.labels.length && <span className="text-xs text-muted">{t("data.no_labels")}</span>}
+            </div>
+            <ul className="m-0 flex list-none flex-col gap-1 p-0">
+              {p.datasets?.map((d) => (
+                <li key={d.id}>
+                  <Link to={`/data/${d.id}`} className="flex h-10 items-center rounded-lg px-3 text-sm text-text no-underline hover:bg-hover">
+                    {d.name}<span className="ml-auto text-xs text-accent">{t("data.open")} →</span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+            <AddDataset projectId={p.id} />
+          </Card>
+        ))}
+      </div>
+      <NewProjectDialog open={open} onOpenChange={setOpen} />
+    </>
+  );
+}
+
+function AddDataset({ projectId }: { projectId: number }) {
+  const { t } = useTranslation();
+  const qc = useQueryClient();
+  const [name, setName] = useState("");
+  const add = useMutation({
+    mutationFn: () => ann.createDataset(projectId, name.trim()),
+    onSuccess: () => { setName(""); qc.invalidateQueries({ queryKey: ["ann", "projects"] }); },
+  });
+  return (
+    <form className="mt-2 flex gap-2" onSubmit={(e) => { e.preventDefault(); if (name.trim()) add.mutate(); }}>
+      <input value={name} onChange={(e) => setName(e.target.value)} placeholder={t("data.new_dataset")} aria-label={t("data.new_dataset")} className={inputCls} />
+      <Button type="submit" disabled={!name.trim() || add.isPending}>{t("common.add")}</Button>
+    </form>
+  );
+}
+
+function NewProjectDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (o: boolean) => void }) {
+  const { t } = useTranslation();
+  const qc = useQueryClient();
+  const navigate = useNavigate();
+  const [name, setName] = useState("");
+  const [labels, setLabels] = useState("");
+  const [tags, setTags] = useState("");
+  const create = useMutation({
+    mutationFn: () => ann.createProject({ name: name.trim(), labels: parseNames(labels), tags: parseNames(tags), dataset: "default" }),
+    onSuccess: (p) => {
+      qc.invalidateQueries({ queryKey: ["ann", "projects"] });
+      onOpenChange(false);
+      setName(""); setLabels(""); setTags("");
+      if (p.datasets?.[0]) navigate(`/data/${p.datasets[0].id}`);
+    },
+  });
+  return (
+    <Dialog.Root open={open} onOpenChange={onOpenChange}>
+      <Dialog.Portal>
+        <Dialog.Overlay className="fixed inset-0 z-20 bg-black/50" />
+        <Dialog.Content aria-describedby={undefined} className="fixed top-1/2 left-1/2 z-30 max-h-[90vh] w-[min(520px,calc(100vw-24px))] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-[14px] border border-line bg-panel p-6 shadow-2xl">
+          <div className="mb-4 flex items-center">
+            <Dialog.Title className="m-0 text-lg font-bold">{t("data.new_project")}</Dialog.Title>
+            <Dialog.Close aria-label={t("common.close")} className="ml-auto rounded-lg p-2 text-muted hover:bg-hover"><IconX /></Dialog.Close>
+          </div>
+          <form className="flex flex-col gap-4" onSubmit={(e) => { e.preventDefault(); create.mutate(); }}>
+            <Field label={t("data.project_name")} htmlFor="pj-name">
+              <input id="pj-name" required value={name} onChange={(e) => setName(e.target.value)} className={inputCls} />
+            </Field>
+            <Field label={t("data.labels")} hint={t("data.labels_hint")} htmlFor="pj-labels">
+              <textarea id="pj-labels" value={labels} onChange={(e) => setLabels(e.target.value)} placeholder="car, person, bike" className={textareaCls} />
+            </Field>
+            <Field label={t("data.tags")} hint={t("data.tags_hint")} htmlFor="pj-tags">
+              <input id="pj-tags" value={tags} onChange={(e) => setTags(e.target.value)} placeholder="night, rain" className={inputCls} />
+            </Field>
+            {create.error && <ErrorBox error={create.error} />}
+            <div className="flex justify-end gap-2">
+              <Dialog.Close asChild><Button variant="ghost">{t("common.cancel")}</Button></Dialog.Close>
+              <Button type="submit" variant="primary" disabled={!name.trim() || create.isPending}>{t("common.create")}</Button>
+            </div>
+          </form>
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
+  );
+}

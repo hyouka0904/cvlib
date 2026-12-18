@@ -1,0 +1,88 @@
+"""Benchmark result records and tables.
+
+A result record is one JSON file written by ``cvlib eval --save`` or
+``cvlib bench --save``::
+
+    {"kind": "eval" | "bench", "name": "yolox_s", "recipe": "...", "weights": "...",
+     "metrics": {...}, "size": {...}, "speed": {...}, "provenance": {...}}
+
+``build_tables`` merges records by name: accuracy and model size go into one
+table, speed goes into one table per device (speed numbers from different
+hardware are never compared in the same table).
+"""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Any
+
+ACC_COLS = [("AP", "AP"), ("AP50", "AP50"), ("AP75", "AP75"), ("APs", "APs"), ("APm", "APm"), ("APl", "APl")]
+
+
+def save_record(path: str | Path, record: dict[str, Any]) -> Path:
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(record, indent=2, sort_keys=False) + "\n", encoding="utf-8")
+    return path
+
+
+def load_records(paths: list[str | Path]) -> list[dict[str, Any]]:
+    files: list[Path] = []
+    for p in map(Path, paths):
+        files.extend(sorted(p.rglob("*.json")) if p.is_dir() else [p])
+    out = []
+    for f in files:
+        rec = json.loads(f.read_text(encoding="utf-8"))
+        if isinstance(rec, dict) and rec.get("kind") in ("eval", "bench"):
+            rec["_file"] = str(f)
+            out.append(rec)
+    return out
+
+
+def _fmt(v: Any, scale: float = 1.0, digits: int = 1) -> str:
+    if v is None:
+        return "-"
+    return f"{float(v) * scale:.{digits}f}"
+
+
+def _commit(rec: dict[str, Any]) -> str:
+    c = ((rec.get("provenance") or {}).get("env") or {}).get("git", {}).get("commit")
+    return c[:8] if c else "-"
+
+
+def build_tables(records: list[dict[str, Any]]) -> str:
+    by_name: dict[str, dict[str, Any]] = {}
+    speed: dict[str, list[dict[str, Any]]] = {}
+    for rec in records:
+        row = by_name.setdefault(rec["name"], {"name": rec["name"]})
+        if _commit(rec) != "-" and (rec["kind"] == "eval" or "commit" not in row):
+            row["commit"] = _commit(rec)
+        if rec.get("size"):
+            row["size"] = rec["size"]
+        if rec["kind"] == "eval" and rec.get("metrics"):
+            row["metrics"] = rec["metrics"]
+            row["dataset"] = rec.get("dataset", "-")
+        if rec["kind"] == "bench" and rec.get("speed"):
+            dev = f"{rec['speed']['device']} / {rec['speed']['dtype']}"
+            speed.setdefault(dev, []).append({"name": rec["name"], **rec["speed"]})
+
+    lines = ["## Accuracy and size", "",
+             "| Model | Dataset | " + " | ".join(c for c, _ in ACC_COLS) + " | Input | Params (M) | GFLOPs | Commit |",
+             "|---" * (len(ACC_COLS) + 6) + "|"]
+    for name in sorted(by_name):
+        row = by_name[name]
+        m = row.get("metrics") or {}
+        size = row.get("size") or {}
+        accs = " | ".join(_fmt(m.get(k), 100) for _, k in ACC_COLS)
+        params, gflops = _fmt(size.get("params"), 1e-6, 2), _fmt(size.get("gflops"), 1, 2)
+        lines.append(f"| {name} | {row.get('dataset', '-')} | {accs} | {size.get('input', '-')} | "
+                     f"{params} | {gflops} | {row.get('commit', '-')} |")
+    for dev in sorted(speed):
+        lines += ["", f"## Speed: {dev}", "",
+                  "| Model | Input | Latency (ms) | p50 | p90 | Network only (ms) | FPS |", "|---" * 7 + "|"]
+        for s in sorted(speed[dev], key=lambda r: r["latency_ms"]):
+            lines.append(f"| {s['name']} | {s['size']} | {s['latency_ms']:.2f} | {s['latency_p50_ms']:.2f} | "
+                         f"{s['latency_p90_ms']:.2f} | {s['model_ms']:.2f} | {s['fps']:.1f} |")
+    lines += ["", "Latency covers the network and the postprocess (NMS included), batch 1."]
+    return "\n".join(lines) + "\n"

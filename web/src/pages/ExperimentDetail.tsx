@@ -1,0 +1,237 @@
+import { useQuery } from "@tanstack/react-query";
+import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useTranslation } from "react-i18next";
+import { Link, useParams } from "react-router-dom";
+
+import { LineChartView } from "../components/Chart";
+import { Bar, Button, Card, Empty, ErrorBox, Loading, PageHeader, StatusBadge } from "../components/ui";
+import { api, ACTIVE, type Job } from "../lib/api";
+import { eta, fmtDuration, fmtTime } from "../lib/format";
+import { HIDDEN_METRICS, seriesOf, useJobMetrics } from "../lib/useJobMetrics";
+import { JobActions } from "./Experiments";
+
+const LOG_LIMIT = 400_000; // characters kept in the browser
+
+function LogView({ job }: { job: Job }) {
+  const { t } = useTranslation();
+  const [text, setText] = useState("");
+  const [follow, setFollow] = useState(true);
+  const offset = useRef(-65536);
+  const box = useRef<HTMLPreElement>(null);
+  const live = ACTIVE.includes(job.status) || job.status === "queued";
+
+  useEffect(() => {
+    offset.current = -65536;
+    setText("");
+  }, [job.id]);
+
+  useEffect(() => {
+    let stop = false;
+    const pull = async () => {
+      try {
+        const res = await api.log(job.id, offset.current);
+        if (stop) return;
+        offset.current = res.offset;
+        if (res.text) setText((old) => (old + res.text).slice(-LOG_LIMIT));
+      } catch {
+        /* the next poll retries */
+      }
+    };
+    void pull();
+    if (!live) return () => { stop = true; };
+    const timer = setInterval(pull, 2000);
+    return () => { stop = true; clearInterval(timer); };
+  }, [job.id, live]);
+
+  useEffect(() => {
+    if (follow && box.current) box.current.scrollTop = box.current.scrollHeight;
+  }, [text, follow]);
+
+  return (
+    <Card title={t("exp.log")} extra={<label className="flex items-center gap-2 text-muted"><input type="checkbox" checked={follow} onChange={(e) => setFollow(e.target.checked)} className="h-4 w-4 accent-[var(--accent)]" />{t("exp.follow")}</label>}>
+      <pre ref={box} tabIndex={0} className="m-0 max-h-[420px] min-h-24 overflow-auto rounded-[10px] bg-inner p-3 font-mono text-xs leading-relaxed whitespace-pre-wrap text-text">{text || "—"}</pre>
+    </Card>
+  );
+}
+
+// AP / AP50 / AP75 share one chart; COCO's size- and recall-breakdowns stay behind "all metrics".
+const AP_MAIN = ["AP", "AP50", "AP75"];
+const SECONDARY = /^(AP[sml]|AR\w*)$/;
+
+function MetricsView({ job }: { job: Job }) {
+  const { t } = useTranslation();
+  const [all, setAll] = useState(false);
+  const { points, loading, error } = useJobMetrics(job.id, ACTIVE.includes(job.status) || job.status === "queued");
+  const names = useMemo(() => [...new Set(points.map((p) => p.name))].filter((n) => !HIDDEN_METRICS.has(n)), [points]);
+  const charts = useMemo(() => {
+    const rank = (n: string) => (n.includes("loss") || n === "total" ? 1 : n === "lr" ? 3 : 2);
+    const rest = names.filter((n) => !AP_MAIN.includes(n) && (all || !SECONDARY.test(n)));
+    rest.sort((a, b) => rank(a) - rank(b) || a.localeCompare(b));
+    const out: { title: string; names: string[] }[] = [];
+    const ap = AP_MAIN.filter((n) => names.includes(n));
+    if (ap.length) out.push({ title: "AP", names: ap });
+    return out.concat(rest.map((n) => ({ title: n, names: [n] })));
+  }, [names, all]);
+  const hidden = names.filter((n) => SECONDARY.test(n)).length;
+  if (loading) return <Loading />;
+  if (error) return <ErrorBox error={error} />;
+  if (!charts.length) return job.kind === "predict" ? null : <Card title={t("exp.metrics")}><Empty>{t("exp.no_metrics")}</Empty></Card>;
+  return (
+    <>
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+        {charts.map((c) => (
+          <Card key={c.title} title={c.title}>
+            <LineChartView series={c.names.length > 1 ? c.names.flatMap((n) => seriesOf(points, n, n)) : seriesOf(points, c.names[0])} height={220} />
+          </Card>
+        ))}
+      </div>
+      {hidden > 0 && <div><Button variant="ghost" onClick={() => setAll(!all)}>{all ? t("exp.fewer_metrics") : t("exp.all_metrics", { n: hidden })}</Button></div>}
+    </>
+  );
+}
+
+function Details({ job }: { job: Job }) {
+  const { t, i18n } = useTranslation();
+  const rows: [string, ReactNode][] = [
+    [t("exp.recipe"), <code className="break-all">{job.recipe_id ?? job.recipe}</code>],
+    [t("exp.kind"), t(`kind.${job.kind}`)],
+    [t("exp.gpu"), job.gpu_ids.length ? job.gpu_ids.join(", ") : job.gpus ? `${job.gpus}` : "CPU"],
+    [t("exp.priority"), job.priority],
+    [t("exp.created"), fmtTime(job.created_at, i18n.language)],
+    [t("exp.started"), fmtTime(job.started_at, i18n.language)],
+    [t("exp.work_dir"), <code className="break-all">{job.work_dir}</code>],
+    [t("exp.restarts"), job.restarts],
+    [t("exp.exit_code"), job.exit_code ?? "—"],
+  ];
+  return (
+    <Card title={t("exp.details")}>
+      <dl className="m-0 grid grid-cols-[auto_1fr] gap-x-6 gap-y-2 text-sm">
+        {rows.map(([k, v]) => (<Fragment key={k}><dt className="text-muted">{k}</dt><dd className="m-0 min-w-0">{v}</dd></Fragment>))}
+      </dl>
+      {job.overrides.length > 0 && <div className="mt-3 text-sm"><div className="mb-1 text-muted">{t("exp.overrides")}</div><code className="text-xs">{job.overrides.join("  ")}</code></div>}
+      {job.command && <div className="mt-3 text-sm"><div className="mb-1 text-muted">{t("exp.command")}</div><code className="block rounded-lg bg-inner p-2 text-xs break-all">{job.command.join(" ")}</code></div>}
+    </Card>
+  );
+}
+
+/** The files a predict job wrote into its work dir (outputs elsewhere cannot be served). */
+export function predictOutput(command: string[] | null | undefined): { file: string; json: string | null } | null {
+  if (!command) return null;
+  const value = (flag: string) => {
+    const i = command.indexOf(flag);
+    if (i >= 0) return command[i + 1];
+    return command.find((a) => a.startsWith(`${flag}=`))?.slice(flag.length + 1);
+  };
+  const name = (v: string | undefined) => v?.split(/[\\/]/).pop() || null;
+  const file = name(value("--output"));
+  return file ? { file, json: name(value("--save")) } : null;
+}
+
+function PredictOutput({ job }: { job: Job }) {
+  const { t } = useTranslation();
+  const out = predictOutput(job.command);
+  if (job.status !== "done" || !out) return null;
+  const isVideo = /\.(mp4|avi|mov|mkv|webm|m4v)$/i.test(out.file);
+  const url = api.fileUrl(job.id, out.file);
+  return (
+    <Card title={t("exp.result")} extra={<><a href={url} download>{t("inf.download")}</a>{out.json && <a href={api.fileUrl(job.id, out.json)} download>{t("inf.download_json")}</a>}</>}>
+      {isVideo ? <video src={url} controls className="w-full rounded-xl bg-inner" /> : <img src={url} alt="" className="w-full rounded-xl" />}
+      {isVideo && <p className="mb-0 text-xs text-muted">{t("inf.codec_hint")}</p>}
+    </Card>
+  );
+}
+
+export interface ErrorBreakdown {
+  ap50: number;
+  dap: Record<string, number>;
+  special: { fp: number; fn: number };
+  counts: Record<string, number>;
+}
+export const ERROR_TYPES = ["cls", "loc", "both", "dupe", "bkg", "miss"] as const;
+
+/** Where the AP50 goes: one bar per error type, the AP gained if only that type were fixed. */
+export function ErrorsCard({ errors }: { errors: ErrorBreakdown }) {
+  const { t } = useTranslation();
+  const top = Math.max(0.01, ...ERROR_TYPES.map((k) => errors.dap[k] ?? 0));
+  return (
+    <Card title={t("exp.errors")} extra={<span className="text-xs text-muted">AP50 {(errors.ap50 * 100).toFixed(1)}</span>}>
+      <p className="mt-0 mb-3 text-[13px] text-muted">{t("exp.errors_hint")}</p>
+      <ul className="m-0 flex list-none flex-col gap-1.5 p-0" aria-label={t("exp.errors")}>
+        {ERROR_TYPES.map((k) => {
+          const v = errors.dap[k] ?? 0;
+          return (
+            <li key={k} className="grid grid-cols-[7.5rem_1fr_3.5rem_4rem] items-center gap-2 text-sm" title={t(`exp.err_${k}_hint`)}>
+              <span>{t(`exp.err_${k}`)}</span>
+              <span className="h-2.5 rounded bg-inner"><span className="block h-full rounded bg-accent" style={{ width: `${(Math.max(0, v) / top) * 100}%` }} /></span>
+              <span className="num text-right">+{(v * 100).toFixed(2)}</span>
+              <span className="num text-right text-xs text-muted">{errors.counts[k] ?? 0}</span>
+            </li>
+          );
+        })}
+      </ul>
+      <p className="mt-3 mb-0 text-xs text-muted">{t("exp.errors_special", { fp: (errors.special.fp * 100).toFixed(2), fn: (errors.special.fn * 100).toFixed(2) })}</p>
+    </Card>
+  );
+}
+
+function ErrorsView({ job }: { job: Job }) {
+  const train = job.kind === "train";
+  const res = useQuery({
+    queryKey: ["errors", job.id],
+    queryFn: async (): Promise<ErrorBreakdown | null> => {
+      if (train) {
+        const r = await fetch(api.fileUrl(job.id, "errors.json"));
+        return r.ok ? ((await r.json()) as ErrorBreakdown) : null;
+      }
+      return ((await api.result(job.id)).errors as ErrorBreakdown | undefined) ?? null;
+    },
+    enabled: job.status === "done" && (train || job.kind === "eval"),
+    retry: false,
+  });
+  return res.data ? <ErrorsCard errors={res.data} /> : null;
+}
+
+function ResultView({ job }: { job: Job }) {
+  const { t } = useTranslation();
+  const res = useQuery({ queryKey: ["result", job.id], queryFn: () => api.result(job.id), enabled: job.status === "done" && (job.kind === "eval" || job.kind === "bench"), retry: false });
+  if (!res.data) return null;
+  const { provenance: _p, errors: _e, ...rest } = res.data as Record<string, unknown>;
+  return (
+    <Card title={t("exp.result")}>
+      <pre className="m-0 max-h-80 overflow-auto rounded-[10px] bg-inner p-3 font-mono text-xs">{JSON.stringify(rest, null, 2)}</pre>
+    </Card>
+  );
+}
+
+export function ExperimentDetail() {
+  const { t } = useTranslation();
+  const id = Number(useParams().id);
+  const job = useQuery({ queryKey: ["job", id], queryFn: () => api.job(id), refetchInterval: (q) => (q.state.data && ACTIVE.includes(q.state.data.status) ? 10000 : false) });
+  const [, tick] = useState(0);
+  useEffect(() => { const h = setInterval(() => tick((n) => n + 1), 5000); return () => clearInterval(h); }, []);
+  if (job.isLoading) return <Loading />;
+  if (job.error || !job.data) return <ErrorBox error={job.error ?? "not found"} onRetry={() => job.refetch()} />;
+  const j = job.data;
+  const p = j.latest?.progress;
+  const left = eta(j.started_at, p);
+  const end = j.finished_at ?? (j.started_at ? Date.now() / 1000 : null);
+  return (
+    <>
+      <div className="text-sm"><Link to="/experiments">← {t("exp.title")}</Link></div>
+      <PageHeader title={`#${j.id} ${j.name}`} subtitle={[t(`kind.${j.kind}`), j.started_at && end ? fmtDuration(end - j.started_at, t) : null, left != null ? t("overview.eta", { t: fmtDuration(left, t) }) : null].filter(Boolean).join(" · ")}>
+        <StatusBadge status={j.status} />
+        <JobActions job={j} />
+      </PageHeader>
+      {p != null && <Bar value={p} />}
+      {j.error && <ErrorBox error={j.error} />}
+      <MetricsView job={j} />
+      <ErrorsView job={j} />
+      <ResultView job={j} />
+      {j.kind === "predict" && <PredictOutput job={j} />}
+      <div className="grid grid-cols-1 gap-5 xl:grid-cols-[2fr_1fr]">
+        <LogView job={j} />
+        <Details job={j} />
+      </div>
+    </>
+  );
+}

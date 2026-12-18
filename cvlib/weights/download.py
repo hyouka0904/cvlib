@@ -1,0 +1,294 @@
+"""Download third-party weights from their official sources into a local cache.
+
+Weights are never stored in the repository. The cache lives under
+``$CVLIB_HOME/weights`` (default ``~/.cvlib/weights``) and every file is checked
+against its SHA256.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import os
+import shutil
+import tempfile
+import urllib.request
+from dataclasses import dataclass
+from pathlib import Path
+
+
+def cvlib_home() -> Path:
+    return Path(os.environ.get("CVLIB_HOME", Path.home() / ".cvlib"))
+
+
+@dataclass(frozen=True)
+class WeightSource:
+    name: str
+    url: str
+    sha256: str  # full SHA-256, or the 8+ hex-digit prefix torchvision puts in its file names
+    converter: str  # key in cvlib.weights.convert.CONVERTERS
+    license: str
+
+
+# Official checkpoints (COCO detectors and ImageNet backbones). Add an entry
+# only after checking its license.
+SOURCES: dict[str, WeightSource] = {
+    "yolox_s": WeightSource(
+        "yolox_s",
+        "https://github.com/Megvii-BaseDetection/YOLOX/releases/download/0.1.1rc0/yolox_s.pth",
+        "f55ded7181e1b0c13285c56e7790b8f0e8f8db590fe4edb37f0b7f345c913a30",
+        "yolox_official",
+        "Apache-2.0",
+    ),
+    "yolox_nano": WeightSource(
+        "yolox_nano",
+        "https://github.com/Megvii-BaseDetection/YOLOX/releases/download/0.1.1rc0/yolox_nano.pth",
+        "cd28f55fbbc1829f99d9ac9b38a16d259a22889739c8728ea877610201feff7b",
+        "yolox_official",
+        "Apache-2.0",
+    ),
+    "yolox_tiny": WeightSource(
+        "yolox_tiny",
+        "https://github.com/Megvii-BaseDetection/YOLOX/releases/download/0.1.1rc0/yolox_tiny.pth",
+        "9de513de589ac98bb92d3bca53b5af7b9acfa9b0bacb831f7999d0f7afaee8f0",
+        "yolox_official",
+        "Apache-2.0",
+    ),
+    "yolox_m": WeightSource(
+        "yolox_m",
+        "https://github.com/Megvii-BaseDetection/YOLOX/releases/download/0.1.1rc0/yolox_m.pth",
+        "60076992b32da82951c90cfa7bd6ab70eba9eda243e08b940a396f60ac2d19b6",
+        "yolox_official",
+        "Apache-2.0",
+    ),
+    "yolox_l": WeightSource(
+        "yolox_l",
+        "https://github.com/Megvii-BaseDetection/YOLOX/releases/download/0.1.1rc0/yolox_l.pth",
+        "1e6b7fa6240375370b2a8a8eab9066b3cdd43fd1d0bfa8d2027fd3a51def2917",
+        "yolox_official",
+        "Apache-2.0",
+    ),
+    "yolox_x": WeightSource(
+        "yolox_x",
+        "https://github.com/Megvii-BaseDetection/YOLOX/releases/download/0.1.1rc0/yolox_x.pth",
+        "5652330b6ae860043f091b8f550a60c10e1129f416edfdb65c259be6caf355cf",
+        "yolox_official",
+        "Apache-2.0",
+    ),
+    "rtdetr_r18vd": WeightSource(
+        "rtdetr_r18vd",
+        "https://github.com/lyuwenyu/storage/releases/download/v0.1/rtdetr_r18vd_dec3_6x_coco_from_paddle.pth",
+        "3ba8b5c909c9a1c4f21e96d0a7251ab1a485093955ca327d0061fef8d33c66f0",
+        "rtdetr_official",
+        "Apache-2.0",
+    ),
+    "resnet18_vd_imagenet": WeightSource(
+        "resnet18_vd_imagenet",
+        "https://github.com/lyuwenyu/storage/releases/download/v0.1/ResNet18_vd_pretrained_from_paddle.pth",
+        "911a745b62e173c8f4b9af513c2ea295428cf23f1bbfe9048381500f140fd720",
+        "presnet_imagenet",
+        "Apache-2.0",
+    ),
+    "rtdetr_r34vd": WeightSource(
+        "rtdetr_r34vd",
+        "https://github.com/lyuwenyu/storage/releases/download/v0.1/rtdetr_r34vd_dec4_6x_coco_from_paddle.pth",
+        "fb167e502ce47ad6959bfd691225c0ddf318f7c346ae419dc1ca4c218764b578",
+        "rtdetr_official",
+        "Apache-2.0",
+    ),
+    "rtdetr_r50vd_m": WeightSource(
+        "rtdetr_r50vd_m",
+        "https://github.com/lyuwenyu/storage/releases/download/v0.1/rtdetr_r50vd_m_6x_coco_from_paddle.pth",
+        "0da37b37a2fbbc74dd2b6de905612800bc8a4a06aab5475899677a5b3b812589",
+        "rtdetr_official",
+        "Apache-2.0",
+    ),
+    "rtdetr_r50vd": WeightSource(
+        "rtdetr_r50vd",
+        "https://github.com/lyuwenyu/storage/releases/download/v0.1/rtdetr_r50vd_6x_coco_from_paddle.pth",
+        "dfaafa5a3d29958a360c35f1fad553a6f287bfae9967e8ee007e65cff21ddf45",
+        "rtdetr_official",
+        "Apache-2.0",
+    ),
+    "rtdetr_r101vd": WeightSource(
+        "rtdetr_r101vd",
+        "https://github.com/lyuwenyu/storage/releases/download/v0.1/rtdetr_r101vd_6x_coco_from_paddle.pth",
+        "b60c3366d5b61cdaff466b5eb081b010a3ca05f6fa2bef0ede2ba843a3f70025",
+        "rtdetr_official",
+        "Apache-2.0",
+    ),
+    "resnet34_vd_imagenet": WeightSource(
+        "resnet34_vd_imagenet",
+        "https://github.com/lyuwenyu/storage/releases/download/v0.1/ResNet34_vd_pretrained_from_paddle.pth",
+        "4354120509368b59e0ab07e3e829e08c917012e478371830ff3a09e56d353fe9",
+        "presnet_imagenet",
+        "Apache-2.0",
+    ),
+    # torchvision (BSD-3-Clause). download.pytorch.org was unreachable when these were added, so only
+    # the hash prefix from the file name is checked and the conversion has not been run on the real files.
+    "fcos_r50_fpn_torchvision": WeightSource(
+        "fcos_r50_fpn_torchvision",
+        "https://download.pytorch.org/models/fcos_resnet50_fpn_coco-99b0c9b7.pth",
+        "99b0c9b7",
+        "fcos_torchvision",
+        "BSD-3-Clause",
+    ),
+    "resnet50_imagenet_tv": WeightSource(
+        "resnet50_imagenet_tv",
+        "https://download.pytorch.org/models/resnet50-0676ba61.pth",
+        "0676ba61",
+        "torchvision_resnet",
+        "BSD-3-Clause",
+    ),
+    # MMDetection RTMDet (Apache-2.0). download.openmmlab.com was unreachable when these were added: only the
+    # hash prefix from the file name is checked and the conversion has not been run on the real files.
+    "rtmdet_tiny": WeightSource(
+        "rtmdet_tiny",
+        "https://download.openmmlab.com/mmdetection/v3.0/rtmdet/rtmdet_tiny_8xb32-300e_coco/rtmdet_tiny_8xb32-300e_coco_20220902_112414-78e30dcc.pth",
+        "78e30dcc",
+        "rtmdet_official",
+        "Apache-2.0",
+    ),
+    "rtmdet_s": WeightSource(
+        "rtmdet_s",
+        "https://download.openmmlab.com/mmdetection/v3.0/rtmdet/rtmdet_s_8xb32-300e_coco/rtmdet_s_8xb32-300e_coco_20220905_161602-387a891e.pth",
+        "387a891e",
+        "rtmdet_official",
+        "Apache-2.0",
+    ),
+    "rtmdet_m": WeightSource(
+        "rtmdet_m",
+        "https://download.openmmlab.com/mmdetection/v3.0/rtmdet/rtmdet_m_8xb32-300e_coco/rtmdet_m_8xb32-300e_coco_20220719_112220-229f527c.pth",
+        "229f527c",
+        "rtmdet_official",
+        "Apache-2.0",
+    ),
+    "rtmdet_l": WeightSource(
+        "rtmdet_l",
+        "https://download.openmmlab.com/mmdetection/v3.0/rtmdet/rtmdet_l_8xb32-300e_coco/rtmdet_l_8xb32-300e_coco_20220719_112030-5a0be7c4.pth",
+        "5a0be7c4",
+        "rtmdet_official",
+        "Apache-2.0",
+    ),
+    "rtmdet_x": WeightSource(
+        "rtmdet_x",
+        "https://download.openmmlab.com/mmdetection/v3.0/rtmdet/rtmdet_x_8xb32-300e_coco/rtmdet_x_8xb32-300e_coco_20220715_230555-cc79b9ae.pth",
+        "cc79b9ae",
+        "rtmdet_official",
+        "Apache-2.0",
+    ),
+    "resnet50_vd_imagenet": WeightSource(
+        "resnet50_vd_imagenet",
+        "https://github.com/lyuwenyu/storage/releases/download/v0.1/ResNet50_vd_ssld_v2_pretrained_from_paddle.pth",
+        "641dc59835d5228e6013ac45acb633592ec825144fb3d78055bc07699f404353",
+        "presnet_imagenet",
+        "Apache-2.0",
+    ),
+    "resnet101_vd_imagenet": WeightSource(
+        "resnet101_vd_imagenet",
+        "https://github.com/lyuwenyu/storage/releases/download/v0.1/ResNet101_vd_ssld_pretrained_from_paddle.pth",
+        "3683aca21d46f3a78de3171ee8f0497a9b1b4cd139a254e81b3d5bf579a0ff78",
+        "presnet_imagenet",
+        "Apache-2.0",
+    ),
+    "dfine_n": WeightSource(
+        "dfine_n",
+        "https://github.com/Peterande/storage/releases/download/dfinev1.0/dfine_n_coco.pth",
+        "41973938d2784d38a9836990d805b8392855ebf611aba55f0f7add90e110744c",
+        "dfine_official",
+        "Apache-2.0",
+    ),
+    "dfine_s": WeightSource(
+        "dfine_s",
+        "https://github.com/Peterande/storage/releases/download/dfinev1.0/dfine_s_coco.pth",
+        "48a6c8cc43eb57186843f752e2e8461ddd3326e0d3c575e71e6e960844683e89",
+        "dfine_official",
+        "Apache-2.0",
+    ),
+    "dfine_m": WeightSource(
+        "dfine_m",
+        "https://github.com/Peterande/storage/releases/download/dfinev1.0/dfine_m_coco.pth",
+        "b44a7586bf490858c7b8bce9e44bd025cb88724df9a07a8deb3ae1c12e608195",
+        "dfine_official",
+        "Apache-2.0",
+    ),
+    "dfine_l": WeightSource(
+        "dfine_l",
+        "https://github.com/Peterande/storage/releases/download/dfinev1.0/dfine_l_coco.pth",
+        "f1d76b20c06610e03fa833ac9524337635e5e74204f22f4f8721174f19303d78",
+        "dfine_official",
+        "Apache-2.0",
+    ),
+    "dfine_x": WeightSource(
+        "dfine_x",
+        "https://github.com/Peterande/storage/releases/download/dfinev1.0/dfine_x_coco.pth",
+        "9a82252f2d0426b2c24e99905c36c33a4ea850f247c247bda76fb5f76daea123",
+        "dfine_official",
+        "Apache-2.0",
+    ),
+    "hgnetv2_b0_imagenet": WeightSource(
+        "hgnetv2_b0_imagenet",
+        "https://github.com/Peterande/storage/releases/download/dfinev1.0/PPHGNetV2_B0_stage1.pth",
+        "70a372e8cbc59b34c5da2943261ecb633faf304a58e7e05461a27bd8d8b7f3d1",
+        "hgnetv2_imagenet",
+        "Apache-2.0",
+    ),
+    "hgnetv2_b2_imagenet": WeightSource(
+        "hgnetv2_b2_imagenet",
+        "https://github.com/Peterande/storage/releases/download/dfinev1.0/PPHGNetV2_B2_stage1.pth",
+        "41272985db6136ac11732b246c7ea794dcc203d0a8cbc463152c840b9d9f22d1",
+        "hgnetv2_imagenet",
+        "Apache-2.0",
+    ),
+    "hgnetv2_b4_imagenet": WeightSource(
+        "hgnetv2_b4_imagenet",
+        "https://github.com/Peterande/storage/releases/download/dfinev1.0/PPHGNetV2_B4_stage1.pth",
+        "a72ad8d32902c90f5fa07f642034955d0ed9149c46d4d97f0e2ec36344d24bea",
+        "hgnetv2_imagenet",
+        "Apache-2.0",
+    ),
+    "hgnetv2_b5_imagenet": WeightSource(
+        "hgnetv2_b5_imagenet",
+        "https://github.com/Peterande/storage/releases/download/dfinev1.0/PPHGNetV2_B5_stage1.pth",
+        "812d5cde50e415abfb1ea1dd27121fa4f861522a327e48033a3cea8d604b3545",
+        "hgnetv2_imagenet",
+        "Apache-2.0",
+    ),
+}
+
+
+def sha256sum(path: Path) -> str:
+    h = hashlib.sha256()
+    with path.open("rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def _hash_ok(digest: str, expected: str) -> bool:
+    """Full SHA-256 match, or a prefix match for hashes taken from torchvision file names (>= 8 digits)."""
+    if len(expected) < 8:
+        raise ValueError(f"expected hash '{expected}' is too short")
+    return digest == expected if len(expected) == 64 else digest.startswith(expected)
+
+
+def fetch(name: str, cache_dir: Path | None = None) -> Path:
+    """Return the local path of weight ``name``, downloading it if needed."""
+    src = SOURCES[name]
+    cache = cache_dir or cvlib_home() / "weights"
+    cache.mkdir(parents=True, exist_ok=True)
+    dest = cache / Path(src.url).name
+    if dest.exists() and _hash_ok(sha256sum(dest), src.sha256):
+        return dest
+    fd, tmp = tempfile.mkstemp(dir=cache, suffix=".part")
+    os.close(fd)
+    try:
+        with urllib.request.urlopen(src.url) as r, open(tmp, "wb") as f:
+            shutil.copyfileobj(r, f)
+        digest = sha256sum(Path(tmp))
+        if not _hash_ok(digest, src.sha256):
+            raise RuntimeError(f"checksum mismatch for {name}: expected {src.sha256}, got {digest}")
+        os.replace(tmp, dest)
+    finally:
+        if os.path.exists(tmp):
+            os.remove(tmp)
+    return dest

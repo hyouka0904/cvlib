@@ -1,0 +1,135 @@
+"""Annotation API, including the P4 loop: label -> snapshot -> train -> pre-label with the trained model."""
+
+from __future__ import annotations
+
+import time
+from pathlib import Path
+
+import pytest
+
+pytest.importorskip("fastapi")
+pytest.importorskip("httpx")
+
+from fastapi.testclient import TestClient  # noqa: E402
+
+from cvlib.scheduler.scheduler import SchedulerConfig  # noqa: E402
+from cvlib.server import ServerConfig, create_app  # noqa: E402
+
+pytestmark = pytest.mark.filterwarnings("ignore::DeprecationWarning")
+
+ROOT = Path(__file__).resolve().parents[1]
+SMOKE = "builtin/recipes/yolox_synthetic_smoke.yaml"
+
+
+@pytest.fixture
+def client(tmp_path, monkeypatch):
+    monkeypatch.setenv("CVLIB_HOME", str(tmp_path / "home"))
+    cfg = ServerConfig(db=str(tmp_path / "s.db"), scheduler=SchedulerConfig(gpus=[], runs_dir=tmp_path / "runs"),
+                       run_scheduler=False, static_dir=tmp_path / "no-gui", annotate_dir=tmp_path / "ann")
+    with TestClient(create_app(cfg)) as c:
+        yield c
+
+
+def run_job(client, job_id: int, timeout: float = 240) -> dict:
+    sch = client.app.state.scheduler
+    end = time.time() + timeout
+    while time.time() < end and sch.get(job_id).status not in ("done", "failed"):
+        sch.tick()
+        time.sleep(0.2)
+    job = client.get(f"/api/jobs/{job_id}").json()
+    assert job["status"] == "done", client.get(f"/api/jobs/{job_id}/log").json()
+    return job
+
+
+def test_projects_items_and_editing(client, synthetic_dataset):
+    p = client.post("/api/annotate/projects", json={"name": "shapes", "labels": ["square", "circle"],
+                                                     "tags": ["night"]}).json()
+    ds = p["datasets"][0]["id"]
+    files = [("files", (f.name, f.read_bytes(), "image/jpeg")) for f in sorted((synthetic_dataset / "val").iterdir())]
+    assert client.post(f"/api/annotate/datasets/{ds}/upload", files=files).json() == {"added": 4, "skipped": 0}
+    assert client.post(f"/api/annotate/datasets/{ds}/folder", json={"path": "/no/such/dir"}).status_code == 422
+
+    page = client.get(f"/api/annotate/datasets/{ds}/items", params={"limit": 3}).json()
+    assert len(page["items"]) == 3 and page["next"]
+    iid = page["items"][0]["id"]
+    img = client.get(f"/api/annotate/items/{iid}/image")
+    assert img.status_code == 200 and len(img.content) > 100
+    th = client.get(f"/api/annotate/items/{iid}/image", params={"thumb": 128})
+    assert th.status_code == 200 and th.headers["content-type"] == "image/jpeg"
+    assert client.get(f"/api/annotate/items/{iid}/image", params={"thumb": 100}).status_code == 422
+
+    body = {"annotations": [{"geometry": [1, 2, 30, 40], "label_id": 1, "attributes": {"occluded": True}},
+                            {"shape_type": "tag", "label_id": 1}], "status": "done"}
+    saved = client.put(f"/api/annotate/items/{iid}/annotations", json=body).json()
+    assert saved["item"]["status"] == "done" and saved["item"]["n_ann"] == 1
+    bad = client.put(f"/api/annotate/items/{iid}/annotations", json={"annotations": [{"geometry": [0, 0, 1, 1],
+                                                                                       "label_id": 7}]})
+    assert bad.status_code == 422
+    got = client.get(f"/api/annotate/items/{iid}").json()
+    assert got["next"] == page["items"][1]["id"] and got["prev"] is None and len(got["annotations"]) == 2
+
+    assert client.post("/api/annotate/items/status", json={"ids": [page["items"][1]["id"]],
+                                                           "status": "done"}).json() == {"changed": 1}
+    info = client.get(f"/api/annotate/datasets/{ds}").json()
+    assert info["status_counts"]["done"] == 2 and info["items"] == 4
+    stats = client.get(f"/api/annotate/datasets/{ds}/stats").json()
+    assert stats["labels"][0]["count"] == 1 and stats["tags"][0]["count"] == 1
+    assert client.get(f"/api/annotate/datasets/{ds}/checks").json()["totals"] == {}
+
+    exp = client.get(f"/api/annotate/datasets/{ds}/export", params={"format": "coco"})
+    assert exp.headers["content-disposition"].endswith('"annotations.json"')
+    coco = exp.json()
+    assert len(coco["images"]) == 2 and coco["annotations"][0]["attributes"] == {"occluded": True}
+    assert client.get(f"/api/annotate/datasets/{ds}/export", params={"format": "yolo"}).content[:2] == b"PK"
+
+    # projects can be renamed and relabelled; datasets and projects can be removed
+    assert client.patch(f"/api/annotate/projects/{p['id']}", json={"name": "renamed"}).json()["name"] == "renamed"
+    assert client.post(f"/api/annotate/projects/{p['id']}/datasets", json={"name": "b"}).status_code == 201
+    assert client.post("/api/annotate/items/delete", json={"ids": [iid]}).json() == {"deleted": 1}
+    assert client.get(f"/api/annotate/items/{iid}").status_code == 404
+    assert client.delete(f"/api/annotate/projects/{p['id']}").status_code == 204
+    assert client.get("/api/annotate/projects").json() == []
+
+
+def test_label_train_prelabel_loop(client, synthetic_dataset):
+    p = client.post("/api/annotate/projects", json={"name": "shapes", "labels": []}).json()
+    ds = p["datasets"][0]["id"]
+    for split in ("train", "val"):
+        r = client.post(f"/api/annotate/datasets/{ds}/folder", json={"path": str(synthetic_dataset / split)})
+        assert r.json()["added"] == (12 if split == "train" else 4)
+    # "labelling": import the training labels; the val images stay unlabeled
+    res = client.post(f"/api/annotate/datasets/{ds}/import", data={"format": "coco"},
+                      files={"file": ("train.json", (synthetic_dataset / "train.json").read_bytes())}).json()
+    assert res["items"] == 12
+    labels = client.get(f"/api/annotate/projects/{p['id']}").json()["labels"]
+    assert [lb["name"] for lb in labels] == ["square", "circle", "triangle"]
+
+    snap = client.post(f"/api/annotate/datasets/{ds}/snapshots", json={"val_fraction": 0.25}).json()
+    assert snap["counts"]["train"]["images"] == 9
+    over = ["schedule.epochs=1", "schedule.warmup_epochs=0", "schedule.no_aug_epochs=0", "data.img_size=128",
+            "train.batch=4", "train.eval_interval=1", "postprocess.score_thr=1.0e-6"]
+    job = client.post(f"/api/annotate/snapshots/{snap['id']}/train",
+                      json={"recipe": SMOKE, "overrides": over}).json()
+    assert "num_classes=3" in job["overrides"]
+    run_job(client, job["id"])
+
+    pl = client.post(f"/api/annotate/datasets/{ds}/prelabel", json={"job_id": job["id"], "conf": 0.0}).json()
+    assert pl["kind"] == "prelabel" and pl["overrides"] == job["overrides"]
+    done = run_job(client, pl["id"])
+    assert "--db" in done["command"]
+    result = client.get(f"/api/jobs/{pl['id']}/result").json()
+    assert result["items"] == 4 and result["predictions"] > 0
+    page = client.get(f"/api/annotate/datasets/{ds}/items", params={"order": "pending"}).json()["items"]
+    assert len(page) == 4 and all(it["status"] == "unlabeled" for it in page)
+    # review: accept confident predictions, drop the rest
+    client.post(f"/api/annotate/datasets/{ds}/pending", json={"accept": True, "min_confidence": 0.5})
+    client.post(f"/api/annotate/datasets/{ds}/pending", json={"accept": False})
+    assert client.get(f"/api/annotate/datasets/{ds}").json()["pending"] == 0
+
+    # error analysis on the finished items
+    an = client.post(f"/api/annotate/datasets/{ds}/prelabel",
+                     json={"job_id": job["id"], "conf": 0.5, "mode": "analyze"}).json()
+    run_job(client, an["id"])
+    assert client.get(f"/api/jobs/{an['id']}/result").json()["items"] == 12
+    assert client.post(f"/api/annotate/datasets/{ds}/prelabel", json={"mode": "x", "recipe": SMOKE}).status_code == 422
+    assert client.post(f"/api/annotate/datasets/{ds}/prelabel", json={"job_id": 999}).status_code == 404

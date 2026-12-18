@@ -1,0 +1,50 @@
+# RTMDet (Lyu et al., 2022): CSPNeXt backbone + CSPNeXt PAFPN + head with shared convolutions and
+# per-level BatchNorm. Channel counts and repeats are written for width = depth = 1.0 (RTMDet-L)
+# and scaled by the chosen preset. RTMDet-tiny / s regress box distances without exp
+# (set head.exp_on_reg: false through the recipe's graph_overrides).
+name: rtmdet
+task: detect
+scale: {depth: 1.0, width: 1.0}
+scales:
+  tiny: {depth: 0.167, width: 0.375}
+  s: {depth: 0.33, width: 0.50}
+  m: {depth: 0.67, width: 0.75}
+  l: {depth: 1.0, width: 1.0}
+  x: {depth: 1.33, width: 1.25}
+inputs:
+  - {id: image, channels: 3}
+nodes:
+  # ---------------------------------------------------------------- backbone (CSPNeXt, P5)
+  - {id: stem0, type: Conv, in: [image], args: {out_ch: 32, k: 3, s: 2, bn: torch}, group: backbone}
+  - {id: stem1, type: Conv, in: [stem0], args: {out_ch: 32, k: 3, bn: torch}, group: backbone}
+  - {id: stem2, type: Conv, in: [stem1], args: {out_ch: 64, k: 3, bn: torch}, group: backbone}
+  - {id: stage1_down, type: Conv, in: [stem2], args: {out_ch: 128, k: 3, s: 2, bn: torch}, group: backbone}
+  - {id: stage1, type: CSPNeXtLayer, in: [stage1_down], args: {out_ch: 128, n: 3, channel_attention: true}, group: backbone}
+  - {id: stage2_down, type: Conv, in: [stage1], args: {out_ch: 256, k: 3, s: 2, bn: torch}, group: backbone}
+  - {id: stage2, type: CSPNeXtLayer, in: [stage2_down], args: {out_ch: 256, n: 6, channel_attention: true}, group: backbone}
+  - {id: stage3_down, type: Conv, in: [stage2], args: {out_ch: 512, k: 3, s: 2, bn: torch}, group: backbone}
+  - {id: stage3, type: CSPNeXtLayer, in: [stage3_down], args: {out_ch: 512, n: 6, channel_attention: true}, group: backbone}
+  - {id: stage4_down, type: Conv, in: [stage3], args: {out_ch: 1024, k: 3, s: 2, bn: torch}, group: backbone}
+  - {id: spp, type: SPPBottleneck, in: [stage4_down], args: {out_ch: 1024, bn: torch}, group: backbone}
+  - {id: stage4, type: CSPNeXtLayer, in: [spp], args: {out_ch: 1024, n: 3, add_identity: false, channel_attention: true}, group: backbone}
+  # ---------------------------------------------------------------- neck (CSPNeXt PAFPN)
+  - {id: reduce5, type: Conv, in: [stage4], args: {out_ch: 512, k: 1, bn: torch}, group: neck}
+  - {id: up5, type: Upsample, in: [reduce5], group: neck}
+  - {id: cat4, type: Concat, in: [up5, stage3], group: neck}
+  - {id: td4, type: CSPNeXtLayer, in: [cat4], args: {out_ch: 512, n: 3, add_identity: false}, group: neck}
+  - {id: reduce4, type: Conv, in: [td4], args: {out_ch: 256, k: 1, bn: torch}, group: neck}
+  - {id: up4, type: Upsample, in: [reduce4], group: neck}
+  - {id: cat3, type: Concat, in: [up4, stage2], group: neck}
+  - {id: td3, type: CSPNeXtLayer, in: [cat3], args: {out_ch: 256, n: 3, add_identity: false}, group: neck}
+  - {id: down3, type: Conv, in: [td3], args: {out_ch: 256, k: 3, s: 2, bn: torch}, group: neck}
+  - {id: catn4, type: Concat, in: [down3, reduce4], group: neck}
+  - {id: pan4, type: CSPNeXtLayer, in: [catn4], args: {out_ch: 512, n: 3, add_identity: false}, group: neck}
+  - {id: down4, type: Conv, in: [pan4], args: {out_ch: 512, k: 3, s: 2, bn: torch}, group: neck}
+  - {id: catn5, type: Concat, in: [down4, reduce5], group: neck}
+  - {id: pan5, type: CSPNeXtLayer, in: [catn5], args: {out_ch: 1024, n: 3, add_identity: false}, group: neck}
+  - {id: out3, type: Conv, in: [td3], args: {out_ch: 256, k: 3, bn: torch}, group: neck}
+  - {id: out4, type: Conv, in: [pan4], args: {out_ch: 256, k: 3, bn: torch}, group: neck}
+  - {id: out5, type: Conv, in: [pan5], args: {out_ch: 256, k: 3, bn: torch}, group: neck}
+  # ---------------------------------------------------------------- head
+  - {id: head, type: RTMDetHead, in: [out3, out4, out5], args: {num_classes: 80, feat: 256}, group: head}
+outputs: [head]
