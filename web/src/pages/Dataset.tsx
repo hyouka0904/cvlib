@@ -281,11 +281,11 @@ function AddImagesDialog({ open, onClose, id }: { open: boolean; onClose: () => 
   const fromFolder = useMutation({ mutationFn: () => ann.importFolder(id, folder.trim()) });
   const res = upload.data ?? fromFolder.data;
   return (
-    <Modal open={open} onOpenChange={(o) => !o && onClose()} title={t("data.add_images")}>
+    <Modal open={open} onOpenChange={(o) => { if (!o) { upload.reset(); fromFolder.reset(); onClose(); } }} title={t("data.add_images")}>
       <div className="flex flex-col gap-5">
         <div>
           <h3 className="mt-0 mb-2 text-sm font-bold">{t("data.from_browser")}</h3>
-          <input ref={input} type="file" accept="image/*,video/*,.mp4,.avi,.mov,.mkv,.webm" multiple hidden onChange={(e) => { const f = [...(e.target.files ?? [])]; if (f.length) upload.mutate(f); }} />
+          <input ref={input} type="file" accept="image/*,video/*,.mp4,.avi,.mov,.mkv,.webm" multiple hidden onChange={(e) => { const f = [...(e.target.files ?? [])]; e.target.value = ""; if (f.length) upload.mutate(f); }} />
           <Button variant="primary" onClick={() => input.current?.click()} disabled={upload.isPending}>{upload.isPending ? t("inf.uploading") : t("data.choose_files")}</Button>
           <p className="mb-0 text-xs text-muted">{t("data.from_browser_hint")}</p>
         </div>
@@ -315,7 +315,7 @@ function ImportDialog({ open, onClose, id }: { open: boolean; onClose: () => voi
   const [polygons, setPolygons] = useState(false);
   const run = useMutation({ mutationFn: () => ann.importFile(id, file!, format, mode, format === "coco" && polygons) });
   return (
-    <Modal open={open} onOpenChange={(o) => !o && onClose()} title={t("data.import")}>
+    <Modal open={open} onOpenChange={(o) => { if (!o) { run.reset(); onClose(); } }} title={t("data.import")}>
       <form className="flex flex-col gap-4" onSubmit={(e) => { e.preventDefault(); if (file) run.mutate(); }}>
         <Field label={t("data.format")} htmlFor="im-format" hint={t(`data.format_hint_${format}`)}>
           <select id="im-format" value={format} onChange={(e) => setFormat(e.target.value)} className={inputCls}>
@@ -491,6 +491,20 @@ export function parseAttrs(text: string): AttrDef[] {
   });
 }
 
+/** Give edited tag names their old ids: by name, else by position for a renamed tag, so its uses stay attached. */
+export function matchTags(old: { id: number; name: string }[], names: string[]): { id?: number; name: string }[] {
+  const byName = new Map(old.map((x) => [x.name, x.id]));
+  const taken = new Set(names.map((n) => byName.get(n)).filter((id) => id != null));
+  return names.map((name, i) => {
+    let id = byName.get(name);
+    if (id == null && old[i] && !names.includes(old[i].name) && !taken.has(old[i].id)) {
+      id = old[i].id;
+      taken.add(id);
+    }
+    return { id, name };
+  });
+}
+
 function LabelsDialog({ open, onClose, d }: { open: boolean; onClose: () => void; d: DatasetInfo }) {
   const { t } = useTranslation();
   const [rows, setRows] = useState<(Partial<Label> & { attrText: string })[]>([]);
@@ -504,8 +518,7 @@ function LabelsDialog({ open, onClose, d }: { open: boolean; onClose: () => void
   const save = useMutation({
     mutationFn: () => {
       const labels = rows.filter((r) => r.name?.trim()).map(({ attrText, ...r }) => ({ ...r, attributes: parseAttrs(attrText) }));
-      const old = new Map(d.project.tags.map((x) => [x.name, x.id]));
-      return ann.patchProject(d.project.id, { labels, tags: parseNames(tags).map((name) => ({ id: old.get(name), name })) });
+      return ann.patchProject(d.project.id, { labels, tags: matchTags(d.project.tags, parseNames(tags)) });
     },
     onSuccess: onClose,
   });

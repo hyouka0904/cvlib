@@ -81,3 +81,13 @@ describe("predictOutput", () => {
     expect(predictOutput(null)).toBeNull();
   });
 });
+
+describe("matchTags", () => {
+  it("keeps ids by name, and by position for a renamed tag", async () => {
+    const { matchTags } = await import("../pages/Dataset");
+    const old = [{ id: 5, name: "night" }, { id: 6, name: "rain" }];
+    expect(matchTags(old, ["night", "rainy", "fog"])).toEqual([{ id: 5, name: "night" }, { id: 6, name: "rainy" }, { id: undefined, name: "fog" }]);
+    expect(matchTags(old, ["rain", "dusk"])).toEqual([{ id: 6, name: "rain" }, { id: undefined, name: "dusk" }]);
+    expect(matchTags(old, [])).toEqual([]);
+  });
+});
