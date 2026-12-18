@@ -55,7 +55,7 @@ inference, image and video annotation and a visual model editor.
   English and Traditional Chinese, dark and light themes; phones get a
   monitoring view.
 - **Annotation tool** (Data page, or `cvlib annotate`): projects with box
-  labels, per-label attributes and image tags; datasets of uploaded images or
+  and polygon labels, per-label attributes and image tags; datasets of uploaded images or
   server folders referenced in place; a keyboard-driven box editor with
   autosave and undo; image status (unlabeled / in progress / done / reviewed,
   where "done" without boxes means background); COCO / YOLO / VOC import and
@@ -68,6 +68,9 @@ inference, image and video annotation and a visual model editor.
   move it on a later frame to add a keyframe, and the frames in between are
   interpolated; a track can end and come back. Exports and snapshots take
   the keyframes plus every Nth frame a track covers (`--frame-step`).
+  Polygons (G) are placed point by point and edited by vertex; detection
+  training uses their box, and COCO export also writes the polygon as
+  segmentation (`cvlib annotate import --polygons` keeps them on import).
 - **Component editor** (Models page -> Open in editor, or `/editor`): edit a
   model graph as a flow chart. Drag components from the palette, wire outputs
   to inputs, edit arguments in a form generated from each component's schema,
