@@ -21,7 +21,7 @@ cvlib: reproduce computer-vision papers in pure PyTorch, compare them with the p
 | Tasks (detect / instance_seg) and their compatibility checks | `cvlib/tasks.py` |
 | Instance segmentation: masks, YOLOX-Seg components, criterion / postprocess | `cvlib/ops/masks.py`, `cvlib/modules/yolox_seg.py`, `cvlib/detectors/yolox_seg.py` |
 
-P1 is merged into `main` (hyouka0904/cvlib#1). Current branch: `feat/instance-segmentation`.
+P1 (hyouka0904/cvlib#1) and instance segmentation (hyouka0904/cvlib#2) are merged into `main`.
 
 ## Unfinished / unverified
 - **No COCO accuracy verified yet.** Official checkpoints load tensor for tensor (YOLOX, RT-DETR, D-FINE) and give the right detections on `dog.jpg`, but COCO val2017 is blocked here. GPU speed numbers and TensorRT are not done (no GPU).
@@ -30,7 +30,7 @@ P1 is merged into `main` (hyouka0904/cvlib#1). Current branch: `feat/instance-se
 - Scheduler not yet run on a real GPU or a real Windows machine (CI covers Windows with CPU / fake jobs).
 - Annotation editor not tried with hundreds of boxes per image; SAM 2 / masks need weights from blocked hosts. Browser playback of annotated videos depends on OpenCV having avc1 (else mp4v, which browsers will not play; the page offers a download).
 - No dependency-licence check in CI yet.
-- **Instance segmentation (branch `feat/instance-segmentation`, not merged):** verified only on the synthetic set (CPU). Not done:
+- **Instance segmentation (merged in hyouka0904/cvlib#2):** verified only on the synthetic set (CPU). Not done:
   - COCO training / Mask AP of `yolox_s_seg_coco` (no paper number to compare; cvlib baseline);
   - GPU speed and AMP;
   - ONNX export (refused with a message);
@@ -82,7 +82,7 @@ P1 is merged into `main` (hyouka0904/cvlib#1). Current branch: `feat/instance-se
 - `cd web && npm run typecheck && npm test && npm run build` — 71 passed.
 
 ## Next steps
-- Instance segmentation: review and merge `feat/instance-segmentation` when the user asks. With COCO reachable, train `yolox_s_seg_coco` and record box / mask AP.
+- Instance segmentation: with COCO reachable, train `yolox_s_seg_coco` and record box / mask AP.
 - With COCO reachable: `cvlib eval configs/recipes/<recipe>.yaml --weights <source>` for every model; targets in `benchmarks/paper.yaml` (accept |ΔAP| ≤ 0.3; RT-DETR-R18 compare with 46.4 from `rtdetr_pytorch`).
 - With download.pytorch.org / download.openmmlab.com reachable: fetch `fcos_r50_fpn_torchvision` and `rtmdet_*`, record full SHA-256, check that every tensor loads, evaluate (FCOS 39.2; RTMDet 41.1 / 44.6 / 49.4 / 51.5 / 52.8).
 - **Release reminder (tell the user when this comes up):** once COCO AP is verified, suggest tagging `v0.1.0` (GitHub Release with the wheel, GUI prebuilt; no PyPI or standalone installer yet; `0.x` = no compatibility promise). Before that, check how the annotation database handles schema changes (add migrations if needed); recipe / graph YAML and `nodes.<id>.*` names also bind users.
