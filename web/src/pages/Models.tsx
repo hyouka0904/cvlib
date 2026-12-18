@@ -51,6 +51,7 @@ export function ModelDetail() {
             <select id="md-scale" className={compactCls} value={chosen} onChange={(e) => setScale(e.target.value)}>{scales.map((s) => <option key={s}>{s}</option>)}</select></span>
         )}
         {!withParams && <Button onClick={() => setWithParams(true)}>{t("models.count_params")}</Button>}
+        <Link to={`/editor?graph=${encodeURIComponent(id)}`} className="inline-flex h-10 items-center rounded-[10px] bg-accent px-4 text-sm font-bold text-accent-ink no-underline hover:bg-accent-hi">{t("editor.open")}</Link>
       </PageHeader>
       {g.isLoading && <Loading />}
       {g.error && <ErrorBox error={g.error} />}

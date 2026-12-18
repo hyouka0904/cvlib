@@ -74,6 +74,7 @@ export interface GraphInfo {
   valid: boolean;
   issues: Issue[];
   total_params?: number;
+  layout?: Record<string, [number, number]>;
 }
 export interface GraphSummary { id: string; name: string; scales?: string[]; nodes?: number; groups?: Record<string, number>; error?: string }
 
@@ -168,6 +169,9 @@ export const api = {
   graphRaw: (id: string) => request<string>(`/graphs/${id}?raw=true`),
   validateGraph: (yaml: string, scale?: string | null, params = false) => post<GraphInfo>("/graph/validate", { yaml, scale, params }),
   components: () => request<Component[]>("/components"),
+  saveGraph: (name: string, yaml: string, overwrite = false) =>
+    post<{ id: string; valid: boolean; issues: Issue[] }>("/graphs", { name, yaml, overwrite }),
+  deriveRecipe: (base: string, graph: string, name: string, overwrite = false) => post<Recipe>("/recipes", { base, graph, name, overwrite }),
   leaderboard: () => request<LeaderRow[]>("/leaderboard"),
   jobs: (opts: { status?: JobStatus[]; before?: number | null; limit?: number; sweep?: number } = {}) => {
     const q = new URLSearchParams();

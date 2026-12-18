@@ -9,6 +9,7 @@ import { Components } from "./pages/Components";
 import { Annotate } from "./pages/Annotate";
 import { Data } from "./pages/Data";
 import { Dataset } from "./pages/Dataset";
+import { Editor } from "./pages/Editor";
 import { ExperimentDetail } from "./pages/ExperimentDetail";
 import { Experiments } from "./pages/Experiments";
 import { Inference } from "./pages/Inference";
@@ -40,6 +41,7 @@ export function AppRoutes() {
       </Route>
       <Route element={<Layout full />}>
         <Route path="annotate/:id" element={<Annotate />} />
+        <Route path="editor" element={<Editor />} />
       </Route>
     </Routes>
   );

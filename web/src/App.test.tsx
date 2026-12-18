@@ -12,6 +12,7 @@ const responses: Record<string, unknown> = {
   "/api/leaderboard": [{ name: "D-FINE-S", family: "detr", recipe: "dfine_s_coco", recipe_id: "builtin/recipes/dfine_s_coco.yaml", weights: "dfine_s", ap: 48.5, input: 640, source: "paper", params: 10e6, gflops: 25.7, speed: null, cvlib_ap: null, verified: false }],
   "/api/system": { version: "0.1", python: "3.12", torch: "2", platform: "linux", cpu_count: 4, cvlib_home: "/h", cuda: null, gpus: [], disk: { total: 100, free: 50 }, scheduler: { running: true, gpus: [], reserved: [], max_cpu_jobs: 1 } },
   "/api/annotate/projects": [{ id: 1, name: "traffic", task: "detect", labels: [{ id: 1, name: "car", color: "#4fd1c5", attributes: [] }], tags: [], created_at: 1, items: 12, datasets: [{ id: 3, project_id: 1, name: "day", created_at: 1 }] }],
+  "/api/graph/validate": { name: "new_model", task: "detect", valid: true, issues: [], nodes: [], outputs: [], groups: {}, scales: [], scale: null, layout: {} },
   "/api/components": [{ name: "Focus", category: "backbone", ports_in: 1, ports_out: 1, uses_targets: false, doc: "", args_schema: {}, scaled: {} }],
 };
 
@@ -21,7 +22,7 @@ beforeEach(() => {
     return new Response(JSON.stringify(responses[path] ?? []), { headers: { "content-type": "application/json" } });
   }));
   vi.stubGlobal("WebSocket", class { close() {} });
-  vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
+  vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
 });
 
 function renderAt(path: string) {
@@ -70,5 +71,16 @@ describe("data", () => {
     expect(screen.getByText("12 images")).toBeInTheDocument();
     expect(screen.getByText("car")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /day/ })).toHaveAttribute("href", "/data/3");
+  });
+});
+
+describe("component editor", () => {
+  it("starts an empty graph and adds a component from the palette", async () => {
+    setLang("en");
+    renderAt("/editor");
+    expect(await screen.findByText("Unsaved new graph")).toBeInTheDocument();
+    expect(screen.getByText(/add components from the palette/)).toBeInTheDocument();
+    fireEvent.click(await screen.findByRole("button", { name: /Focus/ }));
+    expect(await screen.findByRole("textbox", { name: "ID" })).toHaveValue("focus");
   });
 });
