@@ -68,6 +68,8 @@ inference, image and video annotation and a visual model editor.
   move it on a later frame to add a keyframe, and the frames in between are
   interpolated; a track can end and come back. Exports and snapshots take
   the keyframes plus every Nth frame a track covers (`--frame-step`).
+  Pre-labelling runs the model every Nth frame of a video and links the
+  boxes into pending tracks (`cvlib prelabel --video-step`).
   Polygons (G) are placed point by point and edited by vertex; detection
   training uses their box, and COCO export also writes the polygon as
   segmentation (`cvlib annotate import --polygons` keeps them on import).
