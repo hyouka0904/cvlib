@@ -18,6 +18,7 @@ from sqlalchemy import update
 
 from cvlib.annotate.db import Item
 from cvlib.annotate.store import DONE, AnnotationStore, box_iou, shape_box
+from cvlib.annotate.video import READER, link_tracks
 
 MODES = ("unlabeled", "all", "analyze")
 
@@ -58,7 +59,10 @@ def match(preds: list[dict[str, Any]], gts: list[dict[str, Any]], iou_thr: float
 
 def prelabel(store: AnnotationStore, dataset_id: int, recipe: str | Path, weights: str | None = None,
              conf: float = 0.3, mode: str = "unlabeled", iou_thr: float = 0.5, device: str | None = None,
-             overrides: list[str] | None = None, progress: Callable[[int, int], None] | None = None) -> dict[str, Any]:
+             overrides: list[str] | None = None, progress: Callable[[int, int], None] | None = None,
+             video_step: int = 5) -> dict[str, Any]:
+    """Run a model over a dataset's items. Videos are sampled every ``video_step`` frames and the
+    detections linked into pending tracks (not in ``analyze`` mode, which skips videos)."""
     import cv2
 
     from cvlib.server.inference import InferenceService
@@ -78,26 +82,54 @@ def prelabel(store: AnnotationStore, dataset_id: int, recipe: str | Path, weight
 
     statuses = {"unlabeled": ("unlabeled",), "all": ("unlabeled", "in_progress"), "analyze": DONE}[mode]
     todo = [it for it, _ in store.iter_annotations(dataset_id, statuses)]
-    videos = sum(1 for it in todo if it["kind"] == "video")
-    todo = [it for it in todo if it["kind"] != "video"]  # videos are annotated as tracks, by hand for now
+    skipped = sum(1 for it in todo if it["kind"] == "video") if mode == "analyze" else 0
+    if mode == "analyze":
+        todo = [it for it in todo if it["kind"] != "video"]
     totals = {"items": 0, "predictions": 0, "dropped_classes": 0, "fp": 0, "fn": 0, "unreadable": 0,
-              "videos_skipped": videos}
+              "videos": 0, "tracks": 0, "videos_skipped": skipped}
+
+    def detect(img: Any) -> list[dict[str, Any]]:
+        res = svc.predict(img, Path(recipe), weights, conf, overrides)
+        preds = []
+        for d in res["detections"]:
+            if d["label"] not in mapping:
+                totals["dropped_classes"] += 1
+                continue
+            x1, y1, x2, y2 = d["box"]
+            if x2 > x1 and y2 > y1:
+                preds.append({"shape_type": "bbox", "geometry": [x1, y1, x2 - x1, y2 - y1],
+                              "label_id": mapping[d["label"]], "attributes": {},
+                              "confidence": d["score"], "source": "model", "status": "pending"})
+        return preds
+
     t0 = time.time()
     for n, it in enumerate(todo):
+        if it["kind"] == "video":
+            kept = [a for a in store.get_annotations(it["id"])
+                    if not (a["status"] == "pending" and a["source"] == "model")]
+            per_frame = []
+            for f in range(0, max(it["frames"], 1), max(1, int(video_step))):
+                img = READER.read(it["path"], f)
+                if img is None:
+                    break
+                per_frame.append((f, detect(img)))
+            if not per_frame:
+                totals["unreadable"] += 1
+            else:
+                first = max((a["track_id"] for a in kept if a.get("track_id") is not None), default=0) + 1
+                preds = link_tracks(per_frame, first_id=first)
+                store.save_annotations(it["id"], kept + preds, status=it["status"])
+                totals["videos"] += 1
+                totals["tracks"] += len({p["track_id"] for p in preds})
+                totals["predictions"] += sum(1 for p in preds if not p["attributes"])
+            if progress:
+                progress(n + 1, len(todo))
+            continue
         img = cv2.imread(it["path"], cv2.IMREAD_COLOR)
         if img is None:
             totals["unreadable"] += 1
         else:
-            res = svc.predict(img, Path(recipe), weights, conf, overrides)
-            preds = []
-            for d in res["detections"]:
-                if d["label"] not in mapping:
-                    totals["dropped_classes"] += 1
-                    continue
-                x1, y1, x2, y2 = d["box"]
-                if x2 > x1 and y2 > y1:
-                    preds.append({"geometry": [x1, y1, x2 - x1, y2 - y1], "label_id": mapping[d["label"]],
-                                  "confidence": d["score"], "source": "model", "status": "pending"})
+            preds = detect(img)
             # keep what people made; replace earlier predictions and flags
             kept = [dict(a, flag="") for a in store.get_annotations(it["id"])
                     if not (a["status"] == "pending" and a["source"] == "model")]

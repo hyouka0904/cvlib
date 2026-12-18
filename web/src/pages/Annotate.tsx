@@ -316,6 +316,7 @@ export function Annotate() {
   };
   const acceptAt = (i?: number) => {
     if (i === undefined) update((a) => accept(a));
+    else if (trackOf(i) != null) { const tid = trackOf(i); update((a) => a.map((v) => (v.track_id === tid && v.status === "pending" ? { ...v, status: "accepted", flag: "" } : v))); }
     else if (shown[i]?.index >= 0) update((a) => accept(a, shown[i].index));
   };
   const rejectPending = () => { update((a) => a.filter((v) => v.status !== "pending")); setSelKey(null); };

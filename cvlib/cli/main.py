@@ -180,7 +180,7 @@ def cmd_prelabel(args: argparse.Namespace) -> int:
 
     store = AnnotationStore(args.db)
     out = prelabel(store, args.dataset, args.recipe, args.weights, args.conf, args.mode, args.iou, args.device,
-                   args.set, progress_writer(args.progress))
+                   args.set, progress_writer(args.progress), video_step=args.video_step)
     text = json.dumps(out, indent=2)
     if args.save:
         Path(args.save).write_text(text, encoding="utf-8")
@@ -498,6 +498,7 @@ def build_parser() -> argparse.ArgumentParser:
     pl.add_argument("--mode", default="unlabeled", choices=["unlabeled", "all", "analyze"],
                     help="unlabeled / all unfinished items get pending boxes; analyze marks FP / FN on finished items")
     pl.add_argument("--iou", type=float, default=0.5, help="IoU for matching in analyze mode")
+    pl.add_argument("--video-step", type=int, default=5, help="videos: run the model every n-th frame")
     pl.add_argument("--device")
     pl.add_argument("--progress", help="append progress lines to this metrics.jsonl")
     pl.add_argument("--save", help="write the summary (JSON) here")

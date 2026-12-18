@@ -85,6 +85,7 @@ class PrelabelIn(BaseModel):
     conf: float = Field(0.3, ge=0.0, le=1.0)
     mode: str = "unlabeled"
     gpus: int | None = Field(None, ge=0)
+    video_step: int = Field(5, ge=1)
 
 
 def _safe_name(name: str | None) -> str:
@@ -232,7 +233,8 @@ def annotate_router(store: AnnotationStore, scheduler: Any, recipe_path: Callabl
             recipe = recipe_path(body.recipe)
         else:
             raise HTTPException(422, "give a recipe or a job_id")
-        extra = ["--dataset", str(dataset_id), "--conf", str(body.conf), "--mode", body.mode]
+        extra = ["--dataset", str(dataset_id), "--conf", str(body.conf), "--mode", body.mode,
+                 "--video-step", str(body.video_step)]
         if weights:
             extra += ["--weights", weights]
         name = f"{'analyze' if body.mode == 'analyze' else 'prelabel'} dataset {dataset_id}"

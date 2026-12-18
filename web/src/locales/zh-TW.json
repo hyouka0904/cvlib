@@ -347,7 +347,8 @@
     "n_frames_other": "{{count}} 格",
     "frame_step": "影片取樣間隔",
     "frame_step_hint": "僅影片：取關鍵影格，以及軌跡涵蓋範圍內每 N 格一張。",
-    "keep_polygons": "保留多邊形分割標註（否則只取外框）"
+    "keep_polygons": "保留多邊形分割標註（否則只取外框）",
+    "video_step_hint": "僅影片：每 N 格跑一次模型，並把框串成軌跡。"
   },
   "palette": {
     "placeholder": "搜尋或輸入指令…",

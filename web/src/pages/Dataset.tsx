@@ -372,10 +372,11 @@ function PrelabelDialog({ open, onClose, d }: { open: boolean; onClose: () => vo
   const [recipe, setRecipe] = useState("builtin/recipes/yolox_s_coco.yaml");
   const [weights, setWeights] = useState("yolox_s");
   const [conf, setConf] = useState(0.3);
+  const [videoStep, setVideoStep] = useState(5);
   const [mode, setMode] = useState("unlabeled");
   const useJob = source === "job" && trainJobs.length > 0;
   const run = useMutation({
-    mutationFn: () => ann.prelabel(d.id, useJob ? { job_id: jobId ?? trainJobs[0].id, conf, mode } : { recipe, weights: weights || undefined, conf, mode }),
+    mutationFn: () => ann.prelabel(d.id, useJob ? { job_id: jobId ?? trainJobs[0].id, conf, mode, video_step: videoStep } : { recipe, weights: weights || undefined, conf, mode, video_step: videoStep }),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["jobs"] }),
   });
   return (
@@ -416,6 +417,7 @@ function PrelabelDialog({ open, onClose, d }: { open: boolean; onClose: () => vo
             {["unlabeled", "all", "analyze"].map((m) => <option key={m} value={m}>{t(`data.mode_${m}`)}</option>)}
           </select>
         </Field>
+        {mode !== "analyze" && <FrameStep id="pl-step" value={videoStep} onChange={setVideoStep} hint={t("data.video_step_hint")} />}
         {run.data && <p role="status" className="m-0 text-sm text-accent">{t("data.queued")} <Link to={`/experiments/${run.data.id}`}>#{run.data.id}</Link></p>}
         {run.error && <ErrorBox error={run.error} />}
         <div className="flex justify-end"><Button type="submit" variant="primary" disabled={run.isPending || (source === "job" && !trainJobs.length)}>{t("data.queue")}</Button></div>
@@ -526,10 +528,10 @@ function LabelsDialog({ open, onClose, d }: { open: boolean; onClose: () => void
   );
 }
 
-function FrameStep({ id, value, onChange }: { id: string; value: number; onChange: (v: number) => void }) {
+function FrameStep({ id, value, onChange, hint }: { id: string; value: number; onChange: (v: number) => void; hint?: string }) {
   const { t } = useTranslation();
   return (
-    <Field label={t("data.frame_step")} htmlFor={id} hint={t("data.frame_step_hint")}>
+    <Field label={t("data.frame_step")} htmlFor={id} hint={hint ?? t("data.frame_step_hint")}>
       <input id={id} type="number" min={1} value={value} onChange={(e) => onChange(Math.max(1, Number(e.target.value) || 1))} className={inputCls} />
     </Field>
   );

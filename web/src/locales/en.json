@@ -353,7 +353,8 @@
     "n_frames_other": "{{count}} frames",
     "frame_step": "Video frame step",
     "frame_step_hint": "Videos only: use keyframes plus every Nth frame a track covers.",
-    "keep_polygons": "Keep polygon segmentations as polygons (otherwise their boxes)"
+    "keep_polygons": "Keep polygon segmentations as polygons (otherwise their boxes)",
+    "video_step_hint": "Videos only: run the model every Nth frame and link the boxes into tracks."
   },
   "palette": {
     "placeholder": "Search or type a command…",

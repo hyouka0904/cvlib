@@ -14,7 +14,7 @@ import pytest
 
 from cvlib.annotate import AnnotationStore
 from cvlib.annotate.formats import export
-from cvlib.annotate.video import FrameReader, annotated_frames, shapes_at, video_info
+from cvlib.annotate.video import FrameReader, annotated_frames, is_outside, link_tracks, shapes_at, video_info
 from cvlib.data.coco import COCODetection
 
 N, W, H = 30, 64, 48
@@ -157,3 +157,47 @@ def test_frame_api(tmp_path, monkeypatch, video):
         assert saved["item"]["n_ann"] == 2
         snap = c.post(f"/api/annotate/datasets/{ds}/snapshots", json={"val_fraction": 0, "frame_step": 7}).json()
         assert snap["counts"]["train"]["images"] == len(annotated_frames([key(1, 0, 0, 0), key(1, 10, 10, 0)], N, 7))
+
+
+def test_link_tracks():
+    def det(x, label=1, score=0.9):
+        return {"shape_type": "bbox", "geometry": [x, 0, 10, 10], "label_id": label, "confidence": score,
+                "attributes": {}}
+    out = link_tracks([(0, [det(0), det(50)]),
+                       (5, [det(2), det(52, label=2)]),   # 50 changes label: a new track, the old one ends
+                       (10, [det(4)])], first_id=7)
+    by = {}
+    for a in out:
+        by.setdefault(a["track_id"], []).append((a["frame"], is_outside(a)))
+    assert by == {7: [(0, False), (5, False), (10, False)], 8: [(0, False), (5, True)],
+                  9: [(5, False), (10, True)]}
+
+
+def test_prelabel_video(tmp_path, video):
+    from cvlib.annotate.prelabel import prelabel
+
+    root = Path(__file__).resolve().parents[1]
+    store = AnnotationStore(tmp_path / "a.db", files_dir=tmp_path / "files")
+    p = store.create_project("v", ["square", "circle", "triangle"])
+    ds = store.create_dataset(p["id"], "clips")["id"]
+    store.add_files(ds, [video])
+    it = store.list_items(ds)["items"][0]
+    store.save_annotations(it["id"], [key(3, 0, 1, 1)])  # a person's track survives and keeps its id
+    over = ["num_classes=3", "data.img_size=64", "postprocess.score_thr=1.0e-6"]
+    out = prelabel(store, ds, root / "configs/recipes/yolox_synthetic_smoke.yaml", None, conf=0.0,
+                   mode="all", device="cpu", overrides=over, video_step=10)
+    assert out["videos"] == 1 and out["tracks"] > 0 and out["videos_skipped"] == 0, out
+    anns = store.get_annotations(it["id"])
+    model = [a for a in anns if a["source"] == "model"]
+    assert {a["frame"] for a in model} <= {0, 10, 20}
+    assert all(a["status"] == "pending" and a["track_id"] > 3 for a in model)
+    assert [a for a in anns if a["source"] != "model"][0]["track_id"] == 3
+    # running again replaces the predictions instead of piling them up
+    again = prelabel(store, ds, root / "configs/recipes/yolox_synthetic_smoke.yaml", None, conf=0.0,
+                     mode="all", device="cpu", overrides=over, video_step=10)
+    # (a randomly initialised model: the numbers differ between runs, the bookkeeping must not)
+    anns = store.get_annotations(it["id"])
+    model = [a for a in anns if a["source"] == "model"]
+    assert len(anns) - len(model) == 1
+    assert len({a["track_id"] for a in model}) == again["tracks"]
+    assert sum(1 for a in model if not is_outside(a)) == again["predictions"]

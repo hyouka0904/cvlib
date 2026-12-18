@@ -133,7 +133,7 @@ export const ann = {
   snapshot: (id: number, body: { name?: string; val_fraction: number; seed?: number; frame_step?: number }) => send<Snapshot>("POST", `/datasets/${id}/snapshots`, body),
   train: (snapshotId: number, body: { recipe: string; name?: string; overrides: string[]; weights?: string; gpus?: number | null }) =>
     send<Job>("POST", `/snapshots/${snapshotId}/train`, body),
-  prelabel: (id: number, body: { recipe?: string; weights?: string; job_id?: number; conf: number; mode: string }) =>
+  prelabel: (id: number, body: { recipe?: string; weights?: string; job_id?: number; conf: number; mode: string; video_step?: number }) =>
     send<Job>("POST", `/datasets/${id}/prelabel`, body),
   item: (id: number, status?: string) =>
     req<{ item: Item; annotations: Ann[]; prev: number | null; next: number | null }>(`/items/${id}${status ? `?status=${status}` : ""}`),

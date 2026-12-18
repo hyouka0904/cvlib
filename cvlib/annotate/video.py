@@ -148,3 +148,44 @@ def annotated_frames(anns: Sequence[dict[str, Any]], frames: int, step: int = 1)
             start = int(k["frame"])
             keep.update(f for f in range(start - start % step + step, end, step) if f > start)
     return sorted(f for f in keep if frames <= 0 or f < frames)
+
+
+def _iou(a: Sequence[float], b: Sequence[float]) -> float:
+    iw = max(0.0, min(a[0] + a[2], b[0] + b[2]) - max(a[0], b[0]))
+    ih = max(0.0, min(a[1] + a[3], b[1] + b[3]) - max(a[1], b[1]))
+    union = a[2] * a[3] + b[2] * b[3] - iw * ih
+    return iw * ih / union if union > 0 else 0.0
+
+
+def link_tracks(per_frame: Sequence[tuple[int, list[dict[str, Any]]]], iou_thr: float = 0.3,
+                first_id: int = 1) -> list[dict[str, Any]]:
+    """Link detections on sampled frames into keyframe tracks.
+
+    ``per_frame`` lists ``(frame, boxes)`` in frame order; a box is an annotation dict with
+    ``geometry`` ``[x, y, w, h]``, ``label_id`` and ``confidence``. Each box is matched greedily (by
+    confidence, same label, IoU ``>= iou_thr``) to a track alive on the previous sampled frame, or
+    starts a new one. A track that finds no box ends there with an outside marker."""
+    out: list[dict[str, Any]] = []
+    alive: dict[int, dict[str, Any]] = {}  # track id -> its last keyframe
+    next_id = first_id
+    for frame, boxes in per_frame:
+        free = dict(alive)
+        seen: dict[int, dict[str, Any]] = {}
+        for b in sorted(boxes, key=lambda d: -(d.get("confidence") or 0.0)):
+            best, best_iou = None, iou_thr
+            for tid, last in free.items():
+                if last["label_id"] == b["label_id"]:
+                    iou = _iou(last["geometry"], b["geometry"])
+                    if iou >= best_iou:
+                        best, best_iou = tid, iou
+            if best is None:
+                best, next_id = next_id, next_id + 1
+            else:
+                del free[best]
+            key = dict(b, frame=frame, track_id=best)
+            out.append(key)
+            seen[best] = key
+        for last in free.values():
+            out.append(dict(last, frame=frame, attributes={**last.get("attributes", {}), OUTSIDE: True}))
+        alive = seen
+    return out
