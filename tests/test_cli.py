@@ -15,3 +15,12 @@ def test_graph_error_exit_code(tmp_path, capsys):
     bad.write_text("name: bad\nnodes:\n  - {id: a, type: Conv, in: [x], args: {out_ch: 4}}\noutputs: [a]\n")
     assert main(["graph", str(bad)]) == 1
     assert "input 'x' does not exist" in capsys.readouterr().err
+
+
+def test_weights_arg_splits_only_known_converters():
+    from cvlib.cli.main import _weights_arg
+
+    assert _weights_arg("yolox_s") == {"source": "yolox_s"}
+    assert _weights_arg("/m/x.pth:yolox_official") == {"path": "/m/x.pth", "converter": "yolox_official"}
+    assert _weights_arg("C:\\w\\x.pt") == {"path": "C:\\w\\x.pt"}  # a Windows drive is not a converter
+    assert _weights_arg("/runs/a:b/best.pt") == {"path": "/runs/a:b/best.pt"}

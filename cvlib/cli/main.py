@@ -157,12 +157,14 @@ def cmd_report(args: argparse.Namespace) -> int:
 
 
 def _weights_arg(value: str) -> dict:
+    from cvlib.weights.convert import CONVERTERS
     from cvlib.weights.download import SOURCES
 
     if value in SOURCES:
         return {"source": value}
-    if ":" in value and not Path(value).exists():
-        path, converter = value.rsplit(":", 1)
+    # path:converter, but only for a known converter: a Windows path ("C:\\w\\x.pt") has a colon too
+    path, _, converter = value.rpartition(":")
+    if path and converter in CONVERTERS and not Path(value).exists():
         return {"path": path, "converter": converter}
     return {"path": value}
 
@@ -296,8 +298,9 @@ def cmd_predict(args: argparse.Namespace) -> int:
             print(f"cannot read {src}", file=sys.stderr)
             return 1
         d = run(frame)
-        if out:
-            cv2.imwrite(str(out), draw_detections(frame, d, names))
+        if out and not cv2.imwrite(str(out), draw_detections(frame, d, names)):
+            print(f"cannot write {out}", file=sys.stderr)
+            return 1
         records.append({"detections": _det_json(d, names)})
         print(json.dumps(records[0], indent=2))
     if args.save:
