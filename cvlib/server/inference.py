@@ -33,7 +33,10 @@ class InferenceService:
         return torch.device(self.device or ("cuda" if torch.cuda.is_available() else "cpu"))
 
     def load(self, recipe_path: Path, weights: str | None, overrides: list[str] | None = None) -> _Loaded:
-        key = (str(recipe_path), recipe_path.stat().st_mtime, weights, tuple(overrides or ()))
+        # a checkpoint path is rewritten during training (best.pt), so its mtime is part of the key
+        wfile = Path(weights) if weights else None
+        wtime = wfile.stat().st_mtime_ns if wfile is not None and wfile.is_file() else None
+        key = (str(recipe_path), recipe_path.stat().st_mtime, weights, wtime, tuple(overrides or ()))
         with self._lock:
             if key in self._cache:
                 self._cache.move_to_end(key)
