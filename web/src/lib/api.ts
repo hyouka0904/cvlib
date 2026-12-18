@@ -47,6 +47,7 @@ export interface Recipe {
   lr?: number | null;
   batch?: number | null;
   criterion?: string | null;
+  task?: string | null; // the model graph's task: "detect" | "instance_seg"
   error?: string;
 }
 
@@ -76,7 +77,7 @@ export interface GraphInfo {
   total_params?: number;
   layout?: Record<string, [number, number]>;
 }
-export interface GraphSummary { id: string; name: string; scales?: string[]; nodes?: number; groups?: Record<string, number>; error?: string }
+export interface GraphSummary { id: string; name: string; task?: string; scales?: string[]; nodes?: number; groups?: Record<string, number>; error?: string }
 
 export interface Component {
   name: string;
@@ -121,8 +122,9 @@ export interface SystemInfo {
 }
 
 export interface MetricPoint { step: number; phase: string; name: string; value: number; time?: number }
-export interface Detection { box: [number, number, number, number]; score: number; label: number; name: string }
-export interface PredictResult { width: number; height: number; detections: Detection[]; time_ms: number; device: string; weights: string; class_names: string[] | null }
+/** ``polygon``: instance segmentation only, the mask outline as flat [x1, y1, ...] in image pixels (null: empty mask). */
+export interface Detection { box: [number, number, number, number]; score: number; label: number; name: string; polygon?: number[] | null }
+export interface PredictResult { width: number; height: number; detections: Detection[]; time_ms: number; device: string; weights: string; class_names: string[] | null; task?: string }
 
 export class ApiError extends Error {
   constructor(public status: number, message: string) {
@@ -182,8 +184,8 @@ export const api = {
     return request<{ jobs: Job[]; next: number | null }>(`/jobs?${q}`);
   },
   job: (id: number) => request<Job>(`/jobs/${id}`),
-  addJob: (job: NewJob) => post<Job>("/jobs", job),
-  addSweep: (job: NewJob & { grid: Record<string, unknown[]> }) => post<{ sweep: { id: number }; jobs: Job[] }>("/sweeps", job),
+  addJob: (job: NewJob) => post<Job & { warnings?: string[] }>("/jobs", job),
+  addSweep: (job: NewJob & { grid: Record<string, unknown[]> }) => post<{ sweep: { id: number }; jobs: Job[]; warnings?: string[] }>("/sweeps", job),
   action: (id: number, action: "pause" | "resume" | "cancel") => post<Job>(`/jobs/${id}/${action}`, {}),
   metrics: (id: number, after = 0) =>
     request<{ names: string[]; last: number; points: MetricPoint[] }>(`/jobs/${id}/metrics?after=${after}`),

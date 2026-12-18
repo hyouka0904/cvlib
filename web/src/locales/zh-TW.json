@@ -26,7 +26,8 @@
     "add": "新增",
     "create": "建立",
     "delete": "刪除",
-    "save": "儲存"
+    "save": "儲存",
+    "warnings": "警告"
   },
   "status": {
     "queued": "排隊中",
@@ -144,6 +145,8 @@
     "select": "選取",
     "follow": "跟隨最新",
     "status": "狀態",
+    "box_ap": "Box AP（框）",
+    "mask_ap": "Mask AP（遮罩）",
     "all_metrics": "顯示全部指標（還有 {{n}} 個）",
     "fewer_metrics": "收合指標",
     "errors": "AP 損失在哪裡",
@@ -200,7 +203,8 @@
     "download": "下載",
     "download_json": "偵測結果（JSON）",
     "codec_hint": "如果瀏覽器無法播放，請下載檔案；OpenCV 可能以 MPEG-4 Part 2 而非 H.264 編碼。",
-    "drop_video": "拖放影片或點擊選擇"
+    "drop_video": "拖放影片或點擊選擇",
+    "masks": "遮罩以每個實例的輪廓繪製（只取最大的一塊，孔洞會被填滿）。"
   },
   "models": {
     "title": "模型",
@@ -217,7 +221,8 @@
     "issues": "問題",
     "valid": "圖結構正確",
     "count_params": "計算參數量",
-    "editor_soon": "視覺化編輯器會在之後的版本推出；這裡目前唯讀。"
+    "editor_soon": "視覺化編輯器會在之後的版本推出；這裡目前唯讀。",
+    "task_filter": "任務"
   },
   "comp": {
     "title": "元件庫",
@@ -514,7 +519,9 @@
     "copied": "已複製",
     "duplicate": "複製一份",
     "delete_n_other": "刪除 {{count}} 個節點",
-    "clipboard_hint": "Ctrl+C／Ctrl+X 複製與剪下，Ctrl+V 貼上，也能貼到另一張圖。複製的節點之間的連線會保留。"
+    "clipboard_hint": "Ctrl+C／Ctrl+X 複製與剪下，Ctrl+V 貼上，也能貼到另一張圖。複製的節點之間的連線會保留。",
+    "other_task": "已隱藏其他任務的 recipe：它們的 criterion 與 postprocess 不適用於{{task}}模型圖。",
+    "task_hint": "決定可用的 recipe、損失與指標（實例分割：輸出需為 YOLOXSegHead，並回報 Mask AP）。"
   },
   "tour": {
     "skip": "跳過引導",
@@ -543,5 +550,10 @@
     "settings_body": "主題、語言與伺服器資訊。也可以在這裡重新開始導覽。",
     "done_title": "準備好了",
     "done_body": "可以先試一次快速推論，或在合成資料集上排一個煙霧測試，完整體驗訓練流程。"
+  },
+  "task": {
+    "all": "全部任務",
+    "detect": "物件偵測",
+    "instance_seg": "實例分割"
   }
 }

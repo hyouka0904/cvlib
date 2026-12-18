@@ -80,6 +80,18 @@ export function Loading() {
   return <div className="py-6 text-sm text-muted">{t("common.loading")}</div>;
 }
 
+/** Warnings returned when a job was queued (e.g. instances with a box but no polygon). */
+export function WarningList({ items }: { items?: string[] | null }) {
+  const { t } = useTranslation();
+  if (!items?.length) return null;
+  return (
+    <div role="status" className="rounded-[10px] border border-gold/40 bg-inner px-4 py-3 text-sm text-gold">
+      <div className="mb-1 font-medium">{t("common.warnings")}</div>
+      <ul className="m-0 flex list-disc flex-col gap-1 pl-5">{items.map((w) => <li key={w}>{w}</li>)}</ul>
+    </div>
+  );
+}
+
 export function ErrorBox({ error, onRetry }: { error: unknown; onRetry?: () => void }) {
   const { t } = useTranslation();
   return (

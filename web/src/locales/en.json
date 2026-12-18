@@ -26,7 +26,8 @@
     "add": "Add",
     "create": "Create",
     "delete": "Delete",
-    "save": "Save"
+    "save": "Save",
+    "warnings": "Warnings"
   },
   "status": {
     "queued": "Queued",
@@ -144,6 +145,8 @@
     "select": "Select",
     "follow": "Follow",
     "status": "Status",
+    "box_ap": "Box AP (bbox)",
+    "mask_ap": "Mask AP (segm)",
     "all_metrics": "All metrics ({{n}} more)",
     "fewer_metrics": "Fewer metrics",
     "errors": "Where the AP goes",
@@ -200,7 +203,8 @@
     "download": "Download",
     "download_json": "Detections (JSON)",
     "codec_hint": "If the browser cannot play it, download the file; OpenCV may have written MPEG-4 Part 2 instead of H.264.",
-    "drop_video": "Drop a video or click to choose"
+    "drop_video": "Drop a video or click to choose",
+    "masks": "Masks are drawn from each instance's outline (largest part, holes filled)."
   },
   "models": {
     "title": "Models",
@@ -217,7 +221,8 @@
     "issues": "Problems",
     "valid": "Valid graph",
     "count_params": "Count parameters",
-    "editor_soon": "The visual editor comes in a later version; this view is read-only."
+    "editor_soon": "The visual editor comes in a later version; this view is read-only.",
+    "task_filter": "Task"
   },
   "comp": {
     "title": "Components",
@@ -531,7 +536,9 @@
     "duplicate": "Duplicate",
     "delete_n_one": "Delete {{count}} node",
     "delete_n_other": "Delete {{count}} nodes",
-    "clipboard_hint": "Ctrl+C / Ctrl+X copy and cut, Ctrl+V pastes, also into another graph. Wires between the copied nodes are kept."
+    "clipboard_hint": "Ctrl+C / Ctrl+X copy and cut, Ctrl+V pastes, also into another graph. Wires between the copied nodes are kept.",
+    "other_task": "Recipes for other tasks are hidden: their criterion and postprocess do not fit a {{task}} graph.",
+    "task_hint": "Decides which recipes, losses and metrics fit (instance segmentation: a YOLOXSegHead output and Mask AP)."
   },
   "tour": {
     "skip": "Skip tour",
@@ -560,5 +567,10 @@
     "settings_body": "Theme, language and server details. You can restart this tour here.",
     "done_title": "You're all set",
     "done_body": "Start with a quick inference, or queue a smoke run on the synthetic dataset to see training end to end."
+  },
+  "task": {
+    "all": "All tasks",
+    "detect": "Detection",
+    "instance_seg": "Instance segmentation"
   }
 }

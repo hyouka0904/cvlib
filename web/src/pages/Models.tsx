@@ -12,15 +12,28 @@ const shape = (s: Shape) => (s.kind === "feature" ? `C${s.channels} /${s.stride}
 export function Models() {
   const { t } = useTranslation();
   const graphs = useQuery({ queryKey: ["graphs"], queryFn: api.graphs });
+  const [task, setTask] = useState("");
+  const tasks = [...new Set((graphs.data ?? []).map((g) => g.task ?? "detect"))];
+  const shown = (graphs.data ?? []).filter((g) => !task || (g.task ?? "detect") === task);
   return (
     <>
-      <PageHeader title={t("models.title")} subtitle={t("models.editor_soon")} />
+      <PageHeader title={t("models.title")} subtitle={t("models.editor_soon")}>
+        {tasks.length > 1 && (
+          <label className="flex items-center gap-2 text-sm text-muted">{t("models.task_filter")}
+            <select aria-label={t("models.task_filter")} className={compactCls} value={task} onChange={(e) => setTask(e.target.value)}>
+              <option value="">{t("task.all")}</option>
+              {tasks.map((k) => <option key={k} value={k}>{t(`task.${k}`, { defaultValue: k })}</option>)}
+            </select>
+          </label>
+        )}
+      </PageHeader>
       {graphs.isLoading && <Loading />}
       {graphs.error && <ErrorBox error={graphs.error} />}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
-        {(graphs.data ?? []).map((g) => (
+        {shown.map((g) => (
           <Link key={g.id} to={`/models/${g.id}`} className="flex flex-col gap-2.5 rounded-xl border border-line bg-panel p-4 text-text hover:border-line2">
             <div className="flex items-baseline gap-2"><span className="font-medium">{g.name}</span><span className="ml-auto text-xs text-muted">{t("models.nodes", { n: g.nodes ?? 0 })}</span></div>
+            <div><Tag tone={(g.task ?? "detect") === "detect" ? "muted" : "accent"}>{t(`task.${g.task ?? "detect"}`, { defaultValue: g.task })}</Tag></div>
             <div className="flex flex-wrap gap-1.5">
               {Object.entries(g.groups ?? {}).map(([k, n]) => <Tag key={k} tone={GROUP_TONE[k] ?? "muted"}>{t(`group.${k}`, { defaultValue: k })} {n}</Tag>)}
             </div>

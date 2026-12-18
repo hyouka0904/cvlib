@@ -7,7 +7,7 @@ import { useNavigate } from "react-router-dom";
 
 import { api, parseGrid, splitArgs, type JobKind } from "../lib/api";
 import { IconX } from "./icons";
-import { Button, ErrorBox, Field, inputCls, textareaCls } from "./ui";
+import { Button, ErrorBox, Field, WarningList, inputCls, textareaCls } from "./ui";
 
 const KINDS: JobKind[] = ["train", "eval", "bench", "predict", "export"];
 
@@ -53,12 +53,14 @@ export function NewJobDialog({ open, onOpenChange, initialRecipe }: { open: bool
       };
       if (mode === "sweep") {
         const res = await api.addSweep({ ...body, grid: gridParsed?.grid ?? {} });
-        return res.jobs[0]?.id;
+        return { id: res.jobs[0]?.id, warnings: res.warnings ?? [] };
       }
-      return (await api.addJob(body)).id;
+      const job = await api.addJob(body);
+      return { id: job.id, warnings: job.warnings ?? [] };
     },
-    onSuccess: (id) => {
+    onSuccess: ({ id, warnings }) => {
       void qc.invalidateQueries({ queryKey: ["jobs"] });
+      if (warnings.length) return; // queued, but keep the dialog open so the warnings are read
       onOpenChange(false);
       if (id && mode === "single") navigate(`/experiments/${id}`);
     },
@@ -122,6 +124,12 @@ export function NewJobDialog({ open, onOpenChange, initialRecipe }: { open: bool
               <input id="nj-extra" className={clsx(inputCls, "font-mono")} value={extra} onChange={(e) => setExtra(e.target.value)} />
             </Field>
             {submit.error && <ErrorBox error={submit.error} />}
+            {submit.data && submit.data.warnings.length > 0 && (
+              <>
+                <WarningList items={submit.data.warnings} />
+                <p role="status" className="m-0 text-sm text-accent">{t("data.queued")} {submit.data.id != null && <a href={`/experiments/${submit.data.id}`} onClick={(e) => { e.preventDefault(); onOpenChange(false); navigate(`/experiments/${submit.data!.id}`); }}>#{submit.data.id}</a>}</p>
+              </>
+            )}
             <div className="flex justify-end gap-3">
               <Dialog.Close asChild><Button variant="ghost">{t("common.cancel")}</Button></Dialog.Close>
               <Button type="submit" variant="primary" disabled={!canSubmit}>{submit.isPending ? t("exp.submitting") : t("exp.submit")}</Button>
