@@ -444,7 +444,9 @@ def create_app(cfg: ServerConfig | None = None) -> FastAPI:
                 try:
                     return await super().get_response(path, scope)
                 except StarletteHTTPException as e:
-                    if e.status_code != 404 or path == "api" or path.startswith("api/"):
+                    # StaticFiles hands over an os.path-normalised path: "api\\x" on Windows
+                    top = path.replace("\\", "/").split("/", 1)[0]
+                    if e.status_code != 404 or top == "api":
                         raise  # an unknown API path is a 404, not the GUI
                 return FileResponse(index)
 
