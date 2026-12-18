@@ -110,6 +110,12 @@ class Scheduler:
             gpus = 1 if self.cfg.gpus else 0
         if gpus > 1 and sys.platform == "win32":
             raise ValueError("multi-GPU jobs (DDP) are supported on Linux only")
+        # model graph / recipe / annotation compatibility (task checks), before anything is queued
+        from cvlib.tasks import check_recipe_file
+
+        errors, warnings = check_recipe_file(recipe, overrides, kind)
+        if errors:
+            raise ValueError("; ".join(errors))
         with self.Session.begin() as s:
             job = Job(name=name or f"{Path(recipe).stem}-{kind}", kind=kind, gpus=int(gpus),
                       priority=DEFAULT_PRIORITY[kind] if priority is None else int(priority), recipe=recipe,
@@ -117,6 +123,7 @@ class Scheduler:
             s.add(job)
             s.flush()
             job.work_dir = str(Path(work_dir) if work_dir else self.cfg.runs_dir / f"{job.id:05d}-{_slug(job.name)}")
+        job.warnings = warnings  # not stored: returned to whoever queued the job (the run prints them again)
         return job
 
     def add_sweep(self, recipe: str | Path, grid: dict[str, list[Any]], name: str | None = None,

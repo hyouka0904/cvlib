@@ -58,6 +58,10 @@ class YOLOXPostprocess:
         return torch.cat([dec[..., :4], dec[..., 4:].sigmoid()], dim=-1)
 
     def __call__(self, out: DenseHeadOutput) -> list[Detections]:
+        return [Detections(b, s, l) for _, b, s, l in self.select(out)]
+
+    def select(self, out: DenseHeadOutput) -> list[tuple[torch.Tensor, ...]]:
+        """Per image ``(anchor indices, boxes, scores, labels)`` of the detections kept after NMS."""
         _, dec, _, _ = flatten_dense(out)
         dec = dec.float()
         boxes = cxcywh_to_xyxy(dec[..., :4])
@@ -67,16 +71,16 @@ class YOLOXPostprocess:
         for i in range(dec.shape[0]):
             cls_conf, cls_idx = cls[i].max(1)
             score = obj[i] * cls_conf
-            keep = score >= self.score_thr
-            b, s, l = boxes[i][keep], score[keep], cls_idx[keep]
+            idx = torch.nonzero(score >= self.score_thr).squeeze(1)
+            b, s, l = boxes[i][idx], score[idx], cls_idx[idx]
             if b.numel():
                 if self.class_agnostic:
                     k = torchvision.ops.nms(b, s, self.nms_iou)
                 else:
                     k = torchvision.ops.batched_nms(b, s, l, self.nms_iou)
                 k = k[: self.max_det]
-                b, s, l = b[k], s[k], l[k]
-            results.append(Detections(b, s, l))
+                idx, b, s, l = idx[k], b[k], s[k], l[k]
+            results.append((idx, b, s, l))
         return results
 
 
@@ -99,12 +103,19 @@ class YOLOXCriterion(nn.Module):
 
     def forward(self, out: DenseHeadOutput, targets: list[dict[str, torch.Tensor]],
                 use_l1: bool | None = None) -> dict[str, torch.Tensor]:
+        return self.losses_and_assignment(out, targets, use_l1)[0]
+
+    def losses_and_assignment(self, out: DenseHeadOutput, targets: list[dict[str, torch.Tensor]],
+                              use_l1: bool | None = None) -> tuple[dict[str, torch.Tensor], list[tuple]]:
+        """Losses plus, per image, ``(fg_mask [A], matched_gt [num_fg])`` of the SimOTA assignment
+        (reused by heads that add per-instance losses, such as the mask loss of YOLOX-Seg)."""
         use_l1 = self.use_l1 if use_l1 is None else use_l1
         raw, dec, grid, stride = flatten_dense(out)
         num_classes = out.num_classes
         bbox_preds, obj_preds, cls_preds = dec[..., :4], dec[..., 4:5], dec[..., 5:]
 
         cls_targets, reg_targets, l1_targets, obj_targets, fg_masks = [], [], [], [], []
+        assignment: list[tuple] = []
         num_fg = 0.0
         for i, t in enumerate(targets):
             gt_boxes = xyxy_to_cxcywh(t["boxes"].to(dec.dtype))
@@ -116,6 +127,7 @@ class YOLOXCriterion(nn.Module):
                 l1_targets.append(dec.new_zeros((0, 4)))
                 obj_targets.append(dec.new_zeros((n_anchor, 1)))
                 fg_masks.append(torch.zeros(n_anchor, dtype=torch.bool, device=dec.device))
+                assignment.append((fg_masks[-1], torch.zeros(0, dtype=torch.long, device=dec.device)))
                 continue
             with torch.no_grad():
                 fg_mask, matched_cls, matched_iou, matched_gt = self._assign(
@@ -125,6 +137,7 @@ class YOLOXCriterion(nn.Module):
             obj_targets.append(fg_mask[:, None].to(dec.dtype))
             reg_targets.append(gt_boxes[matched_gt])
             fg_masks.append(fg_mask)
+            assignment.append((fg_mask, matched_gt))
             if use_l1:
                 g = gt_boxes[matched_gt]
                 s = stride[fg_mask][:, None]
@@ -147,7 +160,7 @@ class YOLOXCriterion(nn.Module):
             losses["loss_l1"] = F.l1_loss(raw[..., :4].reshape(-1, 4)[fg], l1_t, reduction="sum") / denom
         losses["loss"] = sum(losses.values())
         losses["num_fg"] = torch.tensor(num_fg / max(len(targets), 1))
-        return losses
+        return losses, assignment
 
     def _assign(self, gt_boxes, gt_classes, boxes, cls_logits, obj_logits, grid, stride, num_classes):
         num_gt = gt_boxes.shape[0]

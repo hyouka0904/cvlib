@@ -10,6 +10,7 @@ import cv2
 import numpy as np
 
 from cvlib.core.registry import DATASETS
+from cvlib.ops.masks import segmentation_to_polygons
 
 
 @DATASETS.register("COCODetection")
@@ -20,9 +21,16 @@ class COCODetection:
     ``boxes`` float32 ``[N,4]`` xyxy pixels, ``labels`` int64 contiguous class
     indices. Crowd annotations are skipped. Images without annotations are kept
     (they are negative samples).
+
+    With ``with_masks`` (instance segmentation) ``meta`` also holds ``polygons``: one list of
+    ``[K, 2]`` float arrays per instance, aligned with ``boxes`` / ``labels``, and ``has_mask``:
+    a bool array that is False for instances annotated with a box only. Those keep their box
+    and class but are never given the box rectangle as a mask.
     """
 
-    def __init__(self, ann_file: str | Path, img_dir: str | Path, transform: Any = None) -> None:
+    def __init__(self, ann_file: str | Path, img_dir: str | Path, transform: Any = None,
+                 with_masks: bool = False) -> None:
+        self.with_masks = with_masks
         self.ann_file = Path(ann_file)
         self.img_dir = Path(img_dir)
         self.transform = transform
@@ -42,8 +50,8 @@ class COCODetection:
     def num_classes(self) -> int:
         return len(self.cat_ids)
 
-    def _parse(self, anns: list[dict[str, Any]], im: dict[str, Any]) -> tuple[np.ndarray, np.ndarray]:
-        boxes, labels = [], []
+    def _parse(self, anns: list[dict[str, Any]], im: dict[str, Any]) -> tuple[Any, ...]:
+        boxes, labels, polygons = [], [], []
         # clip to the image when its size is known (0 or missing: the header could not be read)
         w = float(im.get("width") or 0) or float("inf")
         h = float(im.get("height") or 0) or float("inf")
@@ -56,7 +64,11 @@ class COCODetection:
             if a.get("area", bw * bh) > 0 and x2 > x1 and y2 > y1:
                 boxes.append([x1, y1, x2, y2])
                 labels.append(self.cat_to_label[a["category_id"]])
-        return (np.asarray(boxes, np.float32).reshape(-1, 4), np.asarray(labels, np.int64))
+                if self.with_masks:
+                    polygons.append(segmentation_to_polygons(
+                        a.get("segmentation"), int(im.get("height") or 0), int(im.get("width") or 0)))
+        out = (np.asarray(boxes, np.float32).reshape(-1, 4), np.asarray(labels, np.int64))
+        return (*out, polygons) if self.with_masks else out
 
     def __len__(self) -> int:
         return len(self.images)
@@ -67,8 +79,12 @@ class COCODetection:
         image = cv2.imread(str(path))
         if image is None:
             raise FileNotFoundError(f"cannot read image {path}")
-        boxes, labels = self._targets[idx]
+        boxes, labels, *rest = self._targets[idx]
         meta = {"image_id": im["id"], "orig_size": (image.shape[0], image.shape[1])}
+        if self.with_masks:
+            polygons = [[q.copy() for q in parts] for parts in rest[0]]
+            meta["polygons"] = polygons
+            meta["has_mask"] = np.array([bool(parts) for parts in polygons], bool)
         return image, boxes.copy(), labels.copy(), meta
 
     def __getitem__(self, idx: int):

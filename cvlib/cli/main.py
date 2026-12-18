@@ -68,7 +68,15 @@ def cmd_eval(args: argparse.Namespace) -> int:
     print(f"weights: {report.summary()}")
     loader = build_loader(dataset, args.batch, shuffle=False, num_workers=args.workers)
     amp = resolve_amp(args.amp, device)
-    evaluator = COCOEvaluator(str(val["ann_file"]), dataset.cat_ids)
+    from cvlib.tasks import check_recipe, recipe_task
+
+    errs, warns = check_recipe(recipe, "eval", scan_limit=None)
+    for w in warns:
+        print(f"WARNING: {w}", file=sys.stderr)
+    if errs:
+        print("error: " + "; ".join(errs), file=sys.stderr)
+        return 2
+    evaluator = COCOEvaluator(str(val["ann_file"]), dataset.cat_ids, recipe_task(recipe).iou_types)
     metrics = evaluator.evaluate(det, loader, device, amp)
     print(metrics.pop("_summary", ""))
     print(json.dumps(metrics, indent=2))
@@ -240,6 +248,7 @@ def cmd_predict(args: argparse.Namespace) -> int:
     from cvlib.core.config import load_recipe
     from cvlib.data.names import recipe_class_names
     from cvlib.data.transforms import resize_image
+    from cvlib.server.inference import detection_polygons
     from cvlib.viz import draw_detections
 
     recipe = load_recipe(args.recipe, args.set)
@@ -259,7 +268,8 @@ def cmd_predict(args: argparse.Namespace) -> int:
     def run(frame):
         img, r = resize_image(frame, size, det.input_spec.resize, det.input_spec.resize_pad_value())
         x = torch.from_numpy(img).permute(2, 0, 1).float()[None].to(device)
-        return det.predict(x)[0].to("cpu").unresize(r)
+        d = det.predict(x)[0].to("cpu").unresize(r)
+        return d, detection_polygons(d, r, frame.shape[:2])
 
     src = Path(args.source)
     out = Path(args.output) if args.output else None
@@ -277,12 +287,12 @@ def cmd_predict(args: argparse.Namespace) -> int:
             ok, frame = cap.read()
             if not ok:
                 break
-            d = run(frame)
+            d, polys = run(frame)
             if out:
                 if writer is None:
                     writer = _video_writer(out, fps, (frame.shape[1], frame.shape[0]))
-                writer.write(draw_detections(frame, d, names))
-            rec = {"frame": idx, "time": round(idx / fps, 3), "detections": _det_json(d, names)}
+                writer.write(draw_detections(frame, d, names, polys))
+            rec = {"frame": idx, "time": round(idx / fps, 3), "detections": _det_json(d, names, polys)}
             records.append(rec)
             if not args.save:
                 print(json.dumps(rec))
@@ -297,11 +307,11 @@ def cmd_predict(args: argparse.Namespace) -> int:
         if frame is None:
             print(f"cannot read {src}", file=sys.stderr)
             return 1
-        d = run(frame)
-        if out and not cv2.imwrite(str(out), draw_detections(frame, d, names)):
+        d, polys = run(frame)
+        if out and not cv2.imwrite(str(out), draw_detections(frame, d, names, polys)):
             print(f"cannot write {out}", file=sys.stderr)
             return 1
-        records.append({"detections": _det_json(d, names)})
+        records.append({"detections": _det_json(d, names, polys)})
         print(json.dumps(records[0], indent=2))
     if args.save:
         Path(args.save).parent.mkdir(parents=True, exist_ok=True)
@@ -311,12 +321,14 @@ def cmd_predict(args: argparse.Namespace) -> int:
     return 0
 
 
-def _det_json(d, names: list[str] | None = None) -> list[dict]:
+def _det_json(d, names: list[str] | None = None, polygons: list | None = None) -> list[dict]:
     out = []
-    for b, s, lab in zip(d.boxes.tolist(), d.scores.tolist(), d.labels.tolist()):
+    for i, (b, s, lab) in enumerate(zip(d.boxes.tolist(), d.scores.tolist(), d.labels.tolist())):
         rec = {"box": [round(v, 1) for v in b], "score": round(s, 4), "label": int(lab)}
         if names and 0 <= int(lab) < len(names):
             rec["name"] = names[int(lab)]
+        if polygons is not None:
+            rec["polygon"] = polygons[i]
         out.append(rec)
     return out
 
@@ -363,6 +375,8 @@ def cmd_queue(args: argparse.Namespace) -> int:
         job = sch.add(args.recipe, kind=args.kind, name=args.name, gpus=args.gpus, priority=args.priority,
                       overrides=args.set, extra_args=args.extra, work_dir=args.work_dir)
         print(f"queued job {job.id} ({job.kind}, {job.gpus} GPU) -> {job.work_dir}")
+        for w in getattr(job, "warnings", []):
+            print(f"warning: {w}", file=sys.stderr)
     elif act == "sweep":
         sweep, jobs = sch.add_sweep(args.recipe, _parse_grid(args.grid), name=args.name, kind=args.kind,
                                     gpus=args.gpus, priority=args.priority, overrides=args.set,

@@ -251,7 +251,7 @@ def create_app(cfg: ServerConfig | None = None) -> FastAPI:
                           priority=body.priority, overrides=body.overrides, extra_args=body.extra_args)
         except ValueError as e:
             raise HTTPException(422, str(e)) from None
-        return _job(job)
+        return {**_job(job), "warnings": getattr(job, "warnings", [])}
 
     @api.post("/sweeps", status_code=201)
     def add_sweep(body: SweepIn) -> dict[str, Any]:
@@ -261,7 +261,8 @@ def create_app(cfg: ServerConfig | None = None) -> FastAPI:
                                         extra_args=body.extra_args)
         except ValueError as e:
             raise HTTPException(422, str(e)) from None
-        return {"sweep": {"id": sweep.id, "name": sweep.name, "grid": sweep.grid}, "jobs": [_job(j) for j in rows]}
+        return {"sweep": {"id": sweep.id, "name": sweep.name, "grid": sweep.grid}, "jobs": [_job(j) for j in rows],
+                "warnings": sorted({w for j in rows for w in getattr(j, "warnings", [])})}
 
     def _get_job(job_id: int) -> Any:
         try:

@@ -18,22 +18,45 @@ class Detections:
     """Unified detector output for one image.
 
     ``boxes`` are ``xyxy`` in pixel coordinates of the image they refer to.
+
+    Instance-segmentation models also fill ``masks``: per-detection mask probabilities ``[N, Hm, Wm]``
+    in *network* coordinates at ``mask_stride`` (they do not follow :meth:`unresize`; use
+    :meth:`image_masks` to map them onto the original image).
     """
 
     boxes: torch.Tensor  # [N, 4]
     scores: torch.Tensor  # [N]
     labels: torch.Tensor  # [N] contiguous class index
+    masks: torch.Tensor | None = None  # [N, Hm, Wm] probabilities, network coordinates
+    mask_stride: int = 4
+
+    def _with(self, boxes: torch.Tensor) -> Detections:
+        return Detections(boxes, self.scores, self.labels, self.masks, self.mask_stride)
 
     def to(self, device: torch.device | str) -> Detections:
-        return Detections(self.boxes.to(device), self.scores.to(device), self.labels.to(device))
+        masks = self.masks.to(device) if self.masks is not None else None
+        return Detections(self.boxes.to(device), self.scores.to(device), self.labels.to(device), masks,
+                          self.mask_stride)
+
+    def image_masks(self, ratio: float | tuple[float, float], orig_size: tuple[int, int],
+                    threshold: float = 0.5) -> torch.Tensor:
+        """Binary masks ``bool [N, H, W]`` on the original image (``orig_size`` = (H, W)).
+
+        Call after :meth:`unresize`: ``boxes`` must already be in original pixels; each mask is cleared
+        outside its box."""
+        from cvlib.ops.masks import paste_masks
+
+        if self.masks is None:
+            raise ValueError("these detections have no masks (not an instance segmentation model)")
+        return paste_masks(self.masks, self.mask_stride, ratio, orig_size, self.boxes, threshold)
 
     def scale_boxes(self, factor: float | tuple[float, float]) -> Detections:
         """Multiply box coordinates by ``factor`` (a scalar or ``(fx, fy)``)."""
         if isinstance(factor, (tuple, list)):
             fx, fy = factor
             factor_t = torch.tensor([fx, fy, fx, fy], dtype=self.boxes.dtype, device=self.boxes.device)
-            return Detections(self.boxes * factor_t, self.scores, self.labels)
-        return Detections(self.boxes * factor, self.scores, self.labels)
+            return self._with(self.boxes * factor_t)
+        return self._with(self.boxes * factor)
 
     def unresize(self, ratio: float | tuple[float, float]) -> Detections:
         """Map boxes from network coordinates back to the original image (``ratio`` from the transform)."""

@@ -11,8 +11,18 @@ def _color(label: int) -> tuple[int, int, int]:
     return tuple(int(c) for c in rng.integers(64, 256, 3))
 
 
-def draw_detections(image: np.ndarray, det, class_names: list[str] | None = None) -> np.ndarray:
+def draw_detections(image: np.ndarray, det, class_names: list[str] | None = None,
+                    polygons: list | None = None) -> np.ndarray:
+    """Boxes and labels; with ``polygons`` (one flat ``[x1, y1, ...]`` list or None per detection, original
+    pixels) each instance's outline is also filled semi-transparently."""
     out = image.copy()
+    if polygons:
+        overlay = out.copy()
+        for poly, label in zip(polygons, det.labels.tolist()):
+            if poly:
+                pts = np.round(np.asarray(poly, np.float32).reshape(-1, 2)).astype(np.int32)
+                cv2.fillPoly(overlay, [pts], _color(int(label)))
+        out = cv2.addWeighted(overlay, 0.45, out, 0.55, 0)
     for box, score, label in zip(det.boxes.tolist(), det.scores.tolist(), det.labels.tolist()):
         x1, y1, x2, y2 = (int(round(v)) for v in box)
         c = _color(int(label))
