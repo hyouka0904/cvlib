@@ -71,6 +71,7 @@ P1 is merged into `main` (hyouka0904/cvlib#1). Current branch: `feat/instance-se
 ## Gotchas
 - pytest under xdist: `tests/conftest.py` gives each worker one torch thread (N workers × N threads ran slower than serial).
 - Starlette's `StaticFiles` hands over `os.path`-normalised paths (`api\x` on Windows).
+- Windows CI: `test_upload_and_video_predict_job` failed once at a8bc87d. The predict job exited after its "no --weights" warning, with no traceback. It passed at c3686f1 with the same predict code. If it comes back, look at the OpenCV video writer on Windows first.
 - React Flow (editor): keep `elevateEdgesOnSelect` off; node objects must not depend on measured sizes (a new object is re-measured and hides the nodes); measured sizes come from `useNodesStore`.
 - SQLite tables have no AUTOINCREMENT: a deleted last row's id is reused, so caches are keyed by file, not by id.
 - Blocked hosts in the cloud container: images.cocodataset.org, download.pytorch.org, huggingface.co, download.openmmlab.com, cloudstor.aarnet.edu.au, www.dropbox.com (GitHub releases work).
