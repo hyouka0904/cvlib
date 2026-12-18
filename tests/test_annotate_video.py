@@ -186,7 +186,7 @@ def test_prelabel_video(tmp_path, video):
     over = ["num_classes=3", "data.img_size=64", "postprocess.score_thr=1.0e-6"]
     out = prelabel(store, ds, root / "configs/recipes/yolox_synthetic_smoke.yaml", None, conf=0.0,
                    mode="all", device="cpu", overrides=over, video_step=10)
-    assert out["videos"] == 1 and out["tracks"] > 0 and out["videos_skipped"] == 0, out
+    assert out["videos"] == 1 and out["tracks"] > 0, out
     anns = store.get_annotations(it["id"])
     model = [a for a in anns if a["source"] == "model"]
     assert {a["frame"] for a in model} <= {0, 10, 20}
@@ -223,3 +223,33 @@ def test_export_mot(tmp_path, video):
     # YOLO exports carry a data.yaml with the class names
     yolo = zipfile.ZipFile(BytesIO(export(store, ds, "yolo")[0]))
     assert 'names: ["car", "person"]' in yolo.read("data.yaml").decode()
+
+
+def test_analyze_video(tmp_path, video):
+    from cvlib.annotate.prelabel import prelabel
+
+    root = Path(__file__).resolve().parents[1]
+    store = AnnotationStore(tmp_path / "a.db", files_dir=tmp_path / "files")
+    p = store.create_project("v", ["square", "circle", "triangle"])
+    ds = store.create_dataset(p["id"], "clips")["id"]
+    store.add_files(ds, [video])
+    it = store.list_items(ds)["items"][0]
+    store.save_annotations(it["id"], [key(1, 0, 0, 0), key(1, 20, 20, 0), key(1, 25, 20, 0, _outside=True)],
+                           status="done")
+    over = ["num_classes=3", "data.img_size=64"]
+
+    def run():
+        # at conf 0.99 a random model finds nothing: every box on an analysed frame is missed
+        return prelabel(store, ds, root / "configs/recipes/yolox_synthetic_smoke.yaml", None, conf=0.99,
+                        mode="analyze", device="cpu", overrides=over, video_step=10)
+
+    out = run()
+    assert out["videos"] == 1 and out["fn"] == 3 and out["fp"] == 0, out  # frames 0, 10 (interpolated), 20
+    anns = sorted(store.get_annotations(it["id"]), key=lambda a: a["frame"])
+    assert [(a["frame"], a["flag"]) for a in anns] == [(0, "fn"), (10, "fn"), (20, "fn"), (25, "")]
+    pinned = anns[1]
+    assert pinned["track_id"] == 1 and pinned["source"] == "analysis" and pinned["geometry"] == [10, 0, 10, 10]
+    item = store.get_item(it["id"])
+    assert item["fn"] == 3 and item["status"] == "done"
+    # a second run flags the pinned keyframe instead of adding another
+    assert run()["fn"] == 3 and len(store.get_annotations(it["id"])) == 4

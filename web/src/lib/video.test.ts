@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { Ann } from "./annotate";
-import { endTrack, keyFrames, nextTrackId, relabelTrack, removeKey, removeTrack, setKey, shapesAt, trackSpans } from "./video";
+import { endTrack, flagFrames, keyFrames, nextFlag, nextTrackId, relabelTrack, removeKey, removeTrack, setKey, shapesAt, trackSpans } from "./video";
 
 const key = (track: number, frame: number, x: number, extra: Partial<Ann> = {}): Ann => ({
   shape_type: "bbox", geometry: [x, 0, 10, 10], label_id: 1, attributes: {}, source: "manual", status: "accepted",
@@ -40,5 +40,16 @@ describe("video tracks", () => {
     expect(trackSpans(anns, 1, 30)).toEqual({ keys: [0, 10, 20, 25], spans: [[0, 20], [25, 30]], outs: [20] });
     expect(keyFrames(anns)).toEqual([0, 3, 10, 20, 25]);
     expect(keyFrames(anns, 1)).toEqual([0, 10, 20, 25]);
+  });
+});
+
+describe("error flags", () => {
+  it("lists flagged frames and wraps to the first", () => {
+    const anns = [key(1, 0, 0), key(1, 20, 0, { flag: "fn" }), key(2, 5, 0, { flag: "fp" }), key(2, 20, 0, { flag: "fp" })];
+    expect(flagFrames(anns)).toEqual([5, 20]);
+    expect(nextFlag(anns, 0)).toBe(5);
+    expect(nextFlag(anns, 5)).toBe(20);
+    expect(nextFlag(anns, 20)).toBe(5);
+    expect(nextFlag([key(1, 0, 0)], 0)).toBeNull();
   });
 });

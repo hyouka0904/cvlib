@@ -93,3 +93,14 @@ export const fmtTime = (frame: number, fps: number) => {
   const s = frame / (fps || 25);
   return `${Math.floor(s / 60)}:${(s % 60).toFixed(1).padStart(4, "0")}`;
 };
+
+/** Frames holding a flagged shape (fp / fn from an error analysis), in order. */
+export function flagFrames(anns: Ann[]): number[] {
+  return [...new Set(anns.filter((a) => a.flag).map((a) => a.frame ?? 0))].sort((x, y) => x - y);
+}
+
+/** The next flagged frame after ``frame`` (wrapping around), or null without flags. */
+export function nextFlag(anns: Ann[], frame: number): number | null {
+  const fs = flagFrames(anns);
+  return fs.find((f) => f > frame) ?? fs[0] ?? null;
+}

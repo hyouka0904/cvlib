@@ -437,7 +437,7 @@
     "tracks_one": "{{count}} track",
     "tracks_other": "{{count}} tracks",
     "video_hint": "Draw a box to start a track. Move it on a later frame to add a keyframe; frames in between are interpolated.",
-    "video_shortcuts": ", / . or ← / →  previous / next frame (Shift ×10)\n[ / ]  previous / next keyframe\nP  play / pause · Home / End  first / last frame\nO  end the selected track here",
+    "video_shortcuts": ", / . or ← / →  previous / next frame (Shift ×10)\n[ / ]  previous / next keyframe\nP  play / pause · Home / End  first / last frame\nO  end the selected track here\nE  next frame with an error (after an error analysis)",
     "timeline": "Timeline",
     "prev_key": "Previous keyframe",
     "next_key": "Next keyframe",
@@ -455,7 +455,11 @@
     "n_points_other": "{{count}} points",
     "polygon_drawing_one": "{{count}} point · click to add · Enter or the first point closes · Backspace removes the last · Esc cancels",
     "polygon_drawing_other": "{{count}} points · click to add · Enter or the first point closes · Backspace removes the last · Esc cancels",
-    "polygon_shortcuts": "B / G  box / polygon tool\nPolygon: click to place points, click the first point or Enter to close\nSelected polygon: drag a vertex; drag a midpoint to add one; Alt+click a vertex removes it\nShift+drag starts a new shape on top of another"
+    "polygon_shortcuts": "B / G  box / polygon tool\nPolygon: click to place points, click the first point or Enter to close\nSelected polygon: drag a vertex; drag a midpoint to add one; Alt+click a vertex removes it\nShift+drag starts a new shape on top of another",
+    "next_error": "Next frame with an error",
+    "n_errors_one": "{{count}} frame",
+    "n_errors_other": "{{count}} frames",
+    "src_analysis": "pinned by error analysis"
   },
   "editor": {
     "open": "Open in editor",

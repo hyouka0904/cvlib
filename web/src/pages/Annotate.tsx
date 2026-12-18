@@ -13,7 +13,7 @@ import {
   type Box, type Handle, type History,
 } from "../lib/editor";
 import {
-  endTrack, fmtTime, isOutside, keyFrames, nextTrackId, relabelTrack, removeKey, removeTrack, setKey, shapesAt, tracks, trackSpans,
+  endTrack, flagFrames, fmtTime, isOutside, keyFrames, nextFlag, nextTrackId, relabelTrack, removeKey, removeTrack, setKey, shapesAt, tracks, trackSpans,
   type Shown,
 } from "../lib/video";
 
@@ -374,6 +374,7 @@ export function Annotate() {
       if (video && (k === "[" || k === "]")) { setPlaying(false); jumpKey(k === "]" ? 1 : -1); return; }
       if (video && (k === "p" || k === "P")) { setPlaying((v) => !v); return; }
       if (video && (k === "o" || k === "O")) { endSelected(); return; }
+      if (video && (k === "e" || k === "E")) { const f = nextFlag(anns, frame); if (f != null) { setPlaying(false); seek(f); } return; }
       if (video && (k === "Home" || k === "End")) { e.preventDefault(); seek(k === "Home" ? 0 : frames - 1); return; }
       if (/^[1-9]$/.test(k) && labels[Number(k) - 1]) setLabel(labels[Number(k) - 1].id);
       else if ((k === "Delete" || k === "Backspace") && sel >= 0) remove(sel);
@@ -529,7 +530,8 @@ export function Annotate() {
         </div>
         {video && (
           <Timeline frames={frames} fps={item.fps} frame={frame} playing={playing} anns={anns} track={selTrack}
-            onSeek={(f) => { setPlaying(false); seek(f); }} onPlay={() => setPlaying((v) => !v)} onKey={(d) => { setPlaying(false); jumpKey(d); }} />
+            onSeek={(f) => { setPlaying(false); seek(f); }} onPlay={() => setPlaying((v) => !v)} onKey={(d) => { setPlaying(false); jumpKey(d); }}
+            onFlag={() => { const f = nextFlag(anns, frame); if (f != null) { setPlaying(false); seek(f); } }} />
         )}
         </div>
 
@@ -710,15 +712,16 @@ function useLoadedImage(url: string): string {
   return ready;
 }
 
-function Timeline({ frames, fps, frame, playing, anns, track, onSeek, onPlay, onKey }: {
+function Timeline({ frames, fps, frame, playing, anns, track, onSeek, onPlay, onKey, onFlag }: {
   frames: number; fps: number; frame: number; playing: boolean; anns: Ann[]; track: number | null;
-  onSeek: (f: number) => void; onPlay: () => void; onKey: (dir: 1 | -1) => void;
+  onSeek: (f: number) => void; onPlay: () => void; onKey: (dir: 1 | -1) => void; onFlag: () => void;
 }) {
   const { t } = useTranslation();
   const last = Math.max(frames - 1, 1);
   const pct = (f: number) => `${(f / last) * 100}%`;
   const lane = track != null ? trackSpans(anns, track, frames) : null;
   const allKeys = useMemo(() => keyFrames(anns), [anns]);
+  const flags = useMemo(() => flagFrames(anns), [anns]);
   const btn = clsx(compactCls, "h-8 w-9 px-0");
   return (
     <div className="flex shrink-0 flex-col gap-1.5 border-t border-line bg-panel px-3 py-2" aria-label={t("annotate.timeline")}>
@@ -728,6 +731,11 @@ function Timeline({ frames, fps, frame, playing, anns, track, onSeek, onPlay, on
         <button type="button" onClick={onPlay} title="P" aria-label={playing ? t("annotate.pause") : t("annotate.play")} className={clsx(btn, "w-11 border-accent text-accent")}>{playing ? "❚❚" : "▶"}</button>
         <button type="button" onClick={() => onSeek(frame + 1)} title=". / →" aria-label={t("annotate.next_frame")} className={btn}>›</button>
         <button type="button" onClick={() => onKey(1)} title="]" aria-label={t("annotate.next_key")} className={btn}>⏭</button>
+        {flags.length > 0 && (
+          <button type="button" onClick={onFlag} title="E" aria-label={t("annotate.next_error")} className={clsx(compactCls, "h-8 gap-1 px-2 text-xs text-red")}>
+            ⚑ {t("annotate.n_errors", { count: flags.length })}
+          </button>
+        )}
         <input type="range" min={0} max={last} value={frame} onChange={(e) => onSeek(Number(e.target.value))} aria-label={t("annotate.frame")} className="mx-2 min-w-0 flex-1 accent-[var(--accent)]" />
         <span className="num w-40 shrink-0 text-right text-xs text-muted">{t("annotate.frame")} {frame + 1} / {frames} · {fmtTime(frame, fps)}</span>
       </div>
@@ -739,6 +747,7 @@ function Timeline({ frames, fps, frame, playing, anns, track, onSeek, onPlay, on
             {lane.keys.map((k) => <div key={k} className={clsx("absolute top-0.5 h-3 w-1.5 -translate-x-1/2 rounded-sm", lane.outs.includes(k) ? "bg-red" : "bg-accent")} style={{ left: pct(k) }} title={`${k + 1}`} />)}
           </>
         ) : allKeys.map((k) => <div key={k} className="absolute top-1 h-2 w-px bg-muted" style={{ left: pct(k) }} />)}
+        {flags.map((f) => <div key={`f${f}`} className="pointer-events-none absolute -top-1 h-1.5 w-1.5 -translate-x-1/2 rounded-full bg-red" style={{ left: pct(f) }} />)}
         <div className="pointer-events-none absolute -top-0.5 h-5 w-0.5 -translate-x-1/2 bg-text" style={{ left: pct(frame) }} />
       </div>
     </div>

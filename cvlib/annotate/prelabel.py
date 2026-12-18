@@ -18,7 +18,7 @@ from sqlalchemy import update
 
 from cvlib.annotate.db import Item
 from cvlib.annotate.store import DONE, AnnotationStore, box_iou, shape_box
-from cvlib.annotate.video import READER, link_tracks
+from cvlib.annotate.video import READER, is_outside, link_tracks, shapes_at, tracks
 
 MODES = ("unlabeled", "all", "analyze")
 
@@ -61,8 +61,9 @@ def prelabel(store: AnnotationStore, dataset_id: int, recipe: str | Path, weight
              conf: float = 0.3, mode: str = "unlabeled", iou_thr: float = 0.5, device: str | None = None,
              overrides: list[str] | None = None, progress: Callable[[int, int], None] | None = None,
              video_step: int = 5) -> dict[str, Any]:
-    """Run a model over a dataset's items. Videos are sampled every ``video_step`` frames and the
-    detections linked into pending tracks (not in ``analyze`` mode, which skips videos)."""
+    """Run a model over a dataset's items. Videos are sampled every ``video_step`` frames: pre-labelling
+    links the detections into pending tracks; ``analyze`` compares them with the tracks on those frames
+    and on every keyframe."""
     import cv2
 
     from cvlib.server.inference import InferenceService
@@ -82,11 +83,8 @@ def prelabel(store: AnnotationStore, dataset_id: int, recipe: str | Path, weight
 
     statuses = {"unlabeled": ("unlabeled",), "all": ("unlabeled", "in_progress"), "analyze": DONE}[mode]
     todo = [it for it, _ in store.iter_annotations(dataset_id, statuses)]
-    skipped = sum(1 for it in todo if it["kind"] == "video") if mode == "analyze" else 0
-    if mode == "analyze":
-        todo = [it for it in todo if it["kind"] != "video"]
     totals = {"items": 0, "predictions": 0, "dropped_classes": 0, "fp": 0, "fn": 0, "unreadable": 0,
-              "videos": 0, "tracks": 0, "videos_skipped": skipped}
+              "videos": 0, "tracks": 0}
 
     def detect(img: Any) -> list[dict[str, Any]]:
         res = svc.predict(img, Path(recipe), weights, conf, overrides)
@@ -104,6 +102,17 @@ def prelabel(store: AnnotationStore, dataset_id: int, recipe: str | Path, weight
 
     t0 = time.time()
     for n, it in enumerate(todo):
+        if it["kind"] == "video" and mode == "analyze":
+            res = _analyze_video(store, it, detect, max(1, int(video_step)), iou_thr)
+            if res is None:
+                totals["unreadable"] += 1
+            else:
+                totals["videos"] += 1
+                totals["fp"] += res[0]
+                totals["fn"] += res[1]
+            if progress:
+                progress(n + 1, len(todo))
+            continue
         if it["kind"] == "video":
             kept = [a for a in store.get_annotations(it["id"])
                     if not (a["status"] == "pending" and a["source"] == "model")]
@@ -153,6 +162,46 @@ def prelabel(store: AnnotationStore, dataset_id: int, recipe: str | Path, weight
     totals.update(mode=mode, conf=conf, seconds=round(time.time() - t0, 1), weights=loaded.weights,
                   total=len(todo), mapped_classes=len(mapping))
     return totals
+
+
+def _analyze_video(store: AnnotationStore, it: dict[str, Any], detect: Callable[[Any], list[dict[str, Any]]],
+                   step: int, iou_thr: float) -> tuple[int, int] | None:
+    """Error analysis of one finished video. Predictions no box explains become pending ``fp`` boxes on
+    their frame; a missed box is flagged ``fn`` on its keyframe, and a missed interpolated box gets a
+    keyframe of its own at the same place (linear interpolation through it is unchanged) to carry the flag.
+    Returns ``(fp, fn)``, or None when no frame could be read."""
+    kept = [dict(a, flag="") for a in store.get_annotations(it["id"])
+            if not (a["status"] == "pending" and a["source"] == "model")]
+    accepted = [a for a in kept if a["status"] == "accepted" and a["shape_type"] != "tag"]
+    by_track = tracks(accepted)
+    keyframes = {int(a.get("frame", 0)) for a in accepted if not is_outside(a)}
+    frames = sorted(f for f in set(range(0, it["frames"], step)) | keyframes if f < max(it["frames"], 1))
+    stored = {id(a) for a in accepted}
+    fps: list[dict[str, Any]] = []
+    added: list[dict[str, Any]] = []
+    n_fn, read = 0, 0
+    for f in frames:
+        img = READER.read(it["path"], f)
+        if img is None:
+            continue
+        read += 1
+        preds = detect(img)
+        gts = [a for a in shapes_at(accepted, f, by_track) if shape_box(a) is not None]
+        fp, fn = match(preds, [dict(g, geometry=shape_box(g)) for g in gts], iou_thr)
+        fps += [dict(preds[i], frame=f, flag="fp") for i in sorted(fp)]
+        for j in fn:
+            g = gts[j]
+            if id(g) in stored:
+                g["flag"] = "fn"
+            else:  # an interpolated box: pin it with a keyframe that carries the flag
+                added.append({k: v for k, v in g.items() if k != "id"} | {"source": "analysis", "flag": "fn"})
+        n_fn += len(fn)
+    if not read:
+        return None
+    store.save_annotations(it["id"], kept + added + fps, status=it["status"])
+    with store.Session.begin() as s:
+        s.execute(update(Item).where(Item.id == it["id"]).values({"fp": len(fps), "fn": n_fn}))
+    return len(fps), n_fn
 
 
 def progress_writer(path: str | Path | None) -> Callable[[int, int], None] | None:

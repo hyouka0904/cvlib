@@ -428,7 +428,7 @@
     "delete_track": "刪除軌跡",
     "tracks_other": "{{count}} 條軌跡",
     "video_hint": "畫一個框即開始一條軌跡。在後面的影格移動它就會加入關鍵影格，中間的影格自動內插。",
-    "video_shortcuts": ", / . 或 ← / →  上一格 / 下一格（Shift ×10）\n[ / ]  上一個 / 下一個關鍵影格\nP  播放 / 暫停 · Home / End  第一格 / 最後一格\nO  在此結束選取的軌跡",
+    "video_shortcuts": ", / . 或 ← / →  上一格 / 下一格（Shift ×10）\n[ / ]  上一個 / 下一個關鍵影格\nP  播放 / 暫停 · Home / End  第一格 / 最後一格\nO  在此結束選取的軌跡\nE  下一個有錯誤的影格（錯誤分析後）",
     "timeline": "時間軸",
     "prev_key": "上一個關鍵影格",
     "next_key": "下一個關鍵影格",
@@ -443,7 +443,10 @@
     "tool_polygon": "多邊形",
     "n_points_other": "{{count}} 個點",
     "polygon_drawing_other": "{{count}} 個點 · 點擊新增 · Enter 或點第一個點閉合 · Backspace 移除最後一點 · Esc 取消",
-    "polygon_shortcuts": "B / G  矩形框 / 多邊形工具\n多邊形：點擊放置頂點，點第一個點或按 Enter 閉合\n選取的多邊形：拖曳頂點；拖曳邊的中點可新增頂點；Alt+點擊頂點可刪除\nShift+拖曳可在其他形狀上開始畫新的形狀"
+    "polygon_shortcuts": "B / G  矩形框 / 多邊形工具\n多邊形：點擊放置頂點，點第一個點或按 Enter 閉合\n選取的多邊形：拖曳頂點；拖曳邊的中點可新增頂點；Alt+點擊頂點可刪除\nShift+拖曳可在其他形狀上開始畫新的形狀",
+    "next_error": "下一個有錯誤的影格",
+    "n_errors_other": "{{count}} 格",
+    "src_analysis": "錯誤分析固定的關鍵影格"
   },
   "editor": {
     "open": "在編輯器中開啟",
