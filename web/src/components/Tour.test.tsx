@@ -41,6 +41,9 @@ describe("guided tour", () => {
     expect(screen.getByRole("dialog", { name: "Paper vs cvlib" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Back" }));
     expect(screen.getByRole("dialog", { name: "Try a model" })).toBeInTheDocument();
+    // Ctrl K does not open the palette underneath
+    fireEvent.keyDown(window, { key: "k", ctrlKey: true });
+    expect(screen.queryByPlaceholderText("Search or type a command…")).not.toBeInTheDocument();
   });
 
   it("can be skipped and then stays away", async () => {
@@ -77,6 +80,23 @@ describe("guided tour", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Start the tour" }));
     expect(await screen.findByRole("dialog", { name: "Welcome to cvlib" })).toBeInTheDocument();
     expect(await screen.findByRole("heading", { name: "Overview" })).toBeInTheDocument();
+  });
+
+  it("keeps focus where the user put it while the page scrolls", async () => {
+    localStorage.removeItem(TOUR_KEY);
+    let n = 0; // a target that moves on every measurement, as during a scroll
+    const rect = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(() => {
+      n += 1;
+      return { top: 100 + n, left: 100, width: 300, height: 200, right: 400, bottom: 300 + n, x: 100, y: 100 + n, toJSON: () => ({}) } as DOMRect;
+    });
+    renderAt("/");
+    fireEvent.click(await screen.findByRole("button", { name: "Show me around" }));
+    const next = screen.getByRole("button", { name: "Next" });
+    next.focus();
+    act(() => { window.dispatchEvent(new Event("scroll")); });
+    act(() => { window.dispatchEvent(new Event("resize")); });
+    expect(document.activeElement).toBe(next);
+    rect.mockRestore();
   });
 
   it("speaks Traditional Chinese", async () => {

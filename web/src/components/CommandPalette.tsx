@@ -52,6 +52,7 @@ export function CommandPalette() {
     const onKey = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
+        if (useTour.getState().step !== null) return; // the palette would open underneath the tour
         setOpen(!usePalette.getState().open);
       }
     };

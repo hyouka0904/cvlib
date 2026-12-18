@@ -59,6 +59,9 @@ function findTarget(target: string | undefined): Box | null {
   return { top: r.top, left: r.left, width: r.width, height: r.height };
 }
 
+const sameBox = (a: Box, b: Box) =>
+  Math.abs(a.top - b.top) < 0.5 && Math.abs(a.left - b.left) < 0.5 && Math.abs(a.width - b.width) < 0.5 && Math.abs(a.height - b.height) < 0.5;
+
 const PAD = 6;
 const CARD_W = 340;
 
@@ -99,19 +102,24 @@ export function Tour({ auto = true }: { auto?: boolean }) {
   }, [step, pathname, navigate]);
 
   const current = step === null ? null : TOUR_STEPS[step];
-  const measure = useCallback(() => setBox(findTarget(current?.target)), [current]);
+  // keep the old object when nothing moved, so an unchanged target does not re-render the tour
+  const measure = useCallback(() => setBox((old) => {
+    const b = findTarget(current?.target);
+    return b && old && sameBox(b, old) ? old : b;
+  }), [current]);
 
   useLayoutEffect(() => {
     if (!current) return;
     const el = current.target ? document.querySelector(`[data-tour="${current.target}"]`) : null;
     el?.scrollIntoView?.({ block: "nearest" });
     measure();
-    // the overview cards may still be loading: look again shortly
-    const timer = window.setTimeout(measure, 150);
+    // the target can appear or change size after the step starts (the overview cards load their
+    // data, the page lays out after navigating), so keep looking while the step is shown
+    const timer = window.setInterval(measure, 250);
     window.addEventListener("resize", measure);
     window.addEventListener("scroll", measure, true);
     return () => {
-      window.clearTimeout(timer);
+      window.clearInterval(timer);
       window.removeEventListener("resize", measure);
       window.removeEventListener("scroll", measure, true);
     };
@@ -119,8 +127,12 @@ export function Tour({ auto = true }: { auto?: boolean }) {
 
   useLayoutEffect(() => {
     if (card.current) setCardH(card.current.offsetHeight);
-    card.current?.focus();
   }, [step, box]);
+
+  // focus the card once per step, not on every scroll or resize
+  useEffect(() => {
+    if (step !== null) card.current?.focus();
+  }, [step]);
 
   const last = TOUR_STEPS.length - 1;
   const next = useCallback(() => (step === null ? undefined : step >= last ? end() : go(step + 1)), [step, last, end, go]);
