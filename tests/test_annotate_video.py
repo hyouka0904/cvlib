@@ -253,3 +253,18 @@ def test_analyze_video(tmp_path, video):
     assert item["fn"] == 3 and item["status"] == "done"
     # a second run flags the pinned keyframe instead of adding another
     assert run()["fn"] == 3 and len(store.get_annotations(it["id"])) == 4
+
+
+def test_drop_redundant_pins():
+    from cvlib.annotate.prelabel import _drop_redundant_pins
+
+    pin = key(1, 10, 10, 0) | {"source": "analysis"}
+    anns = [key(1, 0, 0, 0), pin, key(1, 20, 20, 0)]
+    # still on the line between its neighbours: a later analysis pins it again if it is still missed
+    assert _drop_redundant_pins(anns) == [anns[0], anns[2]]
+    # moved by hand: kept
+    moved = [anns[0], pin | {"geometry": [12, 3, 10, 10]}, anns[2]]
+    assert _drop_redundant_pins(moved) == moved
+    # people's keyframes are never touched
+    manual = [anns[0], key(1, 10, 10, 0), anns[2]]
+    assert _drop_redundant_pins(manual) == manual

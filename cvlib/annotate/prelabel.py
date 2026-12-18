@@ -172,6 +172,7 @@ def _analyze_video(store: AnnotationStore, it: dict[str, Any], detect: Callable[
     Returns ``(fp, fn)``, or None when no frame could be read."""
     kept = [dict(a, flag="") for a in store.get_annotations(it["id"])
             if not (a["status"] == "pending" and a["source"] == "model")]
+    kept = _drop_redundant_pins(kept)
     accepted = [a for a in kept if a["status"] == "accepted" and a["shape_type"] != "tag"]
     by_track = tracks(accepted)
     keyframes = {int(a.get("frame", 0)) for a in accepted if not is_outside(a)}
@@ -202,6 +203,21 @@ def _analyze_video(store: AnnotationStore, it: dict[str, Any], detect: Callable[
     with store.Session.begin() as s:
         s.execute(update(Item).where(Item.id == it["id"]).values({"fp": len(fps), "fn": n_fn}))
     return len(fps), n_fn
+
+
+def _drop_redundant_pins(anns: list[dict[str, Any]], tol: float = 0.5) -> list[dict[str, Any]]:
+    """Remove keyframes an earlier analysis pinned (``source: analysis``) that still lie on the track as
+    interpolated without them, i.e. nobody moved them: the new analysis pins again what is still missed,
+    so the old pins do not pile up and do not hold a track in place once its neighbours change."""
+    out = list(anns)
+    for a in [a for a in anns if a.get("source") == "analysis" and a.get("track_id") is not None]:
+        rest = [b for b in out if b is not a]
+        accepted = [b for b in rest if b.get("status", "accepted") == "accepted"]
+        same = [b for b in shapes_at(accepted, int(a.get("frame", 0))) if b.get("track_id") == a["track_id"]]
+        if (same and len(same[0]["geometry"]) == len(a["geometry"])
+                and all(abs(x - y) <= tol for x, y in zip(same[0]["geometry"], a["geometry"], strict=True))):
+            out = rest
+    return out
 
 
 def progress_writer(path: str | Path | None) -> Callable[[int, int], None] | None:
