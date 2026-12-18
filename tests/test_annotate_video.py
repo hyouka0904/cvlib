@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import shutil
 import sqlite3
 import zipfile
 from io import BytesIO
@@ -49,6 +50,7 @@ def test_video_info_and_frames(video):
     for f in (0, 1, 2, 7, 3, 29, 12, 13):  # forward steps, short skips and seeks
         assert level(reader.read(video, f)) == f
     assert reader.read(video, N + 5) is None
+    assert level(reader.read(video, 3)) == 3  # after a failed read the position is unknown: seek
     reader.close()
 
 
@@ -57,6 +59,8 @@ def test_interpolation_and_outside():
             {"shape_type": "bbox", "geometry": [1, 1, 4, 4], "label_id": 2, "frame": 3},  # untracked: frame 3 only
             {"shape_type": "tag", "geometry": [], "label_id": 1, "frame": 0}]
     at = lambda f: shapes_at(anns, f)  # noqa: E731
+    anns[0]["flag"] = "fn"  # a flag marks its keyframe, not the frames interpolated from it
+    assert at(0)[0]["flag"] == "fn" and at(5)[0]["flag"] == ""
     assert at(5)[0]["geometry"] == [10, 5, 15, 10] and at(5)[0]["source"] == "interpolated"
     assert at(10)[0]["geometry"] == [20, 10, 20, 10] and "source" not in at(10)[0]  # the keyframe itself
     assert at(15)[0]["geometry"] == [20, 10, 20, 10]  # the next keyframe is "outside": hold, do not move
@@ -224,6 +228,21 @@ def test_export_mot(tmp_path, video):
     yolo = zipfile.ZipFile(BytesIO(export(store, ds, "yolo")[0]))
     assert 'names: ["car", "person"]' in yolo.read("data.yaml").decode()
 
+    # a removed label leaves the export; a second clip of the same name gets its own folder
+    store.update_project(p["id"], labels=[store.get_project(p["id"])["labels"][0]])
+    other = tmp_path / "b"
+    other.mkdir()
+    shutil.copy(video, other / Path(video).name)
+    store.add_files(ds, [other / Path(video).name])
+    it2 = store.list_items(ds)["items"][1]
+    store.save_annotations(it2["id"], [key(1, 0, 1, 1)], status="done")
+    z = zipfile.ZipFile(BytesIO(export(store, ds, "mot")[0]))
+    assert z.read(f"{stem}/gt/gt.txt").decode().splitlines()[-1] == "3,4,4.00,0.00,10.00,10.00,1,1,1"
+    gt2 = z.read(f"{stem}-2/gt/gt.txt").decode().splitlines()
+    assert gt2[0] == "1,1,1.00,1.00,10.00,10.00,1,1,1" and len(gt2) == N  # held after the last keyframe
+    coco = store.coco(ds)
+    assert {a["category_id"] for a in coco["annotations"]} == {1}  # no boxes of the removed label
+
 
 def test_analyze_video(tmp_path, video):
     from cvlib.annotate.prelabel import prelabel
@@ -268,3 +287,20 @@ def test_drop_redundant_pins():
     # people's keyframes are never touched
     manual = [anns[0], key(1, 10, 10, 0), anns[2]]
     assert _drop_redundant_pins(manual) == manual
+
+
+def test_frame_cache_is_not_shared_by_a_reused_item_id(tmp_path, video):
+    store = AnnotationStore(tmp_path / "a.db", files_dir=tmp_path / "files")
+    p = store.create_project("v", ["a"])
+    ds = store.create_dataset(p["id"], "clips")["id"]
+    store.add_files(ds, [video])
+    first = store.list_items(ds)["items"][0]
+    old = store.frame_path(first, 3)
+    store.delete_items([first["id"]])
+    other = tmp_path / "other"
+    other.mkdir()
+    shutil.copy(video, other / "clip.mp4")
+    store.add_files(ds, [other / "clip.mp4"])
+    second = store.list_items(ds)["items"][0]
+    assert second["id"] == first["id"]  # SQLite reuses the id of the deleted last row
+    assert store.frame_path(second, 3) != old

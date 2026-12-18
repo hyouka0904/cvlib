@@ -41,7 +41,7 @@ export function shapesAt(anns: Ann[], frame: number, byTrack = tracks(anns)): Sh
       const n = anns[next];
       geometry = lerp(p.geometry, n.geometry, (frame - frameOf(p)) / (frameOf(n) - frameOf(p)));
     }
-    out.push({ ann: { ...p, id: undefined, frame, geometry, source: "interpolated" }, index: -1, key: `t:${track}` });
+    out.push({ ann: { ...p, id: undefined, frame, geometry, source: "interpolated", flag: "" }, index: -1, key: `t:${track}` });
   }
   return out;
 }

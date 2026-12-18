@@ -44,6 +44,11 @@ describe("video tracks", () => {
 });
 
 describe("error flags", () => {
+  it("keeps a flag on its keyframe, not on the frames interpolated from it", () => {
+    const anns = [key(1, 0, 0, { flag: "fn" }), key(1, 10, 10)];
+    expect(shapesAt(anns, 0)[0].ann.flag).toBe("fn");
+    expect(shapesAt(anns, 5)[0].ann.flag).toBe("");
+  });
   it("lists flagged frames and wraps to the first", () => {
     const anns = [key(1, 0, 0), key(1, 20, 0, { flag: "fn" }), key(2, 5, 0, { flag: "fp" }), key(2, 20, 0, { flag: "fp" })];
     expect(flagFrames(anns)).toEqual([5, 20]);

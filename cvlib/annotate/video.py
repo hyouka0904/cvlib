@@ -61,7 +61,9 @@ class FrameReader:
                 if not cap.isOpened():
                     return None
             if frame != pos:
-                if pos < frame <= pos + 8:  # a short skip forward is cheaper to decode than a seek
+                # a short skip forward is cheaper to decode than a seek; after a failed read (pos -1)
+                # the position is unknown, so seek
+                if 0 <= pos < frame <= pos + 8:
                     for _ in range(frame - pos):
                         cap.grab()
                 else:
@@ -113,7 +115,7 @@ def _track_at(keys: list[dict[str, Any]], frame: int) -> dict[str, Any] | None:
     f0 = int(prev.get("frame", 0))
     if f0 == frame:
         return prev
-    out = dict(prev, frame=frame, source="interpolated", id=None)
+    out = dict(prev, frame=frame, source="interpolated", id=None, flag="")  # flags belong to the keyframe
     if nxt is not None and not is_outside(nxt) and prev.get("shape_type", "bbox") == nxt.get("shape_type", "bbox") \
             and len(prev["geometry"]) == len(nxt["geometry"]):
         out["geometry"] = _lerp(prev["geometry"], nxt["geometry"], (frame - f0) / (int(nxt["frame"]) - f0))

@@ -40,6 +40,20 @@ def image_size(path: str | Path) -> tuple[int, int]:
         return 0, 0
 
 
+def cache_key(path: str | Path) -> str:
+    """A short key for files derived from ``path`` (thumbnails, extracted frames). It changes with the
+    file, and SQLite hands a deleted item's id to the next new item, so the id alone is not enough."""
+    import hashlib
+
+    p = Path(path)
+    try:
+        st = p.stat()
+        sig = f"{p}|{st.st_size}|{st.st_mtime_ns}"
+    except OSError:
+        sig = str(p)
+    return hashlib.sha1(sig.encode()).hexdigest()[:12]
+
+
 def polygon_area(points: Sequence[float]) -> float:
     """Area of a polygon given as flat ``[x1, y1, x2, y2, ...]`` (shoelace formula)."""
     xs, ys = points[0::2], points[1::2]
@@ -68,11 +82,13 @@ def box_iou(a: Sequence[float], b: Sequence[float]) -> float:
     return inter / union if union > 0 else 0.0
 
 
-def _with_ids(entries: Iterable[dict[str, Any]], colours: bool) -> list[dict[str, Any]]:
-    """Give label / tag entries stable integer ids (kept when present) and default colours."""
+def _with_ids(entries: Iterable[dict[str, Any]], colours: bool, floor: int = 0) -> list[dict[str, Any]]:
+    """Give label / tag entries stable integer ids (kept when present) and default colours. New ids
+    start above ``floor``, the largest id the project ever used, so a new label never takes over the
+    annotations of a deleted one."""
     out: list[dict[str, Any]] = []
     entries = [dict(e) for e in entries]
-    next_id = max([int(e["id"]) for e in entries if e.get("id") is not None] or [0]) + 1
+    next_id = max([int(e["id"]) for e in entries if e.get("id") is not None] + [floor]) + 1
     seen: set[int] = set()
     for e in entries:
         name = str(e.get("name", "")).strip()
@@ -93,6 +109,17 @@ def _with_ids(entries: Iterable[dict[str, Any]], colours: bool) -> list[dict[str
     if len(set(names)) != len(names):
         raise ValueError("label names must be unique")
     return out
+
+
+def _count(it: Item, rows: Iterable[Annotation]) -> None:
+    """Refresh an item's counters from its annotations: boxes (outside markers of tracks do not count),
+    pending predictions, and the fp / fn flags of the last error analysis that are still there."""
+    rows = list(rows)
+    it.n_ann = sum(1 for r in rows if r.status == "accepted" and r.shape_type != "tag"
+                   and not is_outside({"attributes": r.attributes}))
+    it.n_pending = sum(1 for r in rows if r.status == "pending")
+    it.fp = sum(1 for r in rows if r.flag == "fp")
+    it.fn = sum(1 for r in rows if r.flag == "fn")
 
 
 class AnnotationStore:
@@ -124,10 +151,19 @@ class AnnotationStore:
             if name is not None:
                 p.name = name.strip() or p.name
             if labels is not None:
-                p.labels = _with_ids(labels, colours=True)
+                p.labels = _with_ids(labels, colours=True, floor=self._max_id(s, p, tags=False))
             if tags is not None:
-                p.tags = _with_ids(tags, colours=False)
+                p.tags = _with_ids(tags, colours=False, floor=self._max_id(s, p, tags=True))
             return p.to_dict()
+
+    @staticmethod
+    def _max_id(s: Session, p: Project, tags: bool) -> int:
+        """The largest label (or tag) id the project has defined or its annotations still use."""
+        cond = Annotation.shape_type == "tag" if tags else Annotation.shape_type != "tag"
+        used = s.scalar(select(func.max(Annotation.label_id)).join(Item, Item.id == Annotation.item_id)
+                        .join(Dataset, Dataset.id == Item.dataset_id).where(Dataset.project_id == p.id, cond))
+        defined = [int(e["id"]) for e in (p.tags if tags else p.labels) or [] if e.get("id") is not None]
+        return max([*defined, int(used or 0)])
 
     def get_project(self, project_id: int) -> dict[str, Any]:
         with self.Session() as s:
@@ -239,7 +275,7 @@ class AnnotationStore:
             if status:
                 stmt = stmt.where(Item.status.in_(status.split(",")))
             if q:
-                stmt = stmt.where(Item.name.contains(q))
+                stmt = stmt.where(Item.name.contains(q, autoescape=True))  # "_" and "%" are literal
             if order == "id":
                 if after is not None:
                     stmt = stmt.where(Item.id > after)
@@ -304,6 +340,11 @@ class AnnotationStore:
             it = self._item(s, item_id)
             project = self._project(s, self._dataset(s, it.dataset_id).project_id)
             valid = {"tag": {t["id"] for t in project.tags}, "box": {lb["id"] for lb in project.labels}}
+            # boxes of a label removed from the project stay (Checks lists them), so the item must stay
+            # savable with them; only labels the item does not have yet must exist
+            for shape, label in s.execute(select(Annotation.shape_type, Annotation.label_id)
+                                          .where(Annotation.item_id == item_id).distinct()):
+                valid["tag" if shape == "tag" else "box"].add(int(label))
             rows = []
             for a in annotations:
                 shape = a.get("shape_type", "bbox")
@@ -328,16 +369,12 @@ class AnnotationStore:
                     created_by=int(a.get("created_by", 1)), updated_at=float(a.get("updated_at") or now)))
             s.execute(delete(Annotation).where(Annotation.item_id == item_id))
             s.add_all(rows)
-            it.n_ann = sum(1 for r in rows if r.status == "accepted" and r.shape_type != "tag"
-                           and not is_outside({"attributes": r.attributes}))
-            it.n_pending = sum(1 for r in rows if r.status == "pending")
+            _count(it, rows)
             if status is not None:
                 it.status = status
             elif it.status == "unlabeled" and rows:
                 it.status = "in_progress"
             it.updated_at = now
-            if not any(r.flag for r in rows):
-                it.fp = it.fn = 0
             s.flush()
             return {"item": it.to_dict(), "annotations": [r.to_dict() for r in rows]}
 
@@ -351,8 +388,9 @@ class AnnotationStore:
             if label_ids:
                 cond.append(Annotation.label_id.in_(list(label_ids)))
             touched = set(s.scalars(select(Annotation.item_id).where(*cond).distinct()))
-            if accept:
-                n = s.execute(update(Annotation).where(*cond).values(status="accepted", updated_at=time.time()))
+            if accept:  # an accepted prediction is no longer a false positive, as in the editor
+                n = s.execute(update(Annotation).where(*cond).values(status="accepted", flag="",
+                                                                     updated_at=time.time()))
             else:
                 n = s.execute(delete(Annotation).where(*cond))
             self._recount(s, touched)
@@ -364,8 +402,7 @@ class AnnotationStore:
             if it is None:
                 continue
             anns = list(s.scalars(select(Annotation).where(Annotation.item_id == iid)))
-            it.n_ann = sum(1 for a in anns if a.status == "accepted" and a.shape_type != "tag")
-            it.n_pending = sum(1 for a in anns if a.status == "pending")
+            _count(it, anns)
             if it.status == "unlabeled" and anns:
                 it.status = "in_progress"
             it.updated_at = time.time()
@@ -465,9 +502,9 @@ class AnnotationStore:
         """A video frame as a JPEG file (extracted once, then reused)."""
         import cv2
 
-        dest = self.files_dir / "frames" / f"{item['id']:06d}" / f"{frame:06d}.jpg"
         src = Path(item["path"])
-        if not dest.exists() or (src.exists() and dest.stat().st_mtime < src.stat().st_mtime):
+        dest = self.files_dir / "frames" / f"{item['id']:06d}-{cache_key(src)}" / f"{frame:06d}.jpg"
+        if not dest.exists():
             img = READER.read(src, frame)
             if img is None:
                 raise ValueError(f"cannot read frame {frame} of {item['name']}")
@@ -488,9 +525,11 @@ class AnnotationStore:
         images: list[dict[str, Any]] = []
         annotations: list[dict[str, Any]] = []
 
+        known = {lb["id"] for lb in project["labels"]}
+
         def add_box(a: dict[str, Any], image_id: int) -> None:
             box = shape_box(a)
-            if box is None:
+            if box is None or a["label_id"] not in known:  # boxes of a removed label (Checks lists them)
                 return
             poly = a["shape_type"] == "polygon"
             seg = {"segmentation": [list(a["geometry"])]} if poly else {}

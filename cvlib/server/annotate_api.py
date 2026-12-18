@@ -16,6 +16,7 @@ from pydantic import BaseModel, Field
 from cvlib.annotate import AnnotationStore
 from cvlib.annotate.formats import FORMATS, bundle_from_bytes, export, import_annotations
 from cvlib.annotate.prelabel import MODES
+from cvlib.annotate.store import cache_key
 from cvlib.annotate.video import READER
 
 THUMB_SIZES = (128, 256, 512)
@@ -302,8 +303,8 @@ def annotate_router(store: AnnotationStore, scheduler: Any, recipe_path: Callabl
             return FileResponse(src)
         if thumb not in THUMB_SIZES:
             raise HTTPException(422, f"thumb must be one of {THUMB_SIZES}")
-        dest = store.files_dir / "thumbs" / f"{item_id // 1000:04d}" / f"{item_id}-{thumb}.jpg"
-        if not dest.exists() or dest.stat().st_mtime < src.stat().st_mtime:
+        dest = store.files_dir / "thumbs" / f"{item_id // 1000:04d}" / f"{item_id}-{cache_key(src)}-{thumb}.jpg"
+        if not dest.exists():
             img = shrink(decode(it), thumb)
             dest.parent.mkdir(parents=True, exist_ok=True)
             tmp = dest.with_suffix(".tmp.jpg")

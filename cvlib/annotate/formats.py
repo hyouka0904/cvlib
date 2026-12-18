@@ -139,14 +139,18 @@ def _mot(store: AnnotationStore, dataset_id: int, statuses: tuple[str, ...] | No
         for f in range(it["frames"]):
             for a in shapes_at(anns, f, by_track):
                 box = shape_box(a)
-                if box is None:
+                if box is None or a["label_id"] not in cls:  # a removed label
                     continue
                 tid = a.get("track_id")
                 if tid is None:
                     tid = loose_ids.setdefault(id(a), next(loose))
                 x, y, w, h = box
-                lines.append(f"{f + 1},{tid},{x:.2f},{y:.2f},{w:.2f},{h:.2f},1,{cls.get(a['label_id'], -1)},1")
-        name = PurePosixPath(it["name"]).stem
+                lines.append(f"{f + 1},{tid},{x:.2f},{y:.2f},{w:.2f},{h:.2f},1,{cls[a['label_id']]},1")
+        name = stem = PurePosixPath(it["name"]).stem
+        n = 1
+        while f"{name}/gt/gt.txt" in files:  # clips of the same name in different folders
+            n += 1
+            name = f"{stem}-{n}"
         files[f"{name}/gt/gt.txt"] = "\n".join(lines) + ("\n" if lines else "")
         files[f"{name}/seqinfo.ini"] = (f"[Sequence]\nname={name}\nimDir=img1\nframeRate={it['fps'] or 25:g}\n"
                                         f"seqLength={it['frames']}\nimWidth={it['width']}\nimHeight={it['height']}\n"
@@ -208,9 +212,25 @@ def _coco_shape(a: dict[str, Any], polygons: bool) -> dict[str, Any]:
     return {"shape_type": "bbox", "geometry": [float(v) for v in a["bbox"]]}
 
 
+def _text(data: bytes) -> str:
+    """Decode a text file; Windows editors often start UTF-8 files with a byte-order mark."""
+    return data.decode("utf-8-sig")
+
+
 def import_annotations(store: AnnotationStore, dataset_id: int, fmt: str, files: dict[str, bytes],
                        mode: str = "replace", status: str | None = "done",
                        progress: Callable[[int], None] | None = None, polygons: bool = False) -> dict[str, Any]:
+    """Import into existing items. See ``_import``. A malformed file raises ValueError (a missing key
+    would otherwise surface as KeyError, which the API reports as "not found")."""
+    store.get_dataset(dataset_id)  # an unknown dataset stays a KeyError
+    try:
+        return _import(store, dataset_id, fmt, files, mode, status, progress, polygons)
+    except (KeyError, IndexError, TypeError) as e:
+        raise ValueError(f"malformed {fmt} file: {type(e).__name__} {e}") from None
+
+
+def _import(store: AnnotationStore, dataset_id: int, fmt: str, files: dict[str, bytes],
+            mode: str, status: str | None, progress: Callable[[int], None] | None, polygons: bool) -> dict[str, Any]:
     """Import into existing items. ``mode``: replace the items' annotations or append to them.
     With ``polygons``, COCO annotations whose segmentation is a single polygon are kept as polygons.
     Returns counts and the file names that matched no item."""
@@ -246,7 +266,7 @@ def import_annotations(store: AnnotationStore, dataset_id: int, fmt: str, files:
         names_file = next((files[k] for k in files if PurePosixPath(k).name in ("classes.txt", "obj.names")), None)
         project = store.get_dataset(dataset_id)["project"]
         if names_file is not None:
-            class_names = [ln.strip() for ln in names_file.decode().splitlines() if ln.strip()]
+            class_names = [ln.strip() for ln in _text(names_file).splitlines() if ln.strip()]
             ids = _labels_by_name(store, dataset_id, class_names)
             index = [ids[n] for n in class_names]
         else:
@@ -256,7 +276,7 @@ def import_annotations(store: AnnotationStore, dataset_id: int, fmt: str, files:
                 continue
             it = match.stem(fname)
             rows = []
-            for ln in data.decode().splitlines():
+            for ln in _text(data).splitlines():
                 parts = ln.split()
                 if len(parts) < 5:
                     continue
@@ -273,7 +293,10 @@ def import_annotations(store: AnnotationStore, dataset_id: int, fmt: str, files:
         parsed = []
         for fname, data in files.items():
             if fname.lower().endswith(".xml"):
-                root = ET.fromstring(data)
+                try:
+                    root = ET.fromstring(data)
+                except ET.ParseError as e:
+                    raise ValueError(f"{fname}: not valid XML ({e})") from None
                 if root.tag == "annotation":
                     parsed.append((fname, root))
         ids = _labels_by_name(store, dataset_id, [o.findtext("name", "").strip() for _, r in parsed

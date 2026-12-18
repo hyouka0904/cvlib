@@ -189,3 +189,72 @@ def test_cli(tmp_path, synthetic_dataset, capsys):
     assert main(["annotate", "--db", db, "ls"]) == 0
     text = capsys.readouterr().out
     assert "added 12 images" in text and "dataset 1: default" in text and "data.train.ann_file=" in text
+
+
+def test_import_tolerates_bom_and_reports_bad_files(store, ds):
+    it = store.list_items(ds)["items"][0]
+    stem = Path(it["name"]).stem
+    files = {"classes.txt": "\ufeffcircle\nsquare\n".encode(),
+             f"labels/{stem}.txt": "\ufeff1 0.5 0.5 0.2 0.2\n".encode()}
+    res = import_annotations(store, ds, "yolo", files)
+    assert res["items"] == 1 and res["unmatched_count"] == 0
+    names = {lb["id"]: lb["name"] for lb in store.get_dataset(ds)["project"]["labels"]}
+    assert "\ufeffcircle" not in names.values()
+    assert [names[a["label_id"]] for a in store.get_annotations(it["id"])] == ["square"]
+    with pytest.raises(ValueError, match="not valid XML"):
+        import_annotations(store, ds, "voc", {"a.xml": b"<annotation><object>"})
+    bad = {"images": [{"id": 1, "file_name": it["name"]}], "annotations": [{"image_id": 1, "bbox": [0, 0, 5, 5]}]}
+    with pytest.raises(ValueError, match="malformed coco"):
+        import_annotations(store, ds, "coco", {"a.json": json.dumps(bad).encode()})
+    with pytest.raises(KeyError):
+        import_annotations(store, 999, "coco", {})
+
+
+def test_new_label_does_not_reuse_a_deleted_id(store, ds):
+    p = store.get_dataset(ds)["project"]
+    it = store.list_items(ds)["items"][0]
+    last = max(p["labels"], key=lambda lb: lb["id"])
+    store.save_annotations(it["id"], [box(last["id"], 1, 1, 5, 5)], status="done")
+    kept = [lb for lb in p["labels"] if lb["id"] != last["id"]]
+    labels = store.update_project(p["id"], labels=[*kept, {"name": "bike"}])["labels"]
+    bike = next(lb for lb in labels if lb["name"] == "bike")
+    assert bike["id"] > last["id"]  # the old boxes stay "unknown label", not bikes
+    # tags too
+    store.update_project(p["id"], tags=[{"name": "night"}])
+    t1 = store.get_project(p["id"])["tags"][0]["id"]
+    assert store.update_project(p["id"], tags=[{"name": "rain"}])["tags"][0]["id"] > t1
+
+
+def test_item_with_a_removed_label_stays_savable(store, ds):
+    p = store.get_dataset(ds)["project"]
+    it = store.list_items(ds)["items"][0]
+    gone, keep = p["labels"][0], p["labels"][1]
+    store.save_annotations(it["id"], [box(gone["id"], 1, 1, 5, 5)], status="in_progress")
+    store.update_project(p["id"], labels=[lb for lb in p["labels"] if lb["id"] != gone["id"]])
+    # the editor sends the old box back together with a new one
+    anns = store.get_annotations(it["id"]) + [box(keep["id"], 10, 10, 5, 5)]
+    store.save_annotations(it["id"], anns)
+    assert len(store.get_annotations(it["id"])) == 2
+    # a label the item never had must still exist
+    other = store.list_items(ds)["items"][1]
+    with pytest.raises(ValueError, match="not defined"):
+        store.save_annotations(other["id"], [box(gone["id"], 1, 1, 5, 5)])
+
+
+def test_counters_follow_bulk_accept_and_reject(store, ds):
+    it, it2 = store.list_items(ds)["items"][:2]
+    fp = dict(box(1, 1, 1, 5, 5), status="pending", source="model", confidence=0.9, flag="fp")
+    fn = dict(box(2, 20, 20, 5, 5), flag="fn")
+    store.save_annotations(it["id"], [fp, fn], status="done")
+    store.save_annotations(it2["id"], [fp], status="done")
+    item = store.get_item(it["id"])
+    assert (item["fp"], item["fn"], item["n_pending"]) == (1, 1, 1)
+    store.resolve_pending(ds, accept=False)  # dropping the false positives
+    item = store.get_item(it["id"])
+    assert (item["fp"], item["fn"], item["n_pending"]) == (0, 1, 0)
+    # accepting a prediction clears its fp flag, as the editor does
+    store.save_annotations(it2["id"], [fp], status="done")
+    store.resolve_pending(ds, accept=True)
+    item2 = store.get_item(it2["id"])
+    assert item2["fp"] == 0 and item2["n_ann"] == 1
+    assert store.get_annotations(it2["id"])[0]["flag"] == ""
