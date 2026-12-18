@@ -68,7 +68,9 @@ inference, image annotation and a visual model editor.
   model graph as a flow chart. Drag components from the palette, wire outputs
   to inputs, edit arguments in a form generated from each component's schema,
   and see channels, strides, parameters and wiring errors update as you type;
-  the YAML view stays in sync. Save the graph under `$CVLIB_HOME/configs/models`,
+  the YAML view stays in sync. Nodes are framed by group (backbone / neck /
+  head); select several with Shift+drag and copy, cut, paste or duplicate
+  them, also into another graph. Comments in the YAML survive saving. Save the graph under `$CVLIB_HOME/configs/models`,
   then Train derives a recipe from an existing one (same data, schedule and
   augmentations, new model) and opens the queue dialog with it.
 - **CLI** for graph checks, training, evaluation, image / video inference,
