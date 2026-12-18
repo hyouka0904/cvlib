@@ -445,7 +445,7 @@
     "graph_name": "Graph",
     "outputs": "Outputs",
     "issues": "Issues",
-    "help": "Drag from an output (bottom) to an input (top) to connect.\nSelect an edge or node and press Delete to remove it.\nCtrl+Z / Ctrl+Y undo and redo, Ctrl+S saves.",
+    "help": "Drag from an output (bottom) to an input (top) to connect.\nShift+drag selects a box of nodes; Shift or Ctrl+click adds to the selection.\nSelect an edge or node and press Delete to remove it.\nCtrl+C / X / V / D copy, cut, paste and duplicate; Ctrl+A selects all.\nCtrl+Z / Ctrl+Y undo and redo, Ctrl+S saves.",
     "revert": "Revert",
     "apply": "Apply",
     "file_name": "File name",
@@ -463,6 +463,18 @@
     "recipe_exists": "A recipe with that name exists. Overwrite?",
     "create_and_queue": "Create recipe and queue",
     "train_invalid_one": "Fix {{count}} issue before training.",
-    "train_invalid_other": "Fix {{count}} issues before training."
+    "train_invalid_other": "Fix {{count}} issues before training.",
+    "groups": "Groups",
+    "paste": "Paste",
+    "select_all": "Select all",
+    "n_selected_one": "{{count}} node selected",
+    "n_selected_other": "{{count}} nodes selected",
+    "set_group": "Move to group…",
+    "copy": "Copy",
+    "copied": "Copied",
+    "duplicate": "Duplicate",
+    "delete_n_one": "Delete {{count}} node",
+    "delete_n_other": "Delete {{count}} nodes",
+    "clipboard_hint": "Ctrl+C / Ctrl+X copy and cut, Ctrl+V pastes, also into another graph. Wires between the copied nodes are kept."
   }
 }

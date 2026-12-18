@@ -437,7 +437,7 @@
     "graph_name": "圖",
     "outputs": "輸出",
     "issues": "問題",
-    "help": "從輸出（下方）拖到輸入（上方）即可連線。\n選取連線或節點後按 Delete 刪除。\nCtrl+Z / Ctrl+Y 復原與重做，Ctrl+S 儲存。",
+    "help": "從輸出（下方）拖到輸入（上方）即可連線。\nShift+拖曳框選節點；Shift 或 Ctrl+點擊可加選。\n選取連線或節點後按 Delete 刪除。\nCtrl+C／X／V／D 複製、剪下、貼上、複製一份；Ctrl+A 全選。\nCtrl+Z／Ctrl+Y 復原與重做，Ctrl+S 儲存。",
     "revert": "還原",
     "apply": "套用",
     "file_name": "檔名",
@@ -454,6 +454,16 @@
     "recipe_name": "配方名稱",
     "recipe_exists": "已有同名配方，要覆寫嗎？",
     "create_and_queue": "建立配方並排入佇列",
-    "train_invalid_other": "訓練前請先修正 {{count}} 個問題。"
+    "train_invalid_other": "訓練前請先修正 {{count}} 個問題。",
+    "groups": "分組",
+    "paste": "貼上",
+    "select_all": "全選",
+    "n_selected_other": "已選取 {{count}} 個節點",
+    "set_group": "移到分組…",
+    "copy": "複製",
+    "copied": "已複製",
+    "duplicate": "複製一份",
+    "delete_n_other": "刪除 {{count}} 個節點",
+    "clipboard_hint": "Ctrl+C／Ctrl+X 複製與剪下，Ctrl+V 貼上，也能貼到另一張圖。複製的節點之間的連線會保留。"
   }
 }

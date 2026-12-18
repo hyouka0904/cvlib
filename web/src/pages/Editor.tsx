@@ -2,7 +2,7 @@ import "@xyflow/react/dist/style.css";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  Background, Controls, Handle, MiniMap, Position, ReactFlow, ReactFlowProvider, useReactFlow,
+  Background, Controls, Handle, MiniMap, Position, ReactFlow, ReactFlowProvider, useNodesStore, useReactFlow,
   type Connection, type Edge, type Node, type NodeProps, type OnEdgesChange, type OnNodesChange,
 } from "@xyflow/react";
 import clsx from "clsx";
@@ -16,8 +16,8 @@ import { Button, ErrorBox, Field, Loading, Tag, compactCls, inputCls, textareaCl
 import { api, type Component, type GraphInfo, type GraphNode, type SchemaProp } from "../lib/api";
 import { fmtParams } from "../lib/format";
 import {
-  addNode, autoLayout, connect, createsCycle, disconnect, moveInput, parseDoc, removeNodes, renameNode, toYaml, updateNode,
-  type GDoc, type GNode,
+  addNode, autoLayout, connect, copyNodes, createsCycle, disconnect, groupNote, moveInput, parseDoc, pasteNodes, removeNodes, renameNode,
+  toYaml, updateNode, type Clip, type GDoc, type GNode,
 } from "../lib/graph";
 import { useTheme } from "../lib/theme";
 
@@ -75,7 +75,36 @@ const InputNode = memo(function InputNode({ data, selected }: NodeProps<Node<Inp
   );
 });
 
-const NODE_TYPES = { comp: CompNode, graphInput: InputNode };
+interface GroupData extends Record<string, unknown> { group: string; note: string }
+
+/** A labelled frame behind the nodes of one group; it takes no pointer events. */
+const GroupBox = memo(function GroupBox({ data }: NodeProps<Node<GroupData>>) {
+  const { t } = useTranslation();
+  const color = GROUP_COLOR[data.group] ?? "var(--muted)";
+  const name = t(`group.${data.group}`, { defaultValue: data.group });
+  // the YAML rule comment ("backbone (ResNet-18-vd)", "hybrid encoder") adds detail to the label
+  const extra = (data.note.toLowerCase().startsWith(data.group) ? data.note.slice(data.group.length).trim() : data.note).replace(/^\((.*)\)$/, "$1");
+  return (
+    <div className="h-full w-full rounded-xl border-[1.5px] border-dashed" style={{ borderColor: `color-mix(in srgb, ${color} 55%, transparent)`, background: `color-mix(in srgb, ${color} 5%, transparent)` }}>
+      <div className="truncate px-2.5 pt-1 text-[11px] font-bold tracking-wider uppercase" style={{ color }}>
+        {name}{extra && <span className="font-normal tracking-normal normal-case text-muted"> · {extra}</span>}
+      </div>
+    </div>
+  );
+});
+
+const NODE_TYPES = { comp: CompNode, graphInput: InputNode, groupBox: GroupBox };
+const GROUP_PREFIX = "__group:";
+const CLIP_KEY = "cvlib.editor.clip";
+
+function readClip(): Clip | null {
+  try {
+    const c = JSON.parse(localStorage.getItem(CLIP_KEY) ?? "null") as Clip | null;
+    return c && Array.isArray(c.nodes) && c.nodes.length ? c : null;
+  } catch {
+    return null;
+  }
+}
 
 export function Editor() {
   return <ReactFlowProvider><EditorInner /></ReactFlowProvider>;
@@ -97,7 +126,12 @@ function EditorInner() {
   const [past, setPast] = useState<GDoc[]>([]);
   const [future, setFuture] = useState<GDoc[]>([]);
   const [dirty, setDirty] = useState(false);
-  const [sel, setSel] = useState<string | null>(null);
+  const [picked, setPicked] = useState<string[]>([]);
+  const [pickedEdges, setPickedEdges] = useState<string[]>([]);
+  const sel = picked.length === 1 ? picked[0] : null;
+  const setSel = useCallback((id: string | null) => { setPicked(id ? [id] : []); setPickedEdges([]); }, []);
+  const [showGroups, setShowGroups] = useState(true);
+  const pasteCount = useRef(0);
   const [scale, setScale] = useState("");
   const [yamlOpen, setYamlOpen] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -169,28 +203,70 @@ function EditorInner() {
   const globalIssues = (info?.issues ?? []).filter((i) => !i.node || !infoById.has(i.node));
 
   // ------------------------------------------------------------------ flow nodes / edges
-  const nodes = useMemo<Node[]>(() => {
+  // measured node sizes, as a string so that the selector only changes when a size does
+  const sizeKey = useNodesStore((s) => {
+    let k = "";
+    for (const n of s.nodeLookup.values()) if (n.type !== "groupBox" && n.measured.width && n.measured.height) k += `${n.id}=${Math.round(n.measured.width)}x${Math.round(n.measured.height)};`;
+    return k;
+  });
+  const pos = useCallback((id: string) => drag[id] ?? (doc?.layout[id] ? { x: doc.layout[id][0], y: doc.layout[id][1] } : { x: 0, y: 0 }), [doc, drag]);
+  // node objects must not depend on measured sizes: a new object is measured again
+  const flowNodes = useMemo<Node[]>(() => {
     if (!doc) return [];
-    const pos = (id: string) => drag[id] ?? (doc.layout[id] ? { x: doc.layout[id][0], y: doc.layout[id][1] } : { x: 0, y: 0 });
+    const chosen = new Set(picked);
     return [
-      ...doc.inputs.map((i) => ({ id: i.id, type: "graphInput", position: pos(i.id), data: { id: i.id, channels: i.channels } as InputData, selected: sel === i.id, deletable: false })),
+      ...doc.inputs.map((i) => ({ id: i.id, type: "graphInput", position: pos(i.id), data: { id: i.id, channels: i.channels } as InputData, selected: chosen.has(i.id), deletable: false })),
       ...doc.nodes.map((n) => ({
-        id: n.id, type: "comp", position: pos(n.id), selected: sel === n.id,
+        id: n.id, type: "comp", position: pos(n.id), selected: chosen.has(n.id),
         data: { node: n, comp: compByName.get(n.type), info: infoById.get(n.id), issues: issuesById.get(n.id) ?? [], output: doc.outputs.includes(n.id) } as CompData,
       })),
     ];
-  }, [doc, drag, sel, compByName, infoById, issuesById]);
-  const edges = useMemo<Edge[]>(() => (doc?.nodes ?? []).flatMap((n) => n.in.map((src, i) => ({
-    id: `${src}->${n.id}#${i}`, source: src, target: n.id, sourceHandle: "out", targetHandle: `in-${i}`,
-    label: n.in.length > 1 ? String(i) : undefined, style: { stroke: "var(--line2)", strokeWidth: 1.5 },
+  }, [doc, pos, picked, compByName, infoById, issuesById]);
+  const boxes = useMemo<Node[]>(() => {
+    if (!doc || !showGroups) return [];
+    const sizes = new Map(sizeKey.split(";").filter(Boolean).map((e) => {
+      const [id, wh] = e.split("=");
+      const [w, h] = wh.split("x").map(Number);
+      return [id, { w, h }];
+    }));
+    const byGroup = new Map<string, GNode[]>();
+    for (const n of doc.nodes) if (n.group) byGroup.set(n.group, [...(byGroup.get(n.group) ?? []), n]);
+    return [...byGroup].map(([g, ns]) => {
+      const pad = 18;
+      const rects = ns.map((n) => ({ ...pos(n.id), ...(sizes.get(n.id) ?? { w: 160, h: 64 }) }));
+      const x0 = Math.min(...rects.map((r) => r.x)) - pad, y0 = Math.min(...rects.map((r) => r.y)) - pad - 20;
+      const x1 = Math.max(...rects.map((r) => r.x + r.w)) + pad, y1 = Math.max(...rects.map((r) => r.y + r.h)) + pad;
+      return {
+        id: GROUP_PREFIX + g, type: "groupBox", position: { x: x0, y: y0 }, data: { group: g, note: groupNote(doc, g) } as GroupData,
+        style: { width: x1 - x0, height: y1 - y0, pointerEvents: "none" as const },
+        selectable: false, draggable: false, focusable: false, deletable: false, connectable: false,
+      };
+    });
+  }, [doc, pos, sizeKey, showGroups]);
+  const nodes = useMemo(() => [...boxes, ...flowNodes], [boxes, flowNodes]);
+  const edges = useMemo<Edge[]>(() => (doc?.nodes ?? []).flatMap((n) => n.in.map((src, i) => {
+    const id = `${src}->${n.id}#${i}`;
+    const on = pickedEdges.includes(id);
+    return {
+    id, source: src, target: n.id, sourceHandle: "out", targetHandle: `in-${i}`, selected: on,
+    label: n.in.length > 1 ? String(i) : undefined, style: { stroke: on ? "var(--accent)" : "var(--line2)", strokeWidth: on ? 2.5 : 1.5 },
     labelStyle: { fill: "var(--muted)", fontSize: 10 }, labelBgStyle: { fill: "var(--panel)" },
-  }))), [doc]);
+    };
+  })), [doc, pickedEdges]);
 
   const dragRef = useRef<Record<string, { x: number; y: number }>>({});
   const onNodesChange = useCallback<OnNodesChange>((changes) => {
     const moves: Record<string, { x: number; y: number }> = {};
     let done = false;
     const removed: string[] = [];
+    const selects = changes.getByType("select");
+    if (selects.length) {
+      setPicked((p) => {
+        const s = new Set(p);
+        for (const c of selects) if (!c.id.startsWith(GROUP_PREFIX)) (c.selected ? s.add(c.id) : s.delete(c.id));
+        return s.size === p.length && p.every((x) => s.has(x)) ? p : [...s];
+      });
+    }
     for (const c of changes) {
       if (c.type === "position" && c.position) moves[c.id] = c.position;
       if (c.type === "position" && !c.dragging) done = true;
@@ -210,14 +286,27 @@ function EditorInner() {
       }
     }
     if (removed.length) { edit((d) => removeNodes(d, removed)); setSel(null); }
-  }, [edit]);
+  }, [edit, setSel]);
 
   const onEdgesChange = useCallback<OnEdgesChange>((changes) => {
+    const selects = changes.getByType("select");
+    if (selects.length) {
+      setPickedEdges((p) => {
+        const s = new Set(p);
+        for (const c of selects) (c.selected ? s.add(c.id) : s.delete(c.id));
+        return [...s];
+      });
+    }
     const rm = changes.getByType("remove").map((c) => {
       const m = /^(.+)->(.+)#(\d+)$/.exec(c.id)!;
-      return { target: m[2], index: Number(m[3]) };
+      return { source: m[1], target: m[2], index: Number(m[3]) };
     }).sort((a, b) => b.index - a.index);
-    if (rm.length) edit((d) => rm.reduce((acc, r) => disconnect(acc, r.target, r.index), d));
+    // deleting nodes also removes their edges, after removeNodes already dropped those inputs,
+    // so an edge is only cut while its input slot still holds the same source
+    if (rm.length) {
+      edit((d) => rm.reduce((acc, r) => (acc.nodes.find((n) => n.id === r.target)?.in[r.index] === r.source ? disconnect(acc, r.target, r.index) : acc), d));
+      setPickedEdges([]);
+    }
   }, [edit]);
 
   const valid = useCallback((c: Connection | Edge) => !!doc && !!c.source && !!c.target && c.source !== c.target && !createsCycle(doc, c.source, c.target)
@@ -252,6 +341,33 @@ function EditorInner() {
     if (type) add(type, { x: e.clientX, y: e.clientY });
   };
 
+  const compPicked = useMemo(() => picked.filter((id) => doc?.nodes.some((n) => n.id === id)), [picked, doc]);
+  const copy = useCallback(() => {
+    if (!doc || !compPicked.length) return false;
+    localStorage.setItem(CLIP_KEY, JSON.stringify(copyNodes(doc, compPicked)));
+    pasteCount.current = 0;
+    return true;
+  }, [doc, compPicked]);
+  const paste = useCallback((clip: Clip | null = readClip()) => {
+    if (!clip) return;
+    pasteCount.current += 1;
+    const step = 40 * pasteCount.current;
+    let ids: string[] = [];
+    edit((d) => {
+      const [next, nids] = pasteNodes(d, clip, [step, step]);
+      ids = nids;
+      return next;
+    });
+    window.setTimeout(() => { setPicked(ids); setPickedEdges([]); }, 0);
+  }, [edit]);
+  const removePicked = useCallback(() => {
+    if (!compPicked.length) return;
+    edit((d) => removeNodes(d, compPicked));
+    setSel(null);
+  }, [edit, compPicked, setSel]);
+  const duplicate = useCallback(() => { if (doc && compPicked.length) { pasteCount.current = 0; paste(copyNodes(doc, compPicked)); } }, [doc, compPicked, paste]);
+  const selectAll = useCallback(() => { if (doc) { setPicked(doc.nodes.map((n) => n.id)); setPickedEdges([]); } }, [doc]);
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") { e.preventDefault(); (document.activeElement as HTMLElement | null)?.blur(); setDialog("save"); return; }
@@ -259,6 +375,11 @@ function EditorInner() {
       if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") { e.preventDefault(); if (e.shiftKey) redo(); else undo(); }
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "y") { e.preventDefault(); redo(); }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "c" && copy()) e.preventDefault();
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "x" && copy()) { e.preventDefault(); removePicked(); }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "v") { e.preventDefault(); paste(); }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "d") { e.preventDefault(); duplicate(); }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "a") { e.preventDefault(); selectAll(); }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -269,11 +390,14 @@ function EditorInner() {
     return [
       { id: "ed:layout", group: g, label: t("editor.auto_layout"), run: () => edit((d) => ({ ...d, layout: autoLayout(d) })) },
       { id: "ed:yaml", group: g, label: t("editor.yaml"), run: () => setYamlOpen((v) => !v) },
+      { id: "ed:groups", group: g, label: t("editor.groups"), run: () => setShowGroups((v) => !v) },
+      { id: "ed:paste", group: g, label: t("editor.paste"), hint: "Ctrl V", run: () => paste() },
+      { id: "ed:all", group: g, label: t("editor.select_all"), hint: "Ctrl A", run: selectAll },
       { id: "ed:save", group: g, label: t("editor.save"), hint: "Ctrl S", run: () => setDialog("save") },
       { id: "ed:train", group: g, label: t("editor.train"), run: () => setDialog("train") },
       ...(comps.data ?? []).map((c) => ({ id: `ed:add:${c.name}`, group: t("editor.add"), label: c.name, hint: c.category, run: () => add(c.name) })),
     ];
-  }, [t, comps.data, edit, add]);
+  }, [t, comps.data, edit, add, paste, selectAll]);
   usePageCommands("editor", commands);
 
   if (loadError || raw.error) return <div className="p-6"><ErrorBox error={loadError ?? raw.error} onRetry={raw.error ? () => void raw.refetch() : undefined} /></div>;
@@ -303,6 +427,7 @@ function EditorInner() {
         <button type="button" onClick={undo} disabled={!past.length} title="Ctrl Z" className={clsx(compactCls, "disabled:opacity-40")}>{t("annotate.undo")}</button>
         <button type="button" onClick={redo} disabled={!future.length} title="Ctrl Shift Z" className={clsx(compactCls, "disabled:opacity-40")}>{t("annotate.redo")}</button>
         <button type="button" onClick={() => edit((d) => ({ ...d, layout: autoLayout(d) }))} className={compactCls}>{t("editor.auto_layout")}</button>
+        <button type="button" onClick={() => setShowGroups((v) => !v)} aria-pressed={showGroups} className={clsx(compactCls, showGroups && "border-accent text-accent")}>{t("editor.groups")}</button>
         <button type="button" onClick={() => setYamlOpen((v) => !v)} aria-pressed={yamlOpen} className={clsx(compactCls, yamlOpen && "border-accent text-accent")}>YAML</button>
         <button type="button" onClick={() => setDialog("save")} className={compactCls}>{t("editor.save")}</button>
         <button type="button" onClick={() => setDialog("train")} className="h-9 rounded-lg bg-accent px-3 text-sm font-bold text-accent-ink hover:bg-accent-hi">{t("editor.train")}</button>
@@ -313,12 +438,12 @@ function EditorInner() {
           <ReactFlow
             nodes={nodes} edges={edges} nodeTypes={NODE_TYPES} forceColorMode={theme}
             onNodesChange={onNodesChange} onEdgesChange={onEdgesChange} onConnect={onConnect} isValidConnection={valid}
-            onNodeClick={(_, n) => setSel(n.id)} onPaneClick={() => setSel(null)}
+            multiSelectionKeyCode={["Shift", "Control", "Meta"]} selectionKeyCode="Shift" elevateEdgesOnSelect={false}
             deleteKeyCode={["Delete", "Backspace"]} fitView minZoom={0.1} proOptions={{ hideAttribution: true }}
           >
             <Background gap={24} size={1} />
             <Controls showInteractive={false} />
-            <MiniMap pannable zoomable nodeColor={(n) => GROUP_COLOR[(n.data as CompData).node?.group ?? ""] ?? "var(--muted)"} style={{ background: "var(--inner)" }} />
+            <MiniMap pannable zoomable nodeColor={(n) => (n.type === "groupBox" ? "transparent" : GROUP_COLOR[(n.data as CompData).node?.group ?? ""] ?? "var(--muted)")} style={{ background: "var(--inner)" }} />
           </ReactFlow>
           {globalIssues.length > 0 && (
             <div role="alert" className="absolute top-2 left-2 max-w-[60%] rounded-lg bg-red-soft px-3 py-2 text-xs text-red">{globalIssues.map((i, k) => <div key={k}>{i.message}</div>)}</div>
@@ -329,6 +454,9 @@ function EditorInner() {
           {yamlOpen ? <YamlPanel text={yamlText} onApply={(d) => edit(() => d)} /> : selNode ? (
             <Inspector key={selNode.id} doc={doc} node={selNode} comp={compByName.get(selNode.type)} comps={comps.data ?? []} info={infoById.get(selNode.id)}
               issues={issuesById.get(selNode.id) ?? []} edit={edit} onRenamed={setSel} onDelete={() => { edit((d) => removeNodes(d, [selNode.id])); setSel(null); }} />
+          ) : compPicked.length > 1 ? (
+            <SelectionPanel count={compPicked.length} onCopy={copy} onDuplicate={duplicate} onDelete={removePicked}
+              groups={GROUPS} onGroup={(g) => edit((d) => ({ ...d, nodes: d.nodes.map((n) => (compPicked.includes(n.id) ? { ...n, group: g || null } : n)) }))} />
           ) : <GraphPanel doc={doc} info={info} edit={edit} onPick={setSel} />}
         </aside>
       </div>
@@ -521,6 +649,31 @@ function Inspector({ doc, node, comp, comps, info, issues, edit, onRenamed, onDe
         {t("editor.is_output")}
       </label>
       <Button variant="danger" onClick={onDelete}>{t("editor.delete_node")}</Button>
+    </div>
+  );
+}
+
+function SelectionPanel({ count, groups, onCopy, onDuplicate, onDelete, onGroup }: {
+  count: number; groups: string[]; onCopy: () => void; onDuplicate: () => void; onDelete: () => void; onGroup: (g: string) => void;
+}) {
+  const { t } = useTranslation();
+  const [copied, setCopied] = useState(false);
+  return (
+    <div className="flex flex-col gap-3 p-3">
+      <div className="text-[11px] font-bold tracking-wider text-muted uppercase">{t("editor.n_selected", { count })}</div>
+      <Field label={t("editor.group")} htmlFor="ms-group">
+        <select id="ms-group" value="-" onChange={(e) => e.target.value !== "-" && onGroup(e.target.value)} className={compactCls}>
+          <option value="-">{t("editor.set_group")}</option>
+          {groups.map((g) => <option key={g} value={g}>{t(`group.${g}`, { defaultValue: g })}</option>)}
+          <option value="">{t("group.other")}</option>
+        </select>
+      </Field>
+      <div className="grid grid-cols-2 gap-2">
+        <Button onClick={() => { onCopy(); setCopied(true); }}>{copied ? t("editor.copied") : t("editor.copy")}</Button>
+        <Button onClick={onDuplicate}>{t("editor.duplicate")}</Button>
+      </div>
+      <Button variant="danger" onClick={onDelete}>{t("editor.delete_n", { count })}</Button>
+      <p className="m-0 text-xs leading-5 text-muted">{t("editor.clipboard_hint")}</p>
     </div>
   );
 }
