@@ -98,3 +98,54 @@ def test_nothing_detected_is_all_miss():
     r = analyze(g, [])
     assert r["ap50"] == 0 and r["counts"]["miss"] == 2
     assert r["dap"]["miss"] == pytest.approx(1.0) and r["special"]["fn"] == pytest.approx(1.0)
+
+
+def test_matches_pycocotools_with_crowds_and_many_detections(synthetic_dataset):
+    """Crowd regions ignore the detections on them and only the 100 best detections of an image count."""
+    import contextlib
+    import io
+    import json
+    import random
+
+    from pycocotools.coco import COCO
+    from pycocotools.cocoeval import COCOeval
+
+    g = json.loads((synthetic_dataset / "train.json").read_text())
+    rng = random.Random(1)
+    cats = [c["id"] for c in g["categories"]]
+    next_id = max(a["id"] for a in g["annotations"]) + 1
+    res = []
+    for im in g["images"]:
+        # a crowd region of class cats[0] in the corner; detections on it are ignored
+        g["annotations"].append({"id": next_id, "image_id": im["id"], "category_id": cats[0], "bbox": [0, 0, 60, 60],
+                                 "area": 3600, "iscrowd": 1})
+        next_id += 1
+        for _ in range(3):
+            res.append(det(im["id"], cats[0], rng.uniform(0.5, 1), rng.uniform(0, 20), rng.uniform(0, 20), 30, 30))
+    for a in g["annotations"]:
+        if not a.get("iscrowd"):
+            x, y, w, h = a["bbox"]
+            shift = rng.uniform(-0.3, 0.3) * w
+            res.append(det(a["image_id"], a["category_id"], rng.uniform(0.2, 0.9), x + shift, y, w, h))
+    first = g["images"][0]["id"]  # 150 top-scored junk boxes of one class push its real ones past the 100 cut
+    res += [det(first, cats[1], rng.uniform(0.95, 1), rng.uniform(0, 200), rng.uniform(0, 200), 10, 10)
+            for _ in range(150)]  # COCO cuts per image and class
+    with contextlib.redirect_stdout(io.StringIO()):
+        coco = COCO()
+        coco.dataset = g
+        coco.createIndex()
+        ev = COCOeval(coco, coco.loadRes(res), "bbox")
+        ev.evaluate()
+        ev.accumulate()
+        ev.summarize()
+    assert analyze(g, res)["ap50"] == pytest.approx(ev.stats[1], abs=1e-3)
+
+
+def test_merge_ranks_drops_padded_repeats():
+    from cvlib.engine.evaluator import merge_ranks
+
+    # 3 images on 2 ranks: the sampler pads rank 1 with image 1 again
+    r0 = [det(1, 1, 0.9, 0, 0, 5, 5), det(1, 1, 0.8, 9, 9, 5, 5), det(3, 1, 0.7, 0, 0, 5, 5)]
+    r1 = [det(2, 1, 0.9, 0, 0, 5, 5), det(1, 1, 0.9, 0, 0, 5, 5), det(1, 1, 0.8, 9, 9, 5, 5)]
+    merged = merge_ranks([r0, r1])
+    assert sorted((d["image_id"], d["score"]) for d in merged) == [(1, 0.8), (1, 0.9), (2, 0.9), (3, 0.7)]

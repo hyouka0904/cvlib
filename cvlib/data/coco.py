@@ -44,13 +44,15 @@ class COCODetection:
 
     def _parse(self, anns: list[dict[str, Any]], im: dict[str, Any]) -> tuple[np.ndarray, np.ndarray]:
         boxes, labels = [], []
-        w, h = im["width"], im["height"]
+        # clip to the image when its size is known (0 or missing: the header could not be read)
+        w = float(im.get("width") or 0) or float("inf")
+        h = float(im.get("height") or 0) or float("inf")
         for a in anns:
             if a.get("iscrowd", 0):
                 continue
             x, y, bw, bh = a["bbox"]
             x1, y1 = max(0.0, x), max(0.0, y)
-            x2, y2 = min(float(w), x + bw), min(float(h), y + bh)
+            x2, y2 = min(w, x + bw), min(h, y + bh)
             if a.get("area", bw * bh) > 0 and x2 > x1 and y2 > y1:
                 boxes.append([x1, y1, x2, y2])
                 labels.append(self.cat_to_label[a["category_id"]])

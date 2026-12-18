@@ -12,6 +12,9 @@ and ground-truth boxes no detection found are ``miss``. Each type's dAP is how m
 oracle fixes only that type: a ``cls`` or ``loc`` error becomes a true positive when its box is still
 free (otherwise it is dropped), ``both`` / ``dupe`` / ``bkg`` errors are dropped, and missed boxes are
 taken out of the ground truth. ``fp`` drops every false positive, ``fn`` takes out every missed box.
+
+As in COCO evaluation, only the ``max_dets`` best detections of each class in an image count, and a detection that
+matches no box but lies on a crowd region of its class (half of it or more) is ignored.
 """
 
 from __future__ import annotations
@@ -77,16 +80,38 @@ def _mean_ap(dets: Iterable[tuple[int, float, bool]], npos: dict[int, int]) -> f
     return float(np.mean(aps)) if aps else 0.0
 
 
+def _top(dets: list[dict[str, Any]], k: int) -> list[dict[str, Any]]:
+    """The ``k`` best detections of each class (COCO cuts per image and category), best first."""
+    per: dict[int, list[dict[str, Any]]] = defaultdict(list)
+    for r in sorted(dets, key=lambda r: -r["score"]):
+        if len(per[r["category_id"]]) < k:
+            per[r["category_id"]].append(r)
+    return sorted((r for rs in per.values() for r in rs), key=lambda r: -r["score"])
+
+
+def _on_crowd(det: np.ndarray, crowd: np.ndarray) -> bool:
+    """Whether a ``[x, y, w, h]`` box lies on a crowd box: intersection over its own area >= FG (COCO's rule)."""
+    if not len(crowd):
+        return False
+    iw = np.clip(np.minimum(det[0] + det[2], crowd[:, 0] + crowd[:, 2]) - np.maximum(det[0], crowd[:, 0]), 0, None)
+    ih = np.clip(np.minimum(det[1] + det[3], crowd[:, 1] + crowd[:, 3]) - np.maximum(det[1], crowd[:, 1]), 0, None)
+    return bool(((iw * ih) / max(det[2] * det[3], 1e-12) >= FG).any())
+
+
 def analyze(gt: dict[str, Any], results: Sequence[dict[str, Any]],
-            image_ids: Sequence[int] | None = None) -> dict[str, Any]:
+            image_ids: Sequence[int] | None = None, max_dets: int = 100) -> dict[str, Any]:
     """Break the AP50 of COCO-format ``results`` against a COCO ground-truth dict into error types.
 
     Returns ``{"ap50", "dap": {type: dAP}, "special": {"fp", "fn"}, "counts": {type: n}}``, APs in [0, 1]."""
     keep = set(image_ids) if image_ids is not None else {im["id"] for im in gt["images"]}
     gts: dict[int, list[dict[str, Any]]] = defaultdict(list)
+    crowds: dict[tuple[int, int], list[list[float]]] = defaultdict(list)  # (image, class) -> crowd boxes
     for a in gt["annotations"]:
-        if a["image_id"] in keep and not a.get("iscrowd"):
-            gts[a["image_id"]].append(a)
+        if a["image_id"] in keep:
+            if a.get("iscrowd"):
+                crowds[(a["image_id"], a["category_id"])].append(a["bbox"])
+            else:
+                gts[a["image_id"]].append(a)
     dts: dict[int, list[dict[str, Any]]] = defaultdict(list)
     for r in results:
         if r["image_id"] in keep:
@@ -100,7 +125,7 @@ def analyze(gt: dict[str, Any], results: Sequence[dict[str, Any]],
     records: list[tuple[int, float, str, tuple[int, int] | None]] = []
     found: set[tuple[int, int]] = set()
     for img in keep:
-        g, d = gts.get(img, []), sorted(dts.get(img, []), key=lambda r: -r["score"])
+        g, d = gts.get(img, []), _top(dts.get(img, []), max_dets)
         if not d:
             continue
         gb = np.array([a["bbox"] for a in g], dtype=float).reshape(-1, 4)
@@ -117,6 +142,9 @@ def analyze(gt: dict[str, Any], results: Sequence[dict[str, Any]],
                 found.add((img, j))
                 records.append((c, r["score"], "tp", (img, j)))
                 continue
+            crowd = crowds.get((img, c))
+            if crowd and _on_crowd(np.asarray(r["bbox"], dtype=float), np.asarray(crowd, dtype=float)):
+                continue  # ignored, as COCO does
             js, vs = _best(iou[i], same)
             jo, vo = _best(iou[i], other)
             if vs >= FG:

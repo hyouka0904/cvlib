@@ -25,6 +25,21 @@ def test_dataset_and_negative_samples(synthetic_dataset):
     assert 0 in counts  # images without objects are kept
 
 
+def test_dataset_without_image_size_keeps_boxes(synthetic_dataset, tmp_path):
+    import json
+
+    data = json.loads((synthetic_dataset / "train.json").read_text())
+    ref = COCODetection(synthetic_dataset / "train.json", synthetic_dataset / "train")
+    for i, im in enumerate(data["images"]):
+        if i % 2:
+            im["width"] = im["height"] = 0  # header unreadable at import
+        else:
+            del im["width"], im["height"]
+    (tmp_path / "a.json").write_text(json.dumps(data))
+    ds = COCODetection(tmp_path / "a.json", synthetic_dataset / "train")
+    assert [len(ds.load(i)[1]) for i in range(len(ds))] == [len(ref.load(i)[1]) for i in range(len(ref))]
+
+
 def test_mosaic_pipeline_outputs_valid_boxes(synthetic_dataset):
     ds = COCODetection(synthetic_dataset / "train.json", synthetic_dataset / "train")
     aug = AugmentConfig(mosaic_prob=1.0, mixup_prob=1.0)

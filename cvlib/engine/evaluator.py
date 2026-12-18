@@ -14,6 +14,19 @@ from cvlib.engine.precision import autocast
 COCO_STAT_NAMES = ["AP", "AP50", "AP75", "APs", "APm", "APl", "AR1", "AR10", "AR100", "ARs", "ARm", "ARl"]
 
 
+def merge_ranks(parts: list[list[dict[str, Any]]]) -> list[dict[str, Any]]:
+    """Join the detections of every rank. A DistributedSampler pads the dataset with repeated images so
+    that each rank gets as many; an image's detections are kept from the first rank that saw it, or the
+    repeats would count as duplicate false positives."""
+    owner: dict[int, int] = {}
+    out = []
+    for rank, part in enumerate(parts):
+        for r in part:
+            if owner.setdefault(r["image_id"], rank) == rank:
+                out.append(r)
+    return out
+
+
 class COCOEvaluator:
     def __init__(self, ann_file: str, cat_ids: list[int]) -> None:
         self.ann_file = ann_file
@@ -44,8 +57,7 @@ class COCOEvaluator:
                         "bbox": [x1, y1, x2 - x1, y2 - y1],
                         "score": float(score),
                     })
-        gathered = dist.all_gather_objects(results)
-        return [r for part in gathered for r in part]
+        return merge_ranks(dist.all_gather_objects(results))
 
     def score(self, results: list[dict[str, Any]], image_ids: list[int] | None = None) -> dict[str, float]:
         from pycocotools.coco import COCO

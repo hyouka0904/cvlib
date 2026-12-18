@@ -101,6 +101,15 @@ def plan_batches(total: int, device_batch: int | None, world: int) -> tuple[int,
     return per_device, accumulate
 
 
+def steps_per_epoch(n: int, device_batch: int, world: int, accumulate: int) -> int:
+    """Optimizer steps in one epoch as the training loop runs it: the loader drops the last partial batch
+    (when there is a full one), and the micro-batches left over after the last full accumulation still
+    make a step."""
+    per_rank = math.ceil(n / world)  # a DistributedSampler pads every rank to the same length
+    batches = per_rank // device_batch if n >= device_batch else math.ceil(per_rank / device_batch)
+    return max(1, math.ceil(batches / accumulate))
+
+
 class Trainer:
     def __init__(self, recipe: dict[str, Any], work_dir: str | Path, device: str | None = None,
                  resume: str | Path | None = None, logger: MetricLogger | None = None) -> None:
@@ -187,7 +196,7 @@ class Trainer:
         scfg = recipe.get("schedule", {})
         self.epochs = int(scfg.get("epochs", 300))
         self.no_aug_epochs = int(scfg.get("no_aug_epochs", 15))
-        self.steps_per_epoch = max(1, math.ceil(len(self.train_data) / self.effective_batch))
+        self.steps_per_epoch = steps_per_epoch(len(self.train_data), self.device_batch, self.world, self.accumulate)
         stype = scfg.get("type", "cosine")
         if stype == "cosine":
             self.lr_schedule: Any = WarmupCosine(
@@ -377,6 +386,36 @@ class Trainer:
             self.ema.decay = float(self.ema_restart_decay)
             self._print(f"no-aug phase: EMA decay {self.ema.decay}")
 
+    def _optimizer_step(self, grad_scale: float = 1.0) -> None:
+        """Apply the accumulated gradients. ``grad_scale`` corrects the mean when fewer than ``accumulate``
+        micro-batches were summed."""
+        if grad_scale != 1.0:
+            for p in self.detector.parameters():
+                if p.grad is not None:
+                    p.grad.mul_(grad_scale)
+        if self.clip_grad:
+            self.scaler.unscale_(self.optimizer)
+            nn.utils.clip_grad_norm_(self.detector.parameters(), float(self.clip_grad))
+        self.scaler.step(self.optimizer)
+        self.scaler.update()
+        self.optimizer.zero_grad(set_to_none=True)
+        if self.ema:
+            self.ema.update(self.detector)
+        self.step += 1
+
+    def _after_step(self, losses: dict[str, torch.Tensor], lr: float) -> bool:
+        """Log every ``log_interval`` steps; True once ``max_steps`` is reached."""
+        if self.step % self.log_interval == 0 or self.step == 1:
+            vals = {k: float(dist.all_reduce_mean(v.detach().float())) for k, v in losses.items()}
+            vals["lr"] = lr
+            if self.logger:  # epoch / progress let the GUI show how far a run is
+                vals["epoch"] = self.epoch + 1
+                vals["progress"] = min(self.step / (self.epochs * self.steps_per_epoch), 1.0)
+                self.logger.log(self.step, vals, "train")
+            self._print(f"epoch {self.epoch + 1}/{self.epochs} step {self.step} "
+                        + " ".join(f"{k}={v:.4g}" for k, v in vals.items()))
+        return bool(self.max_steps and self.step >= int(self.max_steps))
+
     def train(self) -> dict[str, float]:
         self._print(f"device={self.device} world={self.world} batch: effective={self.effective_batch} "
                     f"(device {self.device_batch} x {self.world} proc x accumulate {self.accumulate}) "
@@ -409,27 +448,16 @@ class Trainer:
                 micro += 1
                 if micro % self.accumulate != 0:
                     continue
-                if self.clip_grad:
-                    self.scaler.unscale_(self.optimizer)
-                    nn.utils.clip_grad_norm_(self.detector.parameters(), float(self.clip_grad))
-                self.scaler.step(self.optimizer)
-                self.scaler.update()
-                self.optimizer.zero_grad(set_to_none=True)
-                if self.ema:
-                    self.ema.update(self.detector)
-                self.step += 1
-                if self.step % self.log_interval == 0 or self.step == 1:
-                    vals = {k: float(dist.all_reduce_mean(v.detach().float())) for k, v in losses.items()}
-                    vals["lr"] = lr
-                    if self.logger:  # epoch / progress let the GUI show how far a run is
-                        vals["epoch"] = self.epoch + 1
-                        vals["progress"] = min(self.step / (self.epochs * self.steps_per_epoch), 1.0)
-                        self.logger.log(self.step, vals, "train")
-                    self._print(f"epoch {self.epoch + 1}/{self.epochs} step {self.step} "
-                                + " ".join(f"{k}={v:.4g}" for k, v in vals.items()))
-                if self.max_steps and self.step >= int(self.max_steps):
+                self._optimizer_step()
+                if self._after_step(losses, lr):
                     stop = True
                     break
+            if micro % self.accumulate and not stop:
+                # micro-batches left after the last full accumulation: step on their mean (otherwise their
+                # gradients would leak into the next epoch, and an epoch with fewer batches than
+                # `accumulate` would never step at all)
+                self._optimizer_step(self.accumulate / (micro % self.accumulate))
+                stop = self._after_step(losses, lr)
             self.epoch += 1
             self._print(f"epoch {self.epoch} done in {time.time() - t0:.1f}s")
             self.save_checkpoint("last.pt")

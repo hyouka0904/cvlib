@@ -184,3 +184,31 @@ def test_rtmdet_train_two_stages(synthetic_dataset, tmp_path):
     metrics = t.train()
     assert "AP" in metrics and t.step == 2 * t.steps_per_epoch
     assert not t.train_data.enable_mosaic  # second (large-scale jitter) stage reached
+
+
+def test_steps_per_epoch_matches_the_loop():
+    from cvlib.engine.trainer import steps_per_epoch
+
+    assert steps_per_epoch(64, 16, 1, 1) == 4
+    assert steps_per_epoch(70, 16, 1, 1) == 4  # the partial last batch is dropped
+    assert steps_per_epoch(64, 16, 1, 3) == 2  # 3 + a leftover batch
+    assert steps_per_epoch(40, 16, 1, 4) == 1  # fewer batches than accumulate: still one step
+    assert steps_per_epoch(10, 16, 1, 1) == 1  # smaller than a batch: one partial batch
+    assert steps_per_epoch(64, 8, 2, 2) == 2  # 32 per rank, 4 batches
+
+
+def test_epoch_shorter_than_accumulation_still_trains(synthetic_dataset, tmp_path):
+    """12 images, device batch 16 and accumulate 5: one batch per epoch, which used to never step."""
+    torch.set_num_threads(2)
+    r = recipe(synthetic_dataset)
+    r["data"].pop("val")
+    r["augment"] = {"mosaic_prob": 0.0, "mixup_prob": 0.0}
+    r["schedule"] = {"epochs": 2, "warmup_epochs": 0, "no_aug_epochs": 0}
+    r["train"].update(batch=80, device_batch=16)
+    t = Trainer(r, tmp_path / "run", device="cpu")
+    assert t.accumulate == 5 and t.steps_per_epoch == 1
+    before = [p.detach().clone() for p in t.detector.parameters()]
+    t.train()
+    assert t.step == 2
+    assert any(not torch.equal(a, b) for a, b in zip(before, t.detector.parameters(), strict=True))
+    assert all(p.grad is None for p in t.detector.parameters())  # nothing left over for a next epoch
