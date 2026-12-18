@@ -48,7 +48,7 @@ export interface Item {
 }
 export interface Ann {
   id?: number;
-  shape_type: "bbox" | "tag";
+  shape_type: "bbox" | "polygon" | "tag";
   geometry: number[];
   label_id: number;
   attributes: Record<string, unknown>;
@@ -117,8 +117,9 @@ export const ann = {
     files.forEach((f) => form.append("files", f, f.name));
     return req<{ added: number; skipped: number }>(`/datasets/${id}/upload`, { method: "POST", body: form });
   },
-  importFile: (id: number, file: File, format: string, mode: "replace" | "append") => {
+  importFile: (id: number, file: File, format: string, mode: "replace" | "append", polygons = false) => {
     const form = new FormData();
+    if (polygons) form.append("polygons", "true");
     form.append("file", file, file.name);
     form.append("format", format);
     form.append("mode", mode);

@@ -352,7 +352,8 @@
     "n_frames_one": "{{count}} frame",
     "n_frames_other": "{{count}} frames",
     "frame_step": "Video frame step",
-    "frame_step_hint": "Videos only: use keyframes plus every Nth frame a track covers."
+    "frame_step_hint": "Videos only: use keyframes plus every Nth frame a track covers.",
+    "keep_polygons": "Keep polygon segmentations as polygons (otherwise their boxes)"
   },
   "palette": {
     "placeholder": "Search or type a command…",
@@ -390,7 +391,7 @@
     "labels": "Labels",
     "no_labels": "The project has no labels.",
     "image_tags": "Image tags",
-    "selected": "Selected box",
+    "selected": "Selected",
     "accept": "Accept",
     "reject": "Reject",
     "src_manual": "manual",
@@ -402,7 +403,7 @@
     "objects_other": "{{count}} objects",
     "accept_n_one": "Accept {{count}} prediction",
     "accept_n_other": "Accept all {{count}} predictions",
-    "empty_hint": "Drag on the image to draw a box. Finishing an image without boxes marks it as background.",
+    "empty_hint": "Drag on the image to draw a box (B), or click points for a polygon (G). Finishing an image without shapes marks it as background.",
     "shortcuts": "Shortcuts",
     "shortcut_list": "Drag: draw · drag a box: move · handles: resize\n1–9: label · Del: delete · Tab: next box\nA: accept · Shift A: accept all · X: reject · Shift X: reject all\nH: hide predictions · F: fit · wheel: zoom · Space or middle drag: pan\n← →: previous / next · Enter: done · Shift Enter: reviewed\nCtrl Z / Ctrl Shift Z: undo / redo · Ctrl S: save",
     "mark_done": "Mark done and go to the next image",
@@ -429,7 +430,15 @@
     "pause": "Pause",
     "frame": "Frame",
     "n_keys_one": "{{count}} key",
-    "n_keys_other": "{{count}} keys"
+    "n_keys_other": "{{count}} keys",
+    "tool": "Tool",
+    "tool_box": "Box",
+    "tool_polygon": "Polygon",
+    "n_points_one": "{{count}} point",
+    "n_points_other": "{{count}} points",
+    "polygon_drawing_one": "{{count}} point · click to add · Enter or the first point closes · Backspace removes the last · Esc cancels",
+    "polygon_drawing_other": "{{count}} points · click to add · Enter or the first point closes · Backspace removes the last · Esc cancels",
+    "polygon_shortcuts": "B / G  box / polygon tool\nPolygon: click to place points, click the first point or Enter to close\nSelected polygon: drag a vertex; drag a midpoint to add one; Alt+click a vertex removes it\nShift+drag starts a new shape on top of another"
   },
   "editor": {
     "open": "Open in editor",

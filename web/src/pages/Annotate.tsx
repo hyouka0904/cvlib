@@ -8,7 +8,8 @@ import { usePageCommands, type PaletteItem } from "../components/CommandPalette"
 import { ErrorBox, Loading, Tag, compactCls } from "../components/ui";
 import { ann, STATUS_TONE, type Ann, type Item, type ItemStatus, type Label } from "../lib/annotate";
 import {
-  accept, commit, fromCorners, handlePoint, HANDLES, hitTest, initHistory, MIN_BOX, moveBox, newBox, redo, resizeBox, toggleTag, undo,
+  accept, commit, fromCorners, handlePoint, HANDLES, hitTest, initHistory, insertVertex, isShape, midpoints, MIN_BOX, moveBox, movePolygon,
+  newBox, newPolygon, polygonArea, redo, removeVertex, resizeBox, setVertex, shapeBox, toggleTag, undo,
   type Box, type Handle, type History,
 } from "../lib/editor";
 import {
@@ -18,12 +19,15 @@ import {
 
 type Drag =
   | { kind: "draw"; x: number; y: number }
-  | { kind: "move"; index: number; x: number; y: number; box: Box; moved: boolean }
+  | { kind: "move"; index: number; x: number; y: number; geom: number[]; poly: boolean; moved: boolean }
   | { kind: "resize"; index: number; handle: Handle; box: Box }
+  | { kind: "vertex"; index: number; vi: number; geom: number[]; moved: boolean }
   | { kind: "pan"; cx: number; cy: number; ox: number; oy: number };
 
 interface View { s: number; ox: number; oy: number }
 type SaveState = "saved" | "dirty" | "saving" | "error";
+type Tool = "box" | "polygon";
+const TOOL_KEY = "cvlib.annotate.tool";
 
 export function Annotate() {
   const { t } = useTranslation();
@@ -146,13 +150,16 @@ export function Annotate() {
   const sel = shown.findIndex((x) => x.key === selKey);
   const setSel = (i: number) => setSelKey(i >= 0 ? shown[i]?.key ?? null : null);
   const shownAnns = useMemo(() => shown.map((x) => x.ann), [shown]);
-  const boxVisible = useCallback((a: Ann) => a.shape_type === "bbox" && (showPending || a.status !== "pending"), [showPending]);
+  const boxVisible = useCallback((a: Ann) => isShape(a) && (showPending || a.status !== "pending"), [showPending]);
+  const [tool, setToolState] = useState<Tool>(() => (localStorage.getItem(TOOL_KEY) === "polygon" ? "polygon" : "box"));
+  const [poly, setPoly] = useState<number[] | null>(null); // the polygon being drawn
+  const setTool = (v: Tool) => { setToolState(v); setPoly(null); localStorage.setItem(TOOL_KEY, v); };
   const wrap = useRef<HTMLDivElement | null>(null);
   const [wrapEl, setWrapEl] = useState<HTMLDivElement | null>(null); // the canvas mounts after the data loads
   const wrapRef = useCallback((el: HTMLDivElement | null) => { wrap.current = el; setWrapEl(el); }, []);
   const [view, setView] = useState<View>({ s: 1, ox: 0, oy: 0 });
   const [drag, setDrag] = useState<Drag | null>(null);
-  const [draft, setDraft] = useState<Box | null>(null);
+  const [draft, setDraft] = useState<number[] | null>(null);
   const [hover, setHover] = useState<[number, number] | null>(null);
   const space = useRef(false);
   const W = item?.width || 1, H = item?.height || 1;
@@ -196,18 +203,43 @@ export function Annotate() {
       return;
     }
     const [x, y] = toImage(e);
-    if (sel >= 0 && boxVisible(shownAnns[sel])) {
-      const b = shownAnns[sel].geometry as Box;
-      const h = HANDLES.find((hd) => { const [hx, hy] = handlePoint(b, hd); return Math.abs(hx - x) <= handleSize && Math.abs(hy - y) <= handleSize; });
-      if (h) { setDrag({ kind: "resize", index: sel, handle: h, box: b }); setDraft(b); return; }
+    const near = (px: number, py: number) => Math.abs(px - x) <= handleSize && Math.abs(py - y) <= handleSize;
+    if (poly) { // placing points: close on the first one
+      if (poly.length >= 6 && near(poly[0], poly[1])) closePolygon(poly);
+      else setPoly([...poly, Math.min(W, Math.max(0, x)), Math.min(H, Math.max(0, y))]);
+      return;
     }
-    const hit = hitTest(shownAnns, x, y, boxVisible);
+    if (sel >= 0 && boxVisible(shownAnns[sel])) {
+      const a = shownAnns[sel], g = a.geometry;
+      if (a.shape_type === "polygon") {
+        const vi = g.findIndex((_, i) => i % 2 === 0 && near(g[i], g[i + 1]));
+        if (vi >= 0 && e.altKey) { patchShown(sel, { geometry: removeVertex(g, vi / 2) }); return; }
+        if (vi >= 0) { setDrag({ kind: "vertex", index: sel, vi: vi / 2, geom: g, moved: false }); setDraft(g); return; }
+        const mi = midpoints(g).findIndex(([mx, my]) => near(mx, my));
+        if (mi >= 0) {
+          const geom = insertVertex(g, mi, ...midpoints(g)[mi]);
+          setDrag({ kind: "vertex", index: sel, vi: mi + 1, geom, moved: false });
+          setDraft(geom);
+          return;
+        }
+      } else {
+        const b = g as Box;
+        const h = HANDLES.find((hd) => near(...handlePoint(b, hd)));
+        if (h) { setDrag({ kind: "resize", index: sel, handle: h, box: b }); setDraft(b); return; }
+      }
+    }
+    const hit = e.shiftKey ? -1 : hitTest(shownAnns, x, y, boxVisible);
     if (hit >= 0) {
       setSel(hit);
-      setDrag({ kind: "move", index: hit, x, y, box: shownAnns[hit].geometry as Box, moved: false });
+      const a = shownAnns[hit];
+      setDrag({ kind: "move", index: hit, x, y, geom: a.geometry, poly: a.shape_type === "polygon", moved: false });
       return;
     }
     setSel(-1);
+    if (tool === "polygon") {
+      if (current != null) setPoly([Math.min(W, Math.max(0, x)), Math.min(H, Math.max(0, y))]);
+      return;
+    }
     setDrag({ kind: "draw", x, y });
     setDraft(null);
   };
@@ -219,24 +251,39 @@ export function Annotate() {
     else if (drag.kind === "draw") setDraft(fromCorners(drag.x, drag.y, x, y, W, H));
     else if (drag.kind === "move") {
       if (Math.abs(x - drag.x) * view.s > 2 || Math.abs(y - drag.y) * view.s > 2 || drag.moved) {
-        setDrag({ ...drag, moved: true });
-        setDraft(moveBox(drag.box, x - drag.x, y - drag.y, W, H));
+        if (!drag.moved) setDrag({ ...drag, moved: true });
+        setDraft(drag.poly ? movePolygon(drag.geom, x - drag.x, y - drag.y, W, H) : moveBox(drag.geom as Box, x - drag.x, y - drag.y, W, H));
       }
     } else if (drag.kind === "resize") setDraft(resizeBox(drag.box, drag.handle, x, y, W, H));
+    else if (drag.kind === "vertex") {
+      if (!drag.moved) setDrag({ ...drag, moved: true });
+      setDraft(setVertex(drag.geom, drag.vi, x, y, W, H));
+    }
   };
+  /** Add a drawn shape: on a video it starts a track at this frame. */
+  function addShape(a: Ann) {
+    if (video) {
+      const tid = nextTrackId(anns);
+      update((v) => [...v, { ...a, track_id: tid, frame }]);
+      setSelKey(`t:${tid}`);
+    } else {
+      update((v) => [...v, a]);
+      setSelKey(`i:${anns.length}`);
+    }
+  }
+  function closePolygon(points: number[]) {
+    if (points.length >= 6 && polygonArea(points) > 1 && current != null) addShape(newPolygon(points, current));
+    setPoly(null);
+  }
   const onUp = () => {
     if (drag && draft) {
-      if (drag.kind === "draw" && draft[2] >= MIN_BOX && draft[3] >= MIN_BOX && current != null) {
-        if (video) {
-          const tid = nextTrackId(anns);
-          update((a) => [...a, { ...newBox(draft, current), track_id: tid, frame }]);
-          setSelKey(`t:${tid}`);
-        } else {
-          update((a) => [...a, newBox(draft, current)]);
-          setSelKey(`i:${anns.length}`);
-        }
-      } else if (((drag.kind === "move" && drag.moved) || drag.kind === "resize") && draft[2] >= MIN_BOX && draft[3] >= MIN_BOX) {
-        patchShown(drag.index, { geometry: draft.map((n) => Math.round(n * 10) / 10) });
+      const round = () => draft.map((n) => Math.round(n * 10) / 10);
+      const okBox = draft[2] >= MIN_BOX && draft[3] >= MIN_BOX;
+      if (drag.kind === "draw" && okBox && current != null) addShape(newBox(draft as Box, current));
+      else if (drag.kind === "move" && drag.moved && (drag.poly || okBox)) patchShown(drag.index, { geometry: round() });
+      else if (drag.kind === "resize" && okBox) patchShown(drag.index, { geometry: round() });
+      else if (drag.kind === "vertex" && (drag.moved || draft.length !== shownAnns[drag.index]?.geometry.length) && polygonArea(draft) > 0) {
+        patchShown(drag.index, { geometry: round() });
       }
     }
     setDrag(null);
@@ -254,7 +301,7 @@ export function Annotate() {
     else update((a) => a.map((v, j) => (j === x.index ? { ...v, ...patch } : v)));
   }
   const setLabel = (labelId: number) => {
-    if (sel >= 0 && shown[sel].ann.shape_type === "bbox") {
+    if (sel >= 0 && isShape(shown[sel].ann)) {
       const tid = trackOf(sel), index = shown[sel].index;
       if (tid != null) update((a) => relabelTrack(a, tid, labelId));
       else update((a) => a.map((v, i) => (i === index ? { ...v, label_id: labelId } : v)));
@@ -310,6 +357,13 @@ export function Annotate() {
       if (mod && k.toLowerCase() === "y") { e.preventDefault(); history(redo); return; }
       if (mod && k.toLowerCase() === "s") { e.preventDefault(); void flush(); return; }
       if (mod) return;
+      if (poly) { // placing polygon points
+        if (k === "Enter") { e.preventDefault(); closePolygon(poly); return; }
+        if (k === "Escape") { setPoly(null); return; }
+        if (k === "Backspace" || k === "Delete") { e.preventDefault(); setPoly(poly.length > 2 ? poly.slice(0, -2) : null); return; }
+      }
+      if (k === "b" || k === "B") { setTool("box"); return; }
+      if (k === "g" || k === "G") { setTool("polygon"); return; }
       if (video && (k === "," || k === "." || k === "ArrowLeft" || k === "ArrowRight")) {
         e.preventDefault();
         setPlaying(false);
@@ -322,7 +376,7 @@ export function Annotate() {
       if (video && (k === "Home" || k === "End")) { e.preventDefault(); seek(k === "Home" ? 0 : frames - 1); return; }
       if (/^[1-9]$/.test(k) && labels[Number(k) - 1]) setLabel(labels[Number(k) - 1].id);
       else if ((k === "Delete" || k === "Backspace") && sel >= 0) remove(sel);
-      else if (k === "Escape") { setSel(-1); setDrag(null); setDraft(null); }
+      else if (k === "Escape") { setSel(-1); setDrag(null); setDraft(null); setPoly(null); }
       else if (k === "a" || k === "A") acceptAt(e.shiftKey || sel < 0 ? undefined : sel);
       else if (k === "x" || k === "X") { if (sel >= 0 && shown[sel].ann.status === "pending") remove(sel); else if (e.shiftKey) rejectPending(); }
       else if (k === "h" || k === "H") setShowPending((v) => !v);
@@ -360,7 +414,7 @@ export function Annotate() {
 
   const selected = sel >= 0 ? shown[sel].ann : undefined;
   const selLabel = selected ? labelById.get(selected.label_id) : undefined;
-  const boxes = shownAnns.map((a, i) => [a, i] as const).filter(([a]) => a.shape_type === "bbox");
+  const boxes = shownAnns.map((a, i) => [a, i] as const).filter(([a]) => isShape(a));
   const objectCount = video ? tracks(anns).size : boxes.length;
   const pendingCount = anns.filter((a) => a.status === "pending").length;
   const tagIds = new Set(anns.filter((a) => a.shape_type === "tag").map((a) => a.label_id));
@@ -375,6 +429,14 @@ export function Annotate() {
         <Tag tone={STATUS_TONE[item.status]}>{item.status === "done" && !item.n_ann ? t("data.negative") : t(`data.s_${item.status}`)}</Tag>
         <span className={clsx("text-xs", save === "error" ? "text-red" : "text-muted")} role="status">{t(`annotate.${save}`)}</span>
         <div className="flex-1" />
+        <div role="group" aria-label={t("annotate.tool")} className="flex overflow-hidden rounded-lg border border-line2">
+          {(["box", "polygon"] as const).map((v) => (
+            <button key={v} type="button" onClick={() => setTool(v)} aria-pressed={tool === v} title={v === "box" ? "B" : "G"}
+              className={clsx("h-9 px-3 text-sm", tool === v ? "bg-accent-soft text-accent" : "text-muted hover:bg-hover hover:text-text")}>
+              {t(`annotate.tool_${v}`)}
+            </button>
+          ))}
+        </div>
         <button type="button" onClick={() => history(undo)} disabled={!hist.past.length} title="Ctrl Z" className={clsx(compactCls, "disabled:opacity-40")}>{t("annotate.undo")}</button>
         <button type="button" onClick={() => history(redo)} disabled={!hist.future.length} title="Ctrl Shift Z" className={clsx(compactCls, "disabled:opacity-40")}>{t("annotate.redo")}</button>
         <button type="button" onClick={fit} title="F" className={compactCls}>{t("annotate.fit")}</button>
@@ -403,25 +465,51 @@ export function Annotate() {
               <image href={video ? loaded || frameUrl(frame) : ann.imageUrl(item.id)} width={W} height={H} preserveAspectRatio="none" pointerEvents="none" />
               {boxes.map(([a, i]) => {
                 if (!boxVisible(a)) return null;
-                const g = drag && "index" in drag && drag.index === i && draft ? draft : (a.geometry as Box);
+                const g = drag && "index" in drag && drag.index === i && draft ? draft : a.geometry;
+                const isPoly = a.shape_type === "polygon";
+                const [bx, by] = isPoly ? shapeBox({ shape_type: "polygon", geometry: g }) : g;
                 const lb = labelById.get(a.label_id);
                 const color = a.flag ? "var(--red)" : lb?.color ?? "#999";
                 const pending = a.status === "pending";
                 const interp = a.source === "interpolated";
                 return (
                   <g key={i}>
-                    <rect x={g[0]} y={g[1]} width={g[2]} height={g[3]} fill={color} fillOpacity={i === sel ? 0.18 : 0.06} stroke={color}
-                      strokeWidth={(i === sel ? 1.25 : 0.75) * stroke} strokeDasharray={pending ? `${6 / view.s} ${4 / view.s}` : interp ? `${2 / view.s} ${3 / view.s}` : undefined} />
-                    <text x={g[0]} y={g[1] - 4 / view.s} fill={color} fontSize={12 / view.s} fontWeight={600} paintOrder="stroke" stroke="rgba(0,0,0,.7)" strokeWidth={3 / view.s}>
+                    {(() => {
+                      const look = { fill: color, fillOpacity: i === sel ? 0.18 : isPoly ? 0.12 : 0.06, stroke: color, strokeWidth: (i === sel ? 1.25 : 0.75) * stroke,
+                        strokeDasharray: pending ? `${6 / view.s} ${4 / view.s}` : interp ? `${2 / view.s} ${3 / view.s}` : undefined, strokeLinejoin: "round" as const };
+                      return isPoly ? <polygon points={g.join(" ")} {...look} /> : <rect x={g[0]} y={g[1]} width={g[2]} height={g[3]} {...look} />;
+                    })()}
+                    <text x={bx} y={by - 4 / view.s} fill={color} fontSize={12 / view.s} fontWeight={600} paintOrder="stroke" stroke="rgba(0,0,0,.7)" strokeWidth={3 / view.s}>
                       {lb?.name ?? a.label_id}{a.track_id != null && video ? ` #${a.track_id}` : ""}{pending && a.confidence != null ? ` ${(a.confidence * 100).toFixed(0)}%` : ""}{a.flag ? ` · ${a.flag.toUpperCase()}` : ""}
                     </text>
                   </g>
                 );
               })}
-              {selected && boxVisible(selected) && !(drag && drag.kind !== "pan" && drag.kind !== "draw" && draft) && HANDLES.map((hd) => {
+              {selected && boxVisible(selected) && selected.shape_type === "bbox" && !(drag && drag.kind !== "pan" && drag.kind !== "draw" && draft) && HANDLES.map((hd) => {
                 const [hx, hy] = handlePoint(selected.geometry as Box, hd);
                 return <rect key={hd} x={hx - handleSize / 2} y={hy - handleSize / 2} width={handleSize} height={handleSize} fill="#fff" stroke="#000" strokeWidth={stroke / 2} />;
               })}
+              {selected && boxVisible(selected) && selected.shape_type === "polygon" && (() => {
+                const g = drag && "index" in drag && drag.index === sel && draft ? draft : selected.geometry;
+                return (
+                  <g pointerEvents="none">
+                    {!drag && midpoints(g).map(([mx, my], k) => <circle key={`m${k}`} cx={mx} cy={my} r={handleSize / 2.6} fill="#fff" fillOpacity={0.55} stroke="#000" strokeWidth={stroke / 3} />)}
+                    {g.map((_, k) => (k % 2 ? null : <circle key={k} cx={g[k]} cy={g[k + 1]} r={handleSize / 2} fill="#fff" stroke="#000" strokeWidth={stroke / 2} />))}
+                  </g>
+                );
+              })()}
+              {poly && (() => {
+                const color = labelById.get(current ?? -1)?.color ?? "#fff";
+                const pts = hover ? [...poly, ...hover] : poly;
+                const closing = hover && poly.length >= 6 && Math.abs(hover[0] - poly[0]) <= handleSize && Math.abs(hover[1] - poly[1]) <= handleSize;
+                return (
+                  <g pointerEvents="none">
+                    <polygon points={pts.join(" ")} fill={color} fillOpacity={0.1} stroke="none" />
+                    <polyline points={pts.join(" ")} fill="none" stroke={color} strokeWidth={stroke} strokeLinejoin="round" />
+                    {poly.map((_, k) => (k % 2 ? null : <circle key={k} cx={poly[k]} cy={poly[k + 1]} r={(k === 0 ? (closing ? 1 : 0.7) : 0.45) * handleSize} fill={k === 0 ? color : "#fff"} stroke="#000" strokeWidth={stroke / 2} />))}
+                  </g>
+                );
+              })()}
               {drag?.kind === "draw" && draft && (
                 <rect x={draft[0]} y={draft[1]} width={draft[2]} height={draft[3]} fill="none" stroke={labelById.get(current ?? -1)?.color ?? "#fff"} strokeWidth={stroke} />
               )}
@@ -436,6 +524,7 @@ export function Annotate() {
           <div className="pointer-events-none absolute bottom-2 left-2 rounded bg-black/60 px-2 py-0.5 text-[11px] text-white">
             {W}×{H} · {Math.round(view.s * 100)}%{hover ? ` · ${Math.round(hover[0])}, ${Math.round(hover[1])}` : ""}
           </div>
+          {poly && <div role="status" className="pointer-events-none absolute top-2 left-1/2 -translate-x-1/2 rounded bg-black/70 px-3 py-1 text-xs text-white">{t("annotate.polygon_drawing", { count: poly.length / 2 })}</div>}
         </div>
         {video && (
           <Timeline frames={frames} fps={item.fps} frame={frame} playing={playing} anns={anns} track={selTrack}
@@ -475,11 +564,11 @@ export function Annotate() {
             </section>
           )}
 
-          {selected && selected.shape_type === "bbox" && (
+          {selected && isShape(selected) && (
             <section className="border-b border-line p-3">
               <h2 className="mt-0 mb-2 text-[13px] font-bold text-muted">{t("annotate.selected")}</h2>
               <div className="mb-2 text-xs text-muted">
-                {selected.geometry.map((v) => Math.round(v)).join(", ")} · {t(`annotate.src_${selected.source}`, { defaultValue: selected.source })}
+                {selected.shape_type === "polygon" ? t("annotate.n_points", { count: selected.geometry.length / 2 }) : selected.geometry.map((v) => Math.round(v)).join(", ")} · {t(`annotate.src_${selected.source}`, { defaultValue: selected.source })}
                 {selected.confidence != null && ` · ${(selected.confidence * 100).toFixed(0)}%`}
               </div>
               {selected.status === "pending" && (
@@ -534,6 +623,7 @@ export function Annotate() {
           <details className="border-t border-line p-3 text-xs text-muted">
             <summary className="cursor-pointer">{t("annotate.shortcuts")}</summary>
             <p className="mb-0 whitespace-pre-line leading-5">{t("annotate.shortcut_list")}</p>
+            <p className="mb-0 whitespace-pre-line leading-5">{t("annotate.polygon_shortcuts")}</p>
             {video && <p className="mb-0 whitespace-pre-line leading-5">{t("annotate.video_shortcuts")}</p>}
           </details>
         </aside>

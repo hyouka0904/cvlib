@@ -2,7 +2,10 @@ import { describe, expect, it } from "vitest";
 
 import { formatAttrs, parseAttrs } from "../pages/Dataset";
 import { parseNames, type Ann } from "./annotate";
-import { accept, commit, fromCorners, hitTest, initHistory, moveBox, newBox, redo, resizeBox, toggleTag, undo } from "./editor";
+import {
+  accept, commit, fromCorners, hitTest, initHistory, insertVertex, midpoints, moveBox, movePolygon, newBox, newPolygon, pointInPolygon,
+  polygonArea, redo, removeVertex, resizeBox, setVertex, shapeBox, toggleTag, undo,
+} from "./editor";
 
 const b = (x: number, y: number, w: number, h: number, extra: Partial<Ann> = {}): Ann => ({ ...newBox([x, y, w, h], 1), ...extra });
 
@@ -69,5 +72,35 @@ describe("text formats", () => {
       { name: "note", type: "text" },
     ]);
     expect(formatAttrs(attrs)).toBe("occluded:bool, weather:select(sunny|rain), note:text");
+  });
+});
+
+describe("polygons", () => {
+  const tri = [10, 10, 50, 10, 10, 40]; // legs 40 and 30
+  const P = (g: number[]) => newPolygon(g, 1);
+
+  it("measures area and box", () => {
+    expect(polygonArea(tri)).toBe(600);
+    expect(shapeBox(P(tri))).toEqual([10, 10, 40, 30]);
+    expect(shapeBox(newBox([1, 2, 3, 4], 1))).toEqual([1, 2, 3, 4]);
+  });
+
+  it("hit-tests the inside, not the box corner", () => {
+    expect(pointInPolygon(tri, 15, 15)).toBe(true);
+    expect(pointInPolygon(tri, 45, 35)).toBe(false); // inside the box, outside the triangle
+    const anns = [newBox([0, 0, 100, 100], 1), P(tri)];
+    expect(hitTest(anns, 15, 15)).toBe(1);
+    expect(hitTest(anns, 45, 35)).toBe(0);
+  });
+
+  it("moves inside the image and edits vertices", () => {
+    expect(movePolygon(tri, -50, 0, 100, 100)).toEqual([0, 10, 40, 10, 0, 40]);
+    expect(movePolygon(tri, 5, 100, 100, 100)).toEqual([15, 70, 55, 70, 15, 100]);
+    expect(setVertex(tri, 1, 200, -5, 100, 100)).toEqual([10, 10, 100, 0, 10, 40]);
+    expect(insertVertex(tri, 2, 0, 25)).toEqual([...tri, 0, 25]);
+    expect(insertVertex(tri, 0, 30, 5)).toEqual([10, 10, 30, 5, 50, 10, 10, 40]);
+    expect(removeVertex(tri, 0)).toBe(tri);
+    expect(removeVertex([...tri, 0, 25], 3)).toEqual(tri);
+    expect(midpoints(tri)).toEqual([[30, 10], [30, 25], [10, 25]]);
   });
 });

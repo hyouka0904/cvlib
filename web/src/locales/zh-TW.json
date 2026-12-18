@@ -346,7 +346,8 @@
     "reject_all": "拒絕所有預測",
     "n_frames_other": "{{count}} 格",
     "frame_step": "影片取樣間隔",
-    "frame_step_hint": "僅影片：取關鍵影格，以及軌跡涵蓋範圍內每 N 格一張。"
+    "frame_step_hint": "僅影片：取關鍵影格，以及軌跡涵蓋範圍內每 N 格一張。",
+    "keep_polygons": "保留多邊形分割標註（否則只取外框）"
   },
   "palette": {
     "placeholder": "搜尋或輸入指令…",
@@ -384,7 +385,7 @@
     "labels": "類別",
     "no_labels": "專案還沒有類別。",
     "image_tags": "圖片標籤",
-    "selected": "選取的框",
+    "selected": "選取的物件",
     "accept": "接受",
     "reject": "拒絕",
     "src_manual": "人工",
@@ -394,7 +395,7 @@
     "src_interpolated": "內插",
     "objects_other": "{{count}} 個物件",
     "accept_n_other": "接受全部 {{count}} 個預測",
-    "empty_hint": "在圖片上拖曳即可畫框。沒有框就按完成，會標記為背景圖。",
+    "empty_hint": "在圖片上拖曳畫矩形框（B），或點擊放置頂點畫多邊形（G）。沒有任何形狀就完成的圖片會標記為背景。",
     "shortcuts": "快捷鍵",
     "shortcut_list": "拖曳：畫框 · 拖曳框：移動 · 控制點：縮放\n1–9：類別 · Del：刪除 · Tab：下一個框\nA：接受 · Shift A：全部接受 · X：拒絕 · Shift X：全部拒絕\nH：隱藏預測 · F：符合視窗 · 滾輪：縮放 · 空白鍵或中鍵拖曳：平移\n← →：上一張／下一張 · Enter：完成 · Shift Enter：已審核\nCtrl Z／Ctrl Shift Z：復原／重做 · Ctrl S：儲存",
     "mark_done": "標記完成並前往下一張",
@@ -419,7 +420,13 @@
     "play": "播放",
     "pause": "暫停",
     "frame": "影格",
-    "n_keys_other": "{{count}} 個關鍵影格"
+    "n_keys_other": "{{count}} 個關鍵影格",
+    "tool": "工具",
+    "tool_box": "矩形框",
+    "tool_polygon": "多邊形",
+    "n_points_other": "{{count}} 個點",
+    "polygon_drawing_other": "{{count}} 個點 · 點擊新增 · Enter 或點第一個點閉合 · Backspace 移除最後一點 · Esc 取消",
+    "polygon_shortcuts": "B / G  矩形框 / 多邊形工具\n多邊形：點擊放置頂點，點第一個點或按 Enter 閉合\n選取的多邊形：拖曳頂點；拖曳邊的中點可新增頂點；Alt+點擊頂點可刪除\nShift+拖曳可在其他形狀上開始畫新的形狀"
   },
   "editor": {
     "open": "在編輯器中開啟",

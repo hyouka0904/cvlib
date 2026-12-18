@@ -306,7 +306,8 @@ function ImportDialog({ open, onClose, id }: { open: boolean; onClose: () => voi
   const [format, setFormat] = useState<string>("coco");
   const [mode, setMode] = useState<"replace" | "append">("replace");
   const [file, setFile] = useState<File | null>(null);
-  const run = useMutation({ mutationFn: () => ann.importFile(id, file!, format, mode) });
+  const [polygons, setPolygons] = useState(false);
+  const run = useMutation({ mutationFn: () => ann.importFile(id, file!, format, mode, format === "coco" && polygons) });
   return (
     <Modal open={open} onOpenChange={(o) => !o && onClose()} title={t("data.import")}>
       <form className="flex flex-col gap-4" onSubmit={(e) => { e.preventDefault(); if (file) run.mutate(); }}>
@@ -319,6 +320,7 @@ function ImportDialog({ open, onClose, id }: { open: boolean; onClose: () => voi
           <input id="im-file" type="file" accept=".json,.zip,.txt,.xml" onChange={(e) => setFile(e.target.files?.[0] ?? null)} className="text-sm" />
         </Field>
         <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={mode === "append"} onChange={(e) => setMode(e.target.checked ? "append" : "replace")} />{t("data.append")}</label>
+        {format === "coco" && <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={polygons} onChange={(e) => setPolygons(e.target.checked)} />{t("data.keep_polygons")}</label>}
         {run.data && (
           <p role="status" className="m-0 text-sm text-accent">
             {t("data.imported", { items: run.data.items, boxes: run.data.annotations })}
