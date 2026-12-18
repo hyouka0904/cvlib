@@ -1,0 +1,520 @@
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import clsx from "clsx";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
+import { Link, useNavigate, useParams } from "react-router-dom";
+
+import { usePageCommands, type PaletteItem } from "../components/CommandPalette";
+import { Modal } from "../components/Modal";
+import { VirtualGrid } from "../components/VirtualGrid";
+import { Bar, Button, Card, Empty, ErrorBox, Field, Loading, PageHeader, StatusBadge, Tag, compactCls, inputCls } from "../components/ui";
+import { api, type Job } from "../lib/api";
+import { ann, ITEM_STATUSES, parseNames, STATUS_TONE, type AttrDef, type DatasetInfo, type Item, type ItemOrder, type Label, type Snapshot } from "../lib/annotate";
+import { useLive } from "../lib/live";
+
+type Filter = "all" | ItemOrder | (typeof ITEM_STATUSES)[number];
+type DialogName = "add" | "import" | "export" | "prelabel" | "train" | "labels" | null;
+
+export function Dataset() {
+  const { t } = useTranslation();
+  const id = Number(useParams().id);
+  const navigate = useNavigate();
+  const qc = useQueryClient();
+  const info = useQuery({ queryKey: ["ann", "dataset", id], queryFn: () => ann.dataset(id) });
+  const [filter, setFilter] = useState<Filter>("all");
+  const [q, setQ] = useState("");
+  const [dialog, setDialog] = useState<DialogName>(null);
+  const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
+
+  const status = (ITEM_STATUSES as string[]).includes(filter) ? filter : undefined;
+  const order: ItemOrder = filter === "errors" || filter === "pending" ? filter : "id";
+  const items = useInfiniteQuery({
+    queryKey: ["ann", "items", id, filter, q],
+    queryFn: ({ pageParam }) => ann.items(id, { status, order, q: q || undefined, after: pageParam, limit: 300 }),
+    initialPageParam: null as number | null,
+    getNextPageParam: (last) => last.next,
+  });
+  const all = useMemo(() => items.data?.pages.flatMap((p) => p.items) ?? [], [items.data]);
+  const refresh = () => qc.invalidateQueries({ queryKey: ["ann"] });
+
+  // jobs started for this dataset: show progress, refresh the data when they finish
+  const jobs = useQuery({ queryKey: ["jobs", "dataset", id], queryFn: () => api.jobs({ limit: 100 }), refetchInterval: 15_000 });
+  const live = useLive((s) => s.jobs);
+  const mine = useMemo(() => (jobs.data?.jobs ?? [])
+    .map((j) => ({ ...j, ...(live[j.id] ?? {}) }) as Job)
+    .filter((j) => (j.kind === "prelabel" && j.extra_args.join(" ").includes(`--dataset ${id} `)) || (j.kind === "train" && j.overrides.some((o) => o.includes("/snapshots/") && info.data?.snapshots.some((s) => o.includes(s.path.replace(/\\/g, "/"))))))
+    .slice(0, 6), [jobs.data, live, id, info.data]);
+  const finished = useRef(new Set<number>());
+  useEffect(() => {
+    for (const j of mine) {
+      if (j.kind === "prelabel" && j.status === "done" && !finished.current.has(j.id)) {
+        if (finished.current.size) refresh();
+        finished.current.add(j.id);
+      } else if (j.status === "done") finished.current.add(j.id);
+    }
+  }, [mine]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const annotateFrom = (it?: Item) => {
+    const target = it ?? all.find((x) => x.status === "unlabeled" || x.status === "in_progress") ?? all[0];
+    if (target) navigate(`/annotate/${target.id}${status ? `?status=${status}` : ""}`);
+  };
+
+  const commands = useMemo<PaletteItem[]>(() => {
+    const g = t("data.dataset");
+    const open = (d: DialogName) => () => setDialog(d);
+    return [
+      { id: "ds:add", group: g, label: t("data.add_images"), run: open("add") },
+      { id: "ds:import", group: g, label: t("data.import"), run: open("import") },
+      { id: "ds:export", group: g, label: t("data.export"), run: open("export") },
+      { id: "ds:prelabel", group: g, label: t("data.prelabel"), run: open("prelabel") },
+      { id: "ds:train", group: g, label: t("data.snapshot_train"), run: open("train") },
+      { id: "ds:labels", group: g, label: t("data.edit_labels"), run: open("labels") },
+      { id: "ds:accept", group: g, label: t("data.accept_all"), run: () => ann.pending(id, true).then(refresh) },
+      { id: "ds:reject", group: g, label: t("data.reject_all"), run: () => ann.pending(id, false).then(refresh) },
+    ];
+  }, [t, id]); // eslint-disable-line react-hooks/exhaustive-deps
+  usePageCommands("dataset", commands);
+
+  if (info.isLoading) return <Loading />;
+  if (info.error || !info.data) return <ErrorBox error={info.error} onRetry={() => info.refetch()} />;
+  const d = info.data;
+  const done = d.status_counts.done + d.status_counts.reviewed;
+
+  return (
+    <>
+      <Link to="/data" className="text-sm no-underline">← {t("data.title")}</Link>
+      <PageHeader title={`${d.project.name} / ${d.name}`} subtitle={t("data.summary", { items: d.items, done, pending: d.pending })}>
+        <Button onClick={() => setDialog("add")}>{t("data.add_images")}</Button>
+        <Button onClick={() => setDialog("prelabel")} disabled={!d.items}>{t("data.prelabel")}</Button>
+        <Button onClick={() => setDialog("train")} disabled={!done}>{t("data.snapshot_train")}</Button>
+        <Button variant="primary" onClick={() => annotateFrom()} disabled={!all.length}>{t("data.annotate")}</Button>
+      </PageHeader>
+      <div className="flex flex-wrap gap-x-4 gap-y-1 text-[13px]">
+        {(["import", "export", "labels"] as const).map((k) => (
+          <button key={k} type="button" className="text-accent hover:underline" onClick={() => setDialog(k)}>{t(k === "labels" ? "data.edit_labels" : `data.${k}`)}</button>
+        ))}
+        <span className="text-muted">{t("data.more_in_palette")}</span>
+      </div>
+
+      <div className="grid gap-5 xl:grid-cols-[1fr_340px]">
+        <Card>
+          <div className="mb-3 flex flex-wrap items-center gap-2">
+            <div role="radiogroup" aria-label={t("data.filter")} className="flex flex-wrap gap-1">
+              {(["all", ...ITEM_STATUSES, "pending", "errors"] as Filter[]).map((f) => (
+                <button key={f} type="button" role="radio" aria-checked={filter === f} onClick={() => setFilter(f)}
+                  className={clsx("h-8 rounded-lg px-3 text-[13px]", filter === f ? "bg-hover text-text" : "text-muted hover:text-text")}>
+                  {t(`data.f_${f}`)}{f === "pending" && d.pending ? ` ${d.pending}` : ""}{f === "errors" && d.errors ? ` ${d.errors}` : ""}
+                </button>
+              ))}
+            </div>
+            <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={t("data.search")} aria-label={t("data.search")} className={clsx(compactCls, "ml-auto w-44")} />
+          </div>
+          {items.isLoading && <Loading />}
+          {items.error && <ErrorBox error={items.error} />}
+          {items.data && !all.length && (
+            <Empty>
+              {d.items ? t("data.no_match") : <><div className="mb-3 text-text">{t("data.no_items")}</div><Button variant="primary" onClick={() => setDialog("add")}>{t("data.add_images")}</Button></>}
+            </Empty>
+          )}
+          {all.length > 0 && (
+            <VirtualGrid
+              items={all}
+              height="calc(100vh - 300px)"
+              label={t("data.items")}
+              onEnd={() => { if (items.hasNextPage && !items.isFetchingNextPage) void items.fetchNextPage(); }}
+              render={(it) => <Thumb item={it} onOpen={() => annotateFrom(it)} />}
+            />
+          )}
+        </Card>
+        <div className="flex flex-col gap-5">
+          <ProgressCard d={d} />
+          {mine.length > 0 && <JobsCard jobs={mine} />}
+          <StatsCard id={id} items={d.items} />
+          <ChecksCard id={id} />
+          {d.snapshots.length > 0 && (
+            <Card title={t("data.snapshots")}>
+              <ul className="m-0 flex list-none flex-col gap-2 p-0 text-sm">
+                {d.snapshots.slice(0, 5).map((s) => (
+                  <li key={s.id} className="flex items-center gap-2">
+                    <span className="truncate">{s.name}</span>
+                    <span className="text-xs text-muted">{s.counts.train?.images ?? 0}/{s.counts.val?.images ?? 0}</span>
+                    <button type="button" className="ml-auto text-[13px] text-accent hover:underline" onClick={() => { setSnapshot(s); setDialog("train"); }}>{t("data.train")}</button>
+                  </li>
+                ))}
+              </ul>
+            </Card>
+          )}
+        </div>
+      </div>
+
+      <AddImagesDialog open={dialog === "add"} onClose={() => { setDialog(null); refresh(); }} id={id} />
+      <ImportDialog open={dialog === "import"} onClose={() => { setDialog(null); refresh(); }} id={id} />
+      <ExportDialog open={dialog === "export"} onClose={() => setDialog(null)} id={id} />
+      <PrelabelDialog open={dialog === "prelabel"} onClose={() => setDialog(null)} d={d} />
+      <TrainDialog open={dialog === "train"} onClose={() => { setDialog(null); setSnapshot(null); refresh(); }} d={d} snapshot={snapshot} />
+      <LabelsDialog open={dialog === "labels"} onClose={() => { setDialog(null); refresh(); }} d={d} />
+    </>
+  );
+}
+
+function Thumb({ item, onOpen }: { item: Item; onOpen: () => void }) {
+  const { t } = useTranslation();
+  return (
+    <button type="button" onClick={onOpen} title={item.name} className="group relative h-full w-full overflow-hidden rounded-lg border border-line bg-inner p-0 text-left">
+      <img src={ann.imageUrl(item.id, 256)} alt={item.name} loading="lazy" className="h-full w-full object-cover opacity-90 group-hover:opacity-100" />
+      <div className="absolute inset-x-0 bottom-0 flex items-center gap-1 bg-gradient-to-t from-black/80 to-transparent px-1.5 pt-4 pb-1 text-[11px] text-white">
+        <span className="truncate">{item.name.split("/").pop()}</span>
+        <span className="ml-auto flex gap-1">
+          {item.n_pending > 0 && <Tag tone="blue">{item.n_pending}?</Tag>}
+          {item.fp + item.fn > 0 && <Tag tone="red">{t("data.err", { fp: item.fp, fn: item.fn })}</Tag>}
+          <Tag tone={STATUS_TONE[item.status]}>{item.status === "done" && !item.n_ann ? t("data.negative") : t(`data.s_${item.status}`)}</Tag>
+        </span>
+      </div>
+    </button>
+  );
+}
+
+function ProgressCard({ d }: { d: DatasetInfo }) {
+  const { t } = useTranslation();
+  const total = Math.max(d.items, 1);
+  const colors = { unlabeled: "bg-line2", in_progress: "bg-blue", done: "bg-accent", reviewed: "bg-gold" } as const;
+  return (
+    <Card title={t("data.progress")}>
+      <div className="mb-3 flex h-2.5 overflow-hidden rounded bg-line" role="img" aria-label={t("data.progress")}>
+        {ITEM_STATUSES.map((s) => <div key={s} className={colors[s]} style={{ width: `${(d.status_counts[s] / total) * 100}%` }} />)}
+      </div>
+      <dl className="m-0 grid grid-cols-2 gap-x-4 gap-y-1 text-sm">
+        {ITEM_STATUSES.map((s) => (
+          <div key={s} className="flex items-center gap-2">
+            <span className={clsx("h-2 w-2 rounded-full", colors[s])} />
+            <dt className="text-muted">{t(`data.s_${s}`)}</dt>
+            <dd className="num m-0 ml-auto">{d.status_counts[s]}</dd>
+          </div>
+        ))}
+      </dl>
+    </Card>
+  );
+}
+
+function JobsCard({ jobs }: { jobs: Job[] }) {
+  const { t } = useTranslation();
+  return (
+    <Card title={t("data.jobs")}>
+      <ul className="m-0 flex list-none flex-col gap-2.5 p-0 text-sm">
+        {jobs.map((j) => (
+          <li key={j.id}>
+            <div className="flex items-center gap-2">
+              <Link to={`/experiments/${j.id}`} className="truncate no-underline">#{j.id} {j.name}</Link>
+              <span className="ml-auto"><StatusBadge status={j.status} /></span>
+            </div>
+            {j.status === "running" && j.latest?.progress != null && <div className="mt-1.5"><Bar value={j.latest.progress} /></div>}
+          </li>
+        ))}
+      </ul>
+    </Card>
+  );
+}
+
+function StatsCard({ id, items }: { id: number; items: number }) {
+  const { t } = useTranslation();
+  const stats = useQuery({ queryKey: ["ann", "stats", id, items], queryFn: () => ann.stats(id) });
+  const s = stats.data;
+  if (!s) return null;
+  const max = Math.max(1, ...s.labels.map((l) => l.count));
+  return (
+    <Card title={t("data.stats")} extra={<span className="text-muted">{t("data.n_boxes", { count: s.boxes })}</span>}>
+      {s.imbalance && <p role="status" className="mt-0 mb-3 rounded-lg bg-gold-soft px-3 py-2 text-[13px] text-gold">{t("data.imbalance", s.imbalance)}</p>}
+      <ul className="m-0 flex list-none flex-col gap-2 p-0 text-sm">
+        {s.labels.map((l) => (
+          <li key={l.label_id}>
+            <div className="mb-1 flex"><span>{l.name}</span><span className="num ml-auto text-muted">{l.count}</span></div>
+            <Bar value={l.count / max} height={6} />
+          </li>
+        ))}
+      </ul>
+      {s.boxes > 0 && (
+        <div className="mt-4 text-[13px] text-muted">
+          {t("data.sizes")}: {(["small", "medium", "large"] as const).map((k) => `${t(`data.${k}`)} ${s.sizes[k]}`).join(" · ")}
+        </div>
+      )}
+      {s.tags.length > 0 && (
+        <div className="mt-2 flex flex-wrap gap-1.5">{s.tags.map((tg) => <Tag key={tg.label_id}>{tg.name} {tg.count}</Tag>)}</div>
+      )}
+    </Card>
+  );
+}
+
+function ChecksCard({ id }: { id: number }) {
+  const { t } = useTranslation();
+  const checks = useMutation({ mutationFn: () => ann.checks(id) });
+  const c = checks.data;
+  return (
+    <Card title={t("data.checks")} extra={<button type="button" className="text-accent hover:underline" onClick={() => checks.mutate()} disabled={checks.isPending}>{checks.isPending ? t("common.loading") : t("data.run_checks")}</button>}>
+      {!c && <p className="m-0 text-[13px] text-muted">{t("data.checks_hint")}</p>}
+      {c && !c.issues.length && <p className="m-0 text-sm text-accent">{t("data.no_issues")}</p>}
+      {c && c.issues.length > 0 && (
+        <>
+          <div className="mb-2 flex flex-wrap gap-1.5">{Object.entries(c.totals).map(([k, n]) => <Tag key={k} tone="red">{t(`data.issue_${k}`)} {n}</Tag>)}</div>
+          <ul className="m-0 max-h-60 list-none overflow-y-auto p-0 text-[13px]">
+            {c.issues.slice(0, 100).map((i, n) => (
+              <li key={n}><Link to={`/annotate/${i.item_id}`} className="flex gap-2 py-1 no-underline"><span className="truncate text-text">{i.item}</span><span className="ml-auto shrink-0 text-muted">{t(`data.issue_${i.kind}`)}</span></Link></li>
+            ))}
+          </ul>
+        </>
+      )}
+    </Card>
+  );
+}
+
+// ---------------------------------------------------------------------- dialogs
+function AddImagesDialog({ open, onClose, id }: { open: boolean; onClose: () => void; id: number }) {
+  const { t } = useTranslation();
+  const [folder, setFolder] = useState("");
+  const input = useRef<HTMLInputElement>(null);
+  const upload = useMutation({ mutationFn: (files: File[]) => ann.upload(id, files) });
+  const fromFolder = useMutation({ mutationFn: () => ann.importFolder(id, folder.trim()) });
+  const res = upload.data ?? fromFolder.data;
+  return (
+    <Modal open={open} onOpenChange={(o) => !o && onClose()} title={t("data.add_images")}>
+      <div className="flex flex-col gap-5">
+        <div>
+          <h3 className="mt-0 mb-2 text-sm font-bold">{t("data.from_browser")}</h3>
+          <input ref={input} type="file" accept="image/*" multiple hidden onChange={(e) => { const f = [...(e.target.files ?? [])]; if (f.length) upload.mutate(f); }} />
+          <Button variant="primary" onClick={() => input.current?.click()} disabled={upload.isPending}>{upload.isPending ? t("inf.uploading") : t("data.choose_files")}</Button>
+          <p className="mb-0 text-xs text-muted">{t("data.from_browser_hint")}</p>
+        </div>
+        <form onSubmit={(e) => { e.preventDefault(); if (folder.trim()) fromFolder.mutate(); }}>
+          <h3 className="mt-0 mb-2 text-sm font-bold">{t("data.from_server")}</h3>
+          <div className="flex gap-2">
+            <input value={folder} onChange={(e) => setFolder(e.target.value)} placeholder="/data/images" aria-label={t("data.folder")} className={inputCls} />
+            <Button type="submit" disabled={!folder.trim() || fromFolder.isPending}>{t("data.register")}</Button>
+          </div>
+          <p className="mb-0 text-xs text-muted">{t("data.from_server_hint")}</p>
+        </form>
+        {res && <p role="status" className="m-0 text-sm text-accent">{t("data.added", { count: res.added })}</p>}
+        {(upload.error || fromFolder.error) && <ErrorBox error={upload.error ?? fromFolder.error} />}
+      </div>
+    </Modal>
+  );
+}
+
+const FORMATS = ["coco", "yolo", "voc"] as const;
+
+function ImportDialog({ open, onClose, id }: { open: boolean; onClose: () => void; id: number }) {
+  const { t } = useTranslation();
+  const [format, setFormat] = useState<string>("coco");
+  const [mode, setMode] = useState<"replace" | "append">("replace");
+  const [file, setFile] = useState<File | null>(null);
+  const run = useMutation({ mutationFn: () => ann.importFile(id, file!, format, mode) });
+  return (
+    <Modal open={open} onOpenChange={(o) => !o && onClose()} title={t("data.import")}>
+      <form className="flex flex-col gap-4" onSubmit={(e) => { e.preventDefault(); if (file) run.mutate(); }}>
+        <Field label={t("data.format")} htmlFor="im-format" hint={t(`data.format_hint_${format}`)}>
+          <select id="im-format" value={format} onChange={(e) => setFormat(e.target.value)} className={inputCls}>
+            {FORMATS.map((f) => <option key={f} value={f}>{t(`data.fmt_${f}`)}</option>)}
+          </select>
+        </Field>
+        <Field label={t("data.file")} htmlFor="im-file">
+          <input id="im-file" type="file" accept=".json,.zip,.txt,.xml" onChange={(e) => setFile(e.target.files?.[0] ?? null)} className="text-sm" />
+        </Field>
+        <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={mode === "append"} onChange={(e) => setMode(e.target.checked ? "append" : "replace")} />{t("data.append")}</label>
+        {run.data && (
+          <p role="status" className="m-0 text-sm text-accent">
+            {t("data.imported", { items: run.data.items, boxes: run.data.annotations })}
+            {run.data.unmatched_count > 0 && <span className="text-gold"> {t("data.unmatched", { count: run.data.unmatched_count })}</span>}
+          </p>
+        )}
+        {run.error && <ErrorBox error={run.error} />}
+        <div className="flex justify-end"><Button type="submit" variant="primary" disabled={!file || run.isPending}>{t("data.import")}</Button></div>
+      </form>
+    </Modal>
+  );
+}
+
+function ExportDialog({ open, onClose, id }: { open: boolean; onClose: () => void; id: number }) {
+  const { t } = useTranslation();
+  const [format, setFormat] = useState<string>("coco");
+  const [allItems, setAll] = useState(false);
+  return (
+    <Modal open={open} onOpenChange={(o) => !o && onClose()} title={t("data.export")}>
+      <div className="flex flex-col gap-4">
+        <Field label={t("data.format")} htmlFor="ex-format">
+          <select id="ex-format" value={format} onChange={(e) => setFormat(e.target.value)} className={inputCls}>
+            {FORMATS.map((f) => <option key={f} value={f}>{t(`data.fmt_${f}`)}</option>)}
+          </select>
+        </Field>
+        <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={allItems} onChange={(e) => setAll(e.target.checked)} />{t("data.export_all")}</label>
+        <div className="flex justify-end">
+          <a href={ann.exportUrl(id, format, allItems)} download className="inline-flex h-10 items-center rounded-[10px] bg-accent px-4 text-sm font-bold text-accent-ink no-underline hover:bg-accent-hi">{t("data.download")}</a>
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
+function useRecipes(open: boolean) {
+  return useQuery({ queryKey: ["recipes"], queryFn: api.recipes, enabled: open });
+}
+
+function PrelabelDialog({ open, onClose, d }: { open: boolean; onClose: () => void; d: DatasetInfo }) {
+  const { t } = useTranslation();
+  const qc = useQueryClient();
+  const recipes = useRecipes(open);
+  const trained = useQuery({ queryKey: ["jobs", "trained"], queryFn: () => api.jobs({ status: ["done"], limit: 100 }), enabled: open });
+  const trainJobs = (trained.data?.jobs ?? []).filter((j) => j.kind === "train");
+  const [source, setSource] = useState<"job" | "recipe">("job");
+  const [jobId, setJobId] = useState<number | null>(null);
+  const [recipe, setRecipe] = useState("builtin/recipes/yolox_s_coco.yaml");
+  const [weights, setWeights] = useState("yolox_s");
+  const [conf, setConf] = useState(0.3);
+  const [mode, setMode] = useState("unlabeled");
+  const useJob = source === "job" && trainJobs.length > 0;
+  const run = useMutation({
+    mutationFn: () => ann.prelabel(d.id, useJob ? { job_id: jobId ?? trainJobs[0].id, conf, mode } : { recipe, weights: weights || undefined, conf, mode }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["jobs"] }),
+  });
+  return (
+    <Modal open={open} onOpenChange={(o) => { if (!o) { run.reset(); onClose(); } }} title={t("data.prelabel")}>
+      <form className="flex flex-col gap-4" onSubmit={(e) => { e.preventDefault(); run.mutate(); }}>
+        <p className="m-0 text-[13px] text-muted">{t("data.prelabel_hint")}</p>
+        <div role="radiogroup" className="flex gap-1 rounded-[10px] bg-inner p-1">
+          {(["job", "recipe"] as const).map((m) => (
+            <button key={m} type="button" role="radio" aria-checked={source === m} onClick={() => setSource(m)}
+              className={clsx("h-9 flex-1 rounded-lg text-sm", source === m ? "bg-panel text-text shadow" : "text-muted")}>{t(`data.src_${m}`)}</button>
+          ))}
+        </div>
+        {source === "job" ? (
+          trainJobs.length ? (
+            <Field label={t("data.trained_job")} htmlFor="pl-job">
+              <select id="pl-job" value={jobId ?? trainJobs[0].id} onChange={(e) => setJobId(Number(e.target.value))} className={inputCls}>
+                {trainJobs.map((j) => <option key={j.id} value={j.id}>#{j.id} {j.name}</option>)}
+              </select>
+            </Field>
+          ) : <p className="m-0 text-sm text-gold">{t("data.no_trained")}</p>
+        ) : (
+          <>
+            <Field label={t("inf.recipe")} htmlFor="pl-recipe">
+              <select id="pl-recipe" value={recipe} onChange={(e) => setRecipe(e.target.value)} className={inputCls}>
+                {(recipes.data ?? []).map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
+              </select>
+            </Field>
+            <Field label={t("inf.weights")} htmlFor="pl-weights" hint={t("data.class_match_hint")}>
+              <input id="pl-weights" value={weights} onChange={(e) => setWeights(e.target.value)} className={inputCls} />
+            </Field>
+          </>
+        )}
+        <Field label={`${t("inf.conf")} ${conf.toFixed(2)}`} htmlFor="pl-conf">
+          <input id="pl-conf" type="range" min={0} max={0.95} step={0.05} value={conf} onChange={(e) => setConf(Number(e.target.value))} />
+        </Field>
+        <Field label={t("data.mode")} htmlFor="pl-mode" hint={t(`data.mode_hint_${mode}`)}>
+          <select id="pl-mode" value={mode} onChange={(e) => setMode(e.target.value)} className={inputCls}>
+            {["unlabeled", "all", "analyze"].map((m) => <option key={m} value={m}>{t(`data.mode_${m}`)}</option>)}
+          </select>
+        </Field>
+        {run.data && <p role="status" className="m-0 text-sm text-accent">{t("data.queued")} <Link to={`/experiments/${run.data.id}`}>#{run.data.id}</Link></p>}
+        {run.error && <ErrorBox error={run.error} />}
+        <div className="flex justify-end"><Button type="submit" variant="primary" disabled={run.isPending || (source === "job" && !trainJobs.length)}>{t("data.queue")}</Button></div>
+      </form>
+    </Modal>
+  );
+}
+
+function TrainDialog({ open, onClose, d, snapshot }: { open: boolean; onClose: () => void; d: DatasetInfo; snapshot: Snapshot | null }) {
+  const { t } = useTranslation();
+  const qc = useQueryClient();
+  const recipes = useRecipes(open);
+  const [val, setVal] = useState(0.2);
+  const [recipe, setRecipe] = useState("builtin/recipes/yolox_s_voc.yaml");
+  const [weights, setWeights] = useState("");
+  const [epochs, setEpochs] = useState("");
+  const run = useMutation({
+    mutationFn: async () => {
+      const snap = snapshot ?? (await ann.snapshot(d.id, { val_fraction: val }));
+      return ann.train(snap.id, { recipe, weights: weights || undefined, overrides: epochs ? [`schedule.epochs=${epochs}`] : [] });
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["jobs"] }),
+  });
+  const done = d.status_counts.done + d.status_counts.reviewed;
+  return (
+    <Modal open={open} onOpenChange={(o) => { if (!o) { run.reset(); onClose(); } }} title={t("data.snapshot_train")}>
+      <form className="flex flex-col gap-4" onSubmit={(e) => { e.preventDefault(); run.mutate(); }}>
+        <p className="m-0 text-[13px] text-muted">{snapshot ? t("data.train_existing", { name: snapshot.name }) : t("data.snapshot_hint", { count: done })}</p>
+        {!snapshot && (
+          <Field label={`${t("data.val_fraction")} ${Math.round(val * 100)}%`} htmlFor="tr-val">
+            <input id="tr-val" type="range" min={0} max={0.5} step={0.05} value={val} onChange={(e) => setVal(Number(e.target.value))} />
+          </Field>
+        )}
+        <Field label={t("inf.recipe")} htmlFor="tr-recipe" hint={t("data.recipe_hint")}>
+          <select id="tr-recipe" value={recipe} onChange={(e) => setRecipe(e.target.value)} className={inputCls}>
+            {(recipes.data ?? []).map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
+          </select>
+        </Field>
+        <Field label={t("data.init_weights")} htmlFor="tr-weights" hint={t("data.init_weights_hint")}>
+          <input id="tr-weights" value={weights} onChange={(e) => setWeights(e.target.value)} placeholder="yolox_s" className={inputCls} />
+        </Field>
+        <Field label={t("data.epochs")} htmlFor="tr-epochs">
+          <input id="tr-epochs" type="number" min={1} value={epochs} onChange={(e) => setEpochs(e.target.value)} placeholder={t("data.from_recipe")} className={inputCls} />
+        </Field>
+        {run.data && <p role="status" className="m-0 text-sm text-accent">{t("data.queued")} <Link to={`/experiments/${run.data.id}`}>#{run.data.id}</Link></p>}
+        {run.error && <ErrorBox error={run.error} />}
+        <div className="flex justify-end"><Button type="submit" variant="primary" disabled={run.isPending || (!snapshot && !done)}>{t("data.queue")}</Button></div>
+      </form>
+    </Modal>
+  );
+}
+
+/** "occluded:bool, weather:select(sunny|rain), note:text" <-> attribute definitions. */
+export function formatAttrs(attrs: AttrDef[]): string {
+  return attrs.map((a) => `${a.name}:${a.type}${a.type === "select" ? `(${(a.options ?? []).join("|")})` : ""}`).join(", ");
+}
+export function parseAttrs(text: string): AttrDef[] {
+  return text.split(",").map((s) => s.trim()).filter(Boolean).map((s) => {
+    const m = /^([^:]+?)\s*(?::\s*(bool|select|text)\s*(?:\(([^)]*)\))?)?$/.exec(s);
+    if (!m) throw new Error(s);
+    const type = (m[2] ?? "bool") as AttrDef["type"];
+    return { name: m[1].trim(), type, ...(type === "select" ? { options: (m[3] ?? "").split("|").map((o) => o.trim()).filter(Boolean) } : {}) };
+  });
+}
+
+function LabelsDialog({ open, onClose, d }: { open: boolean; onClose: () => void; d: DatasetInfo }) {
+  const { t } = useTranslation();
+  const [rows, setRows] = useState<(Partial<Label> & { attrText: string })[]>([]);
+  const [tags, setTags] = useState("");
+  useEffect(() => {
+    if (open) {
+      setRows(d.project.labels.map((l) => ({ ...l, attrText: formatAttrs(l.attributes) })));
+      setTags(d.project.tags.map((x) => x.name).join(", "));
+    }
+  }, [open, d.project]);
+  const save = useMutation({
+    mutationFn: () => {
+      const labels = rows.filter((r) => r.name?.trim()).map(({ attrText, ...r }) => ({ ...r, attributes: parseAttrs(attrText) }));
+      const old = new Map(d.project.tags.map((x) => [x.name, x.id]));
+      return ann.patchProject(d.project.id, { labels, tags: parseNames(tags).map((name) => ({ id: old.get(name), name })) });
+    },
+    onSuccess: onClose,
+  });
+  const set = (i: number, patch: Partial<Label> & { attrText?: string }) => setRows((rs) => rs.map((r, j) => (j === i ? { ...r, ...patch } : r)));
+  return (
+    <Modal open={open} onOpenChange={(o) => !o && onClose()} title={t("data.edit_labels")} wide>
+      <form className="flex flex-col gap-3" onSubmit={(e) => { e.preventDefault(); save.mutate(); }}>
+        <p className="m-0 text-[13px] text-muted">{t("data.labels_edit_hint")}</p>
+        {rows.map((r, i) => (
+          <div key={r.id ?? `new-${i}`} className="flex items-center gap-2">
+            <span className="num w-5 text-right text-xs text-muted">{i < 9 ? i + 1 : ""}</span>
+            <input type="color" value={r.color ?? "#4fd1c5"} onChange={(e) => set(i, { color: e.target.value })} aria-label={t("data.color")} className="h-9 w-10 shrink-0 rounded border border-line2 bg-inner" />
+            <input value={r.name ?? ""} onChange={(e) => set(i, { name: e.target.value })} aria-label={t("data.label_name")} className={clsx(compactCls, "w-40")} />
+            <input value={r.attrText} onChange={(e) => set(i, { attrText: e.target.value })} placeholder="occluded:bool, weather:select(sunny|rain)" aria-label={t("data.attributes")} className={clsx(compactCls, "flex-1")} />
+            <button type="button" onClick={() => setRows((rs) => rs.filter((_, j) => j !== i))} aria-label={t("common.delete")} className="h-9 w-9 rounded-lg text-muted hover:bg-hover">×</button>
+          </div>
+        ))}
+        <div><Button onClick={() => setRows((rs) => [...rs, { name: "", attrText: "" }])}>{t("data.add_label")}</Button></div>
+        <Field label={t("data.tags")} hint={t("data.tags_hint")} htmlFor="lb-tags">
+          <input id="lb-tags" value={tags} onChange={(e) => setTags(e.target.value)} className={inputCls} />
+        </Field>
+        {save.error && <ErrorBox error={save.error} />}
+        <div className="flex justify-end"><Button type="submit" variant="primary" disabled={save.isPending}>{t("common.save")}</Button></div>
+      </form>
+    </Modal>
+  );
+}

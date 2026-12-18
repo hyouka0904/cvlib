@@ -25,7 +25,7 @@ function RailLink({ to, label, Icon }: { to: string; label: string; Icon: Compon
   );
 }
 
-export function Layout() {
+export function Layout({ full = false }: { full?: boolean }) {
   const { t } = useTranslation();
   const open = usePalette((s) => s.setOpen);
   const connected = useLive((s) => s.connected);
@@ -40,13 +40,15 @@ export function Layout() {
         </button>
         <RailLink to="/settings" label={t("nav.settings")} Icon={IconSettings} />
       </nav>
-      <main className="min-w-0 flex-1 px-4 pt-6 pb-24 md:px-7 md:pb-10">
+      <main className={clsx("min-w-0 flex-1", full ? "relative h-screen overflow-hidden" : "px-4 pt-6 pb-24 md:px-7 md:pb-10")}>
         {!connected && (
-          <div role="status" className="mx-auto mb-4 max-w-[1320px] rounded-[10px] bg-gold-soft px-4 py-2 text-sm text-gold">{t("common.offline")}</div>
+          <div role="status" className={clsx("rounded-[10px] bg-gold-soft px-4 py-2 text-sm text-gold", full ? "absolute top-2 left-1/2 z-10 -translate-x-1/2" : "mx-auto mb-4 max-w-[1320px]")}>{t("common.offline")}</div>
         )}
-        <div className="mx-auto flex max-w-[1320px] flex-col gap-5">
-          <Outlet />
-        </div>
+        {full ? <Outlet /> : (
+          <div className="mx-auto flex max-w-[1320px] flex-col gap-5">
+            <Outlet />
+          </div>
+        )}
       </main>
       {/* phones: monitoring only, so a short bottom bar */}
       <nav aria-label={t("nav.main")} className="fixed inset-x-0 bottom-0 z-10 flex justify-around border-t border-line bg-rail py-1.5 md:hidden">

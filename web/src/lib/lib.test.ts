@@ -59,7 +59,10 @@ describe("seriesOf", () => {
 describe("locales", () => {
   const keys = (o: object, prefix = ""): string[] =>
     Object.entries(o).flatMap(([k, v]) => (typeof v === "object" ? keys(v, `${prefix}${k}.`) : [`${prefix}${k}`]));
+  // plural forms differ by language (English has _one and _other, Chinese only _other)
+  const base = (o: object) => [...new Set(keys(o).map((k) => k.replace(/_(one|other)$/, "")))].sort();
   it("English and Traditional Chinese have the same keys", () => {
-    expect(keys(zh).sort()).toEqual(keys(en).sort());
+    expect(base(zh)).toEqual(base(en));
+    expect(keys(zh).filter((k) => k.endsWith("_one"))).toEqual([]);
   });
 });

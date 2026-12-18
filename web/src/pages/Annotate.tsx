@@ -1,0 +1,503 @@
+import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
+import clsx from "clsx";
+import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as RPointerEvent } from "react";
+import { useTranslation } from "react-i18next";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
+
+import { usePageCommands, type PaletteItem } from "../components/CommandPalette";
+import { ErrorBox, Loading, Tag, compactCls } from "../components/ui";
+import { ann, STATUS_TONE, type Ann, type Item, type ItemStatus, type Label } from "../lib/annotate";
+import {
+  accept, commit, fromCorners, handlePoint, HANDLES, hitTest, initHistory, MIN_BOX, moveBox, newBox, redo, resizeBox, toggleTag, undo,
+  type Box, type Handle, type History,
+} from "../lib/editor";
+
+type Drag =
+  | { kind: "draw"; x: number; y: number }
+  | { kind: "move"; index: number; x: number; y: number; box: Box; moved: boolean }
+  | { kind: "resize"; index: number; handle: Handle; box: Box }
+  | { kind: "pan"; cx: number; cy: number; ox: number; oy: number };
+
+interface View { s: number; ox: number; oy: number }
+type SaveState = "saved" | "dirty" | "saving" | "error";
+
+export function Annotate() {
+  const { t } = useTranslation();
+  const id = Number(useParams().id);
+  const [params] = useSearchParams();
+  const status = params.get("status") ?? undefined;
+  const navigate = useNavigate();
+  const qc = useQueryClient();
+
+  const data = useQuery({ queryKey: ["ann", "item", id, status], queryFn: () => ann.item(id, status), staleTime: 0, gcTime: 0 });
+  const dsId = data.data?.item.dataset_id;
+  const ds = useQuery({ queryKey: ["ann", "dataset", dsId], queryFn: () => ann.dataset(dsId!), enabled: dsId != null });
+  const labels = ds.data?.project.labels ?? [];
+  const tags = ds.data?.project.tags ?? [];
+  const labelById = useMemo(() => new Map(labels.map((l) => [l.id, l])), [labels]);
+
+  const [hist, setHist] = useState<History>(initHistory([]));
+  const [item, setItem] = useState<Item | null>(null);
+  const [sel, setSel] = useState(-1);
+  const [current, setCurrent] = useState<number | null>(null); // label for new boxes
+  const [showPending, setShowPending] = useState(true);
+  const [save, setSave] = useState<SaveState>("saved");
+  const [message, setMessage] = useState("");
+  const [strip, setStrip] = useState(true);
+  const loadedFor = useRef<number | null>(null);
+
+  // load the item into the editor (once per item)
+  useEffect(() => {
+    if (data.data && loadedFor.current !== data.data.item.id) {
+      loadedFor.current = data.data.item.id;
+      setHist(initHistory(data.data.annotations));
+      setItem(data.data.item);
+      setSel(-1);
+      setSave("saved");
+      setMessage("");
+    }
+  }, [data.data]);
+  useEffect(() => {
+    if (current == null && labels.length) setCurrent(labels[0].id);
+  }, [labels, current]);
+
+  // ------------------------------------------------------------------ saving
+  const pendingSave = useRef<{ id: number; anns: Ann[]; status?: ItemStatus } | null>(null);
+  const timer = useRef<number | undefined>(undefined);
+  const flush = useCallback(async (statusChange?: ItemStatus) => {
+    window.clearTimeout(timer.current);
+    const job = pendingSave.current ?? (statusChange && item ? { id: item.id, anns: hist.present } : null);
+    pendingSave.current = null;
+    if (!job) return true;
+    setSave("saving");
+    try {
+      const res = await ann.save(job.id, job.anns, statusChange ?? job.status);
+      if (res.item.id === loadedFor.current) setItem(res.item);
+      setSave("saved");
+      void qc.invalidateQueries({ queryKey: ["ann", "items"] });
+      return true;
+    } catch (e) {
+      setSave("error");
+      setMessage((e as Error).message);
+      return false;
+    }
+  }, [item, hist.present, qc]);
+
+  const update = useCallback((fn: (anns: Ann[]) => Ann[]) => {
+    setHist((h) => {
+      const next = fn(h.present);
+      if (next === h.present) return h;
+      if (loadedFor.current != null) {
+        pendingSave.current = { id: loadedFor.current, anns: next };
+        setSave("dirty");
+        window.clearTimeout(timer.current);
+        timer.current = window.setTimeout(() => void flushRef.current(), 700);
+      }
+      return commit(h, next);
+    });
+  }, []);
+  const flushRef = useRef(flush);
+  flushRef.current = flush;
+  useEffect(() => () => { void flushRef.current(); }, []);
+  useEffect(() => {
+    const warn = (e: BeforeUnloadEvent) => { if (pendingSave.current) { e.preventDefault(); } };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, []);
+
+  const history = (fn: (h: History) => History) => {
+    setHist((h) => {
+      const next = fn(h);
+      if (next !== h && loadedFor.current != null) {
+        pendingSave.current = { id: loadedFor.current, anns: next.present };
+        setSave("dirty");
+        window.clearTimeout(timer.current);
+        timer.current = window.setTimeout(() => void flushRef.current(), 700);
+      }
+      return next;
+    });
+    setSel(-1);
+  };
+
+  const go = useCallback(async (target: number | null | undefined, statusChange?: ItemStatus) => {
+    const ok = await flush(statusChange);
+    if (!ok) return;
+    if (target) navigate(`/annotate/${target}${status ? `?status=${status}` : ""}`);
+    else if (statusChange) setMessage(t("annotate.end"));
+  }, [flush, navigate, status, t]);
+  const prev = data.data?.prev, next = data.data?.next;
+  const finish = (s: ItemStatus) => void go(next, s);
+
+  // ------------------------------------------------------------------ canvas
+  const anns = hist.present;
+  const boxVisible = useCallback((a: Ann) => a.shape_type === "bbox" && (showPending || a.status !== "pending"), [showPending]);
+  const wrap = useRef<HTMLDivElement | null>(null);
+  const [wrapEl, setWrapEl] = useState<HTMLDivElement | null>(null); // the canvas mounts after the data loads
+  const wrapRef = useCallback((el: HTMLDivElement | null) => { wrap.current = el; setWrapEl(el); }, []);
+  const [view, setView] = useState<View>({ s: 1, ox: 0, oy: 0 });
+  const [drag, setDrag] = useState<Drag | null>(null);
+  const [draft, setDraft] = useState<Box | null>(null);
+  const [hover, setHover] = useState<[number, number] | null>(null);
+  const space = useRef(false);
+  const W = item?.width || 1, H = item?.height || 1;
+
+  const fit = useCallback(() => {
+    const el = wrap.current;
+    if (!el || !item || !el.clientWidth) return;
+    const s = Math.min(el.clientWidth / W, el.clientHeight / H) * 0.96;
+    setView({ s, ox: (el.clientWidth - W * s) / 2, oy: (el.clientHeight - H * s) / 2 });
+  }, [item, W, H]);
+  useEffect(() => { fit(); }, [fit, wrapEl, item?.id]);
+  useEffect(() => {
+    if (!wrapEl) return;
+    const ro = new ResizeObserver(() => fit());
+    ro.observe(wrapEl);
+    return () => ro.disconnect();
+  }, [fit, wrapEl]);
+
+  const toImage = (e: { clientX: number; clientY: number }): [number, number] => {
+    const r = wrap.current!.getBoundingClientRect();
+    return [(e.clientX - r.left - view.ox) / view.s, (e.clientY - r.top - view.oy) / view.s];
+  };
+
+  const onWheel = (e: React.WheelEvent) => {
+    const r = wrap.current!.getBoundingClientRect();
+    const mx = e.clientX - r.left, my = e.clientY - r.top;
+    const k = Math.exp(-e.deltaY * 0.0015);
+    setView((v) => {
+      const s = Math.min(40, Math.max(0.05, v.s * k));
+      return { s, ox: mx - ((mx - v.ox) / v.s) * s, oy: my - ((my - v.oy) / v.s) * s };
+    });
+  };
+
+  const handleSize = 7 / view.s;
+  const onDown = (e: RPointerEvent<SVGSVGElement>) => {
+    if (!item) return;
+    e.preventDefault();
+    e.currentTarget.setPointerCapture?.(e.pointerId);
+    if (e.button === 1 || e.button === 2 || space.current) {
+      setDrag({ kind: "pan", cx: e.clientX, cy: e.clientY, ox: view.ox, oy: view.oy });
+      return;
+    }
+    const [x, y] = toImage(e);
+    if (sel >= 0 && anns[sel] && boxVisible(anns[sel])) {
+      const b = anns[sel].geometry as Box;
+      const h = HANDLES.find((hd) => { const [hx, hy] = handlePoint(b, hd); return Math.abs(hx - x) <= handleSize && Math.abs(hy - y) <= handleSize; });
+      if (h) { setDrag({ kind: "resize", index: sel, handle: h, box: b }); setDraft(b); return; }
+    }
+    const hit = hitTest(anns, x, y, boxVisible);
+    if (hit >= 0) {
+      setSel(hit);
+      setDrag({ kind: "move", index: hit, x, y, box: anns[hit].geometry as Box, moved: false });
+      return;
+    }
+    setSel(-1);
+    setDrag({ kind: "draw", x, y });
+    setDraft(null);
+  };
+  const onMove = (e: RPointerEvent<SVGSVGElement>) => {
+    const [x, y] = toImage(e);
+    setHover([x, y]);
+    if (!drag) return;
+    if (drag.kind === "pan") setView((v) => ({ ...v, ox: drag.ox + e.clientX - drag.cx, oy: drag.oy + e.clientY - drag.cy }));
+    else if (drag.kind === "draw") setDraft(fromCorners(drag.x, drag.y, x, y, W, H));
+    else if (drag.kind === "move") {
+      if (Math.abs(x - drag.x) * view.s > 2 || Math.abs(y - drag.y) * view.s > 2 || drag.moved) {
+        setDrag({ ...drag, moved: true });
+        setDraft(moveBox(drag.box, x - drag.x, y - drag.y, W, H));
+      }
+    } else if (drag.kind === "resize") setDraft(resizeBox(drag.box, drag.handle, x, y, W, H));
+  };
+  const onUp = () => {
+    if (drag && draft) {
+      if (drag.kind === "draw" && draft[2] >= MIN_BOX && draft[3] >= MIN_BOX && current != null) {
+        update((a) => [...a, newBox(draft, current)]);
+        setSel(anns.length);
+      } else if ((drag.kind === "move" && drag.moved) || drag.kind === "resize") {
+        const i = drag.index;
+        if (draft[2] >= MIN_BOX && draft[3] >= MIN_BOX) update((a) => a.map((v, j) => (j === i ? { ...v, geometry: draft.map((n) => Math.round(n * 10) / 10) } : v)));
+      }
+    }
+    setDrag(null);
+    setDraft(null);
+  };
+
+  // ------------------------------------------------------------------ actions
+  const setLabel = (labelId: number) => {
+    if (sel >= 0 && anns[sel]?.shape_type === "bbox") update((a) => a.map((v, i) => (i === sel ? { ...v, label_id: labelId } : v)));
+    setCurrent(labelId);
+  };
+  const remove = (i: number) => { update((a) => a.filter((_, j) => j !== i)); setSel(-1); };
+  const acceptAt = (i?: number) => update((a) => accept(a, i));
+  const rejectPending = () => { update((a) => a.filter((v) => v.status !== "pending")); setSel(-1); };
+  const setAttr = (name: string, value: unknown) => update((a) => a.map((v, i) => (i === sel ? { ...v, attributes: { ...v.attributes, [name]: value } } : v)));
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement).tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || (e.target as HTMLElement).isContentEditable) return;
+      const k = e.key;
+      const mod = e.ctrlKey || e.metaKey;
+      if (k === " ") { space.current = true; e.preventDefault(); return; }
+      if (mod && k.toLowerCase() === "z") { e.preventDefault(); history(e.shiftKey ? redo : undo); return; }
+      if (mod && k.toLowerCase() === "y") { e.preventDefault(); history(redo); return; }
+      if (mod && k.toLowerCase() === "s") { e.preventDefault(); void flush(); return; }
+      if (mod) return;
+      if (/^[1-9]$/.test(k) && labels[Number(k) - 1]) setLabel(labels[Number(k) - 1].id);
+      else if ((k === "Delete" || k === "Backspace") && sel >= 0) remove(sel);
+      else if (k === "Escape") { setSel(-1); setDrag(null); setDraft(null); }
+      else if (k === "a" || k === "A") acceptAt(e.shiftKey || sel < 0 ? undefined : sel);
+      else if (k === "x" || k === "X") { if (sel >= 0 && anns[sel]?.status === "pending") remove(sel); else if (e.shiftKey) rejectPending(); }
+      else if (k === "h" || k === "H") setShowPending((v) => !v);
+      else if (k === "f" || k === "F") fit();
+      else if (k === "Tab") {
+        e.preventDefault();
+        const vis = anns.map((a, i) => [a, i] as const).filter(([a]) => boxVisible(a)).map(([, i]) => i);
+        if (vis.length) { const p = vis.indexOf(sel); setSel(vis[(p + (e.shiftKey ? vis.length - 1 : 1)) % vis.length]); }
+      } else if (k === "ArrowRight" || k === "PageDown") void go(next);
+      else if (k === "ArrowLeft" || k === "PageUp") void go(prev);
+      else if (k === "Enter") finish(e.shiftKey ? "reviewed" : "done");
+    };
+    const onKeyUp = (e: KeyboardEvent) => { if (e.key === " ") space.current = false; };
+    window.addEventListener("keydown", onKey);
+    window.addEventListener("keyup", onKeyUp);
+    return () => { window.removeEventListener("keydown", onKey); window.removeEventListener("keyup", onKeyUp); };
+  });
+
+  const commands = useMemo<PaletteItem[]>(() => {
+    const g = t("annotate.title");
+    return [
+      { id: "an:done", group: g, label: t("annotate.mark_done"), hint: "Enter", run: () => finish("done") },
+      { id: "an:reviewed", group: g, label: t("annotate.mark_reviewed"), hint: "Shift Enter", run: () => finish("reviewed") },
+      { id: "an:accept", group: g, label: t("annotate.accept_all"), hint: "Shift A", run: () => acceptAt() },
+      { id: "an:reject", group: g, label: t("annotate.reject_all"), hint: "Shift X", run: rejectPending },
+      { id: "an:clear", group: g, label: t("annotate.clear"), run: () => update(() => []) },
+      { id: "an:pending", group: g, label: t("annotate.toggle_pending"), hint: "H", run: () => setShowPending((v) => !v) },
+      { id: "an:back", group: g, label: t("annotate.back"), run: () => void flush().then(() => navigate(`/data/${dsId}`)) },
+    ];
+  }, [t, dsId, next]); // eslint-disable-line react-hooks/exhaustive-deps
+  usePageCommands("annotate", commands);
+
+  if (data.error) return <div className="p-6"><ErrorBox error={data.error} onRetry={() => data.refetch()} /></div>;
+  if (!item || !ds.data) return <div className="p-6"><Loading /></div>;
+
+  const selected = sel >= 0 ? anns[sel] : undefined;
+  const selLabel = selected ? labelById.get(selected.label_id) : undefined;
+  const boxes = anns.map((a, i) => [a, i] as const).filter(([a]) => a.shape_type === "bbox");
+  const pendingCount = anns.filter((a) => a.status === "pending").length;
+  const tagIds = new Set(anns.filter((a) => a.shape_type === "tag").map((a) => a.label_id));
+  const stroke = 2 / view.s;
+
+  return (
+    <div className="flex h-full flex-col">
+      {/* top bar */}
+      <header className="flex h-14 shrink-0 items-center gap-2 border-b border-line bg-panel px-3">
+        <Link to={`/data/${item.dataset_id}`} onClick={() => void flush()} className="shrink-0 text-sm no-underline">← {ds.data.name}</Link>
+        <span className="min-w-0 truncate text-sm" title={item.path}>{item.name}</span>
+        <Tag tone={STATUS_TONE[item.status]}>{item.status === "done" && !item.n_ann ? t("data.negative") : t(`data.s_${item.status}`)}</Tag>
+        <span className={clsx("text-xs", save === "error" ? "text-red" : "text-muted")} role="status">{t(`annotate.${save}`)}</span>
+        <div className="flex-1" />
+        <button type="button" onClick={() => history(undo)} disabled={!hist.past.length} title="Ctrl Z" className={clsx(compactCls, "disabled:opacity-40")}>{t("annotate.undo")}</button>
+        <button type="button" onClick={() => history(redo)} disabled={!hist.future.length} title="Ctrl Shift Z" className={clsx(compactCls, "disabled:opacity-40")}>{t("annotate.redo")}</button>
+        <button type="button" onClick={fit} title="F" className={compactCls}>{t("annotate.fit")}</button>
+        <button type="button" onClick={() => void go(prev)} disabled={!prev} title="←" aria-label={t("annotate.prev")} className={clsx(compactCls, "w-9 disabled:opacity-40")}>‹</button>
+        <button type="button" onClick={() => void go(next)} disabled={!next} title="→" aria-label={t("annotate.next")} className={clsx(compactCls, "w-9 disabled:opacity-40")}>›</button>
+        <button type="button" onClick={() => finish("done")} title="Enter" className="h-9 rounded-lg bg-accent px-3 text-sm font-bold text-accent-ink hover:bg-accent-hi">
+          {boxes.length ? t("annotate.done_next") : t("annotate.negative_next")}
+        </button>
+      </header>
+      {message && <div role="status" className="bg-gold-soft px-4 py-1.5 text-sm text-gold">{message}</div>}
+
+      <div className="flex min-h-0 flex-1">
+        {/* thumbnails */}
+        {strip && <Strip datasetId={item.dataset_id} status={status} current={item.id} onPick={(i) => void go(i)} />}
+        <button type="button" onClick={() => setStrip((v) => !v)} aria-label={t("annotate.toggle_strip")} className="w-3 shrink-0 border-r border-line text-[10px] text-muted hover:bg-hover">{strip ? "‹" : "›"}</button>
+
+        {/* canvas */}
+        <div ref={wrapRef} className="relative min-w-0 flex-1 overflow-hidden bg-inner" onWheel={onWheel} onContextMenu={(e) => e.preventDefault()}>
+          <svg
+            className={clsx("absolute inset-0 h-full w-full touch-none select-none", drag?.kind === "pan" ? "cursor-grabbing" : "cursor-crosshair")}
+            onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerLeave={() => setHover(null)}
+            role="application" aria-label={t("annotate.canvas")}
+          >
+            <g transform={`translate(${view.ox} ${view.oy}) scale(${view.s})`}>
+              <image href={ann.imageUrl(item.id)} width={W} height={H} preserveAspectRatio="none" pointerEvents="none" />
+              {boxes.map(([a, i]) => {
+                if (!boxVisible(a)) return null;
+                const g = drag && "index" in drag && drag.index === i && draft ? draft : (a.geometry as Box);
+                const lb = labelById.get(a.label_id);
+                const color = a.flag ? "var(--red)" : lb?.color ?? "#999";
+                const pending = a.status === "pending";
+                return (
+                  <g key={i}>
+                    <rect x={g[0]} y={g[1]} width={g[2]} height={g[3]} fill={color} fillOpacity={i === sel ? 0.18 : 0.06} stroke={color}
+                      strokeWidth={(i === sel ? 1.25 : 0.75) * stroke} strokeDasharray={pending ? `${6 / view.s} ${4 / view.s}` : undefined} />
+                    <text x={g[0]} y={g[1] - 4 / view.s} fill={color} fontSize={12 / view.s} fontWeight={600} paintOrder="stroke" stroke="rgba(0,0,0,.7)" strokeWidth={3 / view.s}>
+                      {lb?.name ?? a.label_id}{pending && a.confidence != null ? ` ${(a.confidence * 100).toFixed(0)}%` : ""}{a.flag ? ` · ${a.flag.toUpperCase()}` : ""}
+                    </text>
+                  </g>
+                );
+              })}
+              {selected && boxVisible(selected) && !(drag && drag.kind !== "pan" && drag.kind !== "draw" && draft) && HANDLES.map((hd) => {
+                const [hx, hy] = handlePoint(selected.geometry as Box, hd);
+                return <rect key={hd} x={hx - handleSize / 2} y={hy - handleSize / 2} width={handleSize} height={handleSize} fill="#fff" stroke="#000" strokeWidth={stroke / 2} />;
+              })}
+              {drag?.kind === "draw" && draft && (
+                <rect x={draft[0]} y={draft[1]} width={draft[2]} height={draft[3]} fill="none" stroke={labelById.get(current ?? -1)?.color ?? "#fff"} strokeWidth={stroke} />
+              )}
+              {hover && !drag && (
+                <g stroke="rgba(255,255,255,.35)" strokeWidth={1 / view.s} pointerEvents="none">
+                  <line x1={0} x2={W} y1={hover[1]} y2={hover[1]} />
+                  <line y1={0} y2={H} x1={hover[0]} x2={hover[0]} />
+                </g>
+              )}
+            </g>
+          </svg>
+          <div className="pointer-events-none absolute bottom-2 left-2 rounded bg-black/60 px-2 py-0.5 text-[11px] text-white">
+            {W}×{H} · {Math.round(view.s * 100)}%{hover ? ` · ${Math.round(hover[0])}, ${Math.round(hover[1])}` : ""}
+          </div>
+        </div>
+
+        {/* side panel */}
+        <aside className="flex w-72 shrink-0 flex-col overflow-y-auto border-l border-line bg-panel">
+          <section className="border-b border-line p-3">
+            <h2 className="mt-0 mb-2 text-[13px] font-bold text-muted">{t("annotate.labels")}</h2>
+            {!labels.length && <p className="m-0 text-[13px] text-gold">{t("annotate.no_labels")} <Link to={`/data/${item.dataset_id}`}>{t("data.edit_labels")}</Link></p>}
+            <ul className="m-0 flex list-none flex-col gap-0.5 p-0">
+              {labels.map((l, i) => (
+                <li key={l.id}>
+                  <button type="button" onClick={() => setLabel(l.id)} aria-pressed={(selected ? selected.label_id : current) === l.id}
+                    className={clsx("flex h-8 w-full items-center gap-2 rounded-md px-2 text-left text-sm", (selected ? selected.label_id : current) === l.id ? "bg-hover text-text" : "text-text hover:bg-hover")}>
+                    <span className="num w-4 text-xs text-muted">{i < 9 ? i + 1 : ""}</span>
+                    <span className="h-2.5 w-2.5 rounded-full" style={{ background: l.color }} />
+                    <span className="truncate">{l.name}</span>
+                    <span className="num ml-auto text-xs text-muted">{boxes.filter(([a]) => a.label_id === l.id && a.status === "accepted").length || ""}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </section>
+
+          {tags.length > 0 && (
+            <section className="border-b border-line p-3">
+              <h2 className="mt-0 mb-2 text-[13px] font-bold text-muted">{t("annotate.image_tags")}</h2>
+              <div className="flex flex-wrap gap-1.5">
+                {tags.map((tg) => (
+                  <button key={tg.id} type="button" aria-pressed={tagIds.has(tg.id)} onClick={() => update((a) => toggleTag(a, tg.id))}
+                    className={clsx("h-7 rounded-md border px-2 text-xs", tagIds.has(tg.id) ? "border-accent bg-accent-soft text-accent" : "border-line2 text-muted hover:text-text")}>{tg.name}</button>
+                ))}
+              </div>
+            </section>
+          )}
+
+          {selected && selected.shape_type === "bbox" && (
+            <section className="border-b border-line p-3">
+              <h2 className="mt-0 mb-2 text-[13px] font-bold text-muted">{t("annotate.selected")}</h2>
+              <div className="mb-2 text-xs text-muted">
+                {selected.geometry.map((v) => Math.round(v)).join(", ")} · {t(`annotate.src_${selected.source}`, { defaultValue: selected.source })}
+                {selected.confidence != null && ` · ${(selected.confidence * 100).toFixed(0)}%`}
+              </div>
+              {selected.status === "pending" && (
+                <div className="mb-2 flex gap-2">
+                  <button type="button" onClick={() => acceptAt(sel)} className="h-8 flex-1 rounded-md bg-accent text-xs font-bold text-accent-ink">{t("annotate.accept")} (A)</button>
+                  <button type="button" onClick={() => remove(sel)} className="h-8 flex-1 rounded-md border border-line2 text-xs">{t("annotate.reject")} (X)</button>
+                </div>
+              )}
+              <Attributes label={selLabel} values={selected.attributes} onChange={setAttr} />
+              <button type="button" onClick={() => remove(sel)} className="mt-2 text-xs text-red hover:underline">{t("common.delete")} (Del)</button>
+            </section>
+          )}
+
+          <section className="min-h-0 flex-1 p-3">
+            <div className="mb-2 flex items-center">
+              <h2 className="m-0 text-[13px] font-bold text-muted">{t("annotate.objects", { count: boxes.length })}</h2>
+              {pendingCount > 0 && <button type="button" onClick={() => acceptAt()} className="ml-auto text-xs text-accent hover:underline">{t("annotate.accept_n", { count: pendingCount })}</button>}
+            </div>
+            <ul className="m-0 flex list-none flex-col gap-0.5 p-0">
+              {boxes.map(([a, i]) => {
+                const lb = labelById.get(a.label_id);
+                return (
+                  <li key={i}>
+                    <button type="button" onClick={() => setSel(i)} className={clsx("flex h-8 w-full items-center gap-2 rounded-md px-2 text-left text-[13px]", i === sel ? "bg-hover" : "hover:bg-hover", !boxVisible(a) && "opacity-50")}>
+                      <span className={clsx("h-2.5 w-2.5 rounded-sm", a.status === "pending" && "border border-dashed")} style={{ background: a.status === "pending" ? "transparent" : lb?.color, borderColor: lb?.color }} />
+                      <span className="truncate">{lb?.name ?? a.label_id}</span>
+                      {a.flag && <Tag tone="red">{a.flag.toUpperCase()}</Tag>}
+                      <span className="num ml-auto text-xs text-muted">{a.confidence != null ? `${(a.confidence * 100).toFixed(0)}%` : ""}</span>
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+            {!boxes.length && <p className="m-0 text-[13px] text-muted">{t("annotate.empty_hint")}</p>}
+          </section>
+          <details className="border-t border-line p-3 text-xs text-muted">
+            <summary className="cursor-pointer">{t("annotate.shortcuts")}</summary>
+            <p className="mb-0 whitespace-pre-line leading-5">{t("annotate.shortcut_list")}</p>
+          </details>
+        </aside>
+      </div>
+    </div>
+  );
+}
+
+function Attributes({ label, values, onChange }: { label?: Label; values: Record<string, unknown>; onChange: (name: string, v: unknown) => void }) {
+  if (!label?.attributes.length) return null;
+  return (
+    <div className="flex flex-col gap-1.5">
+      {label.attributes.map((a) => (
+        <label key={a.name} className="flex items-center gap-2 text-[13px]">
+          {a.type === "bool" && <input type="checkbox" checked={Boolean(values[a.name])} onChange={(e) => onChange(a.name, e.target.checked)} />}
+          <span className="w-24 truncate">{a.name}</span>
+          {a.type === "select" && (
+            <select value={String(values[a.name] ?? "")} onChange={(e) => onChange(a.name, e.target.value || undefined)} className={clsx(compactCls, "h-8 flex-1")}>
+              <option value="">—</option>
+              {(a.options ?? []).map((o) => <option key={o} value={o}>{o}</option>)}
+            </select>
+          )}
+          {a.type === "text" && <input value={String(values[a.name] ?? "")} onChange={(e) => onChange(a.name, e.target.value)} className={clsx(compactCls, "h-8 flex-1")} />}
+        </label>
+      ))}
+    </div>
+  );
+}
+
+function Strip({ datasetId, status, current, onPick }: { datasetId: number; status?: string; current: number; onPick: (id: number) => void }) {
+  const { t } = useTranslation();
+  const items = useInfiniteQuery({
+    queryKey: ["ann", "items", datasetId, status ?? "all", "strip"],
+    queryFn: ({ pageParam }) => ann.items(datasetId, { status, after: pageParam, limit: 200 }),
+    initialPageParam: null as number | null,
+    getNextPageParam: (last) => last.next,
+  });
+  const all = items.data?.pages.flatMap((p) => p.items) ?? [];
+  const ref = useRef<HTMLDivElement>(null);
+  const ROW = 92;
+  const [top, setTop] = useState(0);
+  const [h, setH] = useState(600);
+  const idx = all.findIndex((i) => i.id === current);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    setH(el.clientHeight);
+    if (idx >= 0 && (idx * ROW < el.scrollTop || (idx + 1) * ROW > el.scrollTop + el.clientHeight)) el.scrollTop = Math.max(0, idx * ROW - el.clientHeight / 2);
+  }, [idx]);
+  const first = Math.max(0, Math.floor(top / ROW) - 3), last = Math.min(all.length, Math.ceil((top + h) / ROW) + 3);
+  useEffect(() => {
+    if (last >= all.length - 5 && items.hasNextPage && !items.isFetchingNextPage) void items.fetchNextPage();
+  }, [last, all.length, items]);
+  return (
+    <div ref={ref} onScroll={(e) => setTop(e.currentTarget.scrollTop)} className="relative w-28 shrink-0 overflow-y-auto bg-panel" aria-label={t("data.items")} role="list">
+      <div style={{ height: all.length * ROW, position: "relative" }}>
+        {all.slice(first, last).map((it, k) => (
+          <div key={it.id} role="listitem" style={{ position: "absolute", top: (first + k) * ROW, left: 6, right: 6, height: ROW - 6 }}>
+            <button type="button" onClick={() => onPick(it.id)} title={it.name} aria-current={it.id === current}
+              className={clsx("relative h-full w-full overflow-hidden rounded-md border-2 bg-inner p-0", it.id === current ? "border-accent" : "border-transparent")}>
+              <img src={ann.imageUrl(it.id, 128)} alt="" loading="lazy" className="h-full w-full object-cover" />
+              <span className={clsx("absolute top-1 right-1 h-2 w-2 rounded-full", { unlabeled: "bg-line2", in_progress: "bg-blue", done: "bg-accent", reviewed: "bg-gold" }[it.status])} />
+            </button>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}

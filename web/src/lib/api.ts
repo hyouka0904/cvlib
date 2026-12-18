@@ -1,7 +1,7 @@
 // Typed client for the cvlib server API (cvlib/server/app.py).
 
 export type JobStatus = "queued" | "running" | "pausing" | "cancelling" | "paused" | "done" | "failed" | "cancelled";
-export type JobKind = "train" | "eval" | "bench" | "predict" | "export";
+export type JobKind = "train" | "eval" | "bench" | "predict" | "export" | "prelabel";
 export const ACTIVE: JobStatus[] = ["running", "pausing", "cancelling"];
 export const UNFINISHED: JobStatus[] = ["queued", "running", "pausing", "cancelling", "paused"];
 

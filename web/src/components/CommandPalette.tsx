@@ -13,7 +13,27 @@ import { NAV } from "./nav";
 
 export const usePalette = create<{ open: boolean; setOpen: (o: boolean) => void }>((set) => ({ open: false, setOpen: (open) => set({ open }) }));
 
-interface Item { id: string; group: string; label: string; hint?: string; run: () => void }
+export interface PaletteItem { id: string; group: string; label: string; hint?: string; run: () => void }
+type Item = PaletteItem;
+
+/** Commands that the current page adds to the palette (rare actions live here instead of on screen). */
+const usePageItems = create<{ items: Record<string, Item[]>; set: (key: string, items: Item[] | null) => void }>((set) => ({
+  items: {},
+  set: (key, items) => set((s) => {
+    const next = { ...s.items };
+    if (items) next[key] = items;
+    else delete next[key];
+    return { items: next };
+  }),
+}));
+
+export function usePageCommands(key: string, items: Item[]) {
+  const set = usePageItems((s) => s.set);
+  useEffect(() => {
+    set(key, items);
+  }, [key, items, set]);
+  useEffect(() => () => set(key, null), [key, set]);
+}
 
 export function CommandPalette() {
   const { t, i18n } = useTranslation();
@@ -24,6 +44,7 @@ export function CommandPalette() {
   const [sel, setSel] = useState(0);
   const recipes = useQuery({ queryKey: ["recipes"], queryFn: api.recipes, enabled: open });
   const jobs = useQuery({ queryKey: ["jobs", "palette"], queryFn: () => api.jobs({ limit: 30 }), enabled: open });
+  const pageItems = usePageItems((s) => s.items);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -39,6 +60,7 @@ export function CommandPalette() {
   const items = useMemo<Item[]>(() => {
     const go = (to: string) => () => navigate(to);
     const all: Item[] = [
+      ...Object.values(pageItems).flat(),
       ...NAV.map((n) => ({ id: `nav:${n.to}`, group: t("palette.pages"), label: t(`nav.${n.key}`), run: go(n.to) })),
       { id: "nav:/settings", group: t("palette.pages"), label: t("nav.settings"), run: go("/settings") },
       { id: "act:theme", group: t("palette.actions"), label: t("palette.theme"), run: toggleTheme },
@@ -48,7 +70,7 @@ export function CommandPalette() {
     ];
     const words = q.toLowerCase().split(/\s+/).filter(Boolean);
     return all.filter((it) => words.every((w) => `${it.label} ${it.group} ${it.hint ?? ""}`.toLowerCase().includes(w))).slice(0, 60);
-  }, [q, t, i18n.language, jobs.data, recipes.data, navigate, toggleTheme]);
+  }, [q, t, i18n.language, jobs.data, recipes.data, navigate, toggleTheme, pageItems]);
 
   useEffect(() => setSel(0), [q, open]);
 

@@ -6,7 +6,9 @@ import { Layout } from "./components/Layout";
 import { useLiveConnection } from "./lib/live";
 import { Compare } from "./pages/Compare";
 import { Components } from "./pages/Components";
+import { Annotate } from "./pages/Annotate";
 import { Data } from "./pages/Data";
+import { Dataset } from "./pages/Dataset";
 import { ExperimentDetail } from "./pages/ExperimentDetail";
 import { Experiments } from "./pages/Experiments";
 import { Inference } from "./pages/Inference";
@@ -25,6 +27,7 @@ export function AppRoutes() {
       <Route element={<Layout />}>
         <Route index element={<Overview />} />
         <Route path="data" element={<Data />} />
+        <Route path="data/:id" element={<Dataset />} />
         <Route path="models" element={<Models />} />
         <Route path="models/*" element={<ModelDetail />} />
         <Route path="components" element={<Components />} />
@@ -34,6 +37,9 @@ export function AppRoutes() {
         <Route path="inference" element={<Inference />} />
         <Route path="settings" element={<Settings />} />
         <Route path="*" element={<Overview />} />
+      </Route>
+      <Route element={<Layout full />}>
+        <Route path="annotate/:id" element={<Annotate />} />
       </Route>
     </Routes>
   );
