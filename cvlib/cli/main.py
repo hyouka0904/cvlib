@@ -181,15 +181,9 @@ VIDEO_SUFFIXES = {".mp4", ".avi", ".mov", ".mkv", ".webm", ".m4v"}
 
 
 def _video_writer(path: Path, fps: float, size: tuple[int, int]):
-    """H.264 when OpenCV has it (plays in browsers), else MPEG-4 Part 2."""
-    import cv2
+    from cvlib.viz import video_writer
 
-    for codec in ("avc1", "mp4v"):
-        writer = cv2.VideoWriter(str(path), cv2.VideoWriter_fourcc(*codec), fps, size)
-        if writer.isOpened():
-            return writer
-        writer.release()
-    raise RuntimeError(f"cannot write video {path}")
+    return video_writer(path, fps, size)
 
 
 def cmd_prelabel(args: argparse.Namespace) -> int:

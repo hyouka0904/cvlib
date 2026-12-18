@@ -30,3 +30,13 @@ def draw_detections(image: np.ndarray, det, class_names: list[str] | None = None
         name = class_names[int(label)] if class_names else str(int(label))
         cv2.putText(out, f"{name} {score:.2f}", (x1, max(y1 - 4, 10)), cv2.FONT_HERSHEY_SIMPLEX, 0.5, c, 1, cv2.LINE_AA)
     return out
+
+
+def video_writer(path, fps: float, size: tuple[int, int]):
+    """H.264 when OpenCV has it (plays in browsers), else MPEG-4 Part 2. ``size`` is (width, height)."""
+    for codec in ("avc1", "mp4v"):
+        writer = cv2.VideoWriter(str(path), cv2.VideoWriter_fourcc(*codec), fps, size)
+        if writer.isOpened():
+            return writer
+        writer.release()
+    raise RuntimeError(f"cannot write video {path}")
