@@ -42,17 +42,22 @@ export function Dataset() {
   const live = useLive((s) => s.jobs);
   const mine = useMemo(() => (jobs.data?.jobs ?? [])
     .map((j) => ({ ...j, ...(live[j.id] ?? {}) }) as Job)
-    .filter((j) => (j.kind === "prelabel" && j.extra_args.join(" ").includes(`--dataset ${id} `)) || (j.kind === "train" && j.overrides.some((o) => o.includes("/snapshots/") && info.data?.snapshots.some((s) => o.includes(s.path.replace(/\\/g, "/"))))))
+    .filter((j) => (j.kind === "prelabel" && j.extra_args[j.extra_args.indexOf("--dataset") + 1] === String(id) && j.extra_args.includes("--dataset")) || (j.kind === "train" && j.overrides.some((o) => o.includes("/snapshots/") && info.data?.snapshots.some((s) => o.includes(s.path.replace(/\\/g, "/"))))))
     .slice(0, 6), [jobs.data, live, id, info.data]);
-  const finished = useRef(new Set<number>());
+  // jobs already done when the page opened need no refresh; one that finishes while it is open does
+  const finished = useRef<Set<number> | null>(null);
   useEffect(() => {
+    if (!jobs.data) return;
+    const first = finished.current == null;
+    const seen = (finished.current ??= new Set());
+    let fresh = false;
     for (const j of mine) {
-      if (j.kind === "prelabel" && j.status === "done" && !finished.current.has(j.id)) {
-        if (finished.current.size) refresh();
-        finished.current.add(j.id);
-      } else if (j.status === "done") finished.current.add(j.id);
+      if (j.status !== "done" || seen.has(j.id)) continue;
+      seen.add(j.id);
+      if (!first && j.kind === "prelabel") fresh = true;
     }
-  }, [mine]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (fresh) void refresh();
+  }, [mine, jobs.data]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const annotateFrom = (it?: Item) => {
     const target = it ?? all.find((x) => x.status === "unlabeled" || x.status === "in_progress") ?? all[0];
