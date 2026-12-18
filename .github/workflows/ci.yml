@@ -2,7 +2,9 @@ name: CI
 
 on:
   push:
+    paths-ignore: ["**.md", "docs/**", "LICENSE"]
   pull_request:
+    paths-ignore: ["**.md", "docs/**", "LICENSE"]
   workflow_dispatch:
 
 concurrency:
@@ -10,7 +12,41 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # which parts changed: a web-only change skips the Python tests and the other way round
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      python: ${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs.python == 'true' }}
+      web: ${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs.web == 'true' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dorny/paths-filter@v3
+        id: filter
+        with:
+          filters: |
+            python:
+              - "cvlib/**"
+              - "tests/**"
+              - "configs/**"
+              - "scripts/**"
+              - "pyproject.toml"
+              - ".github/workflows/**"
+            web:
+              - "web/**"
+              - ".github/workflows/**"
+
+  lint:
+    needs: changes
+    if: needs.changes.outputs.python == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: uvx ruff check .
+
   test:
+    needs: changes
+    if: needs.changes.outputs.python == 'true'
     name: test (${{ matrix.os }}, py${{ matrix.python }})
     runs-on: ${{ matrix.os }}
     strategy:
@@ -26,18 +62,21 @@ jobs:
       - uses: astral-sh/setup-uv@v6
         with:
           python-version: ${{ matrix.python }}
+          enable-cache: true
+          cache-dependency-glob: pyproject.toml
       - name: Create virtual environment
         run: uv venv
       - name: Install CPU PyTorch
         run: uv pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
       - name: Install cvlib
         run: uv pip install -e ".[dev,export,server]"
-      - name: Lint
-        run: uv run --no-sync ruff check .
+      # one process per core, one thread each (tests/conftest.py); worksteal evens out the slow export tests
       - name: Test
-        run: uv run --no-sync pytest
+        run: uv run --no-sync pytest -n auto --dist worksteal --durations=10
 
   web:
+    needs: changes
+    if: needs.changes.outputs.web == 'true'
     name: web (typecheck, test, build)
     runs-on: ubuntu-latest
     defaults:
