@@ -203,17 +203,18 @@ def cmd_annotate(args: argparse.Namespace) -> int:
         d = store.create_dataset(p["id"], args.dataset)
         print(f"project {p['id']}, dataset {d['id']}")
     elif args.action == "add-images":
-        print(f"added {store.import_folder(args.dataset, args.folder)} images")
+        print(f"added {store.import_folder(args.dataset, args.folder)} images and videos")
     elif args.action == "import":
         res = import_annotations(store, args.dataset, args.format, read_bundle(args.path),
                                  mode="append" if args.append else "replace")
         print(json.dumps(res, indent=2))
     elif args.action == "export":
-        data, _ = export(store, args.dataset, args.format, statuses=None if args.all else ("done", "reviewed"))
+        data, _ = export(store, args.dataset, args.format, statuses=None if args.all else ("done", "reviewed"),
+                         frame_step=args.frame_step)
         Path(args.output).write_bytes(data)
         print(f"wrote {args.output}")
     elif args.action == "snapshot":
-        snap = store.snapshot(args.dataset, args.name, args.val, args.seed)
+        snap = store.snapshot(args.dataset, args.name, args.val, args.seed, args.frame_step)
         print(json.dumps(snap, indent=2))
         print("train on it with: --set " + " ".join(store.snapshot_overrides(snap["id"])))
     return 0
@@ -511,7 +512,7 @@ def build_parser() -> argparse.ArgumentParser:
     a.add_argument("name")
     a.add_argument("--labels", nargs="+", required=True)
     a.add_argument("--dataset", default="default")
-    a = ans.add_parser("add-images", help="register the images of a folder (files are not copied)")
+    a = ans.add_parser("add-images", help="register the images and videos of a folder (files are not copied)")
     a.add_argument("dataset", type=int)
     a.add_argument("folder")
     a = ans.add_parser("import", help="import COCO / YOLO / VOC annotations into existing items")
@@ -524,11 +525,13 @@ def build_parser() -> argparse.ArgumentParser:
     a.add_argument("output")
     a.add_argument("--format", default="coco", choices=["coco", "yolo", "voc"])
     a.add_argument("--all", action="store_true", help="every item, not only done / reviewed ones")
+    a.add_argument("--frame-step", type=int, default=1, help="videos: every n-th frame a track covers")
     a = ans.add_parser("snapshot", help="freeze finished items into train / val COCO files")
     a.add_argument("dataset", type=int)
     a.add_argument("--name")
     a.add_argument("--val", type=float, default=0.2)
     a.add_argument("--seed", type=int, default=0)
+    a.add_argument("--frame-step", type=int, default=5, help="videos: every n-th frame a track covers")
     an.set_defaults(func=cmd_annotate)
 
     w = sub.add_parser("weights", help="list or download official weights")

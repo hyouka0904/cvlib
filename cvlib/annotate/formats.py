@@ -55,18 +55,29 @@ def _zip(files: dict[str, str | bytes]) -> bytes:
 
 # ---------------------------------------------------------------------- export
 def export(store: AnnotationStore, dataset_id: int, fmt: str, statuses: tuple[str, ...] | None = DONE,
-           include_pending: bool = False) -> tuple[bytes, str]:
-    """Returns ``(content, file name)``. COCO is one JSON file; YOLO and VOC are zips."""
-    coco = store.coco(dataset_id, statuses, include_pending, absolute=False)
+           include_pending: bool = False, frame_step: int = 1) -> tuple[bytes, str]:
+    """Returns ``(content, file name)``. COCO is one JSON file (a zip with the frames when the dataset
+    holds videos); YOLO and VOC are zips."""
+    coco = store.coco(dataset_id, statuses, include_pending, absolute=False, frame_step=frame_step)
+    # video frames are not files the user has, so they travel in the archive under images/
+    frames: dict[str, str | bytes] = {}
+    items: dict[int, dict[str, Any]] = {}
+    for im in coco["images"]:
+        if "video" in im:
+            it = items.get(im["item_id"]) or items.setdefault(im["item_id"], store.get_item(im["item_id"]))
+            frames[f"images/{im['file_name']}"] = store.frame_path(it, im["frame"]).read_bytes()
     if fmt == "coco":
-        return json.dumps(coco, indent=1).encode(), "annotations.json"
+        text = json.dumps(coco, indent=1)
+        if frames:
+            return _zip({"annotations.json": text, **frames}), "coco.zip"
+        return text.encode(), "annotations.json"
     by_image: dict[int, list[dict[str, Any]]] = {}
     for a in coco["annotations"]:
         by_image.setdefault(a["image_id"], []).append(a)
     cats = coco["categories"]
     if fmt == "yolo":
         index = {c["id"]: i for i, c in enumerate(cats)}
-        files: dict[str, str | bytes] = {"classes.txt": "\n".join(c["name"] for c in cats) + "\n"}
+        files: dict[str, str | bytes] = {"classes.txt": "\n".join(c["name"] for c in cats) + "\n", **frames}
         for im in coco["images"]:
             w, h = max(im["width"], 1), max(im["height"], 1)
             lines = []
@@ -79,7 +90,7 @@ def export(store: AnnotationStore, dataset_id: int, fmt: str, statuses: tuple[st
         return _zip(files), "yolo.zip"
     if fmt == "voc":
         names = {c["id"]: c["name"] for c in cats}
-        files = {}
+        files = dict(frames)
         for im in coco["images"]:
             root = ET.Element("annotation")
             ET.SubElement(root, "filename").text = PurePosixPath(im["file_name"]).name

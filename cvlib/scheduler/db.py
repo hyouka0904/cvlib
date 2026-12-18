@@ -95,4 +95,32 @@ def open_db(url_or_path: str | Path | None = None) -> sessionmaker:
     import cvlib.annotate.db  # noqa: F401  (annotation tables live in the same database)
 
     Base.metadata.create_all(engine)
+    _add_missing_columns(engine)
     return sessionmaker(engine, expire_on_commit=False)
+
+
+def _add_missing_columns(engine: Engine) -> None:
+    """Add columns that newer versions define to tables an older version created (create_all only makes
+    missing tables). Only columns with a scalar default or that are nullable can be added this way."""
+    from sqlalchemy import inspect, text
+
+    insp = inspect(engine)
+    with engine.begin() as conn:
+        for table in Base.metadata.sorted_tables:
+            if not insp.has_table(table.name):
+                continue
+            have = {c["name"] for c in insp.get_columns(table.name)}
+            for col in table.columns:
+                if col.name in have:
+                    continue
+                default = col.default.arg if col.default is not None and col.default.is_scalar else None
+                if default is None and not col.nullable:
+                    raise RuntimeError(f"cannot add column {table.name}.{col.name} to an existing database")
+                ddl = f'ALTER TABLE {table.name} ADD COLUMN "{col.name}" {col.type.compile(engine.dialect)}'
+                if isinstance(default, bool):
+                    ddl += f" DEFAULT {int(default)}"
+                elif isinstance(default, int | float):
+                    ddl += f" DEFAULT {default!r}"
+                elif isinstance(default, str):
+                    ddl += " DEFAULT '" + default.replace("'", "''") + "'"
+                conn.execute(text(ddl))

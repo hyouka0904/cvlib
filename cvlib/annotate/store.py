@@ -14,12 +14,15 @@ from sqlalchemy import delete, func, or_, select, update
 from sqlalchemy.orm import Session, sessionmaker
 
 from cvlib.annotate.db import ITEM_STATUSES, SHAPE_TYPES, Annotation, Dataset, Item, Project, Snapshot
+from cvlib.annotate.video import READER, VIDEO_SUFFIXES, annotated_frames, is_outside, shapes_at, tracks, video_info
 from cvlib.scheduler.db import open_db
 
 IMAGE_SUFFIXES = (".jpg", ".jpeg", ".png", ".bmp", ".webp", ".tif", ".tiff")
 PALETTE = ("#4fd1c5", "#f6ad55", "#63b3ed", "#fc8181", "#b794f4", "#68d391", "#f687b3", "#faf089",
            "#76e4f7", "#fbb6ce", "#9ae6b4", "#d6bcfa")
 DONE = ("done", "reviewed")
+MEDIA_SUFFIXES = IMAGE_SUFFIXES + VIDEO_SUFFIXES
+VIDEO_IMAGE_ID = 1 << 40  # COCO image ids of video frames: VIDEO_IMAGE_ID + item_id * 10**7 + frame
 
 
 def image_size(path: str | Path) -> tuple[int, int]:
@@ -162,7 +165,8 @@ class AnnotationStore:
     # ------------------------------------------------------------------ items
     def add_files(self, dataset_id: int, paths: Iterable[str | Path], root: str | Path | None = None,
                   batch: int = 2000) -> int:
-        """Register image files (not copied). Already registered paths are skipped. Returns the number added."""
+        """Register image and video files (not copied). Already registered paths are skipped.
+        Returns the number added."""
         root_p = Path(root).resolve() if root else None
         added = 0
         with self.Session() as s:
@@ -180,15 +184,20 @@ class AnnotationStore:
         for p in paths:
             p = Path(p).resolve()
             key = str(p)
-            if key in existing or p.suffix.lower() not in IMAGE_SUFFIXES or not p.is_file():
+            if key in existing or p.suffix.lower() not in MEDIA_SUFFIXES or not p.is_file():
                 continue
             existing.add(key)
-            w, h = image_size(p)
             try:
                 name = p.relative_to(root_p).as_posix() if root_p else p.name
             except ValueError:
                 name = p.name
-            chunk.append(Item(dataset_id=dataset_id, kind="image", path=key, name=name, width=w, height=h))
+            if p.suffix.lower() in VIDEO_SUFFIXES:
+                w, h, n, fps = video_info(p)
+                chunk.append(Item(dataset_id=dataset_id, kind="video", path=key, name=name, width=w, height=h,
+                                  frames=n, fps=fps))
+            else:
+                w, h = image_size(p)
+                chunk.append(Item(dataset_id=dataset_id, kind="image", path=key, name=name, width=w, height=h))
             added += 1
             if len(chunk) >= batch:
                 flush()
@@ -200,7 +209,7 @@ class AnnotationStore:
         if not folder.is_dir():
             raise ValueError(f"not a folder: {folder}")
         files = folder.rglob("*") if recursive else folder.iterdir()
-        return self.add_files(dataset_id, sorted(f for f in files if f.suffix.lower() in IMAGE_SUFFIXES),
+        return self.add_files(dataset_id, sorted(f for f in files if f.suffix.lower() in MEDIA_SUFFIXES),
                               root=folder)
 
     def list_items(self, dataset_id: int, status: str | None = None, after: int | None = None, limit: int = 200,
@@ -288,6 +297,9 @@ class AnnotationStore:
                 geom = [float(v) for v in a.get("geometry", [])]
                 if shape == "bbox" and (len(geom) != 4 or geom[2] <= 0 or geom[3] <= 0):
                     raise ValueError("a bbox needs [x, y, w, h] with positive width and height")
+                frame = int(a.get("frame", 0))
+                if frame < 0 or (it.kind == "video" and it.frames and frame >= it.frames):
+                    raise ValueError(f"frame {a.get('frame')} is outside the item")
                 rows.append(Annotation(
                     item_id=item_id, frame=int(a.get("frame", 0)), shape_type=shape, geometry=geom, label_id=label,
                     attributes=dict(a.get("attributes") or {}), track_id=a.get("track_id"),
@@ -296,7 +308,8 @@ class AnnotationStore:
                     created_by=int(a.get("created_by", 1)), updated_at=float(a.get("updated_at") or now)))
             s.execute(delete(Annotation).where(Annotation.item_id == item_id))
             s.add_all(rows)
-            it.n_ann = sum(1 for r in rows if r.status == "accepted" and r.shape_type != "tag")
+            it.n_ann = sum(1 for r in rows if r.status == "accepted" and r.shape_type != "tag"
+                           and not is_outside({"attributes": r.attributes}))
             it.n_pending = sum(1 for r in rows if r.status == "pending")
             if status is not None:
                 it.status = status
@@ -365,7 +378,7 @@ class AnnotationStore:
                 if a["shape_type"] == "tag":
                     per_tag[a["label_id"]] += 1
                     continue
-                if a["shape_type"] != "bbox":
+                if a["shape_type"] != "bbox" or is_outside(a):
                     continue
                 per_label[a["label_id"]] += 1
                 area = a["geometry"][2] * a["geometry"][3]
@@ -406,7 +419,7 @@ class AnnotationStore:
                 known = tags if a["shape_type"] == "tag" else labels
                 if a["label_id"] not in known:
                     add("unknown_label", it, a, label_id=a["label_id"])
-                if a["shape_type"] != "bbox":
+                if a["shape_type"] != "bbox" or is_outside(a):
                     continue
                 x, y, w, h = a["geometry"]
                 if a["status"] == "pending":
@@ -418,50 +431,91 @@ class AnnotationStore:
                 boxes.append(a)
             for i, a in enumerate(boxes):
                 for b in boxes[i + 1:]:
-                    if a["label_id"] == b["label_id"] and box_iou(a["geometry"], b["geometry"]) >= dup_iou:
+                    if a.get("frame", 0) == b.get("frame", 0) and a["label_id"] == b["label_id"] \
+                            and box_iou(a["geometry"], b["geometry"]) >= dup_iou:
                         add("duplicate", it, b, other=a["id"])
             if it["status"] in DONE and it["n_pending"]:
                 add("pending_in_done", it, count=it["n_pending"])
         return {"totals": dict(totals), "issues": issues, "truncated": sum(totals.values()) > len(issues)}
 
     # ------------------------------------------------------------------ snapshots
+    def frame_path(self, item: dict[str, Any], frame: int) -> Path:
+        """A video frame as a JPEG file (extracted once, then reused)."""
+        import cv2
+
+        dest = self.files_dir / "frames" / f"{item['id']:06d}" / f"{frame:06d}.jpg"
+        src = Path(item["path"])
+        if not dest.exists() or (src.exists() and dest.stat().st_mtime < src.stat().st_mtime):
+            img = READER.read(src, frame)
+            if img is None:
+                raise ValueError(f"cannot read frame {frame} of {item['name']}")
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            tmp = dest.with_suffix(".tmp.jpg")
+            cv2.imwrite(str(tmp), img, [cv2.IMWRITE_JPEG_QUALITY, 95])
+            tmp.replace(dest)
+        return dest
+
     def coco(self, dataset_id: int, statuses: Sequence[str] | None = DONE, include_pending: bool = False,
-             item_ids: set[int] | None = None, absolute: bool = True) -> dict[str, Any]:
-        """The dataset as a COCO dict (category ids = label ids). cvlib's extra fields ride along."""
+             item_ids: set[int] | None = None, absolute: bool = True, frame_step: int = 1) -> dict[str, Any]:
+        """The dataset as a COCO dict (category ids = label ids). cvlib's extra fields ride along.
+
+        A video becomes one image per exported frame (keyframes and every ``frame_step``-th frame its
+        tracks cover), with interpolated boxes. With ``absolute`` the frames are extracted to JPEG files
+        and referenced by path; otherwise they are named ``<video name>/<frame>.jpg``."""
         project = self.get_dataset(dataset_id)["project"]
-        images, annotations = [], []
+        images: list[dict[str, Any]] = []
+        annotations: list[dict[str, Any]] = []
+
+        def add_box(a: dict[str, Any], image_id: int) -> None:
+            x, y, w, h = a["geometry"]
+            annotations.append({"id": len(annotations) + 1, "image_id": image_id, "category_id": a["label_id"],
+                                "bbox": [x, y, w, h], "area": w * h, "iscrowd": 0,
+                                "attributes": {k: v for k, v in a["attributes"].items() if not k.startswith("_")},
+                                "source": a["source"], "reviewed": a["status"] == "accepted",
+                                "score": a["confidence"], "created_by": a["created_by"], "updated_at": a["updated_at"],
+                                **({"track_id": a["track_id"]} if a.get("track_id") is not None else {})})
+
         for it, anns in self.iter_annotations(dataset_id, statuses, include_pending):
             if item_ids is not None and it["id"] not in item_ids:
                 continue
-            images.append({"id": it["id"], "file_name": it["path"] if absolute else it["name"],
-                           "width": it["width"], "height": it["height"], "status": it["status"],
-                           "tags": [a["label_id"] for a in anns if a["shape_type"] == "tag"]})
-            for a in anns:
-                if a["shape_type"] != "bbox":
-                    continue
-                x, y, w, h = a["geometry"]
-                annotations.append({"id": a["id"], "image_id": it["id"], "category_id": a["label_id"],
-                                    "bbox": [x, y, w, h], "area": w * h, "iscrowd": 0,
-                                    "attributes": a["attributes"], "source": a["source"],
-                                    "reviewed": a["status"] == "accepted", "score": a["confidence"],
-                                    "created_by": a["created_by"], "updated_at": a["updated_at"]})
+            tags = [a["label_id"] for a in anns if a["shape_type"] == "tag"]
+            if it["kind"] != "video":
+                images.append({"id": it["id"], "file_name": it["path"] if absolute else it["name"],
+                               "width": it["width"], "height": it["height"], "status": it["status"], "tags": tags})
+                for a in anns:
+                    if a["shape_type"] == "bbox":
+                        add_box(a, it["id"])
+                continue
+            by_track = tracks(anns)
+            for f in annotated_frames(anns, it["frames"], frame_step):
+                image_id = VIDEO_IMAGE_ID + it["id"] * 10**7 + f
+                name = str(self.frame_path(it, f)) if absolute else f"{it['name']}/{f:06d}.jpg"
+                images.append({"id": image_id, "file_name": name, "width": it["width"], "height": it["height"],
+                               "status": it["status"], "tags": tags, "video": it["name"], "frame": f,
+                               "item_id": it["id"]})
+                for a in shapes_at(anns, f, by_track):
+                    if a["shape_type"] == "bbox":
+                        add_box(a, image_id)
         return {"info": {"description": project["name"], "date_created": time.strftime("%Y-%m-%d %H:%M:%S")},
                 "categories": [{"id": lb["id"], "name": lb["name"]} for lb in project["labels"]],
                 "tags": project["tags"], "images": images, "annotations": annotations}
 
     def snapshot(self, dataset_id: int, name: str | None = None, val_fraction: float = 0.2,
-                 seed: int = 0) -> dict[str, Any]:
+                 seed: int = 0, frame_step: int = 5) -> dict[str, Any]:
         """Freeze the finished items into ``train.json`` / ``val.json`` (absolute paths; ``img_dir`` "/" keeps them)."""
         if not 0.0 <= val_fraction < 1.0:
             raise ValueError("val_fraction must be in [0, 1)")
-        full = self.coco(dataset_id)
-        ids = [im["id"] for im in full["images"]]
+        full = self.coco(dataset_id, frame_step=frame_step)
+        # frames of one video stay in the same split, or val would hold near-copies of training frames
+        group = {im["id"]: (im["video"] if "video" in im else im["id"]) for im in full["images"]}
+        ids = list(dict.fromkeys(group.values()))
         if not ids:
             raise ValueError("no finished items: mark images as done before taking a snapshot")
         rng = random.Random(seed)
         rng.shuffle(ids)
         n_val = max(1, round(len(ids) * val_fraction)) if val_fraction > 0 and len(ids) > 1 else 0
-        val_ids = set(ids[:n_val])
+        val_groups = set(ids[:n_val])
+        val_ids = {i for i, g in group.items() if g in val_groups}
         with self.Session.begin() as s:
             snap = Snapshot(dataset_id=dataset_id, name=name or "", path="", val_fraction=val_fraction, seed=seed)
             s.add(snap)

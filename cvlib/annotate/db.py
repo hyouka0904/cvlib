@@ -1,8 +1,8 @@
 """Annotation tables (docs/PLAN.md §8.3.1), stored in the same database as the scheduler.
 
 The layout is general from the start: every shape type the plan lists fits in
-``Annotation.geometry`` and ``frame`` / ``track_id`` cover video, even though v1
-of the GUI only edits boxes and image tags.
+``Annotation.geometry`` and ``frame`` / ``track_id`` cover video. For videos only
+keyframes are stored; ``cvlib.annotate.video`` interpolates the frames between them.
 """
 
 from __future__ import annotations
@@ -63,6 +63,8 @@ class Item(Base):
     name: Mapped[str] = mapped_column(Text)  # shown in the GUI, relative to the import root
     width: Mapped[int] = mapped_column(Integer, default=0)
     height: Mapped[int] = mapped_column(Integer, default=0)
+    frames: Mapped[int] = mapped_column(Integer, default=0)  # videos: frame count
+    fps: Mapped[float] = mapped_column(Float, default=0.0)  # videos
     # unlabeled -> in_progress -> done -> reviewed; "done" with no boxes is a negative sample
     status: Mapped[str] = mapped_column(String(20), default="unlabeled")
     n_ann: Mapped[int] = mapped_column(Integer, default=0)  # accepted annotations

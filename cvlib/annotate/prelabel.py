@@ -78,7 +78,10 @@ def prelabel(store: AnnotationStore, dataset_id: int, recipe: str | Path, weight
 
     statuses = {"unlabeled": ("unlabeled",), "all": ("unlabeled", "in_progress"), "analyze": DONE}[mode]
     todo = [it for it, _ in store.iter_annotations(dataset_id, statuses)]
-    totals = {"items": 0, "predictions": 0, "dropped_classes": 0, "fp": 0, "fn": 0, "unreadable": 0}
+    videos = sum(1 for it in todo if it["kind"] == "video")
+    todo = [it for it in todo if it["kind"] != "video"]  # videos are annotated as tracks, by hand for now
+    totals = {"items": 0, "predictions": 0, "dropped_classes": 0, "fp": 0, "fn": 0, "unreadable": 0,
+              "videos_skipped": videos}
     t0 = time.time()
     for n, it in enumerate(todo):
         img = cv2.imread(it["path"], cv2.IMREAD_COLOR)

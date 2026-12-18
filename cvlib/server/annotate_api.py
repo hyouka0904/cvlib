@@ -16,6 +16,7 @@ from pydantic import BaseModel, Field
 from cvlib.annotate import AnnotationStore
 from cvlib.annotate.formats import FORMATS, bundle_from_bytes, export, import_annotations
 from cvlib.annotate.prelabel import MODES
+from cvlib.annotate.video import READER
 
 THUMB_SIZES = (128, 256, 512)
 
@@ -66,6 +67,7 @@ class SnapshotIn(BaseModel):
     name: str | None = None
     val_fraction: float = Field(0.2, ge=0.0, lt=1.0)
     seed: int = 0
+    frame_step: int = Field(5, ge=1, le=10000)  # videos: every n-th frame a track covers
 
 
 class TrainIn(BaseModel):
@@ -152,7 +154,7 @@ def annotate_router(store: AnnotationStore, scheduler: Any, recipe_path: Callabl
 
     @r.post("/datasets/{dataset_id}/upload")
     def upload(dataset_id: int, files: Annotated[list[UploadFile], File()]) -> dict[str, Any]:
-        """Copy uploaded images to $CVLIB_HOME/annotate/files/<dataset> and register them."""
+        """Copy uploaded images and videos to $CVLIB_HOME/annotate/files/<dataset> and register them."""
         guard(lambda: store.get_dataset(dataset_id))
         folder = store.files_dir / "files" / f"{dataset_id:05d}"
         folder.mkdir(parents=True, exist_ok=True)
@@ -175,8 +177,10 @@ def annotate_router(store: AnnotationStore, scheduler: Any, recipe_path: Callabl
         return guard(lambda: import_annotations(store, dataset_id, format, files, mode, status or None))
 
     @r.get("/datasets/{dataset_id}/export")
-    def export_file(dataset_id: int, format: str = "coco", all: bool = False, pending: bool = False) -> Response:
-        data, name = guard(lambda: export(store, dataset_id, format, None if all else ("done", "reviewed"), pending))
+    def export_file(dataset_id: int, format: str = "coco", all: bool = False, pending: bool = False,
+                    frame_step: Annotated[int, Query(ge=1, le=10000)] = 1) -> Response:
+        data, name = guard(lambda: export(store, dataset_id, format, None if all else ("done", "reviewed"), pending,
+                                          frame_step))
         media = "application/json" if name.endswith(".json") else "application/zip"
         return Response(data, media_type=media, headers={"Content-Disposition": f'attachment; filename="{name}"'})
 
@@ -195,7 +199,7 @@ def annotate_router(store: AnnotationStore, scheduler: Any, recipe_path: Callabl
 
     @r.post("/datasets/{dataset_id}/snapshots", status_code=201)
     def snapshot(dataset_id: int, body: SnapshotIn) -> dict[str, Any]:
-        return guard(lambda: store.snapshot(dataset_id, body.name, body.val_fraction, body.seed))
+        return guard(lambda: store.snapshot(dataset_id, body.name, body.val_fraction, body.seed, body.frame_step))
 
     @r.post("/snapshots/{snapshot_id}/train", status_code=201)
     def train(snapshot_id: int, body: TrainIn) -> dict[str, Any]:
@@ -253,32 +257,69 @@ def annotate_router(store: AnnotationStore, scheduler: Any, recipe_path: Callabl
     def delete_items(body: IdsIn) -> dict[str, Any]:
         return {"deleted": store.delete_items(body.ids)}
 
+    def decode(it: dict[str, Any], frame: int = 0) -> Any:
+        import cv2
+
+        src = Path(it["path"])
+        if not src.is_file():
+            raise HTTPException(404, "the file is missing")
+        img = READER.read(src, frame) if it["kind"] == "video" else cv2.imread(str(src), cv2.IMREAD_COLOR)
+        if img is None:
+            msg = f"cannot read frame {frame}" if it["kind"] == "video" else "cannot decode the image"
+            raise HTTPException(422, msg)
+        return img
+
+    def shrink(img: Any, thumb: int | None) -> Any:
+        import cv2
+
+        if thumb is None:
+            return img
+        if thumb not in THUMB_SIZES:
+            raise HTTPException(422, f"thumb must be one of {THUMB_SIZES}")
+        h, w = img.shape[:2]
+        s = thumb / max(h, w)
+        if s < 1:
+            img = cv2.resize(img, (max(1, round(w * s)), max(1, round(h * s))), interpolation=cv2.INTER_AREA)
+        return img
+
     @r.get("/items/{item_id}/image")
-    def image(item_id: int, thumb: int | None = None) -> FileResponse:
-        """The original image, or a cached JPEG thumbnail whose longer side is ``thumb`` (128 / 256 / 512)."""
+    def image(item_id: int, thumb: int | None = None) -> Response:
+        """The original image, or a cached JPEG thumbnail whose longer side is ``thumb`` (128 / 256 / 512).
+        For a video: its first frame."""
+        import cv2
+
         it = guard(lambda: store.get_item(item_id))
         src = Path(it["path"])
         if not src.is_file():
-            raise HTTPException(404, "the image file is missing")
+            raise HTTPException(404, "the file is missing")
         if thumb is None:
+            if it["kind"] == "video":
+                return frame_response(item_id, 0, None)
             return FileResponse(src)
         if thumb not in THUMB_SIZES:
             raise HTTPException(422, f"thumb must be one of {THUMB_SIZES}")
         dest = store.files_dir / "thumbs" / f"{item_id // 1000:04d}" / f"{item_id}-{thumb}.jpg"
         if not dest.exists() or dest.stat().st_mtime < src.stat().st_mtime:
-            import cv2
-
-            img = cv2.imread(str(src), cv2.IMREAD_COLOR)
-            if img is None:
-                raise HTTPException(422, "cannot decode the image")
-            h, w = img.shape[:2]
-            s = thumb / max(h, w)
-            if s < 1:
-                img = cv2.resize(img, (max(1, round(w * s)), max(1, round(h * s))), interpolation=cv2.INTER_AREA)
+            img = shrink(decode(it), thumb)
             dest.parent.mkdir(parents=True, exist_ok=True)
             tmp = dest.with_suffix(".tmp.jpg")
             cv2.imwrite(str(tmp), img, [cv2.IMWRITE_JPEG_QUALITY, 85])
             tmp.replace(dest)
         return FileResponse(dest, headers={"Cache-Control": "max-age=86400"})
+
+    @r.get("/items/{item_id}/frame/{frame}")
+    def frame_response(item_id: int, frame: int, thumb: int | None = None) -> Response:
+        """One frame of a video as JPEG (decoded exactly, whatever codecs the browser plays)."""
+        import cv2
+
+        it = guard(lambda: store.get_item(item_id))
+        if it["kind"] != "video":
+            raise HTTPException(422, "not a video")
+        if frame < 0 or (it["frames"] and frame >= it["frames"]):
+            raise HTTPException(404, f"the video has {it['frames']} frames")
+        ok, buf = cv2.imencode(".jpg", shrink(decode(it, frame), thumb), [cv2.IMWRITE_JPEG_QUALITY, 90])
+        if not ok:
+            raise HTTPException(500, "cannot encode the frame")
+        return Response(buf.tobytes(), media_type="image/jpeg", headers={"Cache-Control": "max-age=3600"})
 
     return r
