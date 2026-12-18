@@ -72,6 +72,19 @@ class SweepIn(JobIn):
     grid: dict[str, list[Any]]
 
 
+class GraphSaveIn(BaseModel):
+    name: str
+    yaml: str
+    overwrite: bool = False
+
+
+class RecipeDeriveIn(BaseModel):
+    base: str
+    graph: str
+    name: str
+    overwrite: bool = False
+
+
 class GraphIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     yaml: str
@@ -174,6 +187,31 @@ def create_app(cfg: ServerConfig | None = None) -> FastAPI:
         if not isinstance(data, dict):
             return {"valid": False, "issues": [{"node": None, "message": "expected a YAML mapping"}], "nodes": []}
         return catalog.graph_info(data, body.scale, body.params)
+
+    @api.post("/graphs", status_code=201)
+    def save_graph(body: GraphSaveIn) -> dict[str, Any]:
+        """Save an edited graph under user/models (built-in graphs are never overwritten)."""
+        import yaml
+        from pydantic import ValidationError
+
+        try:
+            return catalog.save_graph(body.name, body.yaml, body.overwrite)
+        except FileExistsError as e:
+            raise HTTPException(409, str(e)) from None
+        except (ValueError, ValidationError, yaml.YAMLError) as e:
+            raise HTTPException(422, str(e)) from None
+
+    @api.post("/recipes", status_code=201)
+    def derive_recipe(body: RecipeDeriveIn) -> dict[str, Any]:
+        """A copy of a recipe that trains another graph, saved under user/recipes."""
+        try:
+            return catalog.derive_recipe(body.base, body.graph, body.name, body.overwrite)
+        except FileExistsError as e:
+            raise HTTPException(409, str(e)) from None
+        except KeyError as e:
+            raise HTTPException(404, str(e).strip("'\"")) from None
+        except ValueError as e:
+            raise HTTPException(422, str(e)) from None
 
     @api.get("/components")
     def components() -> list[dict[str, Any]]:

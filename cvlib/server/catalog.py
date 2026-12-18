@@ -1,4 +1,5 @@
-"""Read-only views of what the server offers: recipes, model graphs, components, benchmark records, weights.
+"""What the server offers: recipes, model graphs, components, benchmark records, weights.
+Edited graphs and derived recipes are written under the ``user`` root only.
 
 Configs are addressed by an id ``<root>/<relative path>``: ``builtin/...`` for the repository's ``configs``
 directory and ``user/...`` for ``$CVLIB_HOME/configs``. Ids never escape their root.
@@ -6,6 +7,8 @@ directory and ``user/...`` for ``$CVLIB_HOME/configs``. Ids never escape their r
 
 from __future__ import annotations
 
+import os
+import re
 from fractions import Fraction
 from pathlib import Path
 from typing import Any
@@ -134,7 +137,7 @@ def graph_info(source: str | Path | dict[str, Any], scale: str | None = None, pa
     info: dict[str, Any] = {
         "name": spec.name, "task": spec.task, "scale": spec.scale.model_dump(),
         "scales": {k: v.model_dump() for k, v in spec.scales.items()},
-        "inputs": [i.model_dump() for i in spec.inputs], "outputs": spec.outputs,
+        "inputs": [i.model_dump() for i in spec.inputs], "outputs": spec.outputs, "layout": spec.layout,
         "nodes": [{"id": n.id, "type": n.type, "group": n.group, "inputs": n.inputs, "args": n.args,
                    "category": MODULES.entry(n.type).category if n.type in MODULES else None}
                   for n in spec.nodes],
@@ -158,6 +161,66 @@ def graph_info(source: str | Path | dict[str, Any], scale: str | None = None, pa
             n["params"] = sum(p.numel() for p in model.nodes[nid].parameters())
         info["total_params"] = sum(p.numel() for p in model.parameters())
     return info
+
+
+NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,79}$")
+
+
+def _user_file(kind: str, name: str, overwrite: bool) -> Path:
+    stem = name[:-5] if name.endswith(".yaml") else name
+    if not NAME_RE.match(stem) or ".." in stem:
+        raise ValueError("names use letters, digits, '.', '_' and '-' (at most 80)")
+    path = config_roots()["user"] / kind / f"{stem}.yaml"
+    if path.exists() and not overwrite:
+        raise FileExistsError(f"user/{kind}/{path.name} exists")
+    return path
+
+
+def save_graph(name: str, text: str, overwrite: bool = False) -> dict[str, Any]:
+    """Store an edited graph as ``user/models/<name>.yaml``. The YAML must parse as a graph spec;
+    wiring problems are reported but do not stop saving a draft."""
+    from cvlib.graph import load_graph_spec
+
+    data = yaml.safe_load(text)
+    if not isinstance(data, dict):
+        raise ValueError("expected a YAML mapping")
+    load_graph_spec(data)
+    path = _user_file("models", name, overwrite)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text if text.endswith("\n") else text + "\n", encoding="utf-8")
+    info = graph_info(path)
+    return {"id": config_id(path), "valid": info["valid"], "issues": info["issues"]}
+
+
+def derive_recipe(base_ref: str, graph_ref: str, name: str, overwrite: bool = False) -> dict[str, Any]:
+    """Copy a recipe as ``user/recipes/<name>.yaml`` with its ``model`` pointing at another graph.
+    Relative paths of the base recipe are made absolute so they keep pointing at the same files."""
+    from cvlib.core.config import PATH_KEYS
+
+    base = resolve_config(base_ref)
+    graph = resolve_config(graph_ref)
+    data = yaml.safe_load(base.read_text(encoding="utf-8")) or {}
+
+    def fix(node: Any) -> Any:
+        if isinstance(node, dict):
+            return {k: (str((base.parent / v).resolve()) if k in PATH_KEYS and isinstance(v, str) and v
+                        and "${" not in v and not Path(v).expanduser().is_absolute() else fix(v))
+                    for k, v in node.items()}
+        if isinstance(node, list):
+            return [fix(v) for v in node]
+        return node
+
+    data = fix(data)
+    path = _user_file("recipes", name, overwrite)
+    try:
+        data["model"] = Path(os.path.relpath(graph, path.parent)).as_posix()
+    except ValueError:  # another drive on Windows
+        data["model"] = str(graph)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    header = f"# Derived from {config_id(base) or base} with the graph {config_id(graph) or graph}.\n"
+    path.write_text(header + yaml.safe_dump(data, sort_keys=False, allow_unicode=True), encoding="utf-8")
+    rid = config_id(path)
+    return recipe_summary(rid, path)
 
 
 def components() -> list[dict[str, Any]]:

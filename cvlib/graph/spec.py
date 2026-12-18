@@ -44,6 +44,7 @@ class GraphSpec(BaseModel):
     inputs: list[InputSpec] = Field(default_factory=lambda: [InputSpec(id="image")])
     nodes: list[NodeSpec]
     outputs: list[str]
+    layout: dict[str, list[float]] = Field(default_factory=dict)  # editor positions {node_id: [x, y]}; no effect
 
     def with_scale(self, name: str | None) -> GraphSpec:
         """Return a copy that uses the named scale preset."""
