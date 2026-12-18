@@ -68,9 +68,16 @@ def cmd_eval(args: argparse.Namespace) -> int:
     print(f"weights: {report.summary()}")
     loader = build_loader(dataset, args.batch, shuffle=False, num_workers=args.workers)
     amp = resolve_amp(args.amp, device)
-    metrics = COCOEvaluator(str(val["ann_file"]), dataset.cat_ids).evaluate(det, loader, device, amp)
+    evaluator = COCOEvaluator(str(val["ann_file"]), dataset.cat_ids)
+    metrics = evaluator.evaluate(det, loader, device, amp)
     print(metrics.pop("_summary", ""))
     print(json.dumps(metrics, indent=2))
+    errors = None
+    if args.errors:
+        from cvlib.engine.errors import format_table
+
+        errors = evaluator.errors()
+        print(format_table(errors))
     if args.save:
         from cvlib.engine.bench import count_flops, count_params
         from cvlib.engine.provenance import provenance
@@ -83,6 +90,7 @@ def cmd_eval(args: argparse.Namespace) -> int:
             "size": {"params": count_params(det.model), "gflops": round(count_flops(det, size) / 1e9, 2),
                      "input": size},
             "provenance": provenance(recipe, args.recipe),
+            **({"errors": errors} if errors else {}),
         }
         print(f"saved {save_record(args.save, record)}", file=sys.stderr)
     return 0
@@ -445,6 +453,8 @@ def build_parser() -> argparse.ArgumentParser:
     e.add_argument("--set", nargs="*")
     e.add_argument("--save", help="write a result record (JSON) here, for `cvlib report`")
     e.add_argument("--name", help="model name in the result record (default: recipe file name)")
+    e.add_argument("--errors", action="store_true",
+                   help="also break AP50 down into error types (cls / loc / both / dupe / bkg / miss)")
     e.set_defaults(func=cmd_eval)
 
     b = sub.add_parser("bench", help="measure parameters, GFLOPs and batch-1 latency (postprocess included)")

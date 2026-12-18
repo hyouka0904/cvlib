@@ -128,11 +128,61 @@ function PredictOutput({ job }: { job: Job }) {
   );
 }
 
+export interface ErrorBreakdown {
+  ap50: number;
+  dap: Record<string, number>;
+  special: { fp: number; fn: number };
+  counts: Record<string, number>;
+}
+export const ERROR_TYPES = ["cls", "loc", "both", "dupe", "bkg", "miss"] as const;
+
+/** Where the AP50 goes: one bar per error type, the AP gained if only that type were fixed. */
+export function ErrorsCard({ errors }: { errors: ErrorBreakdown }) {
+  const { t } = useTranslation();
+  const top = Math.max(0.01, ...ERROR_TYPES.map((k) => errors.dap[k] ?? 0));
+  return (
+    <Card title={t("exp.errors")} extra={<span className="text-xs text-muted">AP50 {(errors.ap50 * 100).toFixed(1)}</span>}>
+      <p className="mt-0 mb-3 text-[13px] text-muted">{t("exp.errors_hint")}</p>
+      <ul className="m-0 flex list-none flex-col gap-1.5 p-0" aria-label={t("exp.errors")}>
+        {ERROR_TYPES.map((k) => {
+          const v = errors.dap[k] ?? 0;
+          return (
+            <li key={k} className="grid grid-cols-[7.5rem_1fr_3.5rem_4rem] items-center gap-2 text-sm" title={t(`exp.err_${k}_hint`)}>
+              <span>{t(`exp.err_${k}`)}</span>
+              <span className="h-2.5 rounded bg-inner"><span className="block h-full rounded bg-accent" style={{ width: `${(Math.max(0, v) / top) * 100}%` }} /></span>
+              <span className="num text-right">+{(v * 100).toFixed(2)}</span>
+              <span className="num text-right text-xs text-muted">{errors.counts[k] ?? 0}</span>
+            </li>
+          );
+        })}
+      </ul>
+      <p className="mt-3 mb-0 text-xs text-muted">{t("exp.errors_special", { fp: (errors.special.fp * 100).toFixed(2), fn: (errors.special.fn * 100).toFixed(2) })}</p>
+    </Card>
+  );
+}
+
+function ErrorsView({ job }: { job: Job }) {
+  const train = job.kind === "train";
+  const res = useQuery({
+    queryKey: ["errors", job.id],
+    queryFn: async (): Promise<ErrorBreakdown | null> => {
+      if (train) {
+        const r = await fetch(api.fileUrl(job.id, "errors.json"));
+        return r.ok ? ((await r.json()) as ErrorBreakdown) : null;
+      }
+      return ((await api.result(job.id)).errors as ErrorBreakdown | undefined) ?? null;
+    },
+    enabled: job.status === "done" && (train || job.kind === "eval"),
+    retry: false,
+  });
+  return res.data ? <ErrorsCard errors={res.data} /> : null;
+}
+
 function ResultView({ job }: { job: Job }) {
   const { t } = useTranslation();
   const res = useQuery({ queryKey: ["result", job.id], queryFn: () => api.result(job.id), enabled: job.status === "done" && (job.kind === "eval" || job.kind === "bench"), retry: false });
   if (!res.data) return null;
-  const { provenance: _p, ...rest } = res.data as Record<string, unknown>;
+  const { provenance: _p, errors: _e, ...rest } = res.data as Record<string, unknown>;
   return (
     <Card title={t("exp.result")}>
       <pre className="m-0 max-h-80 overflow-auto rounded-[10px] bg-inner p-3 font-mono text-xs">{JSON.stringify(rest, null, 2)}</pre>
@@ -162,6 +212,7 @@ export function ExperimentDetail() {
       {p != null && <Bar value={p} />}
       {j.error && <ErrorBox error={j.error} />}
       <MetricsView job={j} />
+      <ErrorsView job={j} />
       <ResultView job={j} />
       {j.kind === "predict" && <PredictOutput job={j} />}
       <div className="grid grid-cols-1 gap-5 xl:grid-cols-[2fr_1fr]">

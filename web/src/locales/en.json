@@ -145,7 +145,22 @@
     "follow": "Follow",
     "status": "Status",
     "all_metrics": "All metrics ({{n}} more)",
-    "fewer_metrics": "Fewer metrics"
+    "fewer_metrics": "Fewer metrics",
+    "errors": "Where the AP goes",
+    "errors_hint": "AP50 gained if only one kind of error were fixed (TIDE-style breakdown of the final evaluation). The right column counts the errors.",
+    "err_cls": "Wrong class",
+    "err_loc": "Localisation",
+    "err_both": "Class + location",
+    "err_dupe": "Duplicate",
+    "err_bkg": "Background",
+    "err_miss": "Missed",
+    "err_cls_hint": "Box on an object of another class (IoU ≥ 0.5)",
+    "err_loc_hint": "Right class, box too loose or off (0.1 ≤ IoU < 0.5)",
+    "err_both_hint": "Wrong class and a poor box",
+    "err_dupe_hint": "A second box on an object already found",
+    "err_bkg_hint": "Box on nothing (IoU < 0.1 with every object)",
+    "err_miss_hint": "Object no box found",
+    "errors_special": "Removing every false positive: +{{fp}} · finding every missed object: +{{fn}}"
   },
   "cmp": {
     "title": "Compare",

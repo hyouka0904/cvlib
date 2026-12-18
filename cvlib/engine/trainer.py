@@ -8,6 +8,7 @@ results on one small GPU and on a multi-GPU machine.
 
 from __future__ import annotations
 
+import json
 import math
 import random
 import time
@@ -345,8 +346,20 @@ class Trainer:
             return {}
         loader = build_loader(self.val_set, self.device_batch, shuffle=False, num_workers=self.num_workers,
                               distributed=self.world > 1)
-        evaluator = COCOEvaluator(self.val_set.ann_file.as_posix(), self.val_set.cat_ids)
-        return evaluator.evaluate(self.eval_model(), loader, self.device, self.amp_dtype)
+        self.evaluator = COCOEvaluator(self.val_set.ann_file.as_posix(), self.val_set.cat_ids)
+        return self.evaluator.evaluate(self.eval_model(), loader, self.device, self.amp_dtype)
+
+    def _save_errors(self) -> None:
+        """Error breakdown of the final evaluation, as errors.json (shown on the experiment page)."""
+        from cvlib.engine.errors import format_table
+
+        try:
+            res = self.evaluator.errors()
+        except Exception as exc:  # noqa: BLE001  (a report must not fail a finished training)
+            self._print(f"error breakdown skipped: {exc}")
+            return
+        (self.work_dir / "errors.json").write_text(json.dumps(res, indent=2), encoding="utf-8")
+        self._print(format_table(res))
 
     def _no_aug_phase(self) -> bool:
         return self.epoch >= self.epochs - self.no_aug_epochs
@@ -433,6 +446,8 @@ class Trainer:
                     if metrics["AP"] > self.best_ap:
                         self.best_ap = metrics["AP"]
                         self.save_checkpoint("best.pt")
+                    if self.epoch == self.epochs or stop:
+                        self._save_errors()
         if self.logger:
             self.logger.close()
         return last_metrics

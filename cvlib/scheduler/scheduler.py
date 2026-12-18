@@ -306,6 +306,8 @@ class Scheduler:
                 args += ["--resume", str(last)]
         elif job.kind in ("eval", "bench"):
             args += ["--save", str(wd / "result.json")]
+            if job.kind == "eval" and "--errors" not in (job.extra_args or []):
+                args += ["--errors"]
         elif job.kind == "export":
             args += ["--output", str(wd / "model.onnx")]
         elif job.kind == "predict" and "--output" not in (job.extra_args or []):

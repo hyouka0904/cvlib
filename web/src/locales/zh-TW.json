@@ -145,7 +145,22 @@
     "follow": "跟隨最新",
     "status": "狀態",
     "all_metrics": "顯示全部指標（還有 {{n}} 個）",
-    "fewer_metrics": "收合指標"
+    "fewer_metrics": "收合指標",
+    "errors": "AP 損失在哪裡",
+    "errors_hint": "如果只修正某一類錯誤，AP50 會提升多少（最終評估的 TIDE 式錯誤分解）。最右欄是該類錯誤的數量。",
+    "err_cls": "類別錯誤",
+    "err_loc": "定位不準",
+    "err_both": "類別與定位皆錯",
+    "err_dupe": "重複偵測",
+    "err_bkg": "背景誤報",
+    "err_miss": "漏檢",
+    "err_cls_hint": "框住了其他類別的物件（IoU ≥ 0.5）",
+    "err_loc_hint": "類別正確，但框太鬆或偏移（0.1 ≤ IoU < 0.5）",
+    "err_both_hint": "類別錯誤且框不準",
+    "err_dupe_hint": "對已找到的物件多框了一次",
+    "err_bkg_hint": "框住的地方沒有物件（和所有物件的 IoU < 0.1）",
+    "err_miss_hint": "沒有任何框找到的物件",
+    "errors_special": "移除所有誤報：+{{fp}} · 找到所有漏檢物件：+{{fn}}"
   },
   "cmp": {
     "title": "比較",

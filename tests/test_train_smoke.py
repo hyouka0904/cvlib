@@ -43,6 +43,9 @@ def test_train_eval_and_resume(synthetic_dataset, tmp_path):
     info = json.loads((tmp_path / "run" / "run_info.json").read_text())
     assert {"env", "recipe_sha256", "seed", "effective_batch"} <= set(info)
     assert (tmp_path / "run" / "recipe.yaml").exists()
+    errors = json.loads((tmp_path / "run" / "errors.json").read_text())
+    assert set(errors["dap"]) == {"cls", "loc", "both", "dupe", "bkg", "miss"}
+    assert errors["ap50"] == pytest.approx(metrics["AP50"], abs=0.02)
     steps = t.step
     assert steps == 2 * t.steps_per_epoch
 

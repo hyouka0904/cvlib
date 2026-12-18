@@ -18,6 +18,7 @@ class COCOEvaluator:
     def __init__(self, ann_file: str, cat_ids: list[int]) -> None:
         self.ann_file = ann_file
         self.cat_ids = cat_ids
+        self.last_results: list[dict[str, Any]] = []  # detections of the last evaluate(), for errors()
 
     @torch.no_grad()
     def predict(self, detector: Any, loader: Any, device: torch.device,
@@ -72,4 +73,15 @@ class COCOEvaluator:
         results = self.predict(detector, loader, device, amp_dtype)
         if not dist.is_main():
             return {}
+        self.last_results = results
         return self.score(results)
+
+    def errors(self, results: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+        """Error breakdown (cls / loc / both / dupe / bkg / miss, see cvlib.engine.errors) of the results."""
+        import json
+        from pathlib import Path
+
+        from cvlib.engine.errors import analyze
+
+        gt = json.loads(Path(self.ann_file).read_text(encoding="utf-8"))
+        return analyze(gt, self.last_results if results is None else results)
