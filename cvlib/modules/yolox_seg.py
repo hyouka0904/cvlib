@@ -42,7 +42,7 @@ class MaskProtoArgs(Args):
 
 @MODULES.register("MaskProto", category="head")
 class MaskProto(nn.Module):
-    """YOLACT protonet: three 3x3 convs, 2x upsampling, a 3x3 conv and a 1x1 conv to ``K`` prototypes.
+    """YOLACT protonet: three 3x3 convs, 2x upsampling, a 3x3 conv and a 1x1 conv to K prototype masks.
 
     Takes the finest neck level (stride 8 in YOLOX) and outputs prototypes at half its stride."""
 
@@ -78,7 +78,7 @@ class YOLOXSegHeadArgs(YOLOXHeadArgs):
 
 @MODULES.register("YOLOXSegHead", category="head")
 class YOLOXSegHead(YOLOXHead):
-    """YOLOX decoupled head that also predicts ``K`` mask coefficients per anchor.
+    """YOLOX decoupled head that also predicts one coefficient per prototype mask for every anchor.
 
     Inputs: the neck levels from smallest to largest stride, then the :class:`MaskProto` output last."""
 

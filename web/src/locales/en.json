@@ -537,7 +537,7 @@
     "delete_n_one": "Delete {{count}} node",
     "delete_n_other": "Delete {{count}} nodes",
     "clipboard_hint": "Ctrl+C / Ctrl+X copy and cut, Ctrl+V pastes, also into another graph. Wires between the copied nodes are kept.",
-    "other_task": "Recipes for other tasks are hidden: their criterion and postprocess do not fit a {{task}} graph.",
+    "other_task": "Recipes for other tasks are hidden: their criterion and postprocess do not fit this graph's task ({{task}}).",
     "task_hint": "Decides which recipes, losses and metrics fit (instance segmentation: a YOLOXSegHead output and Mask AP)."
   },
   "tour": {

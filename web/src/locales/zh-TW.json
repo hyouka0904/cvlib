@@ -520,7 +520,7 @@
     "duplicate": "複製一份",
     "delete_n_other": "刪除 {{count}} 個節點",
     "clipboard_hint": "Ctrl+C／Ctrl+X 複製與剪下，Ctrl+V 貼上，也能貼到另一張圖。複製的節點之間的連線會保留。",
-    "other_task": "已隱藏其他任務的 recipe：它們的 criterion 與 postprocess 不適用於{{task}}模型圖。",
+    "other_task": "已隱藏其他任務的 recipe：它們的 criterion 與 postprocess 不適用於此模型圖的任務（{{task}}）。",
     "task_hint": "決定可用的 recipe、損失與指標（實例分割：輸出需為 YOLOXSegHead，並回報 Mask AP）。"
   },
   "tour": {
