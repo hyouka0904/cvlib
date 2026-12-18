@@ -201,3 +201,25 @@ def test_prelabel_video(tmp_path, video):
     assert len(anns) - len(model) == 1
     assert len({a["track_id"] for a in model}) == again["tracks"]
     assert sum(1 for a in model if not is_outside(a)) == again["predictions"]
+
+
+def test_export_mot(tmp_path, video):
+    store = AnnotationStore(tmp_path / "a.db", files_dir=tmp_path / "files")
+    p = store.create_project("mot", ["car", "person"])
+    ds = store.create_dataset(p["id"], "clips")["id"]
+    store.add_files(ds, [video])
+    it = store.list_items(ds)["items"][0]
+    store.save_annotations(it["id"], [key(4, 0, 0, 0), key(4, 2, 4, 0), key(4, 3, 4, 0, _outside=True),
+                                      {**key(None, 5, 9, 9, label=2)}], status="done")
+    data, name = export(store, ds, "mot")
+    z = zipfile.ZipFile(BytesIO(data))
+    stem = Path(it["name"]).stem
+    gt = z.read(f"{stem}/gt/gt.txt").decode().splitlines()
+    assert gt == ["1,4,0.00,0.00,10.00,10.00,1,1,1", "2,4,2.00,0.00,10.00,10.00,1,1,1",
+                  "3,4,4.00,0.00,10.00,10.00,1,1,1", "6,5,9.00,9.00,10.00,10.00,1,2,1"]
+    ini = z.read(f"{stem}/seqinfo.ini").decode()
+    assert f"seqLength={N}" in ini and "frameRate=10" in ini and f"imWidth={W}" in ini
+    assert z.read("labels.txt").decode().split() == ["car", "person"]
+    # YOLO exports carry a data.yaml with the class names
+    yolo = zipfile.ZipFile(BytesIO(export(store, ds, "yolo")[0]))
+    assert 'names: ["car", "person"]' in yolo.read("data.yaml").decode()

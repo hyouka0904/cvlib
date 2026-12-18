@@ -321,7 +321,7 @@
     "added_other": "Added {{count}} images.",
     "format": "Format",
     "fmt_coco": "COCO JSON",
-    "fmt_yolo": "YOLO txt (zip with classes.txt)",
+    "fmt_yolo": "YOLO txt (zip with classes.txt and data.yaml)",
     "fmt_voc": "Pascal VOC XML (zip)",
     "format_hint_coco": "Images are matched by file name.",
     "format_hint_yolo": "A zip of label .txt files; class ids follow classes.txt, else the project's label order.",
@@ -369,7 +369,8 @@
     "frame_step": "Video frame step",
     "frame_step_hint": "Videos only: use keyframes plus every Nth frame a track covers.",
     "keep_polygons": "Keep polygon segmentations as polygons (otherwise their boxes)",
-    "video_step_hint": "Videos only: run the model every Nth frame and link the boxes into tracks."
+    "video_step_hint": "Videos only: run the model every Nth frame and link the boxes into tracks.",
+    "fmt_mot": "MOT (video tracks)"
   },
   "palette": {
     "placeholder": "Search or type a command…",

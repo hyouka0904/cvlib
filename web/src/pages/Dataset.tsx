@@ -300,6 +300,7 @@ function AddImagesDialog({ open, onClose, id }: { open: boolean; onClose: () => 
 }
 
 const FORMATS = ["coco", "yolo", "voc"] as const;
+const EXPORT_FORMATS = [...FORMATS, "mot"] as const;
 
 function ImportDialog({ open, onClose, id }: { open: boolean; onClose: () => void; id: number }) {
   const { t } = useTranslation();
@@ -344,7 +345,7 @@ function ExportDialog({ open, onClose, id }: { open: boolean; onClose: () => voi
       <div className="flex flex-col gap-4">
         <Field label={t("data.format")} htmlFor="ex-format">
           <select id="ex-format" value={format} onChange={(e) => setFormat(e.target.value)} className={inputCls}>
-            {FORMATS.map((f) => <option key={f} value={f}>{t(`data.fmt_${f}`)}</option>)}
+            {EXPORT_FORMATS.map((f) => <option key={f} value={f}>{t(`data.fmt_${f}`)}</option>)}
           </select>
         </Field>
         <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={allItems} onChange={(e) => setAll(e.target.checked)} />{t("data.export_all")}</label>

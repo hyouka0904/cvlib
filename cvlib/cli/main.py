@@ -535,7 +535,8 @@ def build_parser() -> argparse.ArgumentParser:
     a = ans.add_parser("export", help="export finished items")
     a.add_argument("dataset", type=int)
     a.add_argument("output")
-    a.add_argument("--format", default="coco", choices=["coco", "yolo", "voc"])
+    a.add_argument("--format", default="coco", choices=["coco", "yolo", "voc", "mot"],
+                   help="mot: MOTChallenge ground truth of the video tracks")
     a.add_argument("--all", action="store_true", help="every item, not only done / reviewed ones")
     a.add_argument("--frame-step", type=int, default=1, help="videos: every n-th frame a track covers")
     a = ans.add_parser("snapshot", help="freeze finished items into train / val COCO files")

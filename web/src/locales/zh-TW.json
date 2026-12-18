@@ -318,7 +318,7 @@
     "added_other": "已加入 {{count}} 張圖片。",
     "format": "格式",
     "fmt_coco": "COCO JSON",
-    "fmt_yolo": "YOLO txt（含 classes.txt 的 zip）",
+    "fmt_yolo": "YOLO txt（含 classes.txt 與 data.yaml 的 zip）",
     "fmt_voc": "Pascal VOC XML（zip）",
     "format_hint_coco": "依檔名對應圖片。",
     "format_hint_yolo": "標註 .txt 的 zip；類別編號依 classes.txt，沒有時依專案的類別順序。",
@@ -363,7 +363,8 @@
     "frame_step": "影片取樣間隔",
     "frame_step_hint": "僅影片：取關鍵影格，以及軌跡涵蓋範圍內每 N 格一張。",
     "keep_polygons": "保留多邊形分割標註（否則只取外框）",
-    "video_step_hint": "僅影片：每 N 格跑一次模型，並把框串成軌跡。"
+    "video_step_hint": "僅影片：每 N 格跑一次模型，並把框串成軌跡。",
+    "fmt_mot": "MOT（影片軌跡）"
   },
   "palette": {
     "placeholder": "搜尋或輸入指令…",

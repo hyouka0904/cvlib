@@ -15,9 +15,11 @@ from pathlib import Path, PurePosixPath
 from typing import Any
 from xml.etree import ElementTree as ET
 
-from cvlib.annotate.store import DONE, AnnotationStore, polygon_area
+from cvlib.annotate.store import DONE, AnnotationStore, polygon_area, shape_box
+from cvlib.annotate.video import shapes_at, tracks
 
-FORMATS = ("coco", "yolo", "voc")
+FORMATS = ("coco", "yolo", "voc")  # import and export
+EXPORT_FORMATS = (*FORMATS, "mot")  # MOT: video tracks only
 
 
 # ---------------------------------------------------------------------- bundles
@@ -57,7 +59,9 @@ def _zip(files: dict[str, str | bytes]) -> bytes:
 def export(store: AnnotationStore, dataset_id: int, fmt: str, statuses: tuple[str, ...] | None = DONE,
            include_pending: bool = False, frame_step: int = 1) -> tuple[bytes, str]:
     """Returns ``(content, file name)``. COCO is one JSON file (a zip with the frames when the dataset
-    holds videos); YOLO and VOC are zips."""
+    holds videos); YOLO, VOC and MOT are zips."""
+    if fmt == "mot":
+        return _mot(store, dataset_id, statuses, include_pending), "mot.zip"
     coco = store.coco(dataset_id, statuses, include_pending, absolute=False, frame_step=frame_step)
     # video frames are not files the user has, so they travel in the archive under images/
     frames: dict[str, str | bytes] = {}
@@ -77,7 +81,11 @@ def export(store: AnnotationStore, dataset_id: int, fmt: str, statuses: tuple[st
     cats = coco["categories"]
     if fmt == "yolo":
         index = {c["id"]: i for i, c in enumerate(cats)}
-        files: dict[str, str | bytes] = {"classes.txt": "\n".join(c["name"] for c in cats) + "\n", **frames}
+        names = ", ".join(json.dumps(c["name"]) for c in cats)
+        data_yaml = ("# Ultralytics-style dataset file: point train / val at your image folders; labels/ mirrors them\n"
+                     f"path: .\ntrain: images\nval: images\nnc: {len(cats)}\nnames: [{names}]\n")
+        files: dict[str, str | bytes] = {"classes.txt": "\n".join(c["name"] for c in cats) + "\n",
+                                         "data.yaml": data_yaml, **frames}
         for im in coco["images"]:
             w, h = max(im["width"], 1), max(im["height"], 1)
             lines = []
@@ -109,7 +117,43 @@ def export(store: AnnotationStore, dataset_id: int, fmt: str, statuses: tuple[st
             files[f"Annotations/{PurePosixPath(im['file_name']).with_suffix('.xml')}"] = ET.tostring(
                 root, encoding="unicode")
         return _zip(files), "voc.zip"
-    raise ValueError(f"format must be one of {', '.join(FORMATS)}")
+    raise ValueError(f"format must be one of {', '.join(EXPORT_FORMATS)}")
+
+
+def _mot(store: AnnotationStore, dataset_id: int, statuses: tuple[str, ...] | None,
+         include_pending: bool) -> bytes:
+    """MOTChallenge ground truth, one sequence per video: ``<video>/gt/gt.txt`` with a line per box and
+    frame (``frame,id,x,y,w,h,1,class,1``, frames from 1, interpolated boxes included), ``seqinfo.ini``,
+    and ``labels.txt`` for the class numbers (project label order, from 1)."""
+    project = store.get_dataset(dataset_id)["project"]
+    cls = {lb["id"]: i + 1 for i, lb in enumerate(project["labels"])}
+    files: dict[str, str | bytes] = {"labels.txt": "\n".join(lb["name"] for lb in project["labels"]) + "\n"}
+    for it, anns in store.iter_annotations(dataset_id, statuses, include_pending):
+        if it["kind"] != "video":
+            continue
+        by_track = tracks(anns)
+        # boxes outside any track get ids of their own, after the track ids
+        loose = iter(range(max(by_track, default=0) + 1, 1 << 31))
+        loose_ids: dict[int, int] = {}
+        lines = []
+        for f in range(it["frames"]):
+            for a in shapes_at(anns, f, by_track):
+                box = shape_box(a)
+                if box is None:
+                    continue
+                tid = a.get("track_id")
+                if tid is None:
+                    tid = loose_ids.setdefault(id(a), next(loose))
+                x, y, w, h = box
+                lines.append(f"{f + 1},{tid},{x:.2f},{y:.2f},{w:.2f},{h:.2f},1,{cls.get(a['label_id'], -1)},1")
+        name = PurePosixPath(it["name"]).stem
+        files[f"{name}/gt/gt.txt"] = "\n".join(lines) + ("\n" if lines else "")
+        files[f"{name}/seqinfo.ini"] = (f"[Sequence]\nname={name}\nimDir=img1\nframeRate={it['fps'] or 25:g}\n"
+                                        f"seqLength={it['frames']}\nimWidth={it['width']}\nimHeight={it['height']}\n"
+                                        "imExt=.jpg\n")
+    if len(files) == 1:
+        raise ValueError("MOT export needs finished videos with tracks; this dataset has none")
+    return _zip(files)
 
 
 # ---------------------------------------------------------------------- import
