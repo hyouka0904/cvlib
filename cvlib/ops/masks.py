@@ -19,6 +19,7 @@ import numpy as np
 import torch
 import torch.nn.functional as F
 
+
 def segmentation_to_polygons(seg: Any, height: int, width: int) -> list[np.ndarray]:
     """COCO ``segmentation`` (polygon lists or an RLE dict) -> polygons. Degenerate parts are dropped."""
     if seg is None:
