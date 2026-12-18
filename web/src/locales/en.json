@@ -243,7 +243,10 @@
     "sched_on": "running",
     "sched_off": "off (API only)",
     "gpus": "GPUs",
-    "reserved": "Reserved for GUI"
+    "reserved": "Reserved for GUI",
+    "tour": "Guided tour",
+    "tour_hint": "A short walk through the main pages.",
+    "tour_start": "Start the tour"
   },
   "data": {
     "title": "Data & labels",
@@ -380,7 +383,8 @@
     "actions": "Actions",
     "theme": "Toggle theme",
     "lang": "中文 / English",
-    "empty": "No matches"
+    "empty": "No matches",
+    "tour": "Start the guided tour"
   },
   "time": {
     "s": "{{n}}s",
@@ -528,5 +532,33 @@
     "delete_n_one": "Delete {{count}} node",
     "delete_n_other": "Delete {{count}} nodes",
     "clipboard_hint": "Ctrl+C / Ctrl+X copy and cut, Ctrl+V pastes, also into another graph. Wires between the copied nodes are kept."
+  },
+  "tour": {
+    "skip": "Skip tour",
+    "back": "Back",
+    "next": "Next",
+    "start": "Show me around",
+    "finish": "Done",
+    "progress": "{{n}} / {{total}}",
+    "welcome_title": "Welcome to cvlib",
+    "welcome_body": "A one-minute tour of the main pages. Skip it if you know your way around; Settings → Start the tour brings it back.",
+    "quick_title": "Try a model",
+    "quick_body": "Drop an image here to run a detector at once. The Inference page does the same for videos.",
+    "bench_title": "Paper vs cvlib",
+    "bench_body": "Published COCO AP next to the AP cvlib measured itself. Pending means not verified yet.",
+    "queue_title": "Experiment queue",
+    "queue_body": "Training, evaluation and other jobs wait here and start when a GPU is free. Open one for live curves, logs and its error breakdown.",
+    "data_title": "Data and annotation",
+    "data_body": "Datasets for training and the annotation tool: boxes, polygons and video tracks, pre-labelling with your own model, and an error analysis that marks what it missed.",
+    "models_title": "Models",
+    "models_body": "Every model is a graph of components. Open one in the editor to change it, check shapes and parameters, and train the result.",
+    "experiments_title": "Experiments",
+    "experiments_body": "All runs with their status and metrics. Compare puts several runs side by side.",
+    "palette_title": "Command palette",
+    "palette_body": "Ctrl K jumps to any page, run or recipe and holds the rarer actions, such as switching language.",
+    "settings_title": "Settings",
+    "settings_body": "Theme, language and server details. You can restart this tour here.",
+    "done_title": "You're all set",
+    "done_body": "Start with a quick inference, or queue a smoke run on the synthetic dataset to see training end to end."
   }
 }

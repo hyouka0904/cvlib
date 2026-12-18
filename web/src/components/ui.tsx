@@ -4,9 +4,9 @@ import { useTranslation } from "react-i18next";
 
 import type { JobStatus } from "../lib/api";
 
-export function Card({ title, extra, children, className }: { title?: ReactNode; extra?: ReactNode; children: ReactNode; className?: string }) {
+export function Card({ title, extra, children, className, tour }: { title?: ReactNode; extra?: ReactNode; children: ReactNode; className?: string; tour?: string }) {
   return (
-    <section className={clsx("min-w-0 rounded-[14px] border border-line bg-panel p-5", className)}>
+    <section data-tour={tour} className={clsx("min-w-0 rounded-[14px] border border-line bg-panel p-5", className)}>
       {(title || extra) && (
         <div className="mb-3 flex flex-wrap items-baseline gap-2.5">
           {title && <h2 className="m-0 text-base font-bold">{title}</h2>}

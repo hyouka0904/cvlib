@@ -10,6 +10,7 @@ import { setLang } from "../i18n";
 import { api } from "../lib/api";
 import { useTheme } from "../lib/theme";
 import { NAV } from "./nav";
+import { useTour } from "./Tour";
 
 export const usePalette = create<{ open: boolean; setOpen: (o: boolean) => void }>((set) => ({ open: false, setOpen: (open) => set({ open }) }));
 
@@ -40,6 +41,7 @@ export function CommandPalette() {
   const { open, setOpen } = usePalette();
   const navigate = useNavigate();
   const toggleTheme = useTheme((s) => s.toggle);
+  const startTour = useTour((s) => s.start);
   const [q, setQ] = useState("");
   const [sel, setSel] = useState(0);
   const recipes = useQuery({ queryKey: ["recipes"], queryFn: api.recipes, enabled: open });
@@ -64,13 +66,14 @@ export function CommandPalette() {
       ...NAV.map((n) => ({ id: `nav:${n.to}`, group: t("palette.pages"), label: t(`nav.${n.key}`), run: go(n.to) })),
       { id: "nav:/settings", group: t("palette.pages"), label: t("nav.settings"), run: go("/settings") },
       { id: "act:theme", group: t("palette.actions"), label: t("palette.theme"), run: toggleTheme },
+      { id: "act:tour", group: t("palette.actions"), label: t("palette.tour"), run: startTour },
       { id: "act:lang", group: t("palette.actions"), label: t("palette.lang"), run: () => setLang(i18n.language === "en" ? "zh-TW" : "en") },
       ...(jobs.data?.jobs ?? []).map((j) => ({ id: `job:${j.id}`, group: t("palette.jobs"), label: `#${j.id} ${j.name}`, hint: t(`status.${j.status}`), run: go(`/experiments/${j.id}`) })),
       ...(recipes.data ?? []).map((r) => ({ id: `rec:${r.id}`, group: t("palette.recipes"), label: r.name, hint: r.id.split("/")[0], run: go(`/experiments?new=${encodeURIComponent(r.id)}`) })),
     ];
     const words = q.toLowerCase().split(/\s+/).filter(Boolean);
     return all.filter((it) => words.every((w) => `${it.label} ${it.group} ${it.hint ?? ""}`.toLowerCase().includes(w))).slice(0, 60);
-  }, [q, t, i18n.language, jobs.data, recipes.data, navigate, toggleTheme, pageItems]);
+  }, [q, t, i18n.language, jobs.data, recipes.data, navigate, toggleTheme, startTour, pageItems]);
 
   useEffect(() => setSel(0), [q, open]);
 

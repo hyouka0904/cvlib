@@ -47,7 +47,7 @@ function QuickInference() {
     run.mutate(f);
   };
   return (
-    <Card title={<>{t("overview.quick")} <span className="ml-2 text-xs font-normal text-muted">{t("overview.quick_hint")}</span></>} className="flex flex-[2_1_560px] flex-col gap-3.5">
+    <Card title={<>{t("overview.quick")} <span className="ml-2 text-xs font-normal text-muted">{t("overview.quick_hint")}</span></>} className="flex flex-[2_1_560px] flex-col gap-3.5" tour="quick">
       {url && run.data ? (
         <div className="flex flex-col gap-2">
           <DetectionView src={url} width={run.data.width} height={run.data.height} detections={run.data.detections} />
@@ -155,7 +155,7 @@ function QueueCard({ jobs, onNew }: { jobs: Job[]; onNew: () => void }) {
   const { t } = useTranslation();
   const now = Date.now() / 1000;
   return (
-    <Card title={t("overview.queue")} extra={<button type="button" className="text-accent" onClick={onNew}>{t("overview.new_exp")}</button>} className="flex flex-[1_1_300px] flex-col gap-3">
+    <Card title={t("overview.queue")} extra={<button type="button" className="text-accent" onClick={onNew}>{t("overview.new_exp")}</button>} className="flex flex-[1_1_300px] flex-col gap-3" tour="queue">
       {jobs.length === 0 && <Empty>{t("overview.empty_queue")}</Empty>}
       <div className="flex flex-col gap-3">
         {jobs.slice(0, 6).map((j) => {
@@ -219,7 +219,7 @@ export function Overview() {
         <SystemCard />
       </div>
       <div className="flex flex-wrap gap-5">
-        <Card title={t("overview.bench")} extra={<><span className="text-xs text-muted">{t("overview.bench_hint")}</span><Link to="/compare">{t("overview.full_table")}</Link></>} className="flex-[2_1_560px]">
+        <Card title={t("overview.bench")} extra={<><span className="text-xs text-muted">{t("overview.bench_hint")}</span><Link to="/compare">{t("overview.full_table")}</Link></>} className="flex-[2_1_560px]" tour="bench">
           {board.isLoading ? <Loading /> : board.error ? <ErrorBox error={board.error} onRetry={() => board.refetch()} /> : <Leaderboard rows={board.data ?? []} limit={6} />}
         </Card>
         <QueueCard jobs={jobs} onNew={() => setNewOpen(true)} />

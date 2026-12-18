@@ -103,7 +103,7 @@ cvlib serve             # http://127.0.0.1:8765, API docs at /docs
 - The server runs the scheduler too. `--reserve 0` keeps GPU 0 free for GUI inference.
 - There is no login yet: keep the default `127.0.0.1`, or reach a remote machine over an SSH tunnel.
 - Frontend development: `npm run dev` in `web/` next to `cvlib serve` (Vite proxies `/api`).
-- A guided tour starts on the first visit; Settings → *Start the tour* runs it again.
+- A guided tour starts on the first visit (desktop only). *Skip tour* or Esc ends it for good; arrow keys step through it, and Settings → *Start the tour* or the command palette runs it again.
 - Ctrl+K opens the command palette on every page.
 
 ## Annotation

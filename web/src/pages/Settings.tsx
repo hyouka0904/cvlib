@@ -4,7 +4,8 @@ import { Fragment } from "react";
 import { useTranslation } from "react-i18next";
 
 import { IconMoon, IconSun } from "../components/icons";
-import { Card, PageHeader } from "../components/ui";
+import { useTour } from "../components/Tour";
+import { Button, Card, PageHeader } from "../components/ui";
 import { LANGS, setLang, type Lang } from "../i18n";
 import { api } from "../lib/api";
 import { useTheme } from "../lib/theme";
@@ -25,6 +26,7 @@ function Choice<T extends string>({ value, options, onChange, label }: { value: 
 export function Settings() {
   const { t, i18n } = useTranslation();
   const { theme, set } = useTheme();
+  const startTour = useTour((s) => s.start);
   const sys = useQuery({ queryKey: ["system"], queryFn: api.system });
   const s = sys.data;
   const rows: [string, string][] = s
@@ -45,6 +47,12 @@ export function Settings() {
       </Card>
       <Card title={t("settings.language")}>
         <Choice label={t("settings.language")} value={(i18n.language as Lang) ?? "en"} onChange={(v) => setLang(v)} options={(Object.keys(LANGS) as Lang[]).map((l) => ({ value: l, label: LANGS[l] }))} />
+      </Card>
+      <Card title={t("settings.tour")}>
+        <div className="flex flex-wrap items-center gap-4">
+          <p className="m-0 flex-1 text-sm text-muted">{t("settings.tour_hint")}</p>
+          <Button onClick={startTour}>{t("settings.tour_start")}</Button>
+        </div>
       </Card>
       <Card title={t("settings.server")}>
         <dl className="m-0 grid grid-cols-[auto_1fr] gap-x-6 gap-y-2 text-sm">

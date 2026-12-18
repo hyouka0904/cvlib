@@ -7,12 +7,14 @@ import { useLive } from "../lib/live";
 import { CommandPalette, usePalette } from "./CommandPalette";
 import { IconSearch, IconSettings } from "./icons";
 import { NAV } from "./nav";
+import { Tour } from "./Tour";
 
 
-function RailLink({ to, label, Icon }: { to: string; label: string; Icon: ComponentType<{ size?: number }> }) {
+function RailLink({ to, label, Icon, tour }: { to: string; label: string; Icon: ComponentType<{ size?: number }>; tour?: string }) {
   return (
     <NavLink
       to={to}
+      data-tour={tour}
       end={to === "/"}
       aria-label={label}
       title={label}
@@ -33,12 +35,12 @@ export function Layout({ full = false }: { full?: boolean }) {
     <div className="flex min-h-full">
       <nav aria-label={t("nav.main")} className="sticky top-0 hidden h-screen w-[72px] shrink-0 flex-col items-center gap-2 border-r border-hover bg-rail py-[18px] md:flex">
         <div className="num mb-3.5 text-[15px] font-bold text-accent">cv</div>
-        {NAV.map((n) => <RailLink key={n.to} to={n.to} label={t(`nav.${n.key}`)} Icon={n.icon} />)}
+        {NAV.map((n) => <RailLink key={n.to} to={n.to} label={t(`nav.${n.key}`)} Icon={n.icon} tour={`nav-${n.key}`} />)}
         <div className="flex-1" />
-        <button type="button" onClick={() => open(true)} aria-label={t("palette.placeholder")} title="Ctrl K" className="flex h-11 w-11 items-center justify-center rounded-[10px] text-muted hover:bg-hover hover:text-text">
+        <button type="button" data-tour="palette" onClick={() => open(true)} aria-label={t("palette.placeholder")} title="Ctrl K" className="flex h-11 w-11 items-center justify-center rounded-[10px] text-muted hover:bg-hover hover:text-text">
           <IconSearch />
         </button>
-        <RailLink to="/settings" label={t("nav.settings")} Icon={IconSettings} />
+        <RailLink to="/settings" label={t("nav.settings")} Icon={IconSettings} tour="nav-settings" />
       </nav>
       <main className={clsx("min-w-0 flex-1", full ? "relative h-screen overflow-hidden" : "px-4 pt-6 pb-24 md:px-7 md:pb-10")}>
         {!connected && (
@@ -64,6 +66,7 @@ export function Layout({ full = false }: { full?: boolean }) {
         </NavLink>
       </nav>
       <CommandPalette />
+      <Tour auto={!full} />
     </div>
   );
 }

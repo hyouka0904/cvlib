@@ -243,7 +243,10 @@
     "sched_on": "執行中",
     "sched_off": "關閉（僅 API）",
     "gpus": "GPU",
-    "reserved": "保留給 GUI"
+    "reserved": "保留給 GUI",
+    "tour": "新手引導",
+    "tour_hint": "簡短介紹主要頁面。",
+    "tour_start": "開始導覽"
   },
   "data": {
     "title": "資料與標註",
@@ -374,7 +377,8 @@
     "actions": "動作",
     "theme": "切換主題",
     "lang": "中文 / English",
-    "empty": "沒有符合的項目"
+    "empty": "沒有符合的項目",
+    "tour": "開始新手引導"
   },
   "time": {
     "s": "{{n}} 秒",
@@ -511,5 +515,33 @@
     "duplicate": "複製一份",
     "delete_n_other": "刪除 {{count}} 個節點",
     "clipboard_hint": "Ctrl+C／Ctrl+X 複製與剪下，Ctrl+V 貼上，也能貼到另一張圖。複製的節點之間的連線會保留。"
+  },
+  "tour": {
+    "skip": "跳過引導",
+    "back": "上一步",
+    "next": "下一步",
+    "start": "開始導覽",
+    "finish": "完成",
+    "progress": "{{n}} / {{total}}",
+    "welcome_title": "歡迎使用 cvlib",
+    "welcome_body": "花一分鐘認識主要頁面。已經熟悉的話可以直接跳過；之後在「設定 → 開始導覽」可以重新觀看。",
+    "quick_title": "試用模型",
+    "quick_body": "把圖片拖到這裡就能立即執行偵測。影片請到「推論」頁。",
+    "bench_title": "論文 vs cvlib",
+    "bench_body": "論文公布的 COCO AP 與 cvlib 自行量測的 AP 並列。「待驗證」表示尚未驗證。",
+    "queue_title": "實驗佇列",
+    "queue_body": "訓練、評估等工作在這裡排隊，有空閒 GPU 時自動開始。點進去可看即時曲線、日誌與錯誤分析。",
+    "data_title": "資料與標註",
+    "data_body": "訓練用的資料集與標註工具：框、多邊形與影片軌跡，用自己的模型預標，還有標出漏偵與誤報的錯誤分析。",
+    "models_title": "模型",
+    "models_body": "每個模型都是由元件組成的圖。在編輯器中打開即可修改、檢查形狀與參數量，並直接訓練。",
+    "experiments_title": "實驗",
+    "experiments_body": "所有實驗的狀態與指標。「比較」頁可把多個實驗並排對照。",
+    "palette_title": "指令面板",
+    "palette_body": "按 Ctrl K 可跳到任何頁面、實驗或 recipe，較少用的操作（例如切換語言）也在這裡。",
+    "settings_title": "設定",
+    "settings_body": "主題、語言與伺服器資訊。也可以在這裡重新開始導覽。",
+    "done_title": "準備好了",
+    "done_body": "可以先試一次快速推論，或在合成資料集上排一個煙霧測試，完整體驗訓練流程。"
   }
 }
