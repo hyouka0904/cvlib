@@ -4,7 +4,7 @@
 
 **Reproduce object-detection papers, compare them on one benchmark, and label your own data, all in one place.**
 
-[![CI](https://github.com/hyouka0904/cvlib/actions/workflows/ci.yml/badge.svg?branch=feat/p1-core-framework)](https://github.com/hyouka0904/cvlib/actions/workflows/ci.yml)
+[![CI](https://github.com/hyouka0904/cvlib/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/hyouka0904/cvlib/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
 ![Python](https://img.shields.io/badge/python-3.10%E2%80%933.13-blue)
 ![Platforms](https://img.shields.io/badge/platform-Linux%20%7C%20Windows-lightgrey)

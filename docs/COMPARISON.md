@@ -36,12 +36,12 @@ cvlib 的特色是把「元件編輯 → 訓練排程 → 和論文數字比較 
 
 | | cvlib | 對方 |
 | --- | --- | --- |
-| 模型數量 | 6 個系列（YOLOX、FCOS、RTMDet、RT-DETR、D-FINE…） | 數十到上百種 |
+| 模型數量 | 5 個系列（YOLOX、RTMDet、FCOS、RT-DETR、D-FINE） | 數十到上百種 |
 | 依賴 | 純 PyTorch，不需要 mmcv 這類要編譯的套件 | mmdetection 依賴 mmcv / mmengine，Windows 安裝常出問題 |
 | Windows | 單卡訓練 CI 有測 | 多半以 Linux 為主 |
 | 模型結構 | YAML 圖檔，可以在 GUI 裡拖拉編輯 | Python config 繼承，要讀程式碼才懂 |
 | 數字可信度 | 有 provenance 紀錄，但 COCO 權重驗證被網路擋住，**還沒驗證** | 有官方模型庫和驗證過的數字 |
-| 錯誤分析 | 本次新增 TIDE 式錯誤分解 | 需要另外裝 TIDE |
+| 錯誤分析 | 內建 TIDE 式錯誤分解 | 需要另外裝 TIDE |
 | 部署 | ONNX | ONNX、TensorRT、各種推論引擎 |
 
 **優點**：容易讀、容易改；Windows 可以直接用；結構可以視覺化編輯；評估結果附帶 provenance。
@@ -55,7 +55,7 @@ cvlib 的特色是把「元件編輯 → 訓練排程 → 和論文數字比較 
 | 影片 | 關鍵影格軌跡、內插、預標串軌跡 | CVAT 同等；X-AnyLabeling 有 SAM 2/3 影片追蹤 |
 | AI 輔助 | 用自己訓練的模型預標、錯誤分析標出 FP / FN | 預建模型多（SAM、Grounding DINO 等） |
 | 多人 | 單人（有預留介面） | CVAT 有組織、角色、審核、consensus |
-| 格式 | COCO、YOLO（含 data.yaml）、VOC、MOT（本次新增） | CVAT 支援 20 種以上 |
+| 格式 | COCO、YOLO（含 data.yaml）、VOC、MOT | CVAT 支援 20 種以上 |
 | 安裝 | `pip install`，單一程序 | CVAT 需要 Docker Compose 多個服務 |
 | 和訓練的距離 | 快照後一鍵排入訓練 | 要匯出、搬檔、另外訓練 |
 
@@ -70,17 +70,6 @@ cvlib 的特色是把「元件編輯 → 訓練排程 → 和論文數字比較 
 | 元件 | 真實論文架構的元件（CSPLayer、AIFI…），即時顯示通道數、stride、參數量 | 基本層（Conv、Linear…） |
 | 產出 | YAML 圖檔，直接交給排程器訓練 | 生成 PyTorch 程式碼並執行 |
 | 匯出成純 PyTorch 程式碼 | 沒有 | 有 |
-
-## 本次做的改進
-
-1. **TIDE 式錯誤分解**（`cvlib/engine/errors.py`，依論文自己實作）
-   - 把 AP50 的損失拆成類別錯、定位錯、兩者皆錯、重複、背景誤報和漏檢。
-   - 訓練結束自動產生 `errors.json`；`cvlib eval --errors` 也可以用，排程器的 eval job 預設會跑。
-   - 實驗頁顯示長條圖；基準 AP50 和 pycocotools 的數字一致。
-   - 理由：對「和論文比較」的專案，只知道 AP 差多少不夠，還要知道差在哪裡。
-2. **MOT 匯出**：影片軌跡匯出成 MOTChallenge 格式，可以給追蹤器評估工具使用。
-3. **YOLO 匯出附 `data.yaml`**：Ultralytics 類工具可以直接讀類別名稱。
-4. **CI 加速**：pytest 平行化（每個 worker 一條執行緒），Windows 測試 165 秒降到 73 秒；ruff 只跑一次；只改前端或只改後端時，跳過另一邊的 job；只改文件時不跑 CI。
 
 ## 之後可做（依價值排序）
 

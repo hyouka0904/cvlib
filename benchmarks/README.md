@@ -21,20 +21,10 @@ Speed is reported per device and precision and never mixed across hardware.
 - **Speed**: pending a GPU machine (PyTorch FP16, batch 1, 640, 100 warm-up
   and 1000 timed iterations).
 
-## Official numbers to reproduce (COCO val2017, AP)
+## Official numbers to reproduce
 
-| Model | Official AP | Official params / GFLOPs |
-|---|---|---|
-| YOLOX-Nano (416) | 25.8 | 0.91M / 1.08 |
-| YOLOX-Tiny (416) | 32.8 | 5.06M / 6.45 |
-| YOLOX-S | 40.5 | 9.0M / 26.8 |
-| YOLOX-M | 46.9 | 25.3M / 73.8 |
-| YOLOX-L | 49.7 | 54.2M / 155.6 |
-| YOLOX-X | 51.1 | 99.1M / 281.9 |
-| RT-DETR-R18 | 46.4 | 20M / 60 |
-| RT-DETR-R34 | 48.9 | 31M / 92 |
-| RT-DETR-R50-M | 51.3 | 36M / 100 |
-| RT-DETR-R50 | 53.1 | 42M / 136 |
-| RT-DETR-R101 | 54.3 | 76M / 259 |
-
-Official AP values are from the YOLOX and RT-DETR (PyTorch) repositories.
+The published COCO val2017 AP of every model, with its source, is in
+[`paper.yaml`](paper.yaml); the GUI leaderboard reads the same file. Where an
+official repository lists a slightly different number than its paper (RT-DETR-R18:
+46.4 in `rtdetr_pytorch`, 46.5 in the paper), compare the converted checkpoint
+with the repository's number.
