@@ -72,8 +72,8 @@ export function Inference() {
             <Field label={`${t("inf.conf")} ${conf.toFixed(2)}`} htmlFor="inf-conf">
               <input id="inf-conf" type="range" min={0.05} max={0.95} step={0.05} value={conf} onChange={(e) => setConf(Number(e.target.value))} className="accent-[var(--accent)]" />
             </Field>
-            <input ref={input} type="file" accept="image/*" hidden onChange={(e) => pick(e.target.files?.[0])} />
-            <input ref={videoInput} type="file" accept="video/*" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) video.mutate(f); }} />
+            <input ref={input} type="file" accept="image/*" hidden onChange={(e) => { pick(e.target.files?.[0]); e.target.value = ""; }} />
+            <input ref={videoInput} type="file" accept="video/*" hidden onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) video.mutate(f); }} />
             {mode === "video" ? (
               <>
                 <Button variant="primary" onClick={() => videoInput.current?.click()} disabled={video.isPending}>{video.isPending ? t("inf.uploading") : t("inf.open_video")}</Button>

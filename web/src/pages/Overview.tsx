@@ -66,7 +66,7 @@ function QuickInference() {
         >
           <IconUpload size={28} className="text-accent" />
           <div className="text-[15px]">{run.isPending ? t("inf.running") : t("overview.drop")}</div>
-          <input ref={input} type="file" accept="image/*" hidden onChange={(e) => pick(e.target.files?.[0])} />
+          <input ref={input} type="file" accept="image/*" hidden onChange={(e) => { pick(e.target.files?.[0]); e.target.value = ""; }} />
           <Button variant="primary" onClick={() => input.current?.click()} disabled={!chosen || run.isPending}>{t("overview.open_image")}</Button>
         </div>
       )}
