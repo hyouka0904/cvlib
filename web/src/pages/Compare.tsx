@@ -5,9 +5,9 @@ import { Link, useSearchParams } from "react-router-dom";
 
 import { LineChartView, type Series } from "../components/Chart";
 import { Card, Empty, ErrorBox, Loading, PageHeader, Tag, compactCls } from "../components/ui";
-import { api, type MetricPoint } from "../lib/api";
+import { api } from "../lib/api";
 import { fmtParams } from "../lib/format";
-import { HIDDEN_METRICS } from "../lib/useJobMetrics";
+import { HIDDEN_METRICS, loadAll, seriesOf } from "../lib/useJobMetrics";
 
 function FullBoard() {
   const { t } = useTranslation();
@@ -49,20 +49,21 @@ function FullBoard() {
 function RunCompare({ ids }: { ids: number[] }) {
   const { t } = useTranslation();
   const jobs = useQueries({ queries: ids.map((id) => ({ queryKey: ["job", id], queryFn: () => api.job(id) })) });
-  const metrics = useQueries({ queries: ids.map((id) => ({ queryKey: ["metrics-all", id], queryFn: () => api.metrics(id), refetchInterval: 15000 })) });
+  const metrics = useQueries({ queries: ids.map((id) => ({ queryKey: ["metrics-all", id], queryFn: () => loadAll(id, () => false), refetchInterval: 15000 })) });
   const names = useMemo(() => {
     const all = new Set<string>();
-    metrics.forEach((m) => m.data?.names.forEach((n) => !HIDDEN_METRICS.has(n) && all.add(n)));
+    metrics.forEach((m) => m.data?.points.forEach((p) => !HIDDEN_METRICS.has(p.name) && all.add(p.name)));
     return [...all].sort((a, b) => (a.startsWith("AP") ? -1 : 0) - (b.startsWith("AP") ? -1 : 0) || a.localeCompare(b));
   }, [metrics]);
   const [metric, setMetric] = useState<string>("");
   const chosen = metric || names.find((n) => n === "AP") || names.find((n) => n.includes("loss")) || names[0] || "";
   const series: Series[] = useMemo(
     () =>
-      ids.map((id, i) => {
-        const pts: MetricPoint[] = metrics[i].data?.points ?? [];
-        const job = jobs[i].data;
-        return { name: `#${id} ${job?.name ?? ""}`.trim(), data: pts.filter((p) => p.name === chosen).map((p) => [p.step, p.value] as [number, number]) };
+      ids.flatMap((id, i) => {
+        // one line per phase (train / val), the last value per step (a resumed run repeats steps)
+        const own = seriesOf(metrics[i].data?.points ?? [], chosen);
+        const base = `#${id} ${jobs[i].data?.name ?? ""}`.trim();
+        return own.length ? own.map((s) => ({ ...s, name: own.length > 1 ? `${base} · ${s.name}` : base })) : [{ name: base, data: [] }];
       }),
     [ids, metrics, jobs, chosen],
   );

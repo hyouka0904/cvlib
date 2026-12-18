@@ -4,7 +4,8 @@ import { api, type MetricPoint } from "./api";
 import { watchMetrics } from "./live";
 
 /** Every point logged so far: the server answers in pages (in logging order), so follow the cursor. */
-async function loadAll(jobId: number, cancelled: () => boolean): Promise<{ points: MetricPoint[]; last: number }> {
+/** Every metric point of a job, paging through the API. */
+export async function loadAll(jobId: number, cancelled: () => boolean): Promise<{ points: MetricPoint[]; last: number }> {
   let points: MetricPoint[] = [];
   let last = 0;
   for (;;) {
