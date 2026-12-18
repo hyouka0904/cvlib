@@ -2,10 +2,10 @@
 
 [English](README.md)
 
-cvlib 以純 PyTorch 復現物件偵測論文，在統一的基準規則下比較，之後的階段會加入
-Web GUI：模型編輯、實驗排程、圖片／影片標註。
+cvlib 以純 PyTorch 復現物件偵測論文，在統一的基準規則下比較，並提供 Web GUI：
+實驗排程、推論與圖片標註（下一步是視覺化的模型編輯器）。
 
-> 狀態：開發初期（P1 核心框架）。完整計畫見 [docs/PLAN.md](docs/PLAN.md)。
+> 狀態：開發初期（P1–P4；下一步是 P5 元件編輯器）。尚未在 COCO 上驗證準確率。完整計畫見 [docs/PLAN.md](docs/PLAN.md)。
 
 ## 目前可用的功能
 
@@ -16,9 +16,10 @@ Web GUI：模型編輯、實驗排程、圖片／影片標註。
 - **FCOS**（ResNet-50 FPN，torchvision 版面配置）：P3–P7 共用的 GroupNorm head、中心取樣、focal／GIoU／centre-ness 損失、保持比例縮放（短邊 800、長邊上限 1333）與多階段學習率。head 輸出、損失與偵測結果都與 torchvision 的實作數值一致，其 COCO 權重可一對一轉換。
 - **RTMDet**（tiny／s／m／l／x）：CSPNeXt 骨幹與 PAFPN、跨層共用卷積但每層獨立 BatchNorm 的 head、動態軟標籤指派、quality focal loss，以及 MMDetection 的兩階段資料增強（mosaic + 快取 mixup，之後改為大尺度抖動）。參數量與 MMDetection model zoo 一致；參數名稱沿用 MMDetection，其權重可直接對應。
 - **訓練引擎：** 依等效 batch 自動換算梯度累積、自動混合精度、EMA、warmup + cosine／constant／multi-step／flat-cosine 學習率、斷點續跑、DDP（Linux）、pycocotools 評估。
-- **實驗排程：** 工作（訓練／評估／跑分／推論／匯出）存在資料庫（預設 SQLite），依優先序分配到空閒 GPU，支援回填、保留 GPU 與多卡 DDP（Linux）。排程器重啟後工作仍會被接管，中斷的訓練會從最後的 checkpoint 接續。可暫停、恢復、取消，也能做超參數網格搜尋。
-- **Web GUI**（`cvlib serve`）：總覽頁有即時實驗佇列、GPU 狀態，以及論文數字與 cvlib 驗證結果的跑分表；實驗頁有即時指標曲線、日誌與暫停／繼續／取消；實驗比較；圖片推論；唯讀的模型圖結構與元件庫。介面支援英文與繁體中文、深色與淺色主題；手機可監看實驗。
-- **CLI：** 圖結構檢查、訓練、評估、圖片／影片推論、權重下載、實驗排程。
+- **實驗排程：** 工作（訓練／評估／跑分／推論／匯出／預標）存在資料庫（預設 SQLite），依優先序分配到空閒 GPU，支援回填、保留 GPU 與多卡 DDP（Linux）。排程器重啟後工作仍會被接管，中斷的訓練會從最後的 checkpoint 接續。可暫停、恢復、取消，也能做超參數網格搜尋。
+- **Web GUI**（`cvlib serve`）：總覽頁有即時實驗佇列、GPU 狀態，以及論文數字與 cvlib 驗證結果的跑分表；實驗頁有即時指標曲線、日誌與暫停／繼續／取消；實驗比較；圖片與影片推論；唯讀的模型圖結構與元件庫。介面支援英文與繁體中文、深色與淺色主題；手機可監看實驗。
+- **標註工具**（Data 頁面，或 `cvlib annotate`）：專案定義框的類別、各類別的屬性與圖片標籤；資料集可上傳圖片，或直接引用 server 上的資料夾（不複製）；以鍵盤操作的畫框編輯器，自動存檔、可復原；圖片狀態（未標註／標註中／完成／已審核，「完成但沒有框」代表背景圖）；COCO／YOLO／VOC 匯入匯出；統計與自動檢查。模型預標的框以「待確認」顯示，接受後才算正式標註；錯誤分析會標出漏標與誤報。快照會把完成的圖片凍結成 train／val 檔案並排入訓練，形成「標註 → 訓練 → 預標 → 修正」的閉環。
+- **CLI：** 圖結構檢查、訓練、評估、圖片／影片推論、權重下載、實驗排程、標註專案與預標。
 
 ## 安裝
 
@@ -35,7 +36,7 @@ cd web && npm ci && npm run build && cd ..   # 建置到 cvlib/server/static
 cvlib serve                                  # http://127.0.0.1:8765，API 文件在 /docs
 ```
 
-伺服器會在背景執行實驗排程器；工作是獨立的子程序，伺服器重啟也不會中斷。`--reserve 0` 可把 GPU 0 保留給 GUI 推論。目前還沒有登入機制：請維持預設的 `127.0.0.1`，遠端伺服器請用 SSH tunnel 連線。開發前端時在 `web/` 執行 `npm run dev`，搭配 `cvlib serve`（Vite 會代理 `/api`）。
+伺服器會在背景執行實驗排程器；工作是獨立的子程序，伺服器重啟也不會中斷。`--reserve 0` 可把 GPU 0 保留給 GUI 推論。目前還沒有登入機制：請維持預設的 `127.0.0.1`，遠端伺服器請用 SSH tunnel 連線（標註工具可以登錄 server 能讀取的任何資料夾）。開發前端時在 `web/` 執行 `npm run dev`，搭配 `cvlib serve`（Vite 會代理 `/api`）。
 
 ## 快速開始
 
@@ -57,6 +58,14 @@ cvlib queue add configs/recipes/yolox_s_coco.yaml --kind eval -- --weights yolox
 cvlib queue sweep configs/recipes/yolox_s_voc.yaml --grid optim.lr=0.005,0.01 train.batch=16,32
 cvlib queue run
 cvlib queue ls          # 另有 show / log / pause / resume / cancel <id>
+
+# 以命令列標註（GUI 的 Data 頁面功能相同）
+cvlib annotate new traffic --labels car person bike     # 建立專案 1 與資料集 1
+cvlib annotate add-images 1 /data/traffic/images        # 只記錄路徑
+cvlib annotate import 1 labels.zip --format yolo
+cvlib annotate snapshot 1 --val 0.2                     # 會印出拿來訓練所需的 --set 參數
+cvlib prelabel configs/recipes/yolox_s_coco.yaml --dataset 1 --weights yolox_s --conf 0.4
+cvlib annotate export 1 out.json --format coco
 ```
 
 ONNX 匯出需安裝 `.[export]`。輸入 `images`（float32 `[B, 3, H, W]`、BGR、0–255），正規化已內建在圖裡。

@@ -3,10 +3,11 @@
 [繁體中文](README.zh-TW.md)
 
 cvlib reimplements object detection papers in plain PyTorch, compares them under
-one set of benchmark rules, and (in later milestones) adds a web GUI for model
-editing, experiment scheduling, and image / video annotation.
+one set of benchmark rules, and comes with a web GUI for experiment scheduling,
+inference and image annotation (a visual model editor is next).
 
-> Status: early development (milestone P1, core framework). See
+> Status: early development (milestones P1-P4; P5, the component editor, is
+> next). Accuracy against COCO is not verified yet. See
 > [docs/PLAN.md](docs/PLAN.md) for the full plan (in Traditional Chinese).
 
 ## What works today
@@ -42,7 +43,7 @@ editing, experiment scheduling, and image / video annotation.
   per-group learning rates, multi-scale training, YOLOX-style (mosaic / mixup)
   and DETR-style augmentation, checkpoint / resume, DDP (Linux), COCO
   evaluation with pycocotools.
-- **Experiment queue.** Jobs (train / eval / bench / predict / export) wait in a
+- **Experiment queue.** Jobs (train / eval / bench / predict / export / prelabel) wait in a
   database (SQLite by default) and start by priority on free GPUs, with
   backfilling, reserved GPUs and multi-GPU DDP jobs (Linux). Jobs survive a
   scheduler restart; interrupted training resumes from its last checkpoint.
@@ -50,10 +51,21 @@ editing, experiment scheduling, and image / video annotation.
 - **Web GUI** (`cvlib serve`): overview with live experiment queue, GPU status
   and a leaderboard of published vs cvlib-verified AP; experiments with live
   metric curves, logs and pause / resume / cancel; run comparison; image
-  inference; read-only model graphs and the component library. English and
-  Traditional Chinese, dark and light themes; phones get a monitoring view.
+  and video inference; read-only model graphs and the component library.
+  English and Traditional Chinese, dark and light themes; phones get a
+  monitoring view.
+- **Annotation tool** (Data page, or `cvlib annotate`): projects with box
+  labels, per-label attributes and image tags; datasets of uploaded images or
+  server folders referenced in place; a keyboard-driven box editor with
+  autosave and undo; image status (unlabeled / in progress / done / reviewed,
+  where "done" without boxes means background); COCO / YOLO / VOC import and
+  export; statistics and automatic checks. A model pre-labels images as
+  predictions to accept or reject, and an error-analysis run marks missed
+  boxes and false positives. Snapshots freeze the finished images into
+  train / val files and queue training on them, which closes the loop
+  label -> train -> pre-label -> fix.
 - **CLI** for graph checks, training, evaluation, image / video inference,
-  weight download and the experiment queue.
+  weight download, the experiment queue, annotation projects and pre-labelling.
 
 ## Install
 
@@ -75,7 +87,8 @@ cvlib serve                                  # http://127.0.0.1:8765, API docs a
 The server runs the experiment scheduler in the background; jobs are separate
 processes and keep running when the server restarts. `--reserve 0` keeps GPU 0
 free for GUI inference. There is no login yet: keep the default `127.0.0.1`, or
-use an SSH tunnel to reach a remote server. For frontend development run
+use an SSH tunnel to reach a remote server (the annotation tool can register any
+folder the server can read). For frontend development run
 `npm run dev` in `web/` next to `cvlib serve` (Vite proxies `/api`).
 
 ## Quick start
@@ -110,6 +123,14 @@ cvlib queue add configs/recipes/yolox_s_coco.yaml --kind eval -- --weights yolox
 cvlib queue sweep configs/recipes/yolox_s_voc.yaml --grid optim.lr=0.005,0.01 train.batch=16,32
 cvlib queue run
 cvlib queue ls          # also: show / log / pause / resume / cancel <id>
+
+# Annotation from the command line (the Data page in the GUI does the same)
+cvlib annotate new traffic --labels car person bike     # project 1 with dataset 1
+cvlib annotate add-images 1 /data/traffic/images        # referenced in place
+cvlib annotate import 1 labels.zip --format yolo
+cvlib annotate snapshot 1 --val 0.2                     # prints the --set entries to train on it
+cvlib prelabel configs/recipes/yolox_s_coco.yaml --dataset 1 --weights yolox_s --conf 0.4
+cvlib annotate export 1 out.json --format coco
 ```
 
 The exported graph takes `images` (float32 `[B, 3, H, W]`, BGR, 0-255) and
