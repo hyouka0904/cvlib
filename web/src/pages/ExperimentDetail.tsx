@@ -114,14 +114,27 @@ function Details({ job }: { job: Job }) {
   );
 }
 
+/** The files a predict job wrote into its work dir (outputs elsewhere cannot be served). */
+export function predictOutput(command: string[] | null | undefined): { file: string; json: string | null } | null {
+  if (!command) return null;
+  const value = (flag: string) => {
+    const i = command.indexOf(flag);
+    if (i >= 0) return command[i + 1];
+    return command.find((a) => a.startsWith(`${flag}=`))?.slice(flag.length + 1);
+  };
+  const name = (v: string | undefined) => v?.split(/[\\/]/).pop() || null;
+  const file = name(value("--output"));
+  return file ? { file, json: name(value("--save")) } : null;
+}
+
 function PredictOutput({ job }: { job: Job }) {
   const { t } = useTranslation();
-  const isVideo = job.command?.some((a) => a.endsWith("output.mp4"));
-  const out = job.command?.[job.command.indexOf("--output") + 1]?.split(/[\\/]/).pop();
+  const out = predictOutput(job.command);
   if (job.status !== "done" || !out) return null;
-  const url = api.fileUrl(job.id, out);
+  const isVideo = /\.(mp4|avi|mov|mkv|webm|m4v)$/i.test(out.file);
+  const url = api.fileUrl(job.id, out.file);
   return (
-    <Card title={t("exp.result")} extra={<><a href={url} download>{t("inf.download")}</a><a href={api.fileUrl(job.id, "detections.json")} download>{t("inf.download_json")}</a></>}>
+    <Card title={t("exp.result")} extra={<><a href={url} download>{t("inf.download")}</a>{out.json && <a href={api.fileUrl(job.id, out.json)} download>{t("inf.download_json")}</a>}</>}>
       {isVideo ? <video src={url} controls className="w-full rounded-xl bg-inner" /> : <img src={url} alt="" className="w-full rounded-xl" />}
       {isVideo && <p className="mb-0 text-xs text-muted">{t("inf.codec_hint")}</p>}
     </Card>

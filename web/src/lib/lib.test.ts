@@ -70,3 +70,14 @@ describe("locales", () => {
     expect(keys(zh).filter((k) => k.endsWith("_one"))).toEqual([]);
   });
 });
+
+describe("predictOutput", () => {
+  it("finds the output and detections files, in either flag form", async () => {
+    const { predictOutput } = await import("../pages/ExperimentDetail");
+    expect(predictOutput(["python", "-m", "cvlib", "predict", "r", "a.jpg", "--output", "/w/7/output.jpg", "--save", "/w/7/detections.json"]))
+      .toEqual({ file: "output.jpg", json: "detections.json" });
+    expect(predictOutput(["python", "predict", "--output=C:\\w\\out.mp4"])).toEqual({ file: "out.mp4", json: null });
+    expect(predictOutput(["python", "predict", "a.jpg"])).toBeNull();
+    expect(predictOutput(null)).toBeNull();
+  });
+});
