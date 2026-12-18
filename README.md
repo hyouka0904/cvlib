@@ -42,7 +42,9 @@ inference, image and video annotation and a visual model editor.
   automatic mixed precision, EMA, warmup + cosine, constant, multi-step or flat-cosine schedules,
   per-group learning rates, multi-scale training, YOLOX-style (mosaic / mixup)
   and DETR-style augmentation, checkpoint / resume, DDP (Linux), COCO
-  evaluation with pycocotools.
+  evaluation with pycocotools, and a breakdown of where the AP50 goes
+  (wrong class, localisation, duplicates, background, missed objects; in the
+  spirit of TIDE) after every training run and with `cvlib eval --errors`.
 - **Experiment queue.** Jobs (train / eval / bench / predict / export / prelabel) wait in a
   database (SQLite by default) and start by priority on free GPUs, with
   backfilling, reserved GPUs and multi-GPU DDP jobs (Linux). Jobs survive a
@@ -125,8 +127,8 @@ cvlib predict configs/recipes/yolox_s_coco.yaml clip.mp4 --weights yolox_s --out
 python scripts/make_synthetic.py ~/.cvlib/datasets/synthetic
 cvlib train configs/recipes/yolox_synthetic_smoke.yaml --work-dir runs/smoke
 
-# Evaluate official weights on COCO val2017
-cvlib eval configs/recipes/yolox_s_coco.yaml --weights yolox_s
+# Evaluate official weights on COCO val2017 (--errors adds the error breakdown)
+cvlib eval configs/recipes/yolox_s_coco.yaml --weights yolox_s --errors
 
 # Size and speed, then Markdown tables from saved records
 cvlib bench configs/recipes/yolox_s_coco.yaml --save benchmarks/results/local
@@ -150,6 +152,7 @@ cvlib annotate snapshot 1 --val 0.2                     # prints the --set entri
 cvlib prelabel configs/recipes/yolox_s_coco.yaml --dataset 1 --weights yolox_s --conf 0.4
 cvlib annotate export 1 out.json --format coco
 cvlib annotate export 1 out.zip --format coco --frame-step 5   # datasets with videos: frames go into the zip
+cvlib annotate export 1 mot.zip --format mot                    # video tracks as MOTChallenge ground truth
 ```
 
 The exported graph takes `images` (float32 `[B, 3, H, W]`, BGR, 0-255) and
