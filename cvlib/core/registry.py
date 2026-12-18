@@ -75,3 +75,4 @@ CRITERIA = Registry("criteria")
 POSTPROCESS = Registry("postprocess")
 TRANSFORMS = Registry("transforms")
 DATASETS = Registry("datasets")
+TRACKERS = Registry("trackers")  # multi-object trackers (cvlib.tracking), inference only
