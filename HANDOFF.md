@@ -21,7 +21,18 @@ cvlib: reproduce computer-vision papers in pure PyTorch, compare them with the p
 | Tasks (detect / instance_seg) and their compatibility checks | `cvlib/tasks.py` |
 | Instance segmentation: masks, YOLOX-Seg components, criterion / postprocess | `cvlib/ops/masks.py`, `cvlib/modules/yolox_seg.py`, `cvlib/detectors/yolox_seg.py` |
 
+| Multi-object tracking: tracker interface, SORT, ByteTrack, MOT files, metrics, synthetic videos | `cvlib/tracking/` |
+
 P1 (hyouka0904/cvlib#1) and instance segmentation (hyouka0904/cvlib#2) are merged into `main`.
+
+## In progress: multi-object tracking + pipelines (branch `feat/multi-object-tracking`, not merged)
+Plan (phases): 1 tracker core + synthetic data · 2 tracking inference, CLI, evaluation · 3 pipeline runtime + YAML ·
+4 pipeline editor · 5 video annotation track tools · 6 benchmark, error analysis, scheduling · 7 tests, browser walkthrough, docs.
+Do not merge into `main` until the user confirms.
+
+- Phase 1 done: `cvlib/tracking/` (base, kalman, matching, sort, bytetrack, synthetic, mot, metrics),
+  `scripts/check_trackeval.py`, fixture `tests/data/trackeval/`. Metrics equal TrackEval (commit 12c8791) on
+  9 sequences + combined, 25 metrics. TrackEval needs numpy < 1.24: run it from a separate Python 3.10 venv.
 
 ## Unfinished / unverified
 - **No COCO accuracy verified yet.** Official checkpoints load tensor for tensor (YOLOX, RT-DETR, D-FINE) and give the right detections on `dog.jpg`, but COCO val2017 is blocked here. GPU speed numbers and TensorRT are not done (no GPU).
