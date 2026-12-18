@@ -273,6 +273,11 @@ def test_lock_released_when_holder_is_killed(tmp_path):
         assert is_locked(tmp_path)
         p.kill()
         p.wait()
+        # Windows releases a dead process's locks asynchronously ("depends upon available system
+        # resources"), which under a busy parallel test run takes a moment; the scheduler polls anyway
+        deadline = time.monotonic() + 5
+        while is_locked(tmp_path) and time.monotonic() < deadline:
+            time.sleep(0.05)
         assert not is_locked(tmp_path)
     finally:
         p.kill()
