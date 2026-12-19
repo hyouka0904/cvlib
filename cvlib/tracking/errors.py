@@ -11,6 +11,11 @@ event covers a run of consecutive frames:
 * ``localization``: matched, but with IoU below ``loc_thresh`` (0.7).
 
 Every event needs ground truth; without it there is nothing to compare against.
+
+Counts are not the summary metrics. ``fragmentation`` here follows a ``lost_track`` run, so it needs the
+object to be in the ground truth during the gap; TrackEval's ``Frag`` also counts a match that resumes after
+frames where the object was absent from the ground truth (left the view, fully occluded), so it can be
+higher. ``id_switch`` matches TrackEval's ``IDSW`` (both compare with the last matched track, however far back).
 """
 
 from __future__ import annotations
