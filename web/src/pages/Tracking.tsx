@@ -60,6 +60,7 @@ function Progress({ job }: { job: Job }) {
   const metrics = useQuery({ queryKey: ["job-metrics-tail", job.id, tick], queryFn: () => api.metrics(job.id), enabled: running || job.status === "failed", placeholderData: (p) => p });
   const last = metrics.data?.points.filter((p) => p.name === "progress").at(-1);
   const fps = metrics.data?.points.filter((p) => p.name === "fps").at(-1);
+  const hasPreview = metrics.data?.points.some((p) => p.name === "preview") ?? false;
   const log = useQuery({ queryKey: ["job-log-tail", job.id], queryFn: () => api.log(job.id, -4000), enabled: job.status === "failed" || job.status === "cancelled" });
   return (
     <Card title={t("trk.progress")}>
@@ -70,7 +71,7 @@ function Progress({ job }: { job: Job }) {
           <>
             <Bar value={last?.value ?? 0} />
             <div className="flex gap-4 text-sm text-muted"><span className="num">{Math.round((last?.value ?? 0) * 100)}%</span>{fps && <span className="num">{fps.value.toFixed(1)} fps</span>}<span>{t("trk.leave_ok")}</span></div>
-            <img src={`${api.fileUrl(job.id, "preview.jpg")}?t=${tick}`} alt={t("trk.preview")} className="max-h-96 self-start rounded-lg border border-line" onError={(e) => (e.currentTarget.style.visibility = "hidden")} onLoad={(e) => (e.currentTarget.style.visibility = "visible")} />
+            {hasPreview && <img src={`${api.fileUrl(job.id, "preview.jpg")}?t=${tick}`} alt={t("trk.preview")} className="max-h-96 self-start rounded-lg border border-line" onError={(e) => (e.currentTarget.style.visibility = "hidden")} onLoad={(e) => (e.currentTarget.style.visibility = "visible")} />}
           </>
         )}
         {(job.status === "failed" || job.status === "cancelled") && (

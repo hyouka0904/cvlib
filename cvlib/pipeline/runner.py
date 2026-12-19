@@ -54,6 +54,8 @@ def run_pipeline(spec: PipelineSpec, out_dir: str | Path, device: str | None = N
         shutil.rmtree(partial, ignore_errors=True)
         shutil.rmtree(final, ignore_errors=True)
         (out_dir / "result.json").unlink(missing_ok=True)
+    preview = out_dir / "preview.jpg"  # written by a video output now and then, for the GUI
+    preview.unlink(missing_ok=True)
     partial.mkdir()
     prog = Path(progress) if progress else None
     if prog is not None:
@@ -86,6 +88,8 @@ def run_pipeline(spec: PipelineSpec, out_dir: str | Path, device: str | None = N
         elapsed = now - t_start
         rec = {"step": done, "phase": "pipeline", "time": time.time(), "frames": done,
                "progress": round(done / total, 4) if total else 0.0, "fps": round(done / elapsed, 2) if elapsed else 0}
+        if preview.exists():
+            rec["preview"] = 1  # the GUI asks for the image only once there is one
         with prog.open("a", encoding="utf-8") as f:
             f.write(json.dumps(rec) + "\n")
 

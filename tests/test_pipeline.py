@@ -76,6 +76,8 @@ def test_run_streams_a_video_and_writes_every_output(assets, tmp_path):
     res = run_pipeline(_track_spec(assets), out, device="cpu", progress=out / "metrics.jsonl", log=lambda m: None)
     o = out / "outputs"
     assert res["frames"] == 60 and not (out / ".partial").exists()
+    prog = [json.loads(x) for x in (out / "metrics.jsonl").read_text().splitlines()]
+    assert prog[-1]["progress"] == 1.0 and prog[-1].get("preview") == 1 and (out / "preview.jpg").exists()
     import cv2
 
     cap = cv2.VideoCapture(str(o / "tracked.mp4"))
