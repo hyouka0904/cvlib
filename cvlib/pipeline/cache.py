@@ -88,16 +88,19 @@ class DetectionCache:
         d = self.root / key
         try:
             meta = json.loads((d / "meta.json").read_text(encoding="utf-8"))
-            z = np.load(d / "detections.npz")
+            with np.load(d / "detections.npz") as z:  # read each array once, and release the file (Windows)
+                idx, counts = z["frames"], z["counts"]
+                boxes, scores, labels = z["boxes"], z["scores"], z["labels"]
             polys = json.loads((d / "polygons.json").read_text(encoding="utf-8")) if meta.get("masks") else None
-        except (OSError, ValueError):
+        except Exception:  # missing, half-written or corrupt (bad zip, missing array): recompute
+            return None
+        if int(counts.sum()) != len(boxes) or len(idx) != len(counts) or (polys is not None and len(polys) != len(idx)):
             return None
         frames: dict[int, tuple[FrameDetections, list | None]] = {}
         off = 0
-        for i, (f, n) in enumerate(zip(z["frames"].tolist(), z["counts"].tolist())):
+        for i, (f, n) in enumerate(zip(idx.tolist(), counts.tolist())):
             sl = slice(off, off + n)
-            frames[f] = (FrameDetections(z["boxes"][sl], z["scores"][sl], z["labels"][sl]),
-                         polys[i] if polys is not None else None)
+            frames[f] = (FrameDetections(boxes[sl], scores[sl], labels[sl]), polys[i] if polys is not None else None)
             off += n
         return CachedDetections(frames, meta)
 
