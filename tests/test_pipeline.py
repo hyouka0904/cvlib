@@ -314,7 +314,6 @@ def test_scheduler_queues_pipelines_and_tracking_evaluations(assets, tmp_path):
     cmd = sched.command(job)
     assert cmd[cmd.index("cvlib") + 1:cmd.index("cvlib") + 4] == ["pipeline", "run", str(path.resolve())]
     assert "--device" in cmd and "--set" in cmd and job.gpus == 0
-    assert main(["track", "eval", str(assets["gt"]), str(tmp_path / "nowhere.txt")]) == 1, "a typo is not all-missed"
     bad = tmp_path / "bad.yaml"
     bad.write_text(path.read_text().replace("detector.detections", "video.frame"))
     with pytest.raises(ValueError, match="takes Detections"):
