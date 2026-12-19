@@ -120,6 +120,18 @@ def test_broken_files_and_reserved_names_are_refused_cleanly(client, assets, tmp
     assert r.status_code == 422 and "version" in r.text
 
 
+
+def test_queued_snapshots_stay_in_their_folder(client, assets, tmp_path):
+    spec = _filled(client, assets)
+    for name in ("../../escaped", "a b/c", "walkthrough"):
+        r = client.post("/api/pipeline/run", json={"spec": {**spec, "name": name}})
+        assert r.status_code == 201, r.text
+    runs = tmp_path / "home" / "pipelines" / ".runs"
+    snaps = sorted(p.name.rsplit("-", 1)[0] for p in runs.iterdir())
+    assert snaps == ["a_b_c", "escaped", "walkthrough"]
+    assert all(p.parent == runs for p in tmp_path.rglob("*escaped*.yaml"))
+
+
 def test_validation_names_the_node(client, assets):
     spec = _filled(client, assets)
     assert client.post("/api/pipeline/validate", json={"spec": spec}).json()["valid"]

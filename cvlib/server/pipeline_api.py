@@ -234,7 +234,9 @@ def pipeline_router(sch: Any, job_dict: Callable[[Any], dict[str, Any]], store: 
             spec = _spec(body)
             if body.name:
                 spec.name = body.name
-        snap = root() / ".runs" / f"{NAME.sub('', spec.name) or 'pipeline'}-{spec.digest()[:12]}.yaml"
+        # the name is free text here: only safe characters reach the file name, which stays in .runs
+        safe_name = re.sub(r"[^A-Za-z0-9_-]+", "_", spec.name).strip("_")[:48] or "pipeline"
+        snap = root() / ".runs" / f"{safe_name}-{spec.digest()[:12]}.yaml"
         if not snap.exists():
             spec.save(snap)
         try:
