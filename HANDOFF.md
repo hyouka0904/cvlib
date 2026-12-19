@@ -50,6 +50,21 @@ Do not merge into `main` until the user confirms.
   job cancel / restart from frame 0 / failure through the real scheduler and worker.
 - Phase 7: README (en, zh-TW), USAGE (tracking + pipelines section), PLAN updated; GUI walkthrough in en and
   zh-TW with no page errors (below). **Branch not merged: wait for the user's confirmation.**
+- Bug hunt (after phase 7), each fix with a test that failed before it:
+  - pipeline: malformed version, position and overrides; a strided or trimmed run was evaluated against GT of
+    frames it never read; videos sharing a stem wrote the same files; official weights without a hash shared a
+    cache key; cached detections were read O(frames²) and a damaged entry raised; progress could pass 100 %;
+    a start past the video's end ran 0 frames silently; output names checked with Windows path rules too.
+  - server: duplicate / run of a hand-broken pipeline, Windows reserved names, moved GT and negative frame
+    numbers no longer give 500 / a wrong frame; queued snapshots could be written outside `pipelines/.runs`.
+  - tracking: an id repeated on a frame made conflicting keyframes; nan / inf MOT rows are refused.
+  - CLI / scheduler: `track compare` with two checkpoints of one recipe, `--no-cache` ignored, `track eval`
+    with a missing predictions path; track-eval predictions queued with a relative path.
+  - web: swapping ids with an ended track left a duplicate box (property test now covers split / delete /
+    swap / merge); `parseSpec` accepted malformed nodes; a broken saved pipeline left the editor loading
+    forever; two raw locale keys (a test now checks every key the code names).
+  - Known and left as is: ByteTrack keeps the height velocity of lost tracks (the reference zeroes it; the
+    benchmark numbers depend on it); the detection cache key has no device.
 
 ## Unfinished / unverified
 - **Tracking:** verified only on synthetic videos (CPU). Not done: MOT17 / MOT20 / DanceTrack (downloads
@@ -113,8 +128,8 @@ Do not merge into `main` until the user confirms.
 
 ## Test commands and results
 - `uvx ruff check .` — passes.
-- `uv run --no-sync pytest -n auto` — 321 passed (2 min on 4 cores; tracking + pipelines: 52) (about 1.5 min on 4 cores; CPU, export tests skip without onnxruntime). Instance segmentation: `tests/test_instance_seg.py` plus one editor test.
-- `cd web && npm run typecheck && npm test && npm run build` — 90 passed.
+- `uv run --no-sync pytest -n auto` — 354 passed (about 3 min on 4 cores; CPU, export tests skip without onnxruntime). Instance segmentation: `tests/test_instance_seg.py` plus one editor test.
+- `cd web && npm run typecheck && npm test && npm run build` — 93 passed.
 - TrackEval cross-check (separate Python 3.10 venv with numpy < 1.24): `python scripts/check_trackeval.py --trackeval <TrackEval> --python <venv>/bin/python [--files name=gt,pred ...]` — matches.
 
 ## Next steps
