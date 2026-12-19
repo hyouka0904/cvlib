@@ -63,6 +63,8 @@ def parse_mot(text: str, frames: int | None = None) -> SequenceTracks:
             v = [float(x) for x in parts[:9]]
         except ValueError:
             raise ValueError(f"line {n}: not a number in '{line}'") from None
+        if not all(np.isfinite(v[:8])):  # visibility may be anything; nan/inf elsewhere has no meaning
+            raise ValueError(f"line {n}: frame, id, box and class must be finite numbers")
         v += [1.0, -1.0, -1.0][len(v) - 6:] if len(v) < 9 else []
         f = int(v[0]) - 1
         if f < 0:

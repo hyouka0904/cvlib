@@ -73,7 +73,12 @@ def keyframe_tracks(frames: Sequence[int], points: dict[int, list[Point]], label
     out: list[dict[str, Any]] = []
     for n, tid in enumerate(sorted(points)):
         new_id = tid if first_id is None else first_id + n
-        pts = sorted(points[tid], key=lambda p: p[0])
+        # one box per frame: a file that repeats an id on a frame keeps its best-scored box there
+        best: dict[int, Point] = {}
+        for p in points[tid]:
+            if p[0] not in best or p[2] > best[p[0]][2]:
+                best[p[0]] = p
+        pts = [best[f] for f in sorted(best)]
         label = label_of(pts[0][3])
         conf = round(sum(p[2] for p in pts) / len(pts), 4)
         attrs = attributes(tid) if attributes else {}

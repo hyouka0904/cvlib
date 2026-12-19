@@ -121,3 +121,19 @@ def test_mot_import_export_round_trip(tmp_path):
         import_annotations(store, ds, "mot", {"clip.txt": b"61,1,0,0,5,5,1,1,1\n"})
     with pytest.raises(ValueError, match="class 9"):
         import_annotations(store, ds, "mot", {"clip.txt": b"1,1,0,0,5,5,1,9,1\n"})
+
+
+def test_an_id_repeated_on_a_frame_keeps_one_box():
+    from cvlib.tracking.annotation import keyframe_tracks
+
+    pts = {1: [(f, [f * 2.0, 0, 10, 10], 1.0, 0) for f in range(6)] + [(2, [50.0, 50, 10, 10], 0.5, 0)]}
+    rows = keyframe_tracks(range(6), pts, lambda c: 1, first_id=None, tol=0.01)
+    frames = [a["frame"] for a in rows]
+    assert len(frames) == len(set(frames)), "one keyframe per frame and track"
+    assert not any(a["attributes"] for a in rows) and [a["geometry"] for a in rows] == [[0, 0, 10, 10], [10, 0, 10, 10]]
+
+
+@pytest.mark.parametrize("line", ["inf,1,0,0,5,5", "1,nan,0,0,5,5", "1,1,0,0,inf,5", "1,1,0,0,5,5,1,nan"])
+def test_mot_lines_with_non_finite_numbers_are_refused(line):
+    with pytest.raises(ValueError, match="finite"):
+        parse_mot(line)
