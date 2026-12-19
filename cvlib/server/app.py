@@ -30,6 +30,7 @@ from cvlib.scheduler.scheduler import ACTIVE, SchedulerConfig
 from cvlib.server import catalog
 from cvlib.server.annotate_api import annotate_router
 from cvlib.server.inference import InferenceService
+from cvlib.server.pipeline_api import pipeline_router
 from cvlib.server.system import gpu_status, system_info
 from cvlib.weights.download import cvlib_home
 
@@ -356,6 +357,7 @@ def create_app(cfg: ServerConfig | None = None) -> FastAPI:
     store = AnnotationStore(sch.Session, cfg.annotate_dir)
     app.state.annotations = store
     api.include_router(annotate_router(store, sch, _recipe_path, _job))
+    api.include_router(pipeline_router(sch, _job, store))
     app.include_router(api)
 
     # ------------------------------------------------------------------ live updates

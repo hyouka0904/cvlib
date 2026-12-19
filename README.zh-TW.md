@@ -2,7 +2,7 @@
 
 # cvlib
 
-**重現物件偵測論文、在同一套基準下比較，再拿自己的資料標註與訓練，全部在同一個地方完成。**
+**重現物件偵測論文、在同一套基準下比較、追蹤影片中的物件，再拿自己的資料標註與訓練，全部在同一個地方完成。**
 
 [![CI](https://github.com/hyouka0904/cvlib/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/hyouka0904/cvlib/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
@@ -62,12 +62,33 @@
 
 </td>
 </tr>
+<tr>
+<td width="50%" valign="top">
+
+**Pipeline**<br>
+把影片、訓練好的偵測或分割模型、追蹤器、視覺化與輸出，用有型別的連接埠接成一張圖。
+存成 YAML 後可從命令列執行，或排入佇列。
+
+<img src="docs/images/pipeline.webp" alt="Pipeline 編輯器：影片、偵測模型、ByteTrack、視覺化與輸出">
+
+</td>
+<td width="50%" valign="top">
+
+**多目標追蹤**<br>
+任何偵測模型都能接 SORT 與 ByteTrack。HOTA、MOTA、IDF1 等指標與 TrackEval 一致；
+每個 ID 切換與遺失的軌跡都會列出，點一下就跳到該影格。軌跡可送進標註編輯器修正，再匯出 MOTChallenge 資料集。
+
+<img src="docs/images/tracking.webp" alt="追蹤結果：帶 ID 與軌跡線的影片、軌跡表與錯誤列表">
+
+</td>
+</tr>
 </table>
 
 | | |
 | --- | --- |
 | **訓練** | 有效批次規劃與梯度累積、AMP、EMA、warmup + cosine / multi-step / flat-cosine、mosaic / mixup 與 DETR 式增強、續訓、Linux 上的 DDP |
-| **實驗佇列** | 依優先序在空閒 GPU 上啟動，重啟後保留並續訓；暫停、取消、超參數掃描；即時曲線與日誌 |
+| **追蹤** | SORT、ByteTrack（預設）；偵測結果依影片快取，比較追蹤器時不必重跑模型；偵測、追蹤與視覺化分開計時 |
+| **實驗佇列** | 依優先序在空閒 GPU 上啟動，重啟後保留並續訓；暫停、取消、超參數掃描（例如 SORT vs ByteTrack）；即時曲線與日誌 |
 | **基準測試** | COCO 評估、錯誤分析、參數量、GFLOPs 與延遲，從保存的紀錄產生 Markdown 表格 |
 | **部署** | 匯出 ONNX 並以 onnxruntime 核對 |
 | **介面** | 英文與繁體中文、深色與淺色主題、指令面板（Ctrl+K）、新手引導、手機監看介面 |
@@ -88,6 +109,11 @@
 它是 cvlib 自己的基準模型，沒有官方權重；Mask AP 與 Box AP 分開回報。
 整個流程都能在 GUI 完成：polygon 標註 → 選模板 → 編輯模型圖 → 排入佇列 → 看 Mask AP →
 預標註 → 修正。說明見 [Instance segmentation](docs/USAGE.md#instance-segmentation)。
+
+**追蹤。** 在合成影片上以訓練好的 YOLOX-Tiny 權重實測（CPU，非官方基準）：
+ByteTrack HOTA 79.4 / IDF1 89.4，SORT 68.6 / 68.7。見
+[`benchmarks/tracking_synthetic.md`](benchmarks/tracking_synthetic.md) 與
+[Multi-object tracking](docs/USAGE.md#multi-object-tracking-and-pipelines)。
 
 ## 安裝
 
@@ -129,7 +155,13 @@ python scripts/make_synthetic.py ~/.cvlib/datasets/synthetic
 cvlib train configs/recipes/yolox_synthetic_smoke.yaml --work-dir runs/smoke
 ```
 
-評估、基準測試、佇列、標註、匯出與快捷鍵請見 **[docs/USAGE.md](docs/USAGE.md)**（英文）。
+用訓練好的偵測模型追蹤影片，並以 MOTChallenge 標準答案評估：
+
+```bash
+cvlib track run video.mp4 --recipe recipe.yaml --weights best.pt --tracker bytetrack --gt gt/gt.txt
+```
+
+評估、基準測試、佇列、標註、追蹤、Pipeline、匯出與快捷鍵請見 **[docs/USAGE.md](docs/USAGE.md)**（英文）。
 
 > [!WARNING]
 > 目前還沒有登入機制。請保留預設的 `127.0.0.1`，或透過 SSH 通道連到遠端伺服器。

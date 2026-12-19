@@ -1,0 +1,432 @@
+// A pipeline run: progress while it runs (leave and come back at any time), then the tracked video with IDs,
+// trails, ground truth and states, the track list, the error list (each error jumps to its frame), metrics,
+// timings, outputs, a comparison with the other runs of a sweep, and sending tracks to the annotation tool.
+import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
+import clsx from "clsx";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
+import { Link, useParams, useSearchParams } from "react-router-dom";
+
+import { Modal } from "../components/Modal";
+import { Bar, Button, Card, Empty, ErrorBox, Field, Loading, PageHeader, StatusBadge, Tag, compactCls, inputCls } from "../components/ui";
+import { ann } from "../lib/annotate";
+import { ACTIVE, UNFINISHED, api, pipelines, type Job, type TrackError, type TrackingInfo } from "../lib/api";
+import { drawFrame, stepFrame, summarize, TrackIndex, trackColor, type DrawOpts } from "../lib/tracking";
+
+// metric keys as TrackEval names them; FP / FN are the CLEAR counts
+const MAIN = ["HOTA", "DetA", "AssA", "MOTA", "MOTP", "IDF1", "IDSW", "CLR_FP", "CLR_FN", "Frag"];
+const LABEL: Record<string, string> = { CLR_FP: "FP", CLR_FN: "FN" };
+const PCT = new Set(["HOTA", "DetA", "AssA", "MOTA", "MOTP", "IDF1", "LocA", "DetRe", "DetPr", "AssRe", "AssPr", "IDR", "IDP"]);
+const fmtMetric = (k: string, v: number | undefined) => (v == null ? "—" : PCT.has(k) ? (v * 100).toFixed(1) : String(Math.round(v)));
+const ERROR_TYPES = ["id_switch", "lost_track", "fragmentation", "false_negative", "false_positive", "localization"] as const;
+
+export function Tracking() {
+  const { t } = useTranslation();
+  const id = Number(useParams().id);
+  const qc = useQueryClient();
+  const job = useQuery({ queryKey: ["job", id], queryFn: () => api.job(id), refetchInterval: (q) => (q.state.data && UNFINISHED.includes(q.state.data.status) ? 2000 : false) });
+  const j = job.data;
+  const done = j?.status === "done";
+  const info = useQuery({ queryKey: ["tracking", id], queryFn: () => pipelines.tracking(id), enabled: done, staleTime: Infinity });
+  const cancel = useMutation({ mutationFn: () => api.action(id, "cancel"), onSuccess: () => void qc.invalidateQueries({ queryKey: ["job", id] }) });
+
+  if (job.error) return <ErrorBox error={job.error} />;
+  if (!j) return <Loading />;
+  return (
+    <>
+      <div className="text-sm"><Link to="/pipelines">← {t("pipe.title")}</Link></div>
+      <PageHeader title={`#${j.id} ${j.name}`} subtitle={t("trk.subtitle")}>
+        <StatusBadge status={j.status} />
+        <Link to={`/experiments/${j.id}`} className="text-sm">{t("trk.log")}</Link>
+        {UNFINISHED.includes(j.status) && <Button onClick={() => cancel.mutate()} disabled={cancel.isPending}>{t("trk.cancel")}</Button>}
+      </PageHeader>
+      {!done && <Progress job={j} />}
+      {info.error && <ErrorBox error={info.error} />}
+      {done && !info.data && !info.error && <Loading />}
+      {info.data && <Result job={j} info={info.data} />}
+    </>
+  );
+}
+
+function Progress({ job }: { job: Job }) {
+  const { t } = useTranslation();
+  const running = ACTIVE.includes(job.status);
+  const [tick, setTick] = useState(0);
+  useEffect(() => {
+    if (!running) return;
+    const h = window.setInterval(() => setTick((v) => v + 1), 2000);
+    return () => window.clearInterval(h);
+  }, [running]);
+  const metrics = useQuery({ queryKey: ["job-metrics-tail", job.id, tick], queryFn: () => api.metrics(job.id), enabled: running || job.status === "failed", placeholderData: (p) => p });
+  const last = metrics.data?.points.filter((p) => p.name === "progress").at(-1);
+  const fps = metrics.data?.points.filter((p) => p.name === "fps").at(-1);
+  const hasPreview = metrics.data?.points.some((p) => p.name === "preview") ?? false;
+  const log = useQuery({ queryKey: ["job-log-tail", job.id], queryFn: () => api.log(job.id, -4000), enabled: job.status === "failed" || job.status === "cancelled" });
+  return (
+    <Card title={t("trk.progress")}>
+      <div className="flex flex-col gap-3">
+        {job.status === "queued" && <p className="m-0 text-sm text-muted">{t("trk.queued")}</p>}
+        {job.restarts > 0 && <p role="status" className="m-0 rounded-md bg-gold-soft px-3 py-2 text-sm text-gold">{t("trk.restarted", { count: job.restarts })}</p>}
+        {running && (
+          <>
+            <Bar value={last?.value ?? 0} />
+            <div className="flex gap-4 text-sm text-muted"><span className="num">{Math.round((last?.value ?? 0) * 100)}%</span>{fps && <span className="num">{fps.value.toFixed(1)} fps</span>}<span>{t("trk.leave_ok")}</span></div>
+            {hasPreview && <img src={`${api.fileUrl(job.id, "preview.jpg")}?t=${tick}`} alt={t("trk.preview")} className="max-h-96 self-start rounded-lg border border-line" onError={(e) => (e.currentTarget.style.visibility = "hidden")} onLoad={(e) => (e.currentTarget.style.visibility = "visible")} />}
+          </>
+        )}
+        {(job.status === "failed" || job.status === "cancelled") && (
+          <>
+            {job.error && <p role="alert" className="m-0 text-sm text-red">{job.error}</p>}
+            <pre className="m-0 max-h-72 overflow-auto rounded-lg bg-inner p-3 text-xs">{log.data?.text ?? ""}</pre>
+          </>
+        )}
+      </div>
+    </Card>
+  );
+}
+
+function Result({ job, info }: { job: Job; info: TrackingInfo }) {
+  const { t } = useTranslation();
+  const [params, setParams] = useSearchParams();
+  const seqs = info.sequences;
+  const seq = seqs.find((s) => s.name === params.get("seq")) ?? seqs[0];
+  const trackerIds = Object.keys(info.trackers);
+  const node = trackerIds.includes(params.get("node") ?? "") ? params.get("node")! : trackerIds[0];
+  const set = (k: string, v: string) => setParams((p) => { const n = new URLSearchParams(p); n.set(k, v); return n; }, { replace: true });
+  const hasGt = !!info.evaluation?.per_sequence?.[seq?.name ?? ""] || !!info.errors[seq?.name ?? ""];
+
+  return (
+    <>
+      {info.warnings.length > 0 && <Card title={t("trk.warnings")}><ul className="m-0 pl-5 text-sm text-gold">{info.warnings.map((w, i) => <li key={i}>{w.node && <code>[{w.node}] </code>}{w.message}</li>)}</ul></Card>}
+      <div className="flex flex-wrap items-center gap-3">
+        {seqs.length > 1 && (
+          <label className="flex items-center gap-2 text-sm">{t("trk.sequence")}
+            <select className={compactCls} value={seq.name} onChange={(e) => set("seq", e.target.value)}>{seqs.map((s) => <option key={s.name}>{s.name}</option>)}</select>
+          </label>
+        )}
+        {trackerIds.length > 1 && (
+          <label className="flex items-center gap-2 text-sm">{t("trk.tracker")}
+            <select className={compactCls} value={node} onChange={(e) => set("node", e.target.value)}>{trackerIds.map((n) => <option key={n}>{n}</option>)}</select>
+          </label>
+        )}
+      </div>
+      {node && seq ? <Viewer key={`${seq.name}:${node}`} job={job.id} info={info} seq={seq.name} node={node} hasGt={hasGt} /> : <Empty>{t("trk.no_tracker")}</Empty>}
+      <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
+        <Metrics info={info} seq={seq?.name} />
+        <Timings info={info} />
+      </div>
+      <Outputs job={job.id} info={info} />
+      {job.sweep_id != null && <SweepCompare sweep={job.sweep_id} current={job.id} />}
+    </>
+  );
+}
+
+function Viewer({ job, info, seq, node, hasGt }: { job: number; info: TrackingInfo; seq: string; node: string; hasGt: boolean }) {
+  const { t } = useTranslation();
+  const record = info.sequences.find((s) => s.name === seq)!;
+  const names = info.trackers[node].class_names;
+  const tracks = useQuery({ queryKey: ["tracks", job, seq, node], queryFn: () => pipelines.tracks(job, seq, node), staleTime: Infinity });
+  const gt = useQuery({ queryKey: ["tracking-gt", job, seq], queryFn: () => pipelines.gt(job, seq), enabled: hasGt, staleTime: Infinity, retry: false });
+  const errors = useQuery({ queryKey: ["tracking-errors", job, seq], queryFn: () => pipelines.errors(job, seq), enabled: hasGt, staleTime: Infinity, retry: false });
+  const index = useMemo(() => new TrackIndex(tracks.data?.frames ?? []), [tracks.data]);
+  const summary = useMemo(() => summarize(tracks.data?.frames ?? []), [tracks.data]);
+  const [frame, setFrame] = useState(record.start ?? 0);
+  const [playing, setPlaying] = useState(false);
+  const [opts, setOpts] = useState<Omit<DrawOpts, "highlight" | "highlightGt">>({ ids: true, scores: false, trails: true, trailLength: 30, lost: false, gt: hasGt });
+  const [focus, setFocus] = useState<{ ids: number[]; gt: number[] }>({ ids: [], gt: [] });
+  const [send, setSend] = useState(false);
+
+  useEffect(() => {
+    if (!playing || !index.frames.length) return;
+    const h = window.setInterval(() => setFrame((f) => {
+      const n = stepFrame(index.frames, f, 1);
+      if (n === f) setPlaying(false);
+      return n;
+    }), 1000 / Math.min(record.fps || 25, 30));
+    return () => window.clearInterval(h);
+  }, [playing, index, record.fps]);
+
+  const videoRef = useRef<HTMLDivElement>(null);
+  const jump = (f: number, ids: number[] = [], gtIds: number[] = []) => {
+    setPlaying(false); setFrame(f); setFocus({ ids, gt: gtIds });
+    // on narrow screens the lists sit below the video: bring the frame into view
+    const r = videoRef.current?.getBoundingClientRect();
+    if (r && (r.top < 0 || r.top > window.innerHeight * 0.5)) videoRef.current?.scrollIntoView({ block: "start", behavior: "smooth" });
+  };
+  const draw: DrawOpts = { ...opts, highlight: new Set(focus.ids), highlightGt: new Set(focus.gt) };
+  if (tracks.error) return <ErrorBox error={tracks.error} />;
+  if (!tracks.data) return <Loading />;
+  const lo = index.frames[0] ?? 0, hi = index.frames[index.frames.length - 1] ?? 0;
+
+  return (
+    <div className="grid grid-cols-1 gap-4 2xl:grid-cols-[minmax(0,1fr)_380px]">
+      <Card title={t("trk.video")} extra={<Button onClick={() => setSend(true)}>{t("trk.to_annotation")}</Button>}>
+        <div ref={videoRef} className="flex scroll-mt-4 flex-col gap-3">
+          <FrameCanvas job={job} seq={seq} frame={frame} width={record.width} height={record.height} index={index} opts={draw} gt={gt.data?.frames[String(frame)]} names={names} maxSide={960} />
+          <div className="flex flex-wrap items-center gap-2">
+            <button type="button" className={compactCls} onClick={() => jump(stepFrame(index.frames, frame, -1))} aria-label={t("trk.prev")}>◀</button>
+            <button type="button" className={clsx(compactCls, "w-20")} onClick={() => setPlaying((p) => !p)}>{playing ? t("trk.pause") : t("trk.play")}</button>
+            <button type="button" className={compactCls} onClick={() => jump(stepFrame(index.frames, frame, 1))} aria-label={t("trk.next")}>▶</button>
+            <input type="range" min={lo} max={hi} value={frame} onChange={(e) => jump(Number(e.target.value))} aria-label={t("trk.frame")} className="min-w-40 flex-1" />
+            <span className="num w-24 text-right text-sm" data-testid="frame-number">{t("trk.frame")} {frame}</span>
+          </div>
+          <div className="flex flex-wrap items-center gap-4 text-sm">
+            {(["ids", "scores", "trails", "lost"] as const).map((k) => (
+              <label key={k} className="flex items-center gap-1.5"><input type="checkbox" checked={opts[k]} onChange={(e) => setOpts((o) => ({ ...o, [k]: e.target.checked }))} />{t(`trk.show_${k}`)}</label>
+            ))}
+            {hasGt && <label className="flex items-center gap-1.5"><input type="checkbox" checked={opts.gt} onChange={(e) => setOpts((o) => ({ ...o, gt: e.target.checked }))} />{t("trk.show_gt")}</label>}
+            <label className="flex items-center gap-1.5">{t("trk.trail_length")}
+              <input type="number" min={2} max={1000} value={opts.trailLength} onChange={(e) => setOpts((o) => ({ ...o, trailLength: Math.max(2, Number(e.target.value) || 2) }))} className={clsx(compactCls, "h-8 w-20")} />
+            </label>
+            {(focus.ids.length > 0 || focus.gt.length > 0) && <button type="button" className="text-sm text-muted" onClick={() => setFocus({ ids: [], gt: [] })}>{t("trk.clear_focus")}</button>}
+          </div>
+          <Filmstrip job={job} seq={seq} frames={index.frames} frame={frame} record={record} index={index} opts={draw} gt={gt.data?.frames} names={names} onPick={(f) => jump(f, focus.ids, focus.gt)} />
+        </div>
+      </Card>
+      <div className="flex flex-col gap-4">
+        <Card title={t("trk.tracks", { count: summary.length })}>
+          <div className="max-h-80 overflow-y-auto">
+            <table className="w-full text-sm">
+              <thead><tr className="text-left text-xs text-muted">{["ID", t("trk.class"), t("trk.start"), t("trk.end"), t("trk.length")].map((h) => <th key={h} className="px-1.5 py-1 font-medium">{h}</th>)}</tr></thead>
+              <tbody>
+                {summary.map((s) => (
+                  <tr key={s.id} onClick={() => jump(s.start, [s.id])} className={clsx("cursor-pointer hover:bg-hover", focus.ids.includes(s.id) && "bg-accent-soft")} data-testid={`track-${s.id}`}>
+                    <td className="px-1.5 py-1"><span className="mr-1.5 inline-block h-2.5 w-2.5 rounded-full" style={{ background: trackColor(s.id) }} />{s.id}</td>
+                    <td className="px-1.5 py-1">{names?.[s.cls] ?? s.cls}</td>
+                    <td className="num px-1.5 py-1">{s.start}</td><td className="num px-1.5 py-1">{s.end}</td><td className="num px-1.5 py-1">{s.frames}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </Card>
+        {hasGt && <ErrorList events={errors.data?.events} error={errors.error} onPick={(e) => jump(e.frame, [e.pred_id, e.prev_pred_id].filter((v): v is number => v != null), e.gt_id != null ? [e.gt_id] : [])} />}
+      </div>
+      <SendDialog open={send} onClose={() => setSend(false)} job={job} seq={seq} node={node} />
+    </div>
+  );
+}
+
+function FrameCanvas({ job, seq, frame, width, height, index, opts, gt, names, maxSide, small }: {
+  job: number; seq: string; frame: number; width: number; height: number; index: TrackIndex; opts: DrawOpts;
+  gt?: [number, number, number, number, number, number, number][]; names: string[] | null; maxSide: number; small?: boolean;
+}) {
+  const ref = useRef<HTMLCanvasElement>(null);
+  const [img, setImg] = useState<HTMLImageElement | null>(null);
+  const [failed, setFailed] = useState(false);
+  // small videos are shown larger (up to 3x); the frame is fetched at most at its own size
+  const s = Math.min(small ? 1 : 3, maxSide / Math.max(width, height));
+  useEffect(() => {
+    const im = new Image();
+    let alive = true;
+    im.onload = () => { if (alive) { setImg(im); setFailed(false); } };
+    im.onerror = () => { if (alive) setFailed(true); };
+    im.src = pipelines.frameUrl(job, seq, frame, Math.max(64, Math.round(Math.max(width, height) * Math.min(s, 1))));
+    return () => { alive = false; };
+  }, [job, seq, frame, width, height, s]);
+  useEffect(() => {
+    const c = ref.current;
+    const ctx = c?.getContext("2d");
+    if (!c || !ctx) return;
+    ctx.clearRect(0, 0, c.width, c.height);
+    if (img) ctx.drawImage(img, 0, 0, c.width, c.height);
+    else { ctx.fillStyle = "#111"; ctx.fillRect(0, 0, c.width, c.height); }
+    drawFrame(ctx, index, frame, s, small ? { ...opts, ids: false, scores: false } : opts, gt, small ? null : names);
+  }, [img, index, frame, s, opts, gt, names, small]);
+  return <canvas ref={ref} width={Math.round(width * s)} height={Math.round(height * s)} data-failed={failed || undefined}
+    className={clsx("max-w-full rounded-lg border border-line bg-inner", !small && "self-start")} data-testid={small ? undefined : "track-canvas"} />;
+}
+
+/** The frames around the current one, with their boxes: what happened just before and after an error. */
+function Filmstrip({ job, seq, frames, frame, record, index, opts, gt, names, onPick }: {
+  job: number; seq: string; frames: number[]; frame: number; record: TrackingInfo["sequences"][number]; index: TrackIndex; opts: DrawOpts;
+  gt?: Record<string, [number, number, number, number, number, number, number][]>; names: string[] | null; onPick: (f: number) => void;
+}) {
+  const { t } = useTranslation();
+  const i = Math.max(0, frames.findIndex((f) => f >= frame));
+  const around = frames.slice(Math.max(0, i - 2), i + 3);
+  return (
+    <div aria-label={t("trk.around")} className="flex gap-2 overflow-x-auto">
+      {around.map((f) => (
+        <button key={f} type="button" onClick={() => onPick(f)} className={clsx("flex shrink-0 flex-col items-center gap-1 rounded-lg border p-1", f === frame ? "border-accent" : "border-line")}>
+          <FrameCanvas job={job} seq={seq} frame={f} width={record.width} height={record.height} index={index} opts={opts} gt={gt?.[String(f)]} names={names} maxSide={200} small />
+          <span className="num text-[11px] text-muted">{f}</span>
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function ErrorList({ events, error, onPick }: { events?: TrackError[]; error: unknown; onPick: (e: TrackError) => void }) {
+  const { t } = useTranslation();
+  const [type, setType] = useState<string>("");
+  if (error) return <Card title={t("trk.errors")}><ErrorBox error={error} /></Card>;
+  const counts = Object.fromEntries(ERROR_TYPES.map((k) => [k, (events ?? []).filter((e) => e.type === k).length]));
+  const shown = (events ?? []).filter((e) => !type || e.type === type);
+  return (
+    <Card title={t("trk.errors")} tour="track-errors">
+      <div className="mb-2 flex flex-wrap gap-1.5">
+        <button type="button" onClick={() => setType("")} className={clsx("rounded-md border px-2 py-0.5 text-xs", !type ? "border-accent text-accent" : "border-line text-muted")}>{t("trk.all")} {events?.length ?? 0}</button>
+        {ERROR_TYPES.map((k) => (
+          <button key={k} type="button" onClick={() => setType(k)} className={clsx("rounded-md border px-2 py-0.5 text-xs", type === k ? "border-accent text-accent" : "border-line text-muted")}>{t(`trk.err_${k}`)} {counts[k]}</button>
+        ))}
+      </div>
+      <ul className="m-0 flex max-h-96 list-none flex-col overflow-y-auto p-0 text-sm" data-testid="error-list">
+        {shown.slice(0, 500).map((e, i) => (
+          <li key={i}>
+            <button type="button" onClick={() => onPick(e)} className="flex w-full items-center gap-2 rounded px-1.5 py-1 text-left hover:bg-hover">
+              <Tag tone={e.type === "id_switch" || e.type === "false_positive" ? "red" : e.type === "localization" ? "blue" : "gold"}>{t(`trk.err_${e.type}`)}</Tag>
+              <span className="num text-xs">{e.frame}{e.end > e.frame ? `–${e.end}` : ""}</span>
+              <span className="truncate text-xs text-muted">
+                {e.gt_id != null && `GT ${e.gt_id}`}{e.pred_id != null && ` → #${e.pred_id}`}{e.prev_pred_id != null && ` (${t("trk.was")} #${e.prev_pred_id})`}{e.class ? ` · ${e.class}` : ""}{e.iou != null ? ` · IoU ${e.iou}` : ""}
+              </span>
+            </button>
+          </li>
+        ))}
+        {!shown.length && <li className="text-xs text-muted">{t("trk.no_errors")}</li>}
+      </ul>
+    </Card>
+  );
+}
+
+function Metrics({ info, seq }: { info: TrackingInfo; seq?: string }) {
+  const { t } = useTranslation();
+  const ev = info.evaluation;
+  if (!ev) return <Card title={t("trk.metrics")}><p className="m-0 text-sm text-muted">{t("trk.no_gt")}</p></Card>;
+  const rows: [string, Record<string, number>][] = [[t("trk.all_seqs"), ev.all], ...(seq && ev.per_sequence[seq] && Object.keys(ev.per_sequence).length > 1 ? [[seq, ev.per_sequence[seq]] as [string, Record<string, number>]] : []),
+    ...Object.entries(ev.per_class).map(([k, v]) => [k, v] as [string, Record<string, number>])];
+  return (
+    <Card title={t("trk.metrics")} extra={<span className="text-xs text-muted">{t("trk.metrics_hint")}</span>}>
+      <div className="overflow-x-auto">
+        <table className="w-full min-w-[640px] text-sm" data-testid="metrics">
+          <thead><tr className="text-left text-xs text-muted"><th className="px-1.5 py-1" />{MAIN.map((k) => <th key={k} className="px-1.5 py-1 font-medium">{LABEL[k] ?? k}</th>)}</tr></thead>
+          <tbody>{rows.map(([name, m], i) => (
+            <tr key={name} className={clsx(i === 0 && "font-bold")}><th scope="row" className="px-1.5 py-1 text-left font-medium">{name}</th>{MAIN.map((k) => <td key={k} className="num px-1.5 py-1">{fmtMetric(k, m[k])}</td>)}</tr>
+          ))}</tbody>
+        </table>
+      </div>
+    </Card>
+  );
+}
+
+function Timings({ info }: { info: TrackingInfo }) {
+  const { t } = useTranslation();
+  const groups = Object.entries(info.timing.groups);
+  return (
+    <Card title={t("trk.timing")} extra={<span className="num text-xs text-muted">{t("trk.end_to_end", { fps: info.fps ?? "—", s: info.seconds })}</span>}>
+      <table className="w-full text-sm" data-testid="timings">
+        <thead><tr className="text-left text-xs text-muted">{[t("trk.stage"), "ms / frame", "fps", t("trk.seconds")].map((h) => <th key={h} className="px-1.5 py-1 font-medium">{h}</th>)}</tr></thead>
+        <tbody>{groups.map(([g, v]) => (
+          <tr key={g}>
+            <th scope="row" className="px-1.5 py-1 text-left font-medium">{t(`trk.stage_${g || "other"}`, { defaultValue: g || "other" })}
+              {g === "detector" && v.frames_cached ? <span className="ml-1 text-xs text-muted">({t("trk.cached", { n: v.frames_cached })})</span> : null}</th>
+            <td className="num px-1.5 py-1">{v.ms_per_frame ?? "—"}</td><td className="num px-1.5 py-1">{v.fps ?? "—"}</td><td className="num px-1.5 py-1">{v.seconds}</td>
+          </tr>
+        ))}</tbody>
+      </table>
+    </Card>
+  );
+}
+
+function Outputs({ job, info }: { job: number; info: TrackingInfo }) {
+  const { t } = useTranslation();
+  const links: [string, string][] = [];
+  for (const [nid, o] of Object.entries(info.outputs)) {
+    for (const [seq, rel] of Object.entries(o.files ?? {})) links.push([`${nid} · ${seq}`, rel]);
+    if (o.file) links.push([nid, o.file]);
+  }
+  for (const [nid, tr] of Object.entries(info.trackers)) for (const [seq, rel] of Object.entries(tr.files)) links.push([`${nid} · ${seq} (jsonl)`, rel]);
+  return (
+    <Card title={t("trk.outputs")}>
+      <ul className="m-0 flex list-none flex-wrap gap-x-5 gap-y-1.5 p-0 text-sm">
+        {links.map(([label, rel]) => <li key={rel}><a href={api.fileUrl(job, `outputs/${rel}`)} download>{label}</a> <span className="text-xs text-muted">{rel}</span></li>)}
+        <li><a href={api.fileUrl(job, "result.json")} download>result.json</a> <span className="text-xs text-muted">{t("trk.provenance")}</span></li>
+      </ul>
+    </Card>
+  );
+}
+
+/** The runs of one sweep side by side (e.g. SORT vs ByteTrack, or a tracker parameter). */
+function SweepCompare({ sweep, current }: { sweep: number; current: number }) {
+  const { t } = useTranslation();
+  const jobs = useQuery({ queryKey: ["jobs", "sweep", sweep], queryFn: () => api.jobs({ sweep, limit: 200 }) });
+  const list = jobs.data?.jobs ?? [];
+  const results = useQueries({ queries: list.map((j) => ({ queryKey: ["tracking", j.id], queryFn: () => pipelines.tracking(j.id), enabled: j.status === "done", staleTime: Infinity })) });
+  return (
+    <Card title={t("trk.sweep", { id: sweep })}>
+      <div className="overflow-x-auto">
+        <table className="w-full min-w-[720px] text-sm" data-testid="sweep-table">
+          <thead><tr className="text-left text-xs text-muted">{[t("trk.run"), t("trk.changes"), "HOTA", "MOTA", "IDF1", "IDSW", "FP", "FN", "fps"].map((h) => <th key={h} className="px-1.5 py-1 font-medium">{h}</th>)}</tr></thead>
+          <tbody>{list.map((j, i) => {
+            const r = results[i]?.data;
+            const m = r?.evaluation?.all;
+            return (
+              <tr key={j.id} className={clsx(j.id === current && "bg-accent-soft")}>
+                <td className="px-1.5 py-1"><Link to={`/tracking/${j.id}`}>#{j.id}</Link> <StatusBadge status={j.status} /></td>
+                <td className="px-1.5 py-1 font-mono text-xs">{j.overrides.join(" ")}</td>
+                {["HOTA", "MOTA", "IDF1", "IDSW", "CLR_FP", "CLR_FN"].map((k) => <td key={k} className="num px-1.5 py-1">{fmtMetric(k, m?.[k])}</td>)}
+                <td className="num px-1.5 py-1">{r?.fps ?? "—"}</td>
+              </tr>
+            );
+          })}</tbody>
+        </table>
+      </div>
+    </Card>
+  );
+}
+
+function SendDialog({ open, onClose, job, seq, node }: { open: boolean; onClose: () => void; job: number; seq: string; node: string }) {
+  const { t } = useTranslation();
+  const projects = useQuery({ queryKey: ["projects"], queryFn: ann.projects, enabled: open });
+  const [project, setProject] = useState<number | null>(null);
+  const [dataset, setDataset] = useState<number | null>(null);
+  const [lost, setLost] = useState(false);
+  const [newName, setNewName] = useState("");
+  const p = projects.data?.find((x) => x.id === project);
+  const run = useMutation({
+    mutationFn: async () => {
+      let ds = dataset;
+      if (project == null) {
+        const created = await ann.createProject({ name: newName || `tracking-${job}`, labels: [], tags: [], dataset: "videos" });
+        ds = created.datasets?.[0]?.id ?? null;
+      }
+      return pipelines.toAnnotation(job, { dataset_id: ds!, sequence: seq, node, include_lost: lost });
+    },
+  });
+  const dsList = p?.datasets ?? [];
+  return (
+    <Modal open={open} onOpenChange={(o) => { if (!o) { run.reset(); onClose(); } }} title={t("trk.to_annotation")}>
+      {run.data ? (
+        <div className="flex flex-col gap-3">
+          <p role="status" className="m-0 text-sm">{t("trk.sent", { tracks: run.data.tracks, keys: run.data.keyframes })}</p>
+          {run.data.id_offset > 0 && <p className="m-0 text-xs text-muted">{t("trk.id_offset", { n: run.data.id_offset })}</p>}
+          <Link to={`/annotate/${run.data.item_id}`} className="inline-flex h-10 items-center self-start rounded-[10px] bg-accent px-4 text-sm font-bold text-accent-ink no-underline">{t("trk.open_annotation")}</Link>
+        </div>
+      ) : (
+        <form className="flex flex-col gap-4" onSubmit={(e) => { e.preventDefault(); run.mutate(); }}>
+          <p className="m-0 text-xs text-muted">{t("trk.send_hint")}</p>
+          <Field label={t("trk.project")} htmlFor="sd-project">
+            <select id="sd-project" value={project ?? ""} onChange={(e) => { setProject(e.target.value ? Number(e.target.value) : null); setDataset(null); }} className={inputCls}>
+              <option value="">{t("trk.new_project")}</option>
+              {(projects.data ?? []).map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+            </select>
+          </Field>
+          {project == null ? (
+            <Field label={t("trk.project_name")} htmlFor="sd-name"><input id="sd-name" value={newName} onChange={(e) => setNewName(e.target.value)} placeholder={`tracking-${job}`} className={inputCls} /></Field>
+          ) : (
+            <Field label={t("trk.dataset")} htmlFor="sd-dataset">
+              <select id="sd-dataset" value={dataset ?? ""} onChange={(e) => setDataset(e.target.value ? Number(e.target.value) : null)} className={inputCls}>
+                <option value="">—</option>
+                {dsList.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
+              </select>
+            </Field>
+          )}
+          <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={lost} onChange={(e) => setLost(e.target.checked)} />{t("trk.include_lost")}</label>
+          {run.error != null && <ErrorBox error={run.error} />}
+          <div className="flex justify-end gap-2"><Button type="button" onClick={onClose}>{t("common.cancel")}</Button>
+            <Button type="submit" variant="primary" disabled={run.isPending || (project != null && dataset == null)}>{t("trk.send")}</Button></div>
+        </form>
+      )}
+    </Modal>
+  );
+}

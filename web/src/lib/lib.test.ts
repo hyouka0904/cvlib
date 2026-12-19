@@ -69,6 +69,13 @@ describe("locales", () => {
     expect(base(zh)).toEqual(base(en));
     expect(keys(zh).filter((k) => k.endsWith("_one"))).toEqual([]);
   });
+  it("every key the code asks for by name exists", () => {
+    const sources = import.meta.glob(["../**/*.{ts,tsx}", "!../**/*.test.*"], { query: "?raw", import: "default", eager: true }) as Record<string, string>;
+    const known = new Set(base(en));
+    const missing = Object.entries(sources).flatMap(([file, text]) =>
+      [...text.matchAll(/\bt\(\s*"([A-Za-z0-9_.]+)"/g)].map((m) => m[1]).filter((k) => !known.has(k)).map((k) => `${file}: ${k}`));
+    expect(missing).toEqual([]);
+  });
 });
 
 describe("predictOutput", () => {

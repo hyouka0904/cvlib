@@ -1,7 +1,8 @@
 // Typed client for the cvlib server API (cvlib/server/app.py).
+import type { NodeCatalog, PIssue, PSpec } from "./pipeline";
 
 export type JobStatus = "queued" | "running" | "pausing" | "cancelling" | "paused" | "done" | "failed" | "cancelled";
-export type JobKind = "train" | "eval" | "bench" | "predict" | "export" | "prelabel";
+export type JobKind = "train" | "eval" | "bench" | "predict" | "export" | "prelabel" | "pipeline" | "track_eval";
 export const ACTIVE: JobStatus[] = ["running", "pausing", "cancelling"];
 export const UNFINISHED: JobStatus[] = ["queued", "running", "pausing", "cancelling", "paused"];
 
@@ -151,6 +152,35 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 const post = <T>(path: string, body: unknown) =>
   request<T>(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
 
+export interface PipelineFile { name: string; modified: number; path: string; description?: string; nodes?: Record<string, string>; error?: string }
+export interface PipelineDoc { name: string; yaml: string; spec: PSpec | null; modified: number; issues: PIssue[] }
+export interface PipelineTemplate { name: string; description: string; nodes: Record<string, string> }
+export interface Queued { jobs: Job[]; warnings: string[]; sweep?: { id: number; name: string } }
+
+export interface SeqRecord { name: string; path: string; frames: number; fps: number; width: number; height: number; is_video: boolean; start: number; stride: number; end?: number }
+export interface TimingGroup { seconds: number; ms_per_frame: number | null; fps: number | null; frames_run?: number; frames_cached?: number; ms_per_model_frame?: number | null }
+export type MetricRow = Record<string, number>;
+export interface TrackingInfo {
+  sequences: SeqRecord[];
+  frames: number;
+  fps: number | null;
+  seconds: number;
+  timing: { groups: Record<string, TimingGroup>; nodes: Record<string, { type: string; group: string; seconds: number; ms_per_frame: number | null }> };
+  warnings: PIssue[];
+  pipeline: PSpec;
+  trackers: Record<string, { type: string; files: Record<string, string>; tracks: number; class_names: string[] | null; params: Record<string, unknown> | null }>;
+  outputs: Record<string, { type: string; files?: Record<string, string>; file?: string }>;
+  evaluation: ({ node: string; tracks_node: string; all: MetricRow; per_class: Record<string, MetricRow>; per_sequence: Record<string, MetricRow>; sequences: string[] }) | null;
+  errors: Record<string, { node: string; file: string; counts: Record<string, number> }>;
+}
+/** One frame of a tracker's output: rows of [id, x1, y1, x2, y2, score, class, state ("t" tracked / "l" lost), det index]. */
+export interface TrackFrame { f: number; t: [number, number, number, number, number, number, number, string, number][] }
+export interface TrackError {
+  type: "id_switch" | "lost_track" | "fragmentation" | "false_negative" | "false_positive" | "localization";
+  frame: number; end: number; frames: number; gt_id: number | null; pred_id: number | null; prev_pred_id?: number; class?: string;
+  iou?: number; gap?: number; gt_box?: number[]; pred_box?: number[];
+}
+
 export interface NewJob {
   recipe: string;
   kind: JobKind;
@@ -160,6 +190,33 @@ export interface NewJob {
   overrides: string[];
   extra_args: string[];
 }
+
+const send = <T>(method: string, path: string, body?: unknown) =>
+  request<T>(path, { method, headers: { "content-type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
+
+export const pipelines = {
+  nodes: () => request<NodeCatalog>("/pipeline/nodes"),
+  templates: () => request<PipelineTemplate[]>("/pipeline/templates"),
+  fromTemplate: (name: string, fill: Record<string, unknown> = {}) => post<{ spec: PSpec; yaml: string; issues: PIssue[] }>(`/pipeline/templates/${name}`, fill),
+  validate: (spec: PSpec, deep = false) => post<{ valid: boolean; issues: PIssue[] }>("/pipeline/validate", { spec, deep }),
+  list: () => request<PipelineFile[]>("/pipelines"),
+  get: (name: string) => request<PipelineDoc>(`/pipelines/${encodeURIComponent(name)}`),
+  exportUrl: (name: string) => `/api/pipelines/${encodeURIComponent(name)}?raw=true`,
+  save: (name: string, body: { spec?: PSpec; yaml?: string; overwrite?: boolean; modified?: number | null }) =>
+    send<{ name: string; modified: number; spec: PSpec; issues: PIssue[] }>("PUT", `/pipelines/${encodeURIComponent(name)}`, body),
+  duplicate: (name: string, to: string) => post<{ name: string }>(`/pipelines/${encodeURIComponent(name)}/duplicate`, { name: to }),
+  remove: (name: string) => send<string>("DELETE", `/pipelines/${encodeURIComponent(name)}`),
+  run: (body: { name?: string; spec?: PSpec; job_name?: string; overrides?: string[]; priority?: number | null; grid?: Record<string, unknown[]> | null }) =>
+    post<Queued>("/pipeline/run", body),
+  tracking: (job: number) => request<TrackingInfo>(`/jobs/${job}/tracking`),
+  tracks: (job: number, sequence: string, node?: string) =>
+    request<{ node: string; frames: TrackFrame[] }>(`/jobs/${job}/tracking/tracks?${new URLSearchParams({ sequence, ...(node ? { node } : {}) })}`),
+  gt: (job: number, sequence: string) => request<{ frames: Record<string, [number, number, number, number, number, number, number][]> }>(`/jobs/${job}/tracking/gt?${new URLSearchParams({ sequence })}`),
+  errors: (job: number, sequence: string) => request<{ events: TrackError[]; counts: Record<string, number>; loc_thresh: number }>(`/jobs/${job}/tracking/errors?${new URLSearchParams({ sequence })}`),
+  frameUrl: (job: number, sequence: string, f: number, maxSide = 1280) => `/api/jobs/${job}/tracking/frame?${new URLSearchParams({ sequence, f: String(f), max_side: String(maxSide) })}`,
+  toAnnotation: (job: number, body: { dataset_id: number; sequence: string; node?: string; include_lost?: boolean; tolerance?: number }) =>
+    post<{ item_id: number; dataset_id: number; project_id: number; tracks: number; keyframes: number; id_offset: number }>(`/jobs/${job}/tracking/to-annotation`, body),
+};
 
 export const api = {
   system: () => request<SystemInfo>("/system"),
@@ -175,6 +232,7 @@ export const api = {
     post<{ id: string; valid: boolean; issues: Issue[] }>("/graphs", { name, yaml, overwrite }),
   deriveRecipe: (base: string, graph: string, name: string, overwrite = false) => post<Recipe>("/recipes", { base, graph, name, overwrite }),
   leaderboard: () => request<LeaderRow[]>("/leaderboard"),
+  weights: () => request<{ name: string; url: string; license: string; downloaded: boolean }[]>("/weights"),
   jobs: (opts: { status?: JobStatus[]; before?: number | null; limit?: number; sweep?: number } = {}) => {
     const q = new URLSearchParams();
     opts.status?.forEach((s) => q.append("status", s));

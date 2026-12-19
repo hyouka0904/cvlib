@@ -11,6 +11,7 @@ annotation shortcuts and the ONNX outputs.
 - [Annotation](#annotation)
 - [Component editor](#component-editor)
 - [Instance segmentation](#instance-segmentation)
+- [Multi-object tracking and pipelines](#multi-object-tracking-and-pipelines)
 - [ONNX export](#onnx-export)
 
 ## Data and weights
@@ -239,6 +240,134 @@ resize mode). `cvlib predict` and the inference API add a `polygon` (flat
 - an empty mask gives no polygon and is counted (`empty_masks` in the pre-label log).
 
 Videos are pre-labelled with boxes.
+
+## Multi-object tracking and pipelines
+
+Tracking is an inference step, not a training task. Any trained detector
+(YOLOX, RTMDet, FCOS, RT-DETR, D-FINE) or YOLOX-Seg feeds a tracker, and the
+tracker never depends on which model it is fed by.
+
+**Trackers.**
+
+| Tracker | Paper | Notes |
+| --- | --- | --- |
+| `bytetrack` (default) | Zhang et al., ECCV 2022 | two associations: high-score boxes first, then low-score boxes (down to `track_low_thresh`, 0.1) for tracks left over |
+| `sort` | Bewley et al., ICIP 2016 | one IoU association; drops boxes under `det_thresh` |
+
+Both written from the papers (the official SORT code is GPL and was not used).
+Both have a Kalman filter, Hungarian assignment on IoU, Tracked → Lost → Removed
+states, an ID counter per video (reset at every sequence), and track ages
+scaled by the video's FPS. Classes are never matched with each other
+(`class_aware: true`). For instance segmentation, tracks are matched on the
+boxes and each track keeps the mask of its detection.
+
+> [!IMPORTANT]
+> ByteTrack needs the low-score boxes. Keep the model's `conf` at or below
+> `track_low_thresh` (the default `conf` for tracking is 0.05). The pipeline check
+> warns when a model filters out scores the tracker would use.
+
+**Command line.**
+
+```bash
+# synthetic videos with ground truth (and a detection dataset to train on)
+cvlib track synth ~/.cvlib/datasets/synthetic_mot --seeds 0 1 2 --frames 240 \
+  --detection-dataset ~/.cvlib/datasets/synthetic_mot/det
+cvlib train configs/recipes/yolox_tiny_mot_synthetic.yaml --work-dir runs/det
+
+# track one video; --gt adds metrics and the error list
+cvlib track run video.mp4 --recipe configs/recipes/yolox_tiny_mot_synthetic.yaml \
+  --weights runs/det/best.pt --tracker bytetrack --param track_thresh=0.6 \
+  --gt video/gt/gt.txt --out runs/track --save-pipeline track.yaml
+
+# every model x tracker on one video, detections computed once per model
+cvlib track compare video.mp4 --model recipe.yaml=best.pt --tracker sort bytetrack \
+  --gt video/gt/gt.txt --out runs/compare
+
+# evaluate MOTChallenge files (one file, or folders of <sequence>.txt)
+cvlib track eval gt/gt.txt pred.txt --save eval.json
+```
+
+`--job <id>` uses a finished training job's recipe and `best.pt`. A run writes
+`outputs/video/<seq>.mp4`, `outputs/mot/<seq>.txt` (MOTChallenge),
+`outputs/json/<seq>.json`, `tracks/<node>/<seq>.jsonl` and `result.json`
+(metrics, errors, timings, warnings, provenance).
+
+**Metrics.** HOTA, DetA, AssA, MOTA, MOTP, IDF1, IDSW, FP (`CLR_FP`), FN
+(`CLR_FN`), Frag, MT/PT/ML and FPS, at IoU 0.5 for CLEAR / Identity. They are
+checked number for number against TrackEval (commit 12c8791) by
+`scripts/check_trackeval.py`; TrackEval itself is not a dependency.
+Timings are split into detector, tracker, visualization and end to end.
+
+**Errors.** `result.json` lists each ID switch, lost track, fragmentation,
+false positive, false negative and badly placed box (IoU < 0.7) with its frames,
+ground-truth and track IDs. A run of frames counts once. Frag here only follows
+a lost track; TrackEval's Frag also counts a match that resumes after the object
+was absent from the ground truth, so it can be higher.
+
+**Detection cache.** Detections are cached per video under
+`$CVLIB_HOME/cache/detections`, keyed by the video's content (SHA-256), the
+weights' content, the model signature (graph, classes, input size, resize,
+postprocess), `conf`, the class filter, masks and the frame range. Changing any
+of them recomputes; changing only the tracker reuses the detections. A cancelled
+run leaves no partial entry. `--no-cache`
+skips the cache.
+
+**Pipelines.** A pipeline is a YAML graph of typed nodes:
+
+| Category | Nodes |
+| --- | --- |
+| input | `video_input` (a video, or a folder of videos; start / end / stride), `image_input` |
+| model | `detection_model`, `instance_seg_model`: template + weights, your graph, or a training job |
+| tracker | `bytetrack`, `sort` |
+| visualization | `visualization` (boxes, masks, IDs, trails) |
+| output | `video_output`, `json_output`, `mot_output` (optional `ground_truth` for evaluation) |
+
+Port types: `Image`, `VideoFrame`, `Detections`, `InstanceMasks`, `Tracks`,
+`RenderedFrame`. A `VideoFrame` port accepts an `Image` input and `InstanceMasks`
+feed a `Detections` input; anything else is refused with the node's name.
+
+```bash
+cvlib pipeline template                       # list templates
+cvlib pipeline template track-video > p.yaml  # start from one
+cvlib pipeline validate p.yaml
+cvlib pipeline run p.yaml --set nodes.tracker.type=sort nodes.tracker.params.max_age=30
+cvlib queue add p.yaml --kind pipeline        # or queue it
+```
+
+Frames stream through the graph one at a time, so memory does not grow with
+the video. Outputs are written to `.partial/` and moved into `outputs/` only when
+the run completes. A pipeline cannot resume half way: a job restarted after a
+crash or a cancel runs again from frame 0, and its log says so.
+
+**From the GUI.**
+
+1. *Pipelines*: start from a template, open a saved pipeline, or import YAML.
+2. The editor shares the component editor's canvas. Drag nodes from the palette
+   and connect ports of matching colours. The inspector edits the selected
+   node: pick a recipe, weights or a finished training job, a video, and ground truth.
+   The status bar validates as you type; *Check* also loads the weights and opens the video.
+3. *Save* (duplicate, export YAML and delete are on the *Pipelines* page),
+   then *Run*: overrides, priority and a sweep grid such as
+   `nodes.tracker.type=[sort,bytetrack]`. The job goes into the normal queue.
+4. *Experiments → job → View tracking results*: the video with IDs, trails,
+   lost tracks and ground truth; the track table; metrics and timings; the error
+   list, which jumps to the frame and shows the frames around it.
+5. *Send to annotation*: the tracks become pending keyframe tracks of the video
+   in a new or existing project. Manual and accepted tracks are kept; an earlier
+   pending tracker result is replaced; IDs are moved past the ones in use.
+6. In the annotation editor, per track: change the ID (an ID in use merges),
+   merge, split at the current frame, delete a frame range, swap IDs from this
+   frame (fixes an ID switch), accept or reject. A merge that would put two boxes
+   on one frame is refused and names the frames. Undo and redo cover every edit;
+   edits save automatically.
+7. *Dataset → Export → MOT* writes a MOTChallenge tracking dataset.
+
+**Adding a tracker.** Subclass `cvlib.tracking.base.Tracker`, give it a
+pydantic `Params`, implement `update(detections, frame)` and `reset(frame_rate)`,
+and register it with `@TRACKERS.register("name")`. It becomes a pipeline node,
+a `--tracker` choice and a palette entry with its parameter form, with no other
+change. Other node types subclass `cvlib.pipeline.nodes.Node` (ports, `Params`,
+`check`, `process`) and use `@register`.
 
 ## ONNX export
 

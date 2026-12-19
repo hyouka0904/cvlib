@@ -12,8 +12,10 @@ import {
   newBox, newPolygon, polygonArea, redo, removeVertex, resizeBox, setVertex, shapeBox, toggleTag, undo,
   type Box, type Handle, type History,
 } from "../lib/editor";
+import { trackColor } from "../lib/tracking";
 import {
-  endTrack, flagFrames, fmtTime, isOutside, keyFrames, nextFlag, nextTrackId, relabelTrack, removeKey, removeTrack, setKey, shapesAt, tracks, trackSpans,
+  coverage, deleteRange, endTrack, flagFrames, fmtTime, isOutside, keyFrames, mergeTracks, nextFlag, nextTrackId, relabelTrack, removeKey, removeTrack,
+  reviewTrack, setKey, setTrackId, shapesAt, splitTrack, swapFrom, TrackConflict, trackTrail, tracks, trackSpans,
   type Shown,
 } from "../lib/video";
 
@@ -28,6 +30,12 @@ interface View { s: number; ox: number; oy: number }
 type SaveState = "saved" | "dirty" | "saving" | "error";
 type Tool = "box" | "polygon";
 const TOOL_KEY = "cvlib.annotate.tool";
+const TRACK_VIEW_KEY = "cvlib.annotate.trackview";
+interface TrackView { ids: boolean; byTrack: boolean; trails: boolean; trail: number }
+const TRACK_VIEW: TrackView = { ids: true, byTrack: true, trails: false, trail: 30 };
+function loadTrackView(): TrackView {
+  try { return { ...TRACK_VIEW, ...JSON.parse(localStorage.getItem(TRACK_VIEW_KEY) ?? "{}") }; } catch { return TRACK_VIEW; }
+}
 
 export function Annotate() {
   const { t } = useTranslation();
@@ -54,6 +62,12 @@ export function Annotate() {
   const [save, setSave] = useState<SaveState>("saved");
   const [message, setMessage] = useState("");
   const [strip, setStrip] = useState(true);
+  const [trackView, setTrackViewState] = useState<TrackView>(loadTrackView);
+  const setTrackView = (patch: Partial<TrackView>) => setTrackViewState((v) => {
+    const next = { ...v, ...patch };
+    localStorage.setItem(TRACK_VIEW_KEY, JSON.stringify(next));
+    return next;
+  });
   const loadedFor = useRef<number | null>(null);
 
   // load the item into the editor (once per item)
@@ -322,6 +336,18 @@ export function Annotate() {
     else if (trackOf(i) != null) { const tid = trackOf(i); update((a) => a.map((v) => (v.track_id === tid && v.status === "pending" ? { ...v, status: "accepted", flag: "" } : v))); }
     else if (shown[i]?.index >= 0) update((a) => accept(a, shown[i].index));
   };
+  /** Apply a whole-track edit; a merge that would put two boxes on one frame is refused with a message. */
+  const trackEdit = (fn: (a: Ann[]) => Ann[], keepSelection = true) => {
+    let next: Ann[];
+    try { next = fn(anns); } catch (e) {
+      if (e instanceof TrackConflict) { setMessage(t("annotate.track_conflict", { count: e.frames.length, frame: e.frames[0] + 1 })); return false; }
+      throw e;
+    }
+    setMessage("");
+    update(() => next);
+    if (!keepSelection) setSelKey(null);
+    return true;
+  };
   const rejectPending = () => { update((a) => a.filter((v) => v.status !== "pending")); setSelKey(null); };
   const setAttr = (name: string, value: unknown) => {
     if (sel >= 0) patchShown(sel, { attributes: { ...shown[sel].ann.attributes, [name]: value } });
@@ -468,13 +494,21 @@ export function Annotate() {
           >
             <g transform={`translate(${view.ox} ${view.oy}) scale(${view.s})`}>
               <image href={video ? loaded || frameUrl(frame) : ann.imageUrl(item.id)} width={W} height={H} preserveAspectRatio="none" pointerEvents="none" />
+              {video && trackView.trails && boxes.map(([a]) => {
+                if (!boxVisible(a) || a.track_id == null) return null;
+                const pts = trackTrail(anns, a.track_id, frame, trackView.trail);
+                if (pts.length < 2) return null;
+                const color = trackView.byTrack ? trackColor(a.track_id) : labelById.get(a.label_id)?.color ?? "#999";
+                return <polyline key={`trail${a.track_id}`} data-testid={`trail-${a.track_id}`} points={pts.map((p) => p.join(",")).join(" ")} fill="none" stroke={color}
+                  strokeWidth={stroke * 0.75} strokeOpacity={0.8} strokeLinejoin="round" strokeLinecap="round" pointerEvents="none" />;
+              })}
               {boxes.map(([a, i]) => {
                 if (!boxVisible(a)) return null;
                 const g = drag && "index" in drag && drag.index === i && draft ? draft : a.geometry;
                 const isPoly = a.shape_type === "polygon";
                 const [bx, by] = isPoly ? shapeBox({ shape_type: "polygon", geometry: g }) : g;
                 const lb = labelById.get(a.label_id);
-                const color = a.flag ? "var(--red)" : lb?.color ?? "#999";
+                const color = a.flag ? "var(--red)" : video && trackView.byTrack && a.track_id != null ? trackColor(a.track_id) : lb?.color ?? "#999";
                 const pending = a.status === "pending";
                 const interp = a.source === "interpolated";
                 return (
@@ -485,7 +519,7 @@ export function Annotate() {
                       return isPoly ? <polygon points={g.join(" ")} {...look} /> : <rect x={g[0]} y={g[1]} width={g[2]} height={g[3]} {...look} />;
                     })()}
                     <text x={bx} y={by - 4 / view.s} fill={color} fontSize={12 / view.s} fontWeight={600} paintOrder="stroke" stroke="rgba(0,0,0,.7)" strokeWidth={3 / view.s}>
-                      {lb?.name ?? a.label_id}{a.track_id != null && video ? ` #${a.track_id}` : ""}{pending && a.confidence != null ? ` ${(a.confidence * 100).toFixed(0)}%` : ""}{a.flag ? ` · ${a.flag.toUpperCase()}` : ""}
+                      {lb?.name ?? a.label_id}{a.track_id != null && video && trackView.ids ? ` #${a.track_id}` : ""}{pending && a.confidence != null ? ` ${(a.confidence * 100).toFixed(0)}%` : ""}{a.flag ? ` · ${a.flag.toUpperCase()}` : ""}
                     </text>
                   </g>
                 );
@@ -592,6 +626,8 @@ export function Annotate() {
                       <button type="button" onClick={() => update((a) => removeKey(a, selected.track_id!, frame))} className={clsx(compactCls, "h-7 text-xs")}>{t("annotate.remove_key")}</button>
                     )}
                   </div>
+                  <TrackTools key={selected.track_id} anns={anns} track={selected.track_id} frame={frame} frames={frames} labelById={labelById}
+                    onEdit={trackEdit} onSelect={(tid) => setSelKey(`t:${tid}`)} />
                 </div>
               )}
               <Attributes label={selLabel} values={selected.attributes} onChange={setAttr} />
@@ -605,8 +641,12 @@ export function Annotate() {
               {pendingCount > 0 && <button type="button" onClick={() => acceptAt()} className="ml-auto text-xs text-accent hover:underline">{t("annotate.accept_n", { count: pendingCount })}</button>}
             </div>
             {video ? (
-              <TrackList anns={anns} frame={frame} labelById={labelById} selected={selTrack}
-                onPick={(tid, first) => { setSelKey(`t:${tid}`); if (!shown.some((x) => x.key === `t:${tid}`)) { setPlaying(false); seek(first); } }} />
+              <>
+                <TrackViewOptions value={trackView} onChange={setTrackView} />
+                <TrackList anns={anns} frame={frame} frames={frames} labelById={labelById} selected={selTrack}
+                  onReview={(tid, ok) => trackEdit((a) => reviewTrack(a, tid, ok))}
+                  onPick={(tid, first) => { setSelKey(`t:${tid}`); if (!shown.some((x) => x.key === `t:${tid}`)) { setPlaying(false); seek(first); } }} />
+              </>
             ) : (
             <ul className="m-0 flex list-none flex-col gap-0.5 p-0">
               {boxes.map(([a, i]) => {
@@ -757,27 +797,117 @@ function Timeline({ frames, fps, frame, playing, anns, track, onSeek, onPlay, on
   );
 }
 
-function TrackList({ anns, frame, labelById, selected, onPick }: {
-  anns: Ann[]; frame: number; labelById: Map<number, Label>; selected: number | null; onPick: (track: number, firstFrame: number) => void;
+function TrackViewOptions({ value, onChange }: { value: TrackView; onChange: (patch: Partial<TrackView>) => void }) {
+  const { t } = useTranslation();
+  const box = "flex items-center gap-1 text-xs text-muted";
+  return (
+    <div className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1" data-testid="track-view">
+      <label className={box}><input type="checkbox" checked={value.ids} onChange={(e) => onChange({ ids: e.target.checked })} />{t("annotate.show_ids")}</label>
+      <label className={box}><input type="checkbox" checked={value.byTrack} onChange={(e) => onChange({ byTrack: e.target.checked })} />{t("annotate.color_by_track")}</label>
+      <label className={box}><input type="checkbox" checked={value.trails} onChange={(e) => onChange({ trails: e.target.checked })} />{t("annotate.trails")}</label>
+      {value.trails && (
+        <label className={box}>{t("annotate.trail_length")}
+          <input type="number" min={2} max={1000} value={value.trail} onChange={(e) => onChange({ trail: Math.max(2, Math.min(1000, Number(e.target.value) || 2)) })}
+            className="h-6 w-16 rounded border border-line2 bg-inner px-1 text-xs text-text" />
+        </label>
+      )}
+    </div>
+  );
+}
+
+/** Whole-track edits for the selected track: its id, merging, splitting, cutting frames out and swapping ids after an ID switch. */
+function TrackTools({ anns, track, frame, frames, labelById, onEdit, onSelect }: {
+  anns: Ann[]; track: number; frame: number; frames: number; labelById: Map<number, Label>;
+  onEdit: (fn: (a: Ann[]) => Ann[], keepSelection?: boolean) => boolean; onSelect: (track: number) => void;
 }) {
   const { t } = useTranslation();
-  const visible = new Set(shapesAt(anns, frame).map((x) => x.ann.track_id));
-  const rows = [...tracks(anns)].map(([tid, ids]) => {
+  const [newId, setNewId] = useState(String(track));
+  const [from, setFrom] = useState(frame + 1);
+  const [to, setTo] = useState(frame + 1);
+  const [other, setOther] = useState<number | "">("");
+  const others = [...tracks(anns).keys()].filter((k) => k !== track);
+  const input = "h-7 rounded-md border border-line2 bg-inner px-1.5 text-xs text-text";
+  const btn = clsx(compactCls, "h-7 shrink-0 whitespace-nowrap text-xs disabled:opacity-40");
+  const otherName = (k: number) => {
+    const first = anns.find((a) => a.track_id === k && !isOutside(a));
+    return `#${k} ${first ? labelById.get(first.label_id)?.name ?? "" : ""}`;
+  };
+  const last = Math.max(frames, 1);
+  const pending = anns.some((a) => a.track_id === track && a.status === "pending");
+  return (
+    <div className="flex flex-col gap-1.5 border-t border-line pt-2" data-testid="track-tools">
+      <div className="flex items-center gap-1.5">
+        <label htmlFor="track-id" className="w-20 shrink-0 text-muted">{t("annotate.track_id")}</label>
+        <input id="track-id" type="number" min={1} value={newId} onChange={(e) => setNewId(e.target.value)} className={clsx(input, "w-16")} />
+        <button type="button" className={btn} disabled={!(Number(newId) >= 1) || Number(newId) === track}
+          onClick={() => { const to = Math.round(Number(newId)); if (onEdit((a) => setTrackId(a, track, to))) onSelect(to); }}>{t("editor.apply")}</button>
+      </div>
+      <p className="m-0 text-[11px] text-muted">{t("annotate.track_id_hint")}</p>
+      <div className="flex flex-wrap gap-1.5">
+        <button type="button" className={btn} disabled={frame <= 0} title={t("annotate.split_hint")}
+          onClick={() => { const nid = nextTrackId(anns); onEdit((a) => splitTrack(a, track, frame, nid)); }}>{t("annotate.split_here")}</button>
+        {pending && <button type="button" className={btn} onClick={() => onEdit((a) => reviewTrack(a, track, true))}>{t("annotate.accept_track")}</button>}
+        {pending && <button type="button" className={btn} onClick={() => onEdit((a) => reviewTrack(a, track, false), false)}>{t("annotate.reject_track")}</button>}
+      </div>
+      <div className="flex items-center gap-1.5">
+        <span className="w-20 shrink-0 text-muted">{t("annotate.delete_frames")}</span>
+        <input type="number" aria-label={t("annotate.from_frame")} min={1} max={last} value={from} onChange={(e) => setFrom(Number(e.target.value))} className={clsx(input, "w-14 min-w-0")} />
+        <span className="text-muted">–</span>
+        <input type="number" aria-label={t("annotate.to_frame")} min={1} max={last} value={to} onChange={(e) => setTo(Number(e.target.value))} className={clsx(input, "w-14 min-w-0")} />
+        <button type="button" className={btn} disabled={!(from >= 1 && to >= from && to <= last)}
+          onClick={() => onEdit((a) => deleteRange(a, track, from - 1, to - 1))}>{t("common.delete")}</button>
+      </div>
+      {others.length > 0 && (
+        <div className="flex flex-wrap items-center gap-1.5">
+          <select aria-label={t("annotate.other_track")} value={other} onChange={(e) => setOther(e.target.value === "" ? "" : Number(e.target.value))} className={clsx(input, "w-full")}>
+            <option value="">{t("annotate.other_track")}</option>
+            {others.map((k) => <option key={k} value={k}>{otherName(k)}</option>)}
+          </select>
+          <button type="button" className={btn} disabled={other === ""} title={t("annotate.merge_hint")}
+            onClick={() => { if (other !== "" && onEdit((a) => mergeTracks(a, track, other))) setOther(""); }}>{t("annotate.merge")}</button>
+          <button type="button" className={btn} disabled={other === ""} title={t("annotate.swap_hint")}
+            onClick={() => { if (other !== "") onEdit((a) => swapFrom(a, track, other, frame)); }}>{t("annotate.swap_from_here")}</button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function TrackList({ anns, frame, frames, labelById, selected, onPick, onReview }: {
+  anns: Ann[]; frame: number; frames: number; labelById: Map<number, Label>; selected: number | null;
+  onPick: (track: number, firstFrame: number) => void; onReview: (track: number, accept: boolean) => void;
+}) {
+  const { t } = useTranslation();
+  const byTrack = tracks(anns);
+  const visible = new Set(shapesAt(anns, frame, byTrack).map((x) => x.ann.track_id));
+  const rows = [...byTrack].map(([tid, ids]) => {
     const keys = ids.map((i) => anns[i]);
-    return { tid, label: keys[0].label_id, keys: keys.filter((a) => !isOutside(a)).length, first: keys[0].frame ?? 0 };
+    const cover = [...coverage(anns, tid)].filter((f) => f < Math.max(frames, 1));
+    const first = cover.length ? Math.min(...cover) : keys[0].frame ?? 0;
+    const end = cover.length ? Math.max(...cover) : first;
+    const body = keys.find((a) => !isOutside(a)) ?? keys[0];
+    return { tid, label: body.label_id, length: cover.length, first, end, pending: keys.some((a) => a.status === "pending") };
   });
   return (
-    <ul className="m-0 flex list-none flex-col gap-0.5 p-0">
+    <ul className="m-0 flex list-none flex-col gap-0.5 p-0" data-testid="track-list">
       {rows.map((r) => {
         const lb = labelById.get(r.label);
         return (
-          <li key={r.tid}>
-            <button type="button" onClick={() => onPick(r.tid, r.first)} className={clsx("flex h-8 w-full items-center gap-2 rounded-md px-2 text-left text-[13px]", r.tid === selected ? "bg-hover" : "hover:bg-hover", !visible.has(r.tid) && "opacity-50")}>
-              <span className="h-2.5 w-2.5 rounded-sm" style={{ background: lb?.color }} />
+          <li key={r.tid} className="flex items-center gap-1">
+            <button type="button" data-testid={`ann-track-${r.tid}`} onClick={() => onPick(r.tid, r.first)} title={t("annotate.track_span", { start: r.first + 1, end: r.end + 1, count: r.length })}
+              className={clsx("flex h-8 min-w-0 flex-1 items-center gap-2 rounded-md px-2 text-left text-[13px]", r.tid === selected ? "bg-hover" : "hover:bg-hover", !visible.has(r.tid) && "opacity-50")}>
+              <span className={clsx("h-2.5 w-2.5 shrink-0 rounded-sm", r.pending && "border border-dashed")} style={{ background: r.pending ? "transparent" : trackColor(r.tid), borderColor: trackColor(r.tid) }} />
+              <span className="num shrink-0 text-xs">#{r.tid}</span>
               <span className="truncate">{lb?.name ?? r.label}</span>
-              <span className="num text-xs text-muted">#{r.tid}</span>
-              <span className="num ml-auto text-xs text-muted">{t("annotate.n_keys", { count: r.keys })}</span>
+              {r.pending && <span className="sr-only">{t("annotate.track_pending")}</span>}
+              <span className="num ml-auto shrink-0 text-[11px] text-muted">{r.first + 1}–{r.end + 1}</span>
             </button>
+            {r.pending && (
+              <>
+                <button type="button" onClick={() => onReview(r.tid, true)} aria-label={t("annotate.accept_track")} title={t("annotate.accept_track")} className="h-7 w-6 shrink-0 rounded text-xs text-accent hover:bg-hover">✓</button>
+                <button type="button" onClick={() => onReview(r.tid, false)} aria-label={t("annotate.reject_track")} title={t("annotate.reject_track")} className="h-7 w-6 shrink-0 rounded text-xs text-red hover:bg-hover">✕</button>
+              </>
+            )}
           </li>
         );
       })}

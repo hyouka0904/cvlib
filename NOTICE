@@ -31,4 +31,19 @@ Copyright (c) Soumith Chintala 2016, All rights reserved, licensed under the
 BSD 3-Clause License. The FCOS head, FPN wiring, target assignment, losses and
 post-processing follow torchvision's fcos_resnet50_fpn.
 
+This product includes software derived from ByteTrack
+(https://github.com/ifzhang/ByteTrack),
+Copyright (c) 2021 Yifu Zhang, licensed under the MIT License. The association
+steps of cvlib/tracking/bytetrack.py and the noise weights of its Kalman filter
+follow ByteTrack's implementation.
+
+This product includes software derived from TrackEval
+(https://github.com/JonathonLuiten/TrackEval),
+Copyright (c) 2020 Jonathon Luiten, licensed under the MIT License. The HOTA,
+CLEAR MOT and Identity metrics in cvlib/tracking/metrics.py follow TrackEval's
+definitions and are checked against it.
+
+SORT (Bewley et al., 2016) is implemented from the paper; its GPL-3.0 code was
+not used.
+
 Files containing derived code say so in their header.
