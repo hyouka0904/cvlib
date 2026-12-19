@@ -98,10 +98,14 @@ class PipelineSpec:
             if not isinstance(inputs, dict) or not isinstance(params, dict):
                 raise PipelineError([Issue("error", "'inputs' and 'params' must be mappings", nid)])
             pos = nd.get("position")
+            ok_pos = isinstance(pos, (list, tuple)) and len(pos) == 2 and all(
+                isinstance(v, (int, float)) and not isinstance(v, bool) for v in pos)
             nodes[nid] = NodeSpec(nid, str(nd["type"]), dict(params), {str(k): str(v) for k, v in inputs.items()},
-                                  list(pos) if isinstance(pos, (list, tuple)) and len(pos) == 2 else None)
-        return cls(str(d.get("name") or "pipeline"), nodes, str(d.get("description") or ""),
-                   int(d.get("version") or SPEC_VERSION))
+                                  [float(v) for v in pos] if ok_pos else None)  # layout only: a bad one is dropped
+        version = d.get("version") or SPEC_VERSION
+        if isinstance(version, bool) or not isinstance(version, int):
+            raise PipelineError([Issue("error", f"'version' must be a whole number, got {version!r}")])
+        return cls(str(d.get("name") or "pipeline"), nodes, str(d.get("description") or ""), version)
 
     def to_dict(self) -> dict[str, Any]:
         out: dict[str, Any] = {"version": self.version, "name": self.name}
@@ -141,9 +145,15 @@ class PipelineSpec:
         d = self.to_dict()
         for k, v in parse_overrides(overrides):
             parts = k.split(".")
-            if parts[0] == "nodes" and (len(parts) < 3 or parts[1] not in d["nodes"]):
-                raise PipelineError([Issue("error", f"override '{k}': no node '{parts[1] if len(parts) > 1 else ''}'")])
-            set_by_path(d, k, v)
+            if parts[0] == "nodes" and len(parts) < 3:
+                raise PipelineError([Issue("error", f"override '{k}': use nodes.<id>.type, nodes.<id>.params.<name> "
+                                                    "or nodes.<id>.inputs.<port>")])
+            if parts[0] == "nodes" and parts[1] not in d["nodes"]:
+                raise PipelineError([Issue("error", f"override '{k}': no node '{parts[1]}'")])
+            try:
+                set_by_path(d, k, v)
+            except (KeyError, TypeError) as e:
+                raise PipelineError([Issue("error", f"override '{k}': {e.args[0] if e.args else e}")]) from None
             if parts[0] == "nodes" and parts[2] == "type":
                 nd = d["nodes"][parts[1]]
                 if str(v) in PIPELINE_NODES:
