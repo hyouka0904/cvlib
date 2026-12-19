@@ -368,7 +368,7 @@ def pipeline_router(sch: Any, job_dict: Callable[[Any], dict[str, Any]], store: 
         raise HTTPException(404, f"no error analysis for '{sequence_}' (it needs ground truth)")
 
     @r.get("/jobs/{job_id}/tracking/frame")
-    def frame(job_id: int, sequence_: Annotated[str, Query(alias="sequence")], f: int,
+    def frame(job_id: int, sequence_: Annotated[str, Query(alias="sequence")], f: Annotated[int, Query(ge=0)],
               max_side: Annotated[int, Query(ge=64, le=4096)] = 1280) -> Response:
         """A frame of the input video (the viewer draws boxes itself)."""
         import cv2

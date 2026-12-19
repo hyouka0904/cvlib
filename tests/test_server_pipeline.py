@@ -189,6 +189,7 @@ def test_queue_view_and_send_to_annotation(client, assets):
     img = client.get(f"/api/jobs/{job['id']}/tracking/frame", params={"sequence": name, "f": 3})
     assert img.status_code == 200 and img.headers["content-type"] == "image/jpeg"
     assert client.get(f"/api/jobs/{job['id']}/tracking/frame", params={"sequence": name, "f": 999}).status_code == 404
+    assert client.get(f"/api/jobs/{job['id']}/tracking/frame", params={"sequence": name, "f": -1}).status_code == 422
     assert client.get(f"/api/jobs/{job['id']}/tracking/tracks", params={"sequence": "nope"}).status_code == 404
 
     # into a dataset: pending tracks next to a manual one, twice (the second replaces the first result)
