@@ -47,6 +47,10 @@ class _Frames:
     sim: list[np.ndarray] = field(default_factory=list)
     gt_raw: list[np.ndarray] = field(default_factory=list)  # original ids, for error reports
     tr_raw: list[np.ndarray] = field(default_factory=list)
+    gt_boxes: list[np.ndarray] = field(default_factory=list)
+    tr_boxes: list[np.ndarray] = field(default_factory=list)
+    gt_cls: list[np.ndarray] = field(default_factory=list)
+    tr_cls: list[np.ndarray] = field(default_factory=list)
     n_gt: int = 0
     n_tr: int = 0
 
@@ -79,6 +83,10 @@ def _prepare(gt: SequenceTracks, pred: SequenceTracks, cls: int | None) -> _Fram
         out.sim.append(_similarity(g, t, True))
         out.gt_raw.append(g.ids)
         out.tr_raw.append(t.ids)
+        out.gt_boxes.append(g.boxes)
+        out.tr_boxes.append(t.boxes)
+        out.gt_cls.append(g.classes)
+        out.tr_cls.append(t.classes)
     out.n_gt, out.n_tr = len(gmap), len(tmap)
     return out
 
