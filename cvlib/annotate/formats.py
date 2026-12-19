@@ -1,4 +1,5 @@
-"""Import and export of annotations: COCO JSON, YOLO txt and Pascal VOC XML (docs/PLAN.md §8.3.8).
+"""Import and export of annotations: COCO JSON, YOLO txt, Pascal VOC XML (docs/PLAN.md §8.3.8) and
+MOTChallenge tracks for videos.
 
 The internal format is COCO-like (see ``AnnotationStore.coco``); YOLO and VOC are
 converted only at the boundary. Imports match files to existing items by their
@@ -18,8 +19,8 @@ from xml.etree import ElementTree as ET
 from cvlib.annotate.store import DONE, AnnotationStore, polygon_area, shape_box
 from cvlib.annotate.video import shapes_at, tracks
 
-FORMATS = ("coco", "yolo", "voc")  # import and export
-EXPORT_FORMATS = (*FORMATS, "mot")  # MOT: video tracks only
+FORMATS = ("coco", "yolo", "voc", "mot")  # import and export; MOT: video tracks only
+EXPORT_FORMATS = FORMATS
 
 
 # ---------------------------------------------------------------------- bundles
@@ -315,16 +316,78 @@ def _import(store: AnnotationStore, dataset_id: int, fmt: str, files: dict[str, 
                                  "source": "import"})
             it = match.file(root.findtext("filename", "")) or match.stem(fname)
             put(it, fname, rows)
+    elif fmt == "mot":
+        _import_mot(store, dataset_id, files, match, mode, put)
     else:
         raise ValueError(f"format must be one of {', '.join(FORMATS)}")
 
     boxes = 0
     for n, (iid, rows) in enumerate(per_item.items()):
         if mode == "append":
-            rows = [a for a in store.get_annotations(iid)] + rows
+            old = store.get_annotations(iid)
+            top = max((a["track_id"] for a in old if a.get("track_id") is not None), default=0)
+            if top:  # tracks of the import keep their own ids after the item's tracks
+                rows = [dict(a, track_id=a["track_id"] + top) if a.get("track_id") is not None else a
+                        for a in rows]
+            rows = old + rows
         store.save_annotations(iid, rows, status=status)
         boxes += len(rows)
         if progress:
             progress(n + 1)
     return {"items": len(per_item), "annotations": boxes, "unmatched": unmatched[:100],
             "unmatched_count": len(unmatched)}
+
+
+def _mot_sequence(name: str) -> str | None:
+    """The video a MOT file belongs to: ``<video>/gt/gt.txt``, ``<video>/gt.txt`` or ``<video>.txt``."""
+    p = PurePosixPath(name.replace("\\", "/"))
+    if p.suffix != ".txt" or p.name in ("labels.txt", "classes.txt"):
+        return None
+    if p.name == "gt.txt":
+        parts = p.parts[:-2] if len(p.parts) > 2 and p.parts[-2] == "gt" else p.parts[:-1]
+        return str(PurePosixPath(*parts)) if parts else None
+    return str(p.with_suffix(""))
+
+
+def _import_mot(store: AnnotationStore, dataset_id: int, files: dict[str, bytes], match: _Matcher, mode: str,
+                put: Callable[[dict[str, Any] | None, str, list[dict[str, Any]]], None]) -> None:
+    """MOTChallenge files (``frame,id,x,y,w,h,flag,class,...``, frames from 1) as keyframe tracks of the
+    video items of the same name; ``labels.txt`` names the classes (else the project's label order).
+    Rows marked 0 in column 7 (ignored ground truth) are skipped."""
+    from cvlib.tracking.annotation import keyframe_tracks
+    from cvlib.tracking.mot import parse_mot
+
+    names_file = next((files[k] for k in files if PurePosixPath(k).name == "labels.txt"), None)
+    if names_file is not None:
+        class_names = [ln.strip() for ln in _text(names_file).splitlines() if ln.strip()]
+        ids = _labels_by_name(store, dataset_id, class_names)
+        index = [ids[n] for n in class_names]
+    else:
+        index = [lb["id"] for lb in store.get_dataset(dataset_id)["project"]["labels"]]
+    for fname, data in files.items():
+        seq = _mot_sequence(fname)
+        if seq is None:
+            continue
+        it = match.stem(seq)
+        if it is not None and it["kind"] != "video":
+            it = None
+        if it is None:
+            put(None, fname, [])
+            continue
+        tracks_ = parse_mot(_text(data), it["frames"] or None)
+        points: dict[int, list] = {}
+        for f, fb in tracks_.data.items():
+            if it["frames"] and f >= it["frames"]:
+                raise ValueError(f"{fname}: frame {f + 1} is past the end of '{it['name']}' ({it['frames']} frames)")
+            for tid, b, c, flag in zip(fb.ids.tolist(), fb.boxes.tolist(), fb.classes.tolist(), fb.scores.tolist()):
+                if flag == 0 or b[2] <= b[0] or b[3] <= b[1]:
+                    continue
+                if not 1 <= c <= len(index):
+                    raise ValueError(f"{fname}: class {c} is not in the class list")
+                points.setdefault(int(tid), []).append((f, [b[0], b[1], b[2] - b[0], b[3] - b[1]], 1.0, c - 1))
+        rows = keyframe_tracks(range(tracks_.frames), points, lambda c: index[c], first_id=None, tol=0.01,
+                               source="import",
+                               status="accepted")
+        for a in rows:
+            a["confidence"] = None
+        put(it, fname, rows)

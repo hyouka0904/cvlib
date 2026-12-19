@@ -334,6 +334,7 @@
     "format_hint_coco": "Images are matched by file name.",
     "format_hint_yolo": "A zip of label .txt files; class ids follow classes.txt, else the project's label order.",
     "format_hint_voc": "A zip of .xml files; missing labels are added to the project.",
+    "format_hint_mot": "A zip of <video>/gt/gt.txt (or <video>.txt) files matched to videos by name; labels.txt names the classes.",
     "file": "File",
     "append": "Keep existing boxes (append)",
     "imported": "Imported {{boxes}} boxes into {{items}} images.",

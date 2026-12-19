@@ -331,6 +331,7 @@
     "format_hint_coco": "依檔名對應圖片。",
     "format_hint_yolo": "標註 .txt 的 zip；類別編號依 classes.txt，沒有時依專案的類別順序。",
     "format_hint_voc": ".xml 的 zip；專案沒有的類別會自動加入。",
+    "format_hint_mot": "<影片>/gt/gt.txt（或 <影片>.txt）的 zip，依名稱對應影片；labels.txt 為類別名稱。",
     "file": "檔案",
     "append": "保留既有的框（附加）",
     "imported": "已匯入 {{boxes}} 個框到 {{items}} 張圖片。",

@@ -304,8 +304,8 @@ function AddImagesDialog({ open, onClose, id }: { open: boolean; onClose: () => 
   );
 }
 
-const FORMATS = ["coco", "yolo", "voc"] as const;
-const EXPORT_FORMATS = [...FORMATS, "mot"] as const;
+const FORMATS = ["coco", "yolo", "voc", "mot"] as const;
+const EXPORT_FORMATS = FORMATS;
 
 function ImportDialog({ open, onClose, id }: { open: boolean; onClose: () => void; id: number }) {
   const { t } = useTranslation();
