@@ -4,6 +4,8 @@ model code, the detection cache, video isolation, restarts and the scheduler kin
 from __future__ import annotations
 
 import json
+import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -301,3 +303,57 @@ def test_scheduler_queues_pipelines_and_tracking_evaluations(assets, tmp_path):
     assert sched.command(ev)[-5:-2] == ["eval", str(Path(assets["gt"]).resolve()), str(assets["gt"])]
     with pytest.raises(ValueError):
         sched.add(assets["gt"], kind="track_eval", extra_args=[str(tmp_path / "missing.txt")])
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="signal semantics differ; the scheduler tests cover Windows")
+def test_queued_pipeline_job_cancel_then_restart_runs_from_the_first_frame(assets, tmp_path):
+    """Through the real scheduler and worker: a cancelled pipeline publishes nothing; restarted, it runs again
+    from frame 0 and says so in its log; a broken pipeline fails with its log."""
+    from cvlib.scheduler.scheduler import Scheduler, SchedulerConfig
+
+    sched = Scheduler(tmp_path / "db.sqlite", SchedulerConfig(gpus=[], runs_dir=tmp_path / "runs", kill_grace=5))
+    try:
+        long = SyntheticSequence(5, frames=300, name="long").write(tmp_path / "long")
+        path = _track_spec(assets, video=long, ground_truth=None).save(tmp_path / "p.yaml")
+        job = sched.add(path, kind="pipeline")
+        wd = Path(job.work_dir)
+
+        def wait(pred, timeout=600.0):
+            end = time.time() + timeout
+            while time.time() < end:
+                sched.tick()
+                if pred():
+                    return
+                time.sleep(0.1)
+            raise AssertionError(f"job {job.id} is {sched.get(job.id).status}: {(wd / 'job.log').read_text()[-2000:]}")
+
+        wait(lambda: (wd / "metrics.jsonl").exists() and (wd / "metrics.jsonl").stat().st_size > 0)
+        assert sched.cancel(job.id).status == "cancelling"
+        wait(lambda: sched.get(job.id).status == "cancelled")
+        assert not (wd / "result.json").exists() and not (wd / "outputs").exists()
+
+        sched.resume(job.id)
+        wait(lambda: sched.get(job.id).status in ("done", "failed"))
+        log = (wd / "job.log").read_text()
+        assert sched.get(job.id).status == "done", log[-2000:]
+        assert "starts again from the first frame" in log
+        assert json.loads((wd / "result.json").read_text())["frames"] == 300
+
+        missing = _track_spec(assets, weights=str(tmp_path / "gone.pt")).save(tmp_path / "missing.yaml")
+        with pytest.raises(ValueError, match="does not exist"):  # refused before it is queued
+            sched.add(missing, kind="pipeline")
+        gone = tmp_path / "gone-later.pt"
+        gone.write_bytes(Path(assets["ckpt"]).read_bytes())
+        bad = sched.add(_track_spec(assets, weights=str(gone)).save(tmp_path / "bad.yaml"), kind="pipeline")
+        gone.unlink()  # removed after it was queued: only the run finds out
+        job, wd = bad, Path(bad.work_dir)
+        wait(lambda: sched.get(bad.id).status in ("done", "failed"))
+        assert sched.get(bad.id).status == "failed" and sched.get(bad.id).exit_code not in (0, None)
+    finally:  # never leave a worker behind when an assertion fails
+        for j in sched.list():
+            if j.status in ("running", "queued"):
+                sched.cancel(j.id)
+        end = time.time() + 30
+        while any(j.status == "cancelling" for j in sched.list()) and time.time() < end:
+            sched.tick()
+            time.sleep(0.2)
