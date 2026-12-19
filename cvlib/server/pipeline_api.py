@@ -114,10 +114,12 @@ def pipeline_router(sch: Any, job_dict: Callable[[Any], dict[str, Any]], store: 
     def nodes() -> dict[str, Any]:
         import cvlib.pipeline.nodes  # noqa: F401
         from cvlib.core.registry import PIPELINE_NODES, TRACKERS
+        from cvlib.pipeline.types import ACCEPTS, PORT_TYPES
         from cvlib.tracking import DEFAULT_TRACKER
 
         return {"nodes": [PIPELINE_NODES.get(n).describe() for n in PIPELINE_NODES.names()],
-                "default_tracker": DEFAULT_TRACKER, "trackers": TRACKERS.names()}
+                "default_tracker": DEFAULT_TRACKER, "trackers": TRACKERS.names(),
+                "port_types": PORT_TYPES, "accepts": {k: list(v) for k, v in ACCEPTS.items()}}
 
     @r.get("/pipeline/templates")
     def templates() -> list[dict[str, Any]]:

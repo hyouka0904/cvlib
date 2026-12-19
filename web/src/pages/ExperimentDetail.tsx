@@ -227,6 +227,7 @@ export function ExperimentDetail() {
       <div className="text-sm"><Link to="/experiments">← {t("exp.title")}</Link></div>
       <PageHeader title={`#${j.id} ${j.name}`} subtitle={[t(`kind.${j.kind}`), j.started_at && end ? fmtDuration(end - j.started_at, t) : null, left != null ? t("overview.eta", { t: fmtDuration(left, t) }) : null].filter(Boolean).join(" · ")}>
         <StatusBadge status={j.status} />
+        {j.kind === "pipeline" && <Link to={`/tracking/${j.id}`} className="text-sm">{t("exp.open_tracking")}</Link>}
         <JobActions job={j} />
       </PageHeader>
       {p != null && <Bar value={p} />}

@@ -14,10 +14,13 @@ import { Experiments } from "./pages/Experiments";
 import { Inference } from "./pages/Inference";
 import { ModelDetail, Models } from "./pages/Models";
 import { Overview } from "./pages/Overview";
+import { Pipelines } from "./pages/Pipelines";
 import { Settings } from "./pages/Settings";
+import { Tracking } from "./pages/Tracking";
 
 // React Flow is only needed by the editor, so it loads with that page
 const Editor = lazy(() => import("./pages/Editor").then((m) => ({ default: m.Editor })));
+const PipelineEditor = lazy(() => import("./pages/PipelineEditor").then((m) => ({ default: m.PipelineEditor })));
 
 function Live({ children }: { children: ReactNode }) {
   useLiveConnection(useQueryClient());
@@ -38,12 +41,15 @@ export function AppRoutes() {
         <Route path="experiments/:id" element={<ExperimentDetail />} />
         <Route path="compare" element={<Compare />} />
         <Route path="inference" element={<Inference />} />
+        <Route path="pipelines" element={<Pipelines />} />
+        <Route path="tracking/:id" element={<Tracking />} />
         <Route path="settings" element={<Settings />} />
         <Route path="*" element={<Overview />} />
       </Route>
       <Route element={<Layout full />}>
         <Route path="annotate/:id" element={<Annotate />} />
         <Route path="editor" element={<Suspense fallback={null}><Editor /></Suspense>} />
+        <Route path="pipelines/edit/:name" element={<Suspense fallback={null}><PipelineEditor /></Suspense>} />
       </Route>
     </Routes>
   );
