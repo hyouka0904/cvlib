@@ -4,7 +4,6 @@ model code, the detection cache, video isolation, restarts and the scheduler kin
 from __future__ import annotations
 
 import json
-import os
 import sys
 import time
 from pathlib import Path
@@ -306,7 +305,7 @@ def test_cli_compare_keeps_two_checkpoints_of_one_recipe_apart(assets, tmp_path)
     assert len([p for p in out.iterdir() if p.is_dir()]) == 2
 
 
-def test_scheduler_queues_pipelines_and_tracking_evaluations(assets, tmp_path):
+def test_scheduler_queues_pipelines_and_tracking_evaluations(assets, tmp_path, monkeypatch):
     from cvlib.scheduler.scheduler import Scheduler, SchedulerConfig
 
     sched = Scheduler(tmp_path / "db.sqlite", SchedulerConfig(gpus=[], runs_dir=tmp_path / "runs"))
@@ -323,7 +322,8 @@ def test_scheduler_queues_pipelines_and_tracking_evaluations(assets, tmp_path):
     assert sched.command(ev)[-5:-2] == ["eval", str(Path(assets["gt"]).resolve()), str(assets["gt"])]
     with pytest.raises(ValueError):
         sched.add(assets["gt"], kind="track_eval", extra_args=[str(tmp_path / "missing.txt")])
-    rel = sched.add(assets["gt"], kind="track_eval", extra_args=[os.path.relpath(assets["gt"])])
+    monkeypatch.chdir(Path(assets["gt"]).parent)  # (relpath cannot cross drives on Windows)
+    rel = sched.add(assets["gt"], kind="track_eval", extra_args=[Path(assets["gt"]).name])
     assert sched.command(rel)[-3] == str(Path(assets["gt"]).resolve()), "the worker may run in another folder"
 
 
