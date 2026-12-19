@@ -21,6 +21,9 @@ Speed is reported per device and precision and never mixed across hardware.
 - **Speed**: pending a GPU machine (PyTorch FP16, batch 1, 640, 100 warm-up
   and 1000 timed iterations).
 
+- **Tracking** ([`tracking_synthetic.md`](tracking_synthetic.md)): SORT vs ByteTrack with trained
+  YOLOX-Tiny weights on the synthetic MOT set, CPU. Synthetic only; MOT17 / MOT20 not run yet.
+
 ## Official numbers to reproduce
 
 The published COCO val2017 AP of every model, with its source, is in

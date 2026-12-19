@@ -8,6 +8,10 @@ is how TrackEval's MOTChallenge evaluation works.
 
     python scripts/check_trackeval.py --trackeval ~/src/TrackEval --python ~/te_venv/bin/python
     python scripts/check_trackeval.py ... --write-fixture tests/data/trackeval
+    python scripts/check_trackeval.py ... --files synth-000=gt/gt.txt,runs/x/outputs/mot/synth-000.txt
+
+``--files`` checks your own results (``name=ground_truth,predictions``, MOTChallenge text) in place of the
+fixed cases.
 
 ``--write-fixture`` stores the files and TrackEval's numbers, so ``tests/test_tracking_metrics.py``
 checks cvlib against them without TrackEval installed.
@@ -28,7 +32,7 @@ import numpy as np
 
 from cvlib.tracking import build_tracker
 from cvlib.tracking.metrics import evaluate
-from cvlib.tracking.mot import FrameBoxes, SequenceTracks, format_mot, from_outputs, from_synthetic, parse_mot
+from cvlib.tracking.mot import FrameBoxes, SequenceTracks, format_mot, from_outputs, from_synthetic, parse_mot, read_mot
 from cvlib.tracking.synthetic import SyntheticSequence, simulate_detections
 
 KEYS = ("HOTA", "DetA", "AssA", "LocA", "DetRe", "DetPr", "AssRe", "AssPr", "HOTA(0)", "MOTA", "MOTP", "IDF1", "IDP",
@@ -146,10 +150,23 @@ def main() -> int:
     ap.add_argument("--trackeval", type=Path, required=True, help="a TrackEval checkout")
     ap.add_argument("--python", default=sys.executable, help="the Python that runs TrackEval")
     ap.add_argument("--write-fixture", type=Path)
+    ap.add_argument("--files", nargs="+", metavar="NAME=GT,PRED", help="check these results in place of the cases")
     a = ap.parse_args()
+    if a.files:
+        given = []
+        for item in a.files:
+            name, _, pair = item.partition("=")
+            gt_path, _, pred_path = pair.partition(",")
+            if not (name and gt_path and pred_path):
+                ap.error(f"--files expects NAME=GT,PRED, got '{item}'")
+            g = read_mot(gt_path)
+            given.append((name, g, parse_mot(Path(pred_path).read_text(encoding="utf-8"), g.frames)))
+        source = given
+    else:
+        source = cases()
     # through text, so cvlib reads exactly the rounded numbers TrackEval reads
     seqs = {n: (parse_mot(format_mot(g, gt=True), g.frames), parse_mot(format_mot(p), g.frames))
-            for n, (g, p) in single_class(cases()).items()}
+            for n, (g, p) in single_class(source).items()}
     root = Path(tempfile.mkdtemp(prefix="cvlib-trackeval-"))
     try:
         write_mot_layout(seqs, root)
