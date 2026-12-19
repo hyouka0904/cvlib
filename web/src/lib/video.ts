@@ -204,7 +204,16 @@ export function deleteRange(anns: Ann[], track: number, from: number, to: number
 export function swapFrom(anns: Ann[], a: number, b: number, frame: number): Ann[] {
   let out = anns;
   for (const t of [a, b]) out = pinKey(pinKey(out, t, frame - 1), t, frame);
-  return out.map((x) => (frameOf(x) >= frame && (x.track_id === a || x.track_id === b) ? { ...x, track_id: x.track_id === a ? b : a } : x));
+  const visibleBefore = [a, b].map((t) => keyAt(out, t, frame - 1));
+  out = out.map((x) => (frameOf(x) >= frame && (x.track_id === a || x.track_id === b) ? { ...x, track_id: x.track_id === a ? b : a } : x));
+  // a track that takes over nothing on `frame` (the other had ended or was in a gap) ends there: else its
+  // last box would hold, or slide towards the other track's next box, over frames that were not its own
+  [a, b].forEach((t, k) => {
+    const v = visibleBefore[k];
+    if (v && !out.some((x) => x.track_id === t && frameOf(x) === frame && x.shape_type !== "tag"))
+      out = [...out, { ...v, id: undefined, frame, track_id: t, attributes: { ...v.attributes, [OUTSIDE]: true } }];
+  });
+  return out;
 }
 
 /** Accept (or reject: delete) the pending keyframes of a track; manual and accepted ones stay. */

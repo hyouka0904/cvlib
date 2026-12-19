@@ -68,6 +68,20 @@ describe("track editing", () => {
     expect(p[2]).toEqual([...before[2].slice(0, 6), ...before[1].slice(6)]);
   });
 
+  it("swaps ids with a track that has ended or is in a gap without leaving a box behind", () => {
+    const n = 30;
+    const col = (p: Record<number, (number | null)[]>, t: number) => p[t] ?? Array(n).fill(null);
+    // track 1 runs the whole time; track 2 ends at 10 (gone), or is gone from 10 and back at 20 (gap)
+    const ended = [key(1, 0, 0), key(1, 29, 290), key(2, 0, 500), end(2, 10)];
+    const gap = [...ended, key(2, 20, 700), key(2, 29, 790)];
+    for (const anns of [ended, gap]) {
+      const before = picture(anns, n);
+      const after = picture(swapFrom(anns, 1, 2, 15), n);
+      expect(col(after, 1)).toEqual([...col(before, 1).slice(0, 15), ...col(before, 2).slice(15)]);
+      expect(col(after, 2)).toEqual([...col(before, 2).slice(0, 15), ...col(before, 1).slice(15)]);
+    }
+  });
+
   it("accepts or rejects only the pending part of a track", () => {
     const mixed = [...two, key(2, 15, 150)]; // a manual correction inside a pending track
     // the manual box stays, with the end marker that ends it
