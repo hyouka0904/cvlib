@@ -121,6 +121,8 @@ class Scheduler:
                 gpus = 1 if self.cfg.gpus and uses_model else 0
         elif kind == "track_eval":
             errors, warnings = [], []
+            if extra_args:  # the worker may start elsewhere: the predictions get an absolute path like the gt
+                extra_args = [str(Path(extra_args[0]).resolve()), *extra_args[1:]]
             for path in (recipe, *(extra_args or [])[:1]):
                 if not Path(path).exists():
                     errors.append(f"'{path}' does not exist")

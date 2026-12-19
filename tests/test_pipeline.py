@@ -4,6 +4,7 @@ model code, the detection cache, video isolation, restarts and the scheduler kin
 from __future__ import annotations
 
 import json
+import os
 import sys
 import time
 from pathlib import Path
@@ -322,6 +323,8 @@ def test_scheduler_queues_pipelines_and_tracking_evaluations(assets, tmp_path):
     assert sched.command(ev)[-5:-2] == ["eval", str(Path(assets["gt"]).resolve()), str(assets["gt"])]
     with pytest.raises(ValueError):
         sched.add(assets["gt"], kind="track_eval", extra_args=[str(tmp_path / "missing.txt")])
+    rel = sched.add(assets["gt"], kind="track_eval", extra_args=[os.path.relpath(assets["gt"])])
+    assert sched.command(rel)[-3] == str(Path(assets["gt"]).resolve()), "the worker may run in another folder"
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="signal semantics differ; the scheduler tests cover Windows")
