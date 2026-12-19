@@ -538,6 +538,10 @@ def cmd_track(args: argparse.Namespace) -> int:
         from cvlib.tracking.metrics import SUMMARY, evaluate
         from cvlib.tracking.mot import read_mot
 
+        for what, path in (("ground truth", args.gt), ("predictions", args.pred)):
+            if not Path(path).exists():
+                print(f"no {what} at {path}", file=sys.stderr)
+                return 1
         gts, preds = _mot_inputs(Path(args.gt), "gt"), _mot_inputs(Path(args.pred), "pred")
         if len(gts) == 1 and len(preds) == 1:
             preds = {next(iter(gts)): next(iter(preds.values()))}
@@ -590,22 +594,25 @@ def cmd_track(args: argparse.Namespace) -> int:
         return 0
     # compare: every detector x tracker combination on the same video (detections are cached)
     rows = []
+    stems = [Path(m.partition("=")[0]).stem for m in args.model]
     for model in args.model:
         recipe, _, weights = model.partition("=")
+        # one recipe with two checkpoints must not share an output folder or a row name
+        name = Path(recipe).stem if stems.count(Path(recipe).stem) == 1 else f"{Path(recipe).stem}@{Path(weights).stem}"
         for tracker in args.tracker:
             spec = template("track-video-seg" if args.seg else "track-video", video=args.video, recipe=recipe,
                             weights=weights, conf=args.conf, tracker=tracker, ground_truth=args.gt,
                             class_names=args.classes)
             del spec.nodes["viz"], spec.nodes["video_out"]
-            out = Path(args.out) / f"{Path(recipe).stem}-{tracker}"
+            out = Path(args.out) / f"{name}-{tracker}"
             try:
-                res = run_pipeline(spec, out, device=args.device, log=lambda m: None)
+                res = run_pipeline(spec, out, device=args.device, use_cache=not args.no_cache, log=lambda m: None)
             except PipelineError as e:
                 _print_issues(e.issues)
                 return 2
             ev = (res["nodes"]["mot"].get("evaluation") or {}).get("all", {})
             g = res["timing"]["groups"]
-            rows.append({"model": Path(recipe).stem, "tracker": tracker, **{k: ev.get(k) for k in (
+            rows.append({"model": name, "tracker": tracker, **{k: ev.get(k) for k in (
                 "HOTA", "DetA", "AssA", "MOTA", "IDF1", "IDSW", "CLR_FP", "CLR_FN", "Frag")},
                 "detector_ms": (g.get("detector") or {}).get("ms_per_model_frame"),
                 "tracker_ms": (g.get("tracker") or {}).get("ms_per_frame"), "fps": res["fps"],

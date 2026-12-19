@@ -283,9 +283,26 @@ def test_cli_runs_a_saved_pipeline(assets, tmp_path, capsys):
                  "--save", str(tmp_path / "ev.json")]) == 0
     ev = json.loads((tmp_path / "ev.json").read_text())
     assert ev["all"]["MOTA"] == pytest.approx(res["nodes"]["mot"]["evaluation"]["all"]["MOTA"])
+    assert main(["track", "eval", str(assets["gt"]), str(tmp_path / "nowhere.txt")]) == 1, "a typo is not all-missed"
     bad = tmp_path / "bad.yaml"
     bad.write_text(path.read_text().replace("detector.detections", "video.frame"))
     assert main(["pipeline", "validate", str(bad)]) == 1
+
+
+def test_cli_compare_keeps_two_checkpoints_of_one_recipe_apart(assets, tmp_path):
+    import shutil
+
+    from cvlib.cli.main import main
+
+    other = tmp_path / "other.pt"
+    shutil.copy(assets["ckpt"], other)
+    out = tmp_path / "cmp"
+    assert main(["track", "compare", str(assets["video"]), "--model", f"{DET_RECIPE}={assets['ckpt']}",
+                 f"{DET_RECIPE}={other}", "--tracker", "sort", "--gt", str(assets["gt"]), "--out", str(out),
+                 "--device", "cpu", "--no-cache"]) == 0
+    rows = json.loads((out / "comparison.json").read_text())
+    assert len({r["model"] for r in rows}) == 2 and not any(r["cached"] for r in rows)
+    assert len([p for p in out.iterdir() if p.is_dir()]) == 2
 
 
 def test_scheduler_queues_pipelines_and_tracking_evaluations(assets, tmp_path):
@@ -297,6 +314,7 @@ def test_scheduler_queues_pipelines_and_tracking_evaluations(assets, tmp_path):
     cmd = sched.command(job)
     assert cmd[cmd.index("cvlib") + 1:cmd.index("cvlib") + 4] == ["pipeline", "run", str(path.resolve())]
     assert "--device" in cmd and "--set" in cmd and job.gpus == 0
+    assert main(["track", "eval", str(assets["gt"]), str(tmp_path / "nowhere.txt")]) == 1, "a typo is not all-missed"
     bad = tmp_path / "bad.yaml"
     bad.write_text(path.read_text().replace("detector.detections", "video.frame"))
     with pytest.raises(ValueError, match="takes Detections"):
