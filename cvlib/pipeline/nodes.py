@@ -677,8 +677,11 @@ class Visualization(Node):
 
 # ---------------------------------------------------------------------- outputs
 def _safe_name(name: str, node_id: str, fld: str, suffixes: tuple[str, ...] | None) -> list[Issue]:
+    from pathlib import PurePosixPath, PureWindowsPath
+
     p = Path(name)
-    if not name or p.is_absolute() or ".." in p.parts:
+    # both path rules: a pipeline checked on Linux may run on Windows ('..\\x', 'C:x', '\\x')
+    if not name or any(q.anchor or ".." in q.parts for q in (PurePosixPath(name), PureWindowsPath(name))):
         return [_err(node_id, "give a file name inside the run folder (no absolute paths or '..')", fld)]
     if suffixes is not None and p.suffix.lower() not in suffixes:
         return [_err(node_id, f"unsupported format '{p.suffix or name}'; use {', '.join(suffixes)}", fld)]

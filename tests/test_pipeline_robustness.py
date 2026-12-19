@@ -90,3 +90,11 @@ def test_a_start_past_the_end_of_the_video_is_caught_before_running(tmp_path):
     issues = VideoInput.check("video", VideoInputParams(path=str(video), start=100), ctx)
     assert [i.level for i in issues] == ["error"] and "past the end" in issues[0].message
     assert VideoInput.check("video", VideoInputParams(path=str(video), start=59), ctx) == []
+
+
+@pytest.mark.parametrize("name", ["../x.jsonl", "/x.jsonl", "..\\x.jsonl", "C:x.jsonl", "\\x.jsonl", "a/../../x.jsonl"])
+def test_output_names_cannot_leave_the_run_folder_on_any_platform(name):
+    from cvlib.pipeline.nodes import _safe_name
+
+    assert _safe_name(name, "out", "filename", (".jsonl",)), name
+    assert not _safe_name("sub/results.jsonl", "out", "filename", (".jsonl",))
