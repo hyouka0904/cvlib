@@ -87,7 +87,9 @@ def run_pipeline(spec: PipelineSpec, out_dir: str | Path, device: str | None = N
         last_report = now
         elapsed = now - t_start
         rec = {"step": done, "phase": "pipeline", "time": time.time(), "frames": done,
-               "progress": round(done / total, 4) if total else 0.0, "fps": round(done / elapsed, 2) if elapsed else 0}
+               # the frame count comes from the video's header, which can be off: never past 100 %, and 100 % at the end
+               "progress": 1.0 if final_ else round(min(done / total, 0.999), 4) if total else 0.0,
+               "fps": round(done / elapsed, 2) if elapsed else 0}
         if preview.exists():
             rec["preview"] = 1  # the GUI asks for the image only once there is one
         with prog.open("a", encoding="utf-8") as f:
