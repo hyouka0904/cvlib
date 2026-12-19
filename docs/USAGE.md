@@ -316,7 +316,7 @@ skips the cache.
 
 | Category | Nodes |
 | --- | --- |
-| input | `video_input` (file, folder or MOT folder; start / end / stride), `image_input` |
+| input | `video_input` (a video, or a folder of videos; start / end / stride), `image_input` |
 | model | `detection_model`, `instance_seg_model`: template + weights, your graph, or a training job |
 | tracker | `bytetrack`, `sort` |
 | visualization | `visualization` (boxes, masks, IDs, trails) |
