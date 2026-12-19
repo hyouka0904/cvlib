@@ -248,6 +248,20 @@ function Inner() {
 
   const loadError = loaded.error ?? tpl.error ?? catalog.error;
   if (loadError) return <div className="p-6"><ErrorBox error={loadError} /></div>;
+  if (!hist && !isNew && loaded.data && !loaded.data.spec) {
+    // a saved file that no longer reads as a pipeline (edited by hand): show why, and let the YAML be fixed here
+    return (
+      <div className="flex h-full flex-col gap-3 p-6">
+        <h1 className="m-0 text-lg">{routeName}</h1>
+        <ul role="alert" className="m-0 list-none space-y-1 p-0 text-sm text-red">
+          {loaded.data.issues.map((i, k) => <li key={k}>{i.message}</li>)}
+        </ul>
+        <div className="min-h-0 flex-1 rounded border border-line">
+          <YamlPanel text={loaded.data.yaml} onApply={(s) => { setHist(initHistory(autoLayout(s))); setModified(loaded.data?.modified ?? null); }} />
+        </div>
+      </div>
+    );
+  }
   if (!spec || !catalog.data) return <div className="p-6"><Loading /></div>;
   const selNode = sel ? spec.nodes[sel] : undefined;
 
@@ -462,7 +476,7 @@ function YamlPanel({ text, onApply }: { text: string; onApply: (s: PSpec) => voi
     <div className="flex h-full flex-col gap-2 p-3">
       <textarea aria-label="YAML" value={value} onChange={(e) => setValue(e.target.value)} spellCheck={false} className={clsx(textareaCls, "min-h-0 flex-1")} />
       {err && <p role="alert" className="m-0 text-xs text-red">{err}</p>}
-      <Button onClick={() => { try { onApply(parseSpec(value)); setErr(""); } catch (e) { setErr((e as Error).message); } }} disabled={value === text}>{t("editor.apply_yaml")}</Button>
+      <Button onClick={() => { try { onApply(parseSpec(value)); setErr(""); } catch (e) { setErr((e as Error).message); } }} disabled={value === text}>{t("editor.apply")}</Button>
     </div>
   );
 }
@@ -511,7 +525,7 @@ function RunDialog({ open, onClose, spec, name, dirty, errors, onQueued }: {
         {errors > 0 && <p role="alert" className="m-0 rounded-md bg-red-soft px-3 py-2 text-sm text-red">{t("pipe.run_errors", { count: errors })}</p>}
         {dirty && name && <p className="m-0 text-xs text-muted">{t("pipe.run_unsaved")}</p>}
         <Field label={t("pipe.job_name")} htmlFor="pr-name"><input id="pr-name" value={jobName} onChange={(e) => setJobName(e.target.value)} placeholder={name ?? spec.name} className={inputCls} /></Field>
-        <Field label={t("new.priority")} htmlFor="pr-prio"><input id="pr-prio" type="number" value={priority} onChange={(e) => setPriority(e.target.value)} className={inputCls} /></Field>
+        <Field label={t("exp.priority")} htmlFor="pr-prio"><input id="pr-prio" type="number" value={priority} onChange={(e) => setPriority(e.target.value)} className={inputCls} /></Field>
         <Field label={t("pipe.overrides")} htmlFor="pr-over" hint={t("pipe.overrides_hint")}><input id="pr-over" value={overrides} onChange={(e) => setOverrides(e.target.value)} className={clsx(inputCls, "font-mono")} /></Field>
         <Field label={t("pipe.sweep_grid")} htmlFor="pr-grid" hint={t("pipe.sweep_hint")}>
           <textarea id="pr-grid" value={grid} onChange={(e) => setGrid(e.target.value)} placeholder={"nodes.tracker.type=sort,bytetrack\nnodes.tracker.params.track_thresh=0.4,0.6"} className={textareaCls} />
