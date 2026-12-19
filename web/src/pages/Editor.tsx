@@ -12,8 +12,9 @@ import { Link, useNavigate, useSearchParams } from "react-router-dom";
 
 import { usePageCommands, type PaletteItem } from "../components/CommandPalette";
 import { Modal } from "../components/Modal";
+import { SchemaFields } from "../components/SchemaForm";
 import { Button, ErrorBox, Field, Loading, Tag, compactCls, inputCls, textareaCls } from "../components/ui";
-import { api, type Component, type GraphInfo, type GraphNode, type SchemaProp } from "../lib/api";
+import { api, type Component, type GraphInfo, type GraphNode } from "../lib/api";
 import { fmtParams } from "../lib/format";
 import {
   addNode, autoLayout, connect, copyNodes, createsCycle, disconnect, groupNote, moveInput, parseDoc, pasteNodes, removeNodes, renameNode,
@@ -501,17 +502,8 @@ function PalettePanel({ comps, onAdd }: { comps: Component[]; onAdd: (name: stri
   );
 }
 
-function propType(p: SchemaProp): { type: string; nullable: boolean; options?: unknown[] } {
-  const alts = p.anyOf ?? [p];
-  const nullable = alts.some((a) => a.type === "null");
-  const main = alts.find((a) => a.type !== "null") ?? p;
-  return { type: main.enum ? "enum" : main.type ?? "any", nullable, options: main.enum };
-}
-
 function ArgsForm({ comp, node, info, edit }: { comp?: Component; node: GNode; info?: GraphNode; edit: (fn: (d: GDoc) => GDoc) => void }) {
   const { t } = useTranslation();
-  const props = comp?.args_schema.properties ?? {};
-  const required = new Set(comp?.args_schema.required ?? []);
   const set = (k: string, v: unknown) => edit((d) => {
     const args = { ...node.args };
     if (v === undefined) delete args[k];
@@ -519,66 +511,15 @@ function ArgsForm({ comp, node, info, edit }: { comp?: Component; node: GNode; i
     return updateNode(d, node.id, { args });
   });
   if (!comp) return <p className="m-0 text-xs text-red">{t("editor.unknown_type")}</p>;
-  if (!Object.keys(props).length) return <p className="m-0 text-xs text-muted">{t("editor.no_args")}</p>;
+  if (!Object.keys(comp.args_schema.properties ?? {}).length) return <p className="m-0 text-xs text-muted">{t("editor.no_args")}</p>;
   return (
-    <div className="flex flex-col gap-2.5">
-      {Object.entries(props).map(([k, p]) => {
-        const { type, options } = propType(p);
-        const has = k in node.args;
-        const v = node.args[k];
+    <SchemaFields schema={comp.args_schema} values={node.args} onChange={set} idPrefix={`arg-${node.id}`}
+      tag={(k) => (comp.scaled[k] ? <Tag tone="blue">{comp.scaled[k]}</Tag> : null)}
+      hint={(k) => {
         const resolved = info?.resolved_args?.[k];
-        const scaled = comp.scaled[k];
-        const hint = [p.default !== undefined && !has ? `${t("editor.default")} ${JSON.stringify(p.default)}` : null,
-          scaled && resolved !== undefined ? `${t(`editor.scaled_${scaled}`)} → ${JSON.stringify(resolved)}` : null].filter(Boolean).join(" · ");
-        const id = `arg-${node.id}-${k}`;
-        return (
-          <div key={k} className="flex flex-col gap-1">
-            <label htmlFor={id} className="flex items-center gap-1.5 text-xs">
-              <span className={clsx("font-mono", has ? "text-text" : "text-muted")}>{k}</span>
-              {required.has(k) && <span className="text-red">*</span>}
-              {scaled && <Tag tone="blue">{scaled}</Tag>}
-              {has && !required.has(k) && <button type="button" onClick={() => set(k, undefined)} className="ml-auto text-[11px] text-muted hover:text-text">{t("editor.reset")}</button>}
-            </label>
-            {type === "boolean" ? (
-              <input id={id} type="checkbox" checked={Boolean(has ? v : p.default)} onChange={(e) => set(k, e.target.checked)} className="self-start" />
-            ) : type === "enum" ? (
-              <select id={id} value={has ? String(v) : ""} onChange={(e) => set(k, e.target.value === "" ? undefined : options?.find((o) => String(o) === e.target.value))} className={clsx(compactCls, "h-8")}>
-                <option value="">{p.default !== undefined ? `(${String(p.default)})` : "—"}</option>
-                {options?.map((o) => <option key={String(o)} value={String(o)}>{String(o)}</option>)}
-              </select>
-            ) : (
-              <ValueInput id={id} value={has ? v : undefined} placeholder={p.default !== undefined ? JSON.stringify(p.default) : ""} numeric={type === "integer" || type === "number"}
-                onCommit={(nv) => set(k, nv)} />
-            )}
-            {hint && <span className="text-[11px] text-muted">{hint}</span>}
-          </div>
-        );
-      })}
-    </div>
+        return comp.scaled[k] && resolved !== undefined ? `${t(`editor.scaled_${comp.scaled[k]}`)} → ${JSON.stringify(resolved)}` : null;
+      }} />
   );
-}
-
-/** A text box that commits a YAML value (number, list, string) on blur or Enter; empty means the default. */
-function ValueInput({ id, value, placeholder, numeric, onCommit }: { id: string; value: unknown; placeholder: string; numeric: boolean; onCommit: (v: unknown) => void }) {
-  const show = value === undefined ? "" : typeof value === "string" ? value : JSON.stringify(value);
-  const [text, setText] = useState(show);
-  const [bad, setBad] = useState(false);
-  useEffect(() => setText(show), [show]);
-  const commit = () => {
-    if (text === show) return;
-    if (text.trim() === "") { onCommit(undefined); return; }
-    let v: unknown = text;
-    try {
-      v = JSON.parse(text);
-    } catch {
-      if (numeric) { setBad(true); return; }
-    }
-    if (numeric && typeof v !== "number") { setBad(true); return; }
-    setBad(false);
-    onCommit(v);
-  };
-  return <input id={id} value={text} placeholder={placeholder} onChange={(e) => { setText(e.target.value); setBad(false); }} onBlur={commit} onKeyDown={(e) => e.key === "Enter" && commit()}
-    className={clsx(compactCls, "h-8 font-mono", bad && "border-red")} aria-invalid={bad} />;
 }
 
 function Inspector({ doc, node, comp, comps, info, issues, edit, onRenamed, onDelete }: {
