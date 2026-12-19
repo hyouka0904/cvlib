@@ -359,3 +359,18 @@ def test_queued_pipeline_job_cancel_then_restart_runs_from_the_first_frame(asset
         while any(j.status == "cancelling" for j in sched.list()) and time.time() < end:
             sched.tick()
             time.sleep(0.2)
+
+
+def test_evaluation_covers_only_the_frames_that_were_read(assets, tmp_path):
+    """With start / end / stride the tracks exist on those frames only: the rest of the ground truth must not
+    count as missed."""
+    spec = _track_spec(assets)
+    spec.nodes["video"].params.update(start=4, end=40, stride=3)
+    res = run_pipeline(spec, tmp_path / "r", device="cpu", log=lambda m: None)
+    read = set(range(4, 40, 3))
+    gt = read_mot(assets["gt"])
+    want = sum(1 for f, fb in gt.data.items() if f in read for s in fb.scores if s > 0)
+    ev = res["nodes"]["mot"]["evaluation"]["all"]
+    assert ev["CLR_TP"] + ev["CLR_FN"] == want
+    errs = json.loads((tmp_path / "r" / "outputs" / "mot" / "synth-003.errors.json").read_text())
+    assert all(e["frame"] in read for e in errs["events"])

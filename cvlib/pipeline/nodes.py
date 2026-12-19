@@ -160,11 +160,15 @@ class VideoInput(Node):
 
         p: VideoInputParams = self.p  # type: ignore[assignment]
         out = []
-        for f in _video_files(Path(p.path).expanduser()):
+        files = _video_files(Path(p.path).expanduser())
+        stems = [f.stem for f in files]
+        for f in files:
             w, h, n, fps = video_info(f)
             end = min(n, p.end) if p.end is not None else n
             count = max(0, (end - p.start + p.stride - 1) // p.stride)
-            out.append(SequenceInfo(f.stem, str(f.resolve()), fps, count, w, h, True, p.start, p.stride,
+            # the sequence name names its output files: a.mp4 and a.avi must not write to the same ones
+            name = f.stem if stems.count(f.stem) == 1 else f.name.replace(".", "_")
+            out.append(SequenceInfo(name, str(f.resolve()), fps, count, w, h, True, p.start, p.stride,
                                     {"end": end, "total_frames": n}))
         return out
 
@@ -399,7 +403,8 @@ class ModelNode(Node):
         from cvlib.pipeline.cache import DetectionCache, cache_key
 
         _, signature = self._recipe_info()
-        parts = {"video": file_sha256(seq.path), "weights": weights_identity(self.weights)["sha256"],
+        wid = weights_identity(self.weights)  # official weights without a recorded hash are told apart by name
+        parts = {"video": file_sha256(seq.path), "weights": wid["sha256"] or f"{wid['kind']}:{wid['weights']}",
                  "model": signature, "conf": p.conf, "classes": p.classes, "masks": self.task == "instance_seg",
                  "start": seq.start, "end": seq.extra.get("end"), "stride": seq.stride, "cvlib": cvlib.__version__}
         key = cache_key(**parts)
@@ -781,6 +786,10 @@ class JSONOutput(Node):
         self.lines += 1
         return {}
 
+    def end_sequence(self, seq: SequenceInfo, complete: bool) -> None:
+        if not complete:  # the run stopped: release the file so the half-written run folder can be removed
+            self._f.close()
+
     def close(self) -> dict[str, Any]:
         self._f.close()
         return {"file": self.p.filename, "lines": self.lines}  # type: ignore[attr-defined]
@@ -854,7 +863,7 @@ class MOTOutput(Node):
             return out
         from cvlib.tracking.errors import analyze
         from cvlib.tracking.metrics import evaluate
-        from cvlib.tracking.mot import read_mot
+        from cvlib.tracking.mot import read_mot, subsample
 
         gts, preds, names_used, gt_files = [], [], [], {}
         names = self.p.class_names  # type: ignore[attr-defined]
@@ -865,8 +874,9 @@ class MOTOutput(Node):
                 continue
             seq = self.seqs[name]
             names = names or seq.extra.get("class_names")
-            frames = seq.extra.get("end") or None
-            g = read_mot(gt_file, frames)
+            g = read_mot(gt_file, seq.extra.get("total_frames") or None)
+            if seq.start or seq.stride > 1 or (seq.extra.get("end") or g.frames) < g.frames:
+                g = subsample(g, seq.start, seq.extra.get("end"), seq.stride)  # only the frames that were read
             p = read_mot(self.run.out_dir / rel, g.frames)
             gts.append(g)
             preds.append(p)

@@ -104,6 +104,15 @@ def format_mot(seq: SequenceTracks, gt: bool = False) -> str:
     return "\n".join(lines) + ("\n" if lines else "")
 
 
+def subsample(seq: SequenceTracks, start: int = 0, end: int | None = None, stride: int = 1) -> SequenceTracks:
+    """Only the frames ``start, start + stride, ...`` before ``end``: ground truth restricted to the frames a
+    run actually read, so frames it never saw do not count as missed."""
+    end = seq.frames if end is None else min(end, seq.frames)
+    out = SequenceTracks(seq.frames)
+    out.data = {f: fb for f, fb in seq.data.items() if start <= f < end and (f - start) % stride == 0}
+    return out
+
+
 def write_mot(seq: SequenceTracks, path: str | Path, gt: bool = False) -> Path:
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
