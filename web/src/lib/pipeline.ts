@@ -180,8 +180,23 @@ export function parseSpec(text: string): PSpec {
   const d = YAML.parse(text);
   if (!d || typeof d !== "object" || Array.isArray(d)) throw new Error("a pipeline file must be a mapping");
   if (d.nodes != null && (typeof d.nodes !== "object" || Array.isArray(d.nodes))) throw new Error("'nodes' must map node ids to nodes");
-  for (const [k, n] of Object.entries(d.nodes ?? {})) if (!n || typeof n !== "object" || !("type" in n)) throw new Error(`node '${k}' needs a 'type'`);
-  return { version: Number(d.version ?? 1), name: String(d.name ?? "pipeline"), ...(d.description ? { description: String(d.description) } : {}), nodes: d.nodes ?? {} };
+  const version = d.version ?? 1;
+  if (!Number.isInteger(version)) throw new Error(`'version' must be a whole number, not ${JSON.stringify(version)}`);
+  const nodes: Record<string, PNode> = {};
+  for (const [k, n] of Object.entries((d.nodes ?? {}) as Record<string, unknown>)) {
+    if (!n || typeof n !== "object" || Array.isArray(n) || !("type" in n)) throw new Error(`node '${k}' needs a 'type'`);
+    const { position, inputs, params, ...rest } = n as Record<string, unknown>;
+    const isMap = (v: unknown) => v != null && typeof v === "object" && !Array.isArray(v);
+    if (inputs != null && (!isMap(inputs) || Object.values(inputs as object).some((r) => typeof r !== "string")))
+      throw new Error(`node '${k}': 'inputs' must map ports to 'node.port'`);
+    if (params != null && !isMap(params)) throw new Error(`node '${k}': 'params' must be a mapping`);
+    // like the server, a position that is not two numbers is dropped (the editor lays the node out again)
+    const pos = Array.isArray(position) && position.length === 2 && position.every((v) => typeof v === "number" && Number.isFinite(v))
+      ? { position: position as [number, number] } : {};
+    nodes[k] = { ...rest, type: String(rest.type), ...(inputs != null ? { inputs: inputs as Record<string, string> } : {}),
+      ...(params != null ? { params: params as Record<string, unknown> } : {}), ...pos } as PNode;
+  }
+  return { version, name: String(d.name ?? "pipeline"), ...(d.description ? { description: String(d.description) } : {}), nodes };
 }
 
 export const toYaml = (spec: PSpec): string => YAML.stringify(spec);

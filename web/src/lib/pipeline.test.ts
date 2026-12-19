@@ -76,6 +76,13 @@ describe("pipeline editing", () => {
     expect(parseSpec(toYaml(s))).toEqual(s);
     expect(() => parseSpec("- a")).toThrow();
     expect(() => parseSpec("nodes: {a: {params: {}}}")).toThrow(/type/);
+    expect(() => parseSpec("version: two")).toThrow(/version/);
+    expect(() => parseSpec("nodes: {a: {type: sort, inputs: abc}}")).toThrow(/inputs/);
+    expect(() => parseSpec("nodes: {a: {type: sort, inputs: {detections: 3}}}")).toThrow(/inputs/);
+    expect(() => parseSpec("nodes: {a: {type: sort, params: [1]}}")).toThrow(/params/);
+    for (const bad of ["here", "[1]", "[1, x]", "[.nan, 2]"])
+      expect(parseSpec(`nodes: {a: {type: sort, position: ${bad}}}`).nodes.a).toEqual({ type: "sort" });
+    expect(parseSpec("nodes: {a: {type: sort, position: [3, 4]}}").nodes.a.position).toEqual([3, 4]);
   });
 
   it("groups validation issues by node", () => {
