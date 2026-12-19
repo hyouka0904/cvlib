@@ -80,3 +80,13 @@ def test_videos_with_the_same_name_get_separate_sequences(tmp_path):
     node = VideoInput("video", VideoInputParams(path=str(d)), None)  # type: ignore[arg-type]
     names = [s.name for s in node.sequences()]
     assert sorted(names) == ["clip_avi", "clip_mp4", "other"]
+
+
+def test_a_start_past_the_end_of_the_video_is_caught_before_running(tmp_path):
+    from cvlib.pipeline.spec import CheckContext
+
+    video = SyntheticSequence(1, frames=60).write(tmp_path)
+    ctx = CheckContext(PipelineSpec.from_dict(GOOD), True, {})
+    issues = VideoInput.check("video", VideoInputParams(path=str(video), start=100), ctx)
+    assert [i.level for i in issues] == ["error"] and "past the end" in issues[0].message
+    assert VideoInput.check("video", VideoInputParams(path=str(video), start=59), ctx) == []

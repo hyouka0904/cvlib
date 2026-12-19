@@ -150,9 +150,18 @@ class VideoInput(Node):
         if ctx.deep:
             from cvlib.annotate.video import video_info
 
+            lengths = {}
             for f in files:
-                if video_info(f)[2] <= 0:
+                lengths[f.name] = video_info(f)[2]
+                if lengths[f.name] <= 0:
                     return [_err(node_id, f"cannot read '{f.name}'", "path")]
+            if all(n <= p.start for n in lengths.values()):  # nothing would be read
+                longest = max(lengths.values())
+                return [_err(node_id, f"start ({p.start}) is past the end of the video ({longest} frames)", "start")]
+            short = [k for k, n in lengths.items() if n <= p.start]
+            if short:
+                return [Issue("warning", f"{', '.join(short)}: shorter than start ({p.start}), skipped", node_id,
+                              "start")]
         return []
 
     def sequences(self) -> list[SequenceInfo]:
