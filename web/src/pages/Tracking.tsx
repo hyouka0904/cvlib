@@ -146,7 +146,13 @@ function Viewer({ job, info, seq, node, hasGt }: { job: number; info: TrackingIn
     return () => window.clearInterval(h);
   }, [playing, index, record.fps]);
 
-  const jump = (f: number, ids: number[] = [], gtIds: number[] = []) => { setPlaying(false); setFrame(f); setFocus({ ids, gt: gtIds }); };
+  const videoRef = useRef<HTMLDivElement>(null);
+  const jump = (f: number, ids: number[] = [], gtIds: number[] = []) => {
+    setPlaying(false); setFrame(f); setFocus({ ids, gt: gtIds });
+    // on narrow screens the lists sit below the video: bring the frame into view
+    const r = videoRef.current?.getBoundingClientRect();
+    if (r && (r.top < 0 || r.top > window.innerHeight * 0.5)) videoRef.current?.scrollIntoView({ block: "start", behavior: "smooth" });
+  };
   const draw: DrawOpts = { ...opts, highlight: new Set(focus.ids), highlightGt: new Set(focus.gt) };
   if (tracks.error) return <ErrorBox error={tracks.error} />;
   if (!tracks.data) return <Loading />;
@@ -155,7 +161,7 @@ function Viewer({ job, info, seq, node, hasGt }: { job: number; info: TrackingIn
   return (
     <div className="grid grid-cols-1 gap-4 2xl:grid-cols-[minmax(0,1fr)_380px]">
       <Card title={t("trk.video")} extra={<Button onClick={() => setSend(true)}>{t("trk.to_annotation")}</Button>}>
-        <div className="flex flex-col gap-3">
+        <div ref={videoRef} className="flex scroll-mt-4 flex-col gap-3">
           <FrameCanvas job={job} seq={seq} frame={frame} width={record.width} height={record.height} index={index} opts={draw} gt={gt.data?.frames[String(frame)]} names={names} maxSide={960} />
           <div className="flex flex-wrap items-center gap-2">
             <button type="button" className={compactCls} onClick={() => jump(stepFrame(index.frames, frame, -1))} aria-label={t("trk.prev")}>◀</button>
