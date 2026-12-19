@@ -36,6 +36,10 @@ class SORT(Tracker):
     name = "sort"
     Params = SORTParams
 
+    @classmethod
+    def min_score(cls, params: Args) -> float:
+        return float(params.det_thresh)  # type: ignore[attr-defined]
+
     def reset(self, frame_rate: float = 30.0) -> None:
         super().reset(frame_rate)
         self._updates = 0

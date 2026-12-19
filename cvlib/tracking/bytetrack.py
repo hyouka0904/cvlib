@@ -66,6 +66,10 @@ class ByteTrack(Tracker):
     name = "bytetrack"
     Params = ByteTrackParams
 
+    @classmethod
+    def min_score(cls, params: Args) -> float:
+        return float(params.track_low_thresh)  # type: ignore[attr-defined]
+
     def reset(self, frame_rate: float = 30.0) -> None:
         super().reset(frame_rate)
         self._first = True

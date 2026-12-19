@@ -165,16 +165,9 @@ def cmd_report(args: argparse.Namespace) -> int:
 
 
 def _weights_arg(value: str) -> dict:
-    from cvlib.weights.convert import CONVERTERS
-    from cvlib.weights.download import SOURCES
+    from cvlib.engine.predictor import weights_spec
 
-    if value in SOURCES:
-        return {"source": value}
-    # path:converter, but only for a known converter: a Windows path ("C:\\w\\x.pt") has a colon too
-    path, _, converter = value.rpartition(":")
-    if path and converter in CONVERTERS and not Path(value).exists():
-        return {"path": path, "converter": converter}
-    return {"path": value}
+    return weights_spec(value)
 
 
 VIDEO_SUFFIXES = {".mp4", ".avi", ".mov", ".mkv", ".webm", ".m4v"}
@@ -434,6 +427,198 @@ def cmd_serve(args: argparse.Namespace) -> int:
     return 0
 
 
+# ---------------------------------------------------------------------- pipelines and tracking
+def _print_issues(issues) -> None:
+    for i in issues:
+        print(str(i), file=sys.stderr)
+
+
+def cmd_pipeline(args: argparse.Namespace) -> int:
+    from cvlib.pipeline.spec import PipelineError, PipelineSpec, validate
+
+    if args.action == "nodes":
+        import cvlib.pipeline.nodes  # noqa: F401
+        from cvlib.core.registry import PIPELINE_NODES
+
+        for e in PIPELINE_NODES:
+            cls = e.obj
+            ins = ", ".join(f"{k}:{p.type}{'' if p.required else '?'}" for k, p in cls.inputs.items())
+            outs = ", ".join(f"{k}:{t}" for k, t in cls.outputs.items())
+            print(f"{cls.type:20s} {cls.category:13s} in({ins}) out({outs})")
+        return 0
+    if args.action == "template":
+        from cvlib.pipeline.templates import TEMPLATES, template
+
+        if not args.name:
+            for name, t in TEMPLATES.items():
+                print(f"{name:18s} {t['description']}")
+            return 0
+        spec = template(args.name, video=args.video, recipe=args.recipe, weights=args.weights)
+        text = spec.to_yaml()
+        if args.output:
+            Path(args.output).write_text(text, encoding="utf-8")
+            print(f"wrote {args.output}", file=sys.stderr)
+        else:
+            print(text)
+        return 0
+    try:
+        spec = PipelineSpec.load(args.file, args.set)
+    except PipelineError as e:
+        _print_issues(e.issues)
+        return 2
+    if args.action == "validate":
+        issues = validate(spec, deep=not args.shallow)
+        _print_issues(issues)
+        errors = [i for i in issues if i.level == "error"]
+        print("valid" if not errors else f"{len(errors)} error(s)", file=sys.stderr)
+        return 1 if errors else 0
+    from cvlib.pipeline.runner import run_pipeline
+
+    out = Path(args.out or Path("runs") / f"pipeline-{spec.name}")
+    try:
+        res = run_pipeline(spec, out, device=args.device, progress=args.progress, use_cache=not args.no_cache,
+                           log=lambda m: print(m, file=sys.stderr, flush=True), source_file=args.file)
+    except PipelineError as e:
+        _print_issues(e.issues)
+        return 2
+    _print_run_summary(res)
+    if args.save:
+        Path(args.save).write_text(json.dumps(res, indent=1, default=str), encoding="utf-8")
+    return 0
+
+
+def _print_run_summary(res: dict) -> None:
+    g = res["timing"]["groups"]
+    parts = [f"{k} {v['ms_per_frame']} ms/frame" for k, v in g.items() if v.get("ms_per_frame") is not None]
+    print(f"{res['frames']} frames, {res['fps']} fps end to end; " + ", ".join(parts), file=sys.stderr)
+    for nid, s in res["nodes"].items():
+        ev = s.get("evaluation") if isinstance(s, dict) else None
+        if ev:
+            a = ev["all"]
+            print(f"[{nid}] HOTA {a['HOTA']:.3f}  DetA {a['DetA']:.3f}  AssA {a['AssA']:.3f}  MOTA {a['MOTA']:.3f}  "
+                  f"IDF1 {a['IDF1']:.3f}  IDSW {int(a['IDSW'])}  FP {int(a['CLR_FP'])}  FN {int(a['CLR_FN'])}  "
+                  f"Frag {int(a['Frag'])}", file=sys.stderr)
+
+
+def _tracker_params(items: list[str] | None) -> dict:
+    from cvlib.core.config import parse_overrides
+
+    return dict(parse_overrides(items))
+
+
+def _mot_inputs(path: Path, kind: str) -> dict[str, Path]:
+    """A MOT file, or a folder: ``<seq>/gt/gt.txt`` (ground truth) or ``<seq>.txt`` (predictions)."""
+    if path.is_file():
+        return {path.parent.parent.name if kind == "gt" and path.parent.name == "gt" else path.stem: path}
+    out = {}
+    for f in sorted(path.glob("*/gt/gt.txt")):
+        out[f.parent.parent.name] = f
+    if not out:
+        out = {f.stem: f for f in sorted(path.glob("*.txt")) if not f.name.endswith(".errors.txt")}
+    return out
+
+
+def cmd_track(args: argparse.Namespace) -> int:
+    if args.action == "synth":
+        from cvlib.tracking.synthetic import SyntheticSequence, write_detection_dataset
+
+        for seed in args.seeds:
+            seq = SyntheticSequence(seed, frames=args.frames, width=args.width, height=args.height, fps=args.fps)
+            video = seq.write(args.out, images=args.images)
+            print(f"{video}  ({len(seq)} frames, {len(seq.objects)} objects; ground truth in "
+                  f"{Path(args.out) / seq.name / 'gt' / 'gt.txt'})")
+        if args.detection_dataset:
+            for split, seeds in (("train", args.train_seeds), ("val", args.val_seeds)):
+                ann = write_detection_dataset(Path(args.detection_dataset) / split, seeds, every=args.every,
+                                              frames=args.frames, width=args.width, height=args.height)
+                print(f"detection {split} set: {ann}")
+        return 0
+    if args.action == "eval":
+        from cvlib.tracking.errors import analyze
+        from cvlib.tracking.metrics import SUMMARY, evaluate
+        from cvlib.tracking.mot import read_mot
+
+        gts, preds = _mot_inputs(Path(args.gt), "gt"), _mot_inputs(Path(args.pred), "pred")
+        if len(gts) == 1 and len(preds) == 1:
+            preds = {next(iter(gts)): next(iter(preds.values()))}
+        missing = [n for n in gts if n not in preds]
+        if missing:
+            print(f"no predictions for: {', '.join(missing)} (counted as all missed)", file=sys.stderr)
+        if not gts:
+            print("no ground truth found", file=sys.stderr)
+            return 1
+        g_list, p_list = [], []
+        errors = {}
+        from cvlib.tracking.mot import SequenceTracks
+
+        for n in gts:
+            g = read_mot(gts[n])
+            p = read_mot(preds[n], g.frames) if n in preds else SequenceTracks(g.frames)
+            g_list.append(g)
+            p_list.append(p)
+            errors[n] = analyze(g, p, class_names=args.classes)
+        res = evaluate(g_list, p_list, args.classes)
+        res["sequences"] = list(gts)
+        a = res["all"]
+        print("  ".join(f"{k} {a[k]:.4f}" if a[k] % 1 else f"{k} {int(a[k])}" for k in SUMMARY[:14]))
+        for n, e in errors.items():
+            print(f"{n}: " + ", ".join(f"{k} {v}" for k, v in e["counts"].items()))
+        if args.save:
+            Path(args.save).parent.mkdir(parents=True, exist_ok=True)
+            Path(args.save).write_text(json.dumps({**res, "errors": errors}, indent=1), encoding="utf-8")
+            print(f"saved {args.save}", file=sys.stderr)
+        return 0
+    from cvlib.pipeline.runner import run_pipeline
+    from cvlib.pipeline.spec import PipelineError
+    from cvlib.pipeline.templates import template
+
+    if args.action == "run":
+        spec = template("track-video-seg" if args.seg else "track-video", video=args.video, recipe=args.recipe,
+                        weights=args.weights, job=args.job, conf=args.conf, tracker=args.tracker,
+                        tracker_params=_tracker_params(args.param), ground_truth=args.gt, class_names=args.classes)
+        if args.save_pipeline:
+            spec.save(args.save_pipeline)
+        out = Path(args.out or Path("runs") / f"track-{Path(args.video).stem}-{args.tracker}")
+        try:
+            res = run_pipeline(spec, out, device=args.device, use_cache=not args.no_cache, progress=args.progress,
+                               log=lambda m: print(m, file=sys.stderr, flush=True))
+        except PipelineError as e:
+            _print_issues(e.issues)
+            return 2
+        _print_run_summary(res)
+        print(f"outputs in {out / 'outputs'}", file=sys.stderr)
+        return 0
+    # compare: every detector x tracker combination on the same video (detections are cached)
+    rows = []
+    for model in args.model:
+        recipe, _, weights = model.partition("=")
+        for tracker in args.tracker:
+            spec = template("track-video-seg" if args.seg else "track-video", video=args.video, recipe=recipe,
+                            weights=weights, conf=args.conf, tracker=tracker, ground_truth=args.gt,
+                            class_names=args.classes)
+            del spec.nodes["viz"], spec.nodes["video_out"]
+            out = Path(args.out) / f"{Path(recipe).stem}-{tracker}"
+            try:
+                res = run_pipeline(spec, out, device=args.device, log=lambda m: None)
+            except PipelineError as e:
+                _print_issues(e.issues)
+                return 2
+            ev = (res["nodes"]["mot"].get("evaluation") or {}).get("all", {})
+            g = res["timing"]["groups"]
+            rows.append({"model": Path(recipe).stem, "tracker": tracker, **{k: ev.get(k) for k in (
+                "HOTA", "DetA", "AssA", "MOTA", "IDF1", "IDSW", "CLR_FP", "CLR_FN", "Frag")},
+                "detector_ms": (g.get("detector") or {}).get("ms_per_model_frame"),
+                "tracker_ms": (g.get("tracker") or {}).get("ms_per_frame"), "fps": res["fps"],
+                "cached": (g.get("detector") or {}).get("frames_cached", 0) > 0})
+    keys = list(rows[0])
+    print(" | ".join(keys))
+    for r in rows:
+        print(" | ".join(f"{v:.3f}" if isinstance(v, float) else str(v) for v in r.values()))
+    Path(args.out).mkdir(parents=True, exist_ok=True)
+    (Path(args.out) / "comparison.json").write_text(json.dumps(rows, indent=1), encoding="utf-8")
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     from cvlib.scheduler.scheduler import JOB_KINDS
 
@@ -594,6 +779,74 @@ def build_parser() -> argparse.ArgumentParser:
     r.add_argument("--once", action="store_true", help="one scheduling round, then exit")
     r.add_argument("--exit-when-idle", action="store_true", help="stop when nothing is queued or running")
     q.set_defaults(func=cmd_queue)
+
+    pp = sub.add_parser("pipeline", help="inference pipelines: run / validate / template / nodes")
+    pps = pp.add_subparsers(dest="action", required=True)
+    for name in ("run", "validate"):
+        a = pps.add_parser(name)
+        a.add_argument("file")
+        a.add_argument("--set", nargs="*", help="overrides, e.g. nodes.tracker.params.track_thresh=0.6")
+        if name == "run":
+            a.add_argument("--out", help="run folder (default runs/pipeline-<name>)")
+            a.add_argument("--device")
+            a.add_argument("--progress", help="write progress lines (JSON) to this file")
+            a.add_argument("--no-cache", action="store_true", help="do not read or write the detection cache")
+            a.add_argument("--save", help="also write the run record to this file")
+        else:
+            a.add_argument("--shallow", action="store_true", help="do not open files or load checkpoints")
+    a = pps.add_parser("template", help="list templates, or print one")
+    a.add_argument("name", nargs="?")
+    a.add_argument("-o", "--output")
+    a.add_argument("--video")
+    a.add_argument("--recipe")
+    a.add_argument("--weights")
+    pps.add_parser("nodes", help="list node types with their ports")
+    pp.set_defaults(func=cmd_pipeline)
+
+    tk = sub.add_parser("track", help="multi-object tracking: run / eval / compare / synth")
+    tks = tk.add_subparsers(dest="action", required=True)
+    for name in ("run", "compare"):
+        a = tks.add_parser(name, help="track a video" if name == "run" else
+                           "every detector x tracker combination on one video, with ground truth")
+        a.add_argument("video")
+        if name == "run":
+            a.add_argument("--recipe")
+            a.add_argument("--weights")
+            a.add_argument("--job", type=int, help="use a finished training job's recipe and best.pt")
+            a.add_argument("--tracker", default="bytetrack")
+            a.add_argument("--param", nargs="*", help="tracker parameters, e.g. track_thresh=0.6")
+            a.add_argument("--out")
+            a.add_argument("--progress")
+            a.add_argument("--save-pipeline", help="also save the pipeline it runs as YAML")
+            a.add_argument("--gt", help="MOTChallenge ground truth, to evaluate")
+        else:
+            a.add_argument("--model", nargs="+", required=True, help="recipe=weights pairs")
+            a.add_argument("--tracker", nargs="+", default=["sort", "bytetrack"])
+            a.add_argument("--gt", required=True)
+            a.add_argument("--out", required=True)
+        a.add_argument("--seg", action="store_true", help="the model is an instance segmentation model")
+        a.add_argument("--conf", type=float, help="detection confidence floor (default 0.05)")
+        a.add_argument("--classes", nargs="*", help="class names (for reports)")
+        a.add_argument("--device")
+        a.add_argument("--no-cache", action="store_true")
+    a = tks.add_parser("eval", help="evaluate MOTChallenge predictions against ground truth")
+    a.add_argument("gt", help="gt.txt, or a folder with <seq>/gt/gt.txt")
+    a.add_argument("pred", help="a prediction file, or a folder with <seq>.txt")
+    a.add_argument("--classes", nargs="*")
+    a.add_argument("--save")
+    a = tks.add_parser("synth", help="write synthetic tracking videos with ground truth")
+    a.add_argument("out")
+    a.add_argument("--seeds", type=int, nargs="+", default=[0])
+    a.add_argument("--frames", type=int, default=240)
+    a.add_argument("--width", type=int, default=320)
+    a.add_argument("--height", type=int, default=240)
+    a.add_argument("--fps", type=float, default=25.0)
+    a.add_argument("--images", action="store_true", help="also write img1/ frames")
+    a.add_argument("--detection-dataset", help="also write a COCO detection training set here")
+    a.add_argument("--train-seeds", type=int, nargs="+", default=list(range(100, 110)))
+    a.add_argument("--val-seeds", type=int, nargs="+", default=[110, 111])
+    a.add_argument("--every", type=int, default=4, help="every n-th frame goes into the training set")
+    tk.set_defaults(func=cmd_track)
 
     sv = sub.add_parser("serve", help="start the web server (API + GUI) with the scheduler")
     sv.add_argument("--host", default="127.0.0.1", help="0.0.0.0 to reach it from other machines (no login yet)")

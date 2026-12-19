@@ -22,8 +22,12 @@ from sqlalchemy.orm import Session, sessionmaker
 from cvlib.scheduler.db import Job, Metric, Sweep, open_db
 from cvlib.scheduler.proc import EXIT_NAME, is_locked, popen_kwargs, terminate_tree
 
-JOB_KINDS = ("train", "eval", "bench", "predict", "export", "prelabel")
-DEFAULT_PRIORITY = {"train": 0, "eval": 10, "bench": 10, "predict": 10, "export": 10, "prelabel": 10}
+JOB_KINDS = ("train", "eval", "bench", "predict", "export", "prelabel", "pipeline", "track_eval")
+DEFAULT_PRIORITY = {"train": 0, "eval": 10, "bench": 10, "predict": 10, "export": 10, "prelabel": 10, "pipeline": 10,
+                    "track_eval": 10}
+# jobs whose "recipe" is something else: a pipeline file; the ground truth of a tracking evaluation
+PIPELINE_KINDS = ("pipeline",)
+NO_GPU_KINDS = ("track_eval",)  # never need a GPU
 ACTIVE = ("running", "pausing", "cancelling")
 FINAL = ("done", "failed", "cancelled")
 
@@ -106,14 +110,34 @@ class Scheduler:
         if kind not in JOB_KINDS:
             raise ValueError(f"unknown job kind '{kind}' (expected one of {', '.join(JOB_KINDS)})")
         recipe = str(Path(recipe).resolve())
+        if kind in PIPELINE_KINDS:
+            # a pipeline is validated as a whole (wiring, files, checkpoints) before it is queued
+            from cvlib.pipeline.spec import PipelineSpec, check_pipeline_file
+
+            errors, warnings = check_pipeline_file(recipe, overrides)
+            if gpus is None:
+                uses_model = not errors and any(
+                    n.type.endswith("_model") for n in PipelineSpec.load(recipe, overrides).nodes.values())
+                gpus = 1 if self.cfg.gpus and uses_model else 0
+        elif kind == "track_eval":
+            errors, warnings = [], []
+            for path in (recipe, *(extra_args or [])[:1]):
+                if not Path(path).exists():
+                    errors.append(f"'{path}' does not exist")
+            if not extra_args:
+                errors.append("a tracking evaluation needs the predictions after the ground truth")
+            gpus = 0
+        else:
+            # model graph / recipe / annotation compatibility (task checks), before anything is queued
+            from cvlib.tasks import check_recipe_file
+
+            errors, warnings = check_recipe_file(recipe, overrides, kind)
         if gpus is None:
             gpus = 1 if self.cfg.gpus else 0
         if gpus > 1 and sys.platform == "win32":
             raise ValueError("multi-GPU jobs (DDP) are supported on Linux only")
-        # model graph / recipe / annotation compatibility (task checks), before anything is queued
-        from cvlib.tasks import check_recipe_file
-
-        errors, warnings = check_recipe_file(recipe, overrides, kind)
+        if gpus > 1 and kind != "train":
+            raise ValueError(f"{kind} jobs use at most one GPU")
         if errors:
             raise ValueError("; ".join(errors))
         with self.Session.begin() as s:
@@ -323,6 +347,12 @@ class Scheduler:
             prog = [self.cfg.python, "-m", "torch.distributed.run", "--standalone",
                     f"--nproc_per_node={job.gpus}", "-m", "cvlib"]
         args = [job.kind, job.recipe]
+        if job.kind == "pipeline":
+            # not resumable: a restarted job runs again from the first frame (the runner clears old outputs)
+            args = ["pipeline", "run", job.recipe, "--out", str(wd), "--progress", str(wd / "metrics.jsonl")]
+        elif job.kind == "track_eval":
+            args = ["track", "eval", job.recipe, *(job.extra_args or []), "--save", str(wd / "result.json")]
+            return prog + args
         if job.kind == "train":
             args += ["--work-dir", str(wd)]
             last = wd / "last.pt"

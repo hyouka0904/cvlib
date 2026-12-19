@@ -130,6 +130,12 @@ class Tracker(ABC):
         self.params = self.Params(**{**(params or {}), **kwargs})
         self.reset()
 
+    @classmethod
+    def min_score(cls, params: Args) -> float:
+        """The lowest detection score the tracker uses: detections below it may be filtered out
+        before tracking without changing the result."""
+        return 0.0
+
     def reset(self, frame_rate: float = 30.0) -> None:
         """Start a new video: no tracks, IDs from 1."""
         if frame_rate <= 0:

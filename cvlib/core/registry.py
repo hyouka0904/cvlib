@@ -76,3 +76,4 @@ POSTPROCESS = Registry("postprocess")
 TRANSFORMS = Registry("transforms")
 DATASETS = Registry("datasets")
 TRACKERS = Registry("trackers")  # multi-object trackers (cvlib.tracking), inference only
+PIPELINE_NODES = Registry("pipeline_nodes")  # pipeline node types (cvlib.pipeline)
