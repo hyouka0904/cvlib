@@ -258,6 +258,14 @@ class AnnotationStore:
         flush()
         return added
 
+    def find_item(self, dataset_id: int, path: str | Path) -> dict[str, Any] | None:
+        """The item of a dataset registered for this file, if any."""
+        with self.Session() as s:
+            self._dataset(s, dataset_id)
+            it = s.scalars(select(Item).where(Item.dataset_id == dataset_id, Item.path == str(Path(path).resolve()))
+                           ).first()
+            return it.to_dict() if it is not None else None
+
     def import_folder(self, dataset_id: int, folder: str | Path, recursive: bool = True) -> int:
         folder = Path(folder).expanduser()
         if not folder.is_dir():

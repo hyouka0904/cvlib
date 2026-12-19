@@ -504,6 +504,7 @@ class TrackerNode(Node):
         self._out = None
         self.track_ids: set[int] = set()
         self.files: dict[str, str] = {}
+        self.names: list[str] | None = None
 
     def start_sequence(self, seq: SequenceInfo) -> None:
         self.tracker.reset(seq.fps or 30.0)  # a new video: nothing carries over
@@ -514,6 +515,7 @@ class TrackerNode(Node):
 
     def process(self, frame: Frame, inputs: dict[str, Any]) -> dict[str, Any]:
         det: DetectionResult = inputs["detections"]
+        self.names = self.names or (list(det.names) if det.names else None)
         out = self.tracker.update(det.dets, frame.index)
         polys = None
         if det.polygons is not None:
@@ -532,7 +534,7 @@ class TrackerNode(Node):
         self.track_ids.update((seq.name, i) for i in self._ids_seq)
 
     def close(self) -> dict[str, Any]:
-        return {"tracks": len(self.track_ids), "files": self.files,
+        return {"tracks": len(self.track_ids), "files": self.files, "class_names": self.names,
                 "format": "one JSON line per frame: f = frame, t = [[id, x1, y1, x2, y2, score, class, state, det]]"}
 
     def provenance(self) -> dict[str, Any]:
