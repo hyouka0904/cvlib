@@ -105,6 +105,21 @@ def test_catalog_and_crud(client, assets):
     assert client.put("/api/pipelines/broken", json={"yaml": "nodes: [1, 2"}).status_code == 422
 
 
+def test_broken_files_and_reserved_names_are_refused_cleanly(client, assets, tmp_path):
+    spec = _filled(client, assets)
+    for bad in ("con", "NUL", "com1.x", "lpt9", "aux", "name."):
+        assert client.put(f"/api/pipelines/{bad}", json={"spec": spec}).status_code == 422, bad
+    assert client.put("/api/pipelines/console", json={"spec": spec}).status_code == 200
+    # a saved file someone broke by hand: duplicating copies it as it is, running it explains why not
+    d = tmp_path / "home" / "pipelines"
+    d.mkdir(parents=True, exist_ok=True)
+    (d / "handmade.yaml").write_text("version: two\nnodes: {}\n", encoding="utf-8")
+    assert client.post("/api/pipelines/handmade/duplicate", json={"name": "handmade2"}).status_code == 201
+    assert (d / "handmade2.yaml").read_text(encoding="utf-8") == "version: two\nnodes: {}\n"
+    r = client.post("/api/pipeline/run", json={"name": "handmade"})
+    assert r.status_code == 422 and "version" in r.text
+
+
 def test_validation_names_the_node(client, assets):
     spec = _filled(client, assets)
     assert client.post("/api/pipeline/validate", json={"spec": spec}).json()["valid"]
@@ -163,6 +178,12 @@ def test_queue_view_and_send_to_annotation(client, assets):
                           params={"sequence": name, "start": 5, "end": 10}).json()["frames"]) == 5
     gt = client.get(f"/api/jobs/{job['id']}/tracking/gt", params={"sequence": name}).json()
     assert gt["frames"] and all(int(f) >= 0 for f in gt["frames"])
+    moved = assets["gt"].with_name("gt.moved")
+    assets["gt"].rename(moved)
+    try:  # a ground truth moved since the run is a 404, not a crash
+        assert client.get(f"/api/jobs/{job['id']}/tracking/gt", params={"sequence": name}).status_code == 404
+    finally:
+        moved.rename(assets["gt"])
     errs = client.get(f"/api/jobs/{job['id']}/tracking/errors", params={"sequence": name}).json()
     assert set(errs["counts"]) >= {"id_switch", "false_negative", "false_positive"}
     img = client.get(f"/api/jobs/{job['id']}/tracking/frame", params={"sequence": name, "f": 3})

@@ -21,6 +21,8 @@ from pydantic import BaseModel, ConfigDict, Field
 from cvlib.weights.download import cvlib_home
 
 NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$")
+# names Windows will not create as files, whatever the extension
+RESERVED = re.compile(r"^(con|prn|aux|nul|com[0-9]|lpt[0-9])(\..*)?$", re.IGNORECASE)
 
 
 class SpecIn(BaseModel):
@@ -94,8 +96,9 @@ def pipeline_router(sch: Any, job_dict: Callable[[Any], dict[str, Any]], store: 
         return cvlib_home() / "pipelines"
 
     def path_of(name: str) -> Path:
-        if not NAME.match(name):
-            raise HTTPException(422, "a pipeline name is 1-64 letters, digits, '_', '-' or '.'")
+        if not NAME.match(name) or name.endswith(".") or RESERVED.match(name):
+            raise HTTPException(422, "a pipeline name is 1-64 letters, digits, '_', '-' or '.' (not ending in '.', "
+                                     "and not a name Windows reserves such as 'con' or 'nul')")
         return root() / f"{name}.yaml"
 
     def existing(name: str) -> Path:
@@ -198,14 +201,18 @@ def pipeline_router(sch: Any, job_dict: Callable[[Any], dict[str, Any]], store: 
 
     @r.post("/pipelines/{name}/duplicate", status_code=201)
     def duplicate(name: str, body: NameIn) -> dict[str, Any]:
-        from cvlib.pipeline.spec import PipelineSpec
+        from cvlib.pipeline.spec import PipelineError, PipelineSpec
 
         src, dst = existing(name), path_of(body.name)
         if dst.exists():
             raise HTTPException(409, f"a pipeline '{body.name}' exists")
-        spec = PipelineSpec.load(src)
-        spec.name = body.name
-        spec.save(dst)
+        try:
+            spec = PipelineSpec.load(src)
+        except PipelineError:  # a broken file is copied as it is, to be fixed in the copy
+            dst.write_text(src.read_text(encoding="utf-8"), encoding="utf-8")
+        else:
+            spec.name = body.name
+            spec.save(dst)
         return {"name": body.name, "modified": dst.stat().st_mtime}
 
     @r.delete("/pipelines/{name}", status_code=204)
@@ -216,10 +223,13 @@ def pipeline_router(sch: Any, job_dict: Callable[[Any], dict[str, Any]], store: 
     # ------------------------------------------------------------------ queue
     @r.post("/pipeline/run", status_code=201)
     def run(body: RunIn) -> dict[str, Any]:
-        from cvlib.pipeline.spec import PipelineSpec
+        from cvlib.pipeline.spec import PipelineError, PipelineSpec
 
         if body.name and body.spec is None and body.yaml is None:
-            spec = PipelineSpec.load(existing(body.name))
+            try:
+                spec = PipelineSpec.load(existing(body.name))
+            except PipelineError as e:
+                raise HTTPException(422, {"message": str(e), "issues": [i.to_dict() for i in e.issues]}) from None
         else:
             spec = _spec(body)
             if body.name:
@@ -338,7 +348,10 @@ def pipeline_router(sch: Any, job_dict: Callable[[Any], dict[str, Any]], store: 
         gt_file = (ev or {}).get("ground_truth", {}).get(sequence_)
         if not gt_file:
             raise HTTPException(404, f"no ground truth for '{sequence_}'")
-        seq = read_mot(gt_file)
+        try:
+            seq = read_mot(gt_file)
+        except (OSError, ValueError) as e:  # moved or edited since the run
+            raise HTTPException(404, f"cannot read the ground truth '{gt_file}': {e}") from None
         return {"sequence": sequence_, "frames": {
             str(f): [[int(i), *[round(float(v), 1) for v in b], int(c), float(s)]
                      for i, b, c, s in zip(fb.ids, fb.boxes, fb.classes, fb.scores)]
