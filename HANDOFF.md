@@ -25,10 +25,9 @@ cvlib: reproduce computer-vision papers in pure PyTorch, compare them with the p
 
 P1 (hyouka0904/cvlib#1) and instance segmentation (hyouka0904/cvlib#2) are merged into `main`.
 
-## In progress: multi-object tracking + pipelines (branch `feat/multi-object-tracking`, not merged)
+## Multi-object tracking + pipelines (merged in hyouka0904/cvlib#4)
 Plan (phases): 1 tracker core + synthetic data · 2 tracking inference, CLI, evaluation · 3 pipeline runtime + YAML ·
 4 pipeline editor · 5 video annotation track tools · 6 benchmark, error analysis, scheduling · 7 tests, browser walkthrough, docs.
-Do not merge into `main` until the user confirms.
 
 - Phase 1 done: `cvlib/tracking/` (base, kalman, matching, sort, bytetrack, synthetic, mot, metrics),
   `scripts/check_trackeval.py`, fixture `tests/data/trackeval/`. Metrics equal TrackEval (commit 12c8791) on
@@ -49,7 +48,7 @@ Do not merge into `main` until the user confirms.
   TrackEval on 25 metrics (`scripts/check_trackeval.py --files`). Error analysis unit tests; queued pipeline
   job cancel / restart from frame 0 / failure through the real scheduler and worker.
 - Phase 7: README (en, zh-TW), USAGE (tracking + pipelines section), PLAN updated; GUI walkthrough in en and
-  zh-TW with no page errors (below). **Branch not merged: wait for the user's confirmation.**
+  zh-TW with no page errors (below). Merged into main after the user confirmed (hyouka0904/cvlib#4).
 - Bug hunt (after phase 7), each fix with a test that failed before it:
   - pipeline: malformed version, position and overrides; a strided or trimmed run was evaluated against GT of
     frames it never read; videos sharing a stem wrote the same files; official weights without a hash shared a
@@ -133,7 +132,7 @@ Do not merge into `main` until the user confirms.
 - TrackEval cross-check (separate Python 3.10 venv with numpy < 1.24): `python scripts/check_trackeval.py --trackeval <TrackEval> --python <venv>/bin/python [--files name=gt,pred ...]` — matches.
 
 ## Next steps
-- **Tracking branch:** waiting for the user to confirm before merging `feat/multi-object-tracking` into main.
+- Tracking: with MOT17 / MOT20 / DanceTrack reachable, evaluate SORT and ByteTrack on real data; GPU timings.
 - Next task family suggested: image classification (see PLAN).
 - Instance segmentation: with COCO reachable, train `yolox_s_seg_coco` and record box / mask AP.
 - With COCO reachable: `cvlib eval configs/recipes/<recipe>.yaml --weights <source>` for every model; targets in `benchmarks/paper.yaml` (accept |ΔAP| ≤ 0.3; RT-DETR-R18 compare with 46.4 from `rtdetr_pytorch`).
