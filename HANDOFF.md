@@ -33,6 +33,17 @@ Do not merge into `main` until the user confirms.
 - Phase 1 done: `cvlib/tracking/` (base, kalman, matching, sort, bytetrack, synthetic, mot, metrics),
   `scripts/check_trackeval.py`, fixture `tests/data/trackeval/`. Metrics equal TrackEval (commit 12c8791) on
   9 sequences + combined, 25 metrics. TrackEval needs numpy < 1.24: run it from a separate Python 3.10 venv.
+- Phase 2 done: `cvlib/tracking/errors.py` (ID switch, lost, fragmentation, FP, FN, localisation),
+  `cvlib/predictor.py`, CLI `cvlib track run|eval|compare`, MOT import in annotation formats.
+- Phase 3 done: `cvlib/pipeline/` (runtime, nodes, cache, templates, runner), CLI `cvlib pipeline`,
+  scheduler kinds `pipeline` and `track_eval`, server `cvlib/server/pipeline_api.py`.
+- Phase 4 done: web `PipelineEditor.tsx` (React Flow, typed ports, live + deep validation, YAML, run dialog),
+  `Pipelines.tsx`, `Tracking.tsx` viewer (metrics, errors that jump to the frame, send to annotation).
+  Shared form component `SchemaForm.tsx`; generic undo history in `lib/editor.ts`.
+- Phase 5 done: track edits in `web/src/lib/video.ts` (id change, merge with same-frame conflict check,
+  split, delete frame range, swap ids from a frame, accept/reject track, trails) and the track tools panel
+  in `Annotate.tsx`. Browser-checked on job output: rename → merge refused (98 shared frames) → split → undo →
+  accept → reload keeps the edits. Re-sending tracker output replaces only pending tracker keys.
 
 ## Unfinished / unverified
 - **No COCO accuracy verified yet.** Official checkpoints load tensor for tensor (YOLOX, RT-DETR, D-FINE) and give the right detections on `dog.jpg`, but COCO val2017 is blocked here. GPU speed numbers and TensorRT are not done (no GPU).
