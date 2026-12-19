@@ -44,8 +44,19 @@ Do not merge into `main` until the user confirms.
   split, delete frame range, swap ids from a frame, accept/reject track, trails) and the track tools panel
   in `Annotate.tsx`. Browser-checked on job output: rename → merge refused (98 shared frames) → split → undo →
   accept → reload keeps the edits. Re-sending tracker output replaces only pending tracker keys.
+- Phase 6 done: SORT vs ByteTrack with trained YOLOX-Tiny weights on synth-000..002 (CPU), recorded in
+  `benchmarks/tracking_synthetic.md` (synthetic only, kept apart from official results); those outputs match
+  TrackEval on 25 metrics (`scripts/check_trackeval.py --files`). Error analysis unit tests; queued pipeline
+  job cancel / restart from frame 0 / failure through the real scheduler and worker.
+- Phase 7: README (en, zh-TW), USAGE (tracking + pipelines section), PLAN updated; GUI walkthrough in en and
+  zh-TW with no page errors (below). **Branch not merged: wait for the user's confirmation.**
 
 ## Unfinished / unverified
+- **Tracking:** verified only on synthetic videos (CPU). Not done: MOT17 / MOT20 / DanceTrack (downloads
+  blocked); GPU timings; appearance-based trackers (DeepSORT, BoT-SORT); mask IoU matching (seg tracks match
+  on boxes); resuming a pipeline half way (it restarts from frame 0 and says so); per-frame track edits in the
+  tracking viewer itself (edits happen in the annotation editor); Windows run of a pipeline job (CI covers the
+  unit tests on Windows; the scheduler cancel test is skipped there).
 - **No COCO accuracy verified yet.** Official checkpoints load tensor for tensor (YOLOX, RT-DETR, D-FINE) and give the right detections on `dog.jpg`, but COCO val2017 is blocked here. GPU speed numbers and TensorRT are not done (no GPU).
 - FCOS (`download.pytorch.org`) and RTMDet (`download.openmmlab.com`) weights could not be fetched: sources are checked only by the hash prefix in their file names; FCOS matches torchvision numerically with random weights; the RTMDet converter is tested on keys written from MMDetection's layout. The CSPNeXt ImageNet backbones have no hash; tiny / s recipes load them from `$CVLIB_HOME/weights/`. RTMDet-X-P6 is not implemented.
 - Not registered: Objects365 checkpoints (RT-DETR, D-FINE); D-FINE `layer_scale` > 1 (no COCO model uses it).
@@ -88,6 +99,8 @@ Do not merge into `main` until the user confirms.
 | RT-DETR fine-tune on the synthetic set | AP 0.32 / 0.95 / 0.99 at epoch 10 / 20 / 40 (overfit check) |
 | YOLOX-Seg-tiny on the synthetic set (CPU, 64 train / 16 val, 256 px) | epoch 15 / 30 / 60: mask AP 0.021 / 0.489 / 0.675, box AP 0.015 / 0.448 / 0.642 (mask AP50 0.856) |
 | Seg masks mapped to the original image | val images stretched to 400×240: median best mask IoU vs the scaled ground truth 0.735 (81 % ≥ 0.5) |
+| SORT vs ByteTrack, trained YOLOX-Tiny, 3 synthetic videos (CPU) | HOTA 68.6 / 79.4, MOTA 86.8 / 89.9, IDF1 68.7 / 89.4, IDSW 40 / 20; equal to TrackEval on 25 metrics; detector 28–42 ms/frame, tracker 0.5–1.2 ms/frame |
+| Tracking GUI walkthrough (Playwright, en and zh-TW) | upload synth-001 → template → detector recipe + weights → ByteTrack → Check → save → queue → tracked video (HOTA 78.5) → error list → ID switch at frame 50 → send to annotation (19 tracks) → ID changed to 50 → accept all → done → reopen (ID 50 kept, 0 pending) → export MOT (ID 50 in gt.txt; re-evaluated HOTA 78.9) → sweep SORT vs ByteTrack (68.9 / 78.5); no page errors, no failed requests |
 | GUI walkthrough (Playwright, synthetic data) | polygon drawn → `yolox_seg` template → edited (16 prototypes) → saved → recipe derived → snapshot training queued (30 epochs: mask AP 0.285, box AP 0.212) → charts labelled Mask AP / Box AP → pre-label job → 7 pending polygons → one accepted with a vertex moved, one rejected; no page errors |
 
 ## Gotchas
@@ -100,10 +113,13 @@ Do not merge into `main` until the user confirms.
 
 ## Test commands and results
 - `uvx ruff check .` — passes.
-- `uv run --no-sync pytest -n auto` — 267 passed (about 1.5 min on 4 cores; CPU, export tests skip without onnxruntime). Instance segmentation: `tests/test_instance_seg.py` plus one editor test.
-- `cd web && npm run typecheck && npm test && npm run build` — 71 passed.
+- `uv run --no-sync pytest -n auto` — 321 passed (2 min on 4 cores; tracking + pipelines: 52) (about 1.5 min on 4 cores; CPU, export tests skip without onnxruntime). Instance segmentation: `tests/test_instance_seg.py` plus one editor test.
+- `cd web && npm run typecheck && npm test && npm run build` — 90 passed.
+- TrackEval cross-check (separate Python 3.10 venv with numpy < 1.24): `python scripts/check_trackeval.py --trackeval <TrackEval> --python <venv>/bin/python [--files name=gt,pred ...]` — matches.
 
 ## Next steps
+- **Tracking branch:** waiting for the user to confirm before merging `feat/multi-object-tracking` into main.
+- Next task family suggested: image classification (see PLAN).
 - Instance segmentation: with COCO reachable, train `yolox_s_seg_coco` and record box / mask AP.
 - With COCO reachable: `cvlib eval configs/recipes/<recipe>.yaml --weights <source>` for every model; targets in `benchmarks/paper.yaml` (accept |ΔAP| ≤ 0.3; RT-DETR-R18 compare with 46.4 from `rtdetr_pytorch`).
 - With download.pytorch.org / download.openmmlab.com reachable: fetch `fcos_r50_fpn_torchvision` and `rtmdet_*`, record full SHA-256, check that every tensor loads, evaluate (FCOS 39.2; RTMDet 41.1 / 44.6 / 49.4 / 51.5 / 52.8).

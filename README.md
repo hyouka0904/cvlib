@@ -2,7 +2,7 @@
 
 # cvlib
 
-**Reproduce object-detection papers, compare them on one benchmark, and label your own data, all in one place.**
+**Reproduce object-detection papers, compare them on one benchmark, track objects in videos, and label your own data, all in one place.**
 
 [![CI](https://github.com/hyouka0904/cvlib/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/hyouka0904/cvlib/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
@@ -67,12 +67,34 @@ On a dataset, the same analysis marks false positives and missed boxes on images
 
 </td>
 </tr>
+<tr>
+<td width="50%" valign="top">
+
+**Pipelines**<br>
+Wire a video, a trained detector or segmenter, a tracker, visualization and outputs
+into a graph with typed ports. Save it as YAML, run it from the command line or queue it.
+
+<img src="docs/images/pipeline.webp" alt="Pipeline editor: video, detector, ByteTrack, visualization and outputs">
+
+</td>
+<td width="50%" valign="top">
+
+**Multi-object tracking**<br>
+SORT and ByteTrack on any detector. HOTA, MOTA, IDF1 and the rest, equal to TrackEval;
+every ID switch and lost track listed and one click from its frame. Send the tracks to
+the annotation editor, fix them and export a MOTChallenge dataset.
+
+<img src="docs/images/tracking.webp" alt="Tracking results: video with IDs and trails, track table and error list">
+
+</td>
+</tr>
 </table>
 
 | | |
 | --- | --- |
 | **Training** | effective-batch planning with gradient accumulation, AMP, EMA, warmup + cosine / multi-step / flat-cosine, mosaic / mixup and DETR-style augmentation, resume, DDP on Linux |
-| **Experiment queue** | jobs start by priority on free GPUs, survive restarts and resume; pause, cancel, sweeps; live curves and logs |
+| **Tracking** | SORT, ByteTrack (default); detections cached per video so trackers are compared without re-running the model; detector, tracker and visualization timed separately |
+| **Experiment queue** | jobs start by priority on free GPUs, survive restarts and resume; pause, cancel, sweeps (e.g. SORT vs ByteTrack); live curves and logs |
 | **Benchmarks** | COCO evaluation, error breakdown, parameters, GFLOPs and latency, Markdown tables from saved records |
 | **Deployment** | ONNX export checked against onnxruntime |
 | **GUI** | English and Traditional Chinese, dark and light themes, command palette (Ctrl+K), guided tour, phone view for monitoring |
@@ -94,6 +116,11 @@ prototype masks. It is a cvlib baseline with no official weights, and it reports
 and Box AP separately. The whole loop runs from the GUI: polygons → template →
 editor → queue → Mask AP → pre-label → fix. See
 [Instance segmentation](docs/USAGE.md#instance-segmentation).
+
+**Tracking.** Measured on synthetic videos with trained YOLOX-Tiny weights (CPU, not an official benchmark):
+ByteTrack HOTA 79.4 / IDF1 89.4, SORT 68.6 / 68.7. See
+[`benchmarks/tracking_synthetic.md`](benchmarks/tracking_synthetic.md) and
+[Multi-object tracking](docs/USAGE.md#multi-object-tracking-and-pipelines).
 
 ## Install
 
@@ -135,7 +162,13 @@ python scripts/make_synthetic.py ~/.cvlib/datasets/synthetic
 cvlib train configs/recipes/yolox_synthetic_smoke.yaml --work-dir runs/smoke
 ```
 
-Evaluation, benchmarks, the queue, annotation, export and keyboard shortcuts
+Track a video with a trained detector and evaluate it against MOTChallenge ground truth:
+
+```bash
+cvlib track run video.mp4 --recipe recipe.yaml --weights best.pt --tracker bytetrack --gt gt/gt.txt
+```
+
+Evaluation, benchmarks, the queue, annotation, tracking, pipelines, export and keyboard shortcuts
 are covered in **[docs/USAGE.md](docs/USAGE.md)**.
 
 > [!WARNING]
