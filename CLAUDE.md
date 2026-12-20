@@ -25,6 +25,12 @@ Types: feat, fix, docs, style, refactor, perf, test, build, ci, chore, revert.
 - Never amend, rebase, or force-push without explicit permission.
 - Pushing to a remote is allowed directly on working branches (feature/topic branches). Never push directly to main, master, or other default/protected branches without explicit permission.
 
+## Branch Workflow
+
+- Work on the `claude` branch; commit and push to `origin/claude`.
+- When the user asks to merge into main, merge `claude` into `main` locally and push `main` directly. Do not open pull requests.
+- After the merge, keep `claude` in step with `main`.
+
 ## Handoff Notes
 
 Continuously keep handoff information up to date in `HANDOFF.md`.
