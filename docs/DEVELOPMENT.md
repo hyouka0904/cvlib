@@ -1,0 +1,75 @@
+# cvlib developer documentation
+
+Start here to work on cvlib. User-facing commands are in [USAGE.md](USAGE.md); this section explains how the
+code works and how to change it.
+
+## Overview
+
+cvlib reproduces computer-vision papers in pure PyTorch and compares them with the published numbers. Its
+web GUI runs the whole loop in one place: edit a model graph, queue training, benchmark, annotate,
+pre-label, analyse errors and retrain. Supported tasks are object detection and instance segmentation, with
+multi-object tracking on top of detectors.
+
+- Models are YAML graphs of named components plus a recipe for data, loss, optimiser and schedule.
+- Every run records its provenance; benchmarks never mix hardware.
+- One process (`cvlib serve`) holds the API, the GUI and the job scheduler. Jobs run as separate processes.
+
+Status, pending verification and next steps are tracked in [HANDOFF.md](../HANDOFF.md). Product scope and the
+roadmap are in [PLAN.md](PLAN.md).
+
+## Architecture summary
+
+```mermaid
+flowchart LR
+  CLI[cvlib CLI] & GUI["web GUI → server"] --> SCH[scheduler] --> JOB["job processes (cvlib train / eval / pipeline …)"]
+  JOB --> ENG[engine] --> DET["detectors = graph + criterion + postprocess"]
+  GUI --> ANN[annotation] --> SNAP[snapshots] --> JOB
+  JOB --> PIPE[pipelines] --> TRK[tracking]
+```
+
+Details: [architecture.md](architecture.md).
+
+## Feature documents
+
+| Module | Code | Document |
+|---|---|---|
+| Registry, model graphs, components, tasks, recipes | `cvlib/core`, `cvlib/graph`, `cvlib/modules`, `cvlib/tasks.py` | [features/model-graph.md](features/model-graph.md) |
+| Detector families (YOLOX, RT-DETR, D-FINE, FCOS, RTMDet, YOLOX-Seg) | `cvlib/detectors`, `cvlib/ops` | [features/detectors.md](features/detectors.md) |
+| Datasets, augmentation, trainer | `cvlib/data`, `cvlib/engine` | [features/data-and-training.md](features/data-and-training.md) |
+| COCO evaluation, error breakdown, benchmarks | `cvlib/engine`, `benchmarks/` | [features/evaluation-and-benchmarks.md](features/evaluation-and-benchmarks.md) |
+| Inference, ONNX export, official weights | `cvlib/engine/predictor.py`, `cvlib/export`, `cvlib/weights` | [features/inference-export-weights.md](features/inference-export-weights.md) |
+| Experiment scheduler | `cvlib/scheduler` | [features/scheduler.md](features/scheduler.md) |
+| Server and web GUI | `cvlib/server`, `web/` | [features/server-and-gui.md](features/server-and-gui.md) |
+| Annotation tool | `cvlib/annotate` | [features/annotation.md](features/annotation.md) |
+| Multi-object tracking | `cvlib/tracking` | [features/tracking.md](features/tracking.md) |
+| Inference pipelines | `cvlib/pipeline` | [features/pipelines.md](features/pipelines.md) |
+
+## Directory structure
+
+```text
+cvlib/          Python package (see the table above); cli/main.py is the `cvlib` command
+configs/        built-in model graphs (models/) and recipes (recipes/)
+web/            React + TypeScript GUI, built into cvlib/server/static/
+tests/          pytest suites and fixtures (tests/data/)
+scripts/        dataset preparation, config generators (gen/), TrackEval cross-check
+benchmarks/     result records, generated tables, published targets (paper.yaml)
+docs/           user guide, design, and this developer documentation
+```
+
+## Guides and design
+
+- [guides/setup.md](guides/setup.md): environment, extras, GUI development, `CVLIB_HOME`.
+- [guides/testing.md](guides/testing.md): pytest, Vitest, CI, cross-checks with reference implementations.
+- [design/decisions.md](design/decisions.md): technical decisions, their reasons and trade-offs.
+- [PLAN.md](PLAN.md) (Traditional Chinese): product decisions, licence rules, benchmark rules, roadmap.
+- [COMPARISON.md](COMPARISON.md) (Traditional Chinese): cvlib next to similar projects.
+- [../AGENTS.md](../AGENTS.md): documentation rules and definition of done for every change.
+
+## Reading order
+
+1. This page, then [architecture.md](architecture.md).
+2. [guides/setup.md](guides/setup.md) and [guides/testing.md](guides/testing.md) to get a working copy.
+3. [features/model-graph.md](features/model-graph.md) and [features/detectors.md](features/detectors.md): the
+   core abstractions everything else builds on.
+4. The feature document for the area you are changing, and [design/decisions.md](design/decisions.md) before
+   changing behaviour that follows a reference implementation.

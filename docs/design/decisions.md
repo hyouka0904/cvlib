@@ -1,0 +1,110 @@
+# Technical decisions
+
+Important technical choices, with their background, reasons, alternatives and trade-offs. Product-level
+decisions (task scope, licence, platforms, single user, GUI stack, languages, Python versions) are in the
+[decision table of PLAN.md](../PLAN.md#已定案的決策) and are not repeated here.
+
+Add a new record at the end when a choice is made or changed; keep superseded records and mark them.
+
+## D1. Models are YAML graphs of named nodes
+
+- **Background**: the GUI graph editor must insert, remove and rewire components, and official checkpoints
+  must still load.
+- **Decision**: a model is a graph YAML of named nodes; shapes are resolved statically before any tensor is
+  built; parameters live under `nodes.<node_id>.*`. Loss, assigner and postprocess are in the recipe, not the
+  graph. See [Model graphs](../features/model-graph.md).
+- **Alternatives**: Python model classes (as in most libraries); index-based layer lists (YOLO-style YAML).
+- **Trade-offs**: official checkpoints map by renaming prefixes, and inserting a node does not shift the
+  others. Components must declare `infer_shape`, which is extra work per component.
+
+## D2. Reimplement in pure PyTorch, never copy GPL / AGPL code
+
+- **Background**: Apache-2.0 licence, Windows support, no compiled extensions.
+- **Decision**: every model is written from the paper and permissively licensed official code (Apache, MIT,
+  BSD). Ultralytics, YOLOv6/7/9/10, mmyolo and other GPL / AGPL code is never copied. D-FINE's RepNCSPELAN4 /
+  SCDown follow D-FINE's Apache-2.0 code, not YOLOv9's. YOLOX-Seg is written from the YOLOX and YOLACT papers.
+  Licence rules: [PLAN.md](../PLAN.md#授權規則); attributions: [NOTICE](../../NOTICE).
+- **Alternatives**: depend on mmdet / mmcv or Ultralytics.
+- **Trade-offs**: slower to add a model, and numerical equivalence must be proven with converters and tests.
+
+## D3. Each family follows one reference implementation
+
+- **Decision**: where papers and codebases disagree, cvlib follows one named reference so official
+  checkpoints and numbers transfer:
+  - RT-DETR: `rtdetr_pytorch` (v1). Eval input stretched to 640×640, RGB / 255, no mean / std. OpenCV bilinear
+    resize differs from the official PIL antialiased resize; check this first if AP is off.
+  - FCOS: torchvision, not AdelaiDet. Points at `x * stride` (no half-stride offset), strides
+    `input // feature`, P6 from P5, GroupNorm head.
+  - RTMDet: MMDetection 3.x. BGR with mean / std, letterbox 640 pad 114 (cvlib truncates the resized size,
+    MMDetection rounds: at most 1 px), points without offset, mosaic from random images instead of a cache.
+  - ByteTrack: the official repository's association steps, with the differences listed in
+    [Tracking](../features/tracking.md#parameters).
+- **Trade-offs**: small, documented differences remain, e.g. weight decay. cvlib exempts all norms and biases;
+  torchvision FCOS decays every parameter, and the D-FINE code decays backbone biases.
+
+## D4. Effective batch, not per-GPU batch
+
+- **Decision**: recipes give the total batch; per-GPU batch and gradient accumulation are derived from the
+  hardware, and the learning rate scales with `effective_batch / base_batch` (default 64). `amp: auto` picks
+  bf16, then fp16 on CUDA, and fp32 on CPU. See [Training](../features/data-and-training.md).
+- **Alternatives**: per-GPU batch in the recipe, as most libraries do.
+- **Trade-offs**: one recipe gives comparable results on a 6 GB card and on several GPUs. BatchNorm still sees
+  the per-GPU batch.
+
+## D5. One subprocess per job, coordinated through files and SQLite
+
+- **Decision**: the scheduler starts each job as `python -m cvlib.scheduler.worker … -- cvlib <command>`. The
+  worker holds `.job.lock` and writes `.job_exit`. Metrics arrive through `metrics.jsonl`. See
+  [Scheduler](../features/scheduler.md).
+- **Alternatives**: in-process threads; Celery or Ray; a message broker.
+- **Trade-offs**: jobs survive server restarts and crashes (a new scheduler adopts them by the lock), work the
+  same from a terminal, and need no extra services. Polling adds up to one tick of latency (2 s in `cvlib serve`, 5 s in `cvlib queue run`).
+
+## D6. Results carry provenance; benchmarks never mix hardware
+
+- **Decision**: every record stores the git commit, recipe hash, hardware and library versions. Speed is
+  reported per device and precision. GFLOPs are 2 × MACs everywhere; MMDetection reports MACs, so its numbers
+  are half of cvlib's. Synthetic results are kept apart from official ones.
+- **Trade-offs**: tables are only as complete as the hardware that has run them.
+
+## D7. Annotation references files in place and keeps model output pending
+
+- **Decision**: media files are not copied. Model predictions are `pending` until accepted. A finished item
+  without shapes is a negative sample. Videos store keyframes only (linear interpolation, hold after the last
+  keyframe, `_outside` ends a track). Pre-labelling is a queue job so that it gets a GPU. See
+  [Annotation](../features/annotation.md).
+- **Alternatives**: import copies; dense per-frame boxes for videos; predictions written as labels.
+- **Trade-offs**: moving media breaks items; keyframes keep edits small and give the same interpolation in
+  Python and TypeScript, which must stay in sync.
+
+## D8. Tasks are declared in one table
+
+- **Decision**: a graph declares `task:`; `cvlib/tasks.py` holds, per task, the IoU types, the primary metric
+  and the allowed criteria, postprocesses, pipelines and heads. Queueing checks the recipe against it.
+- **Trade-offs**: adding a task is one table entry plus its components; mismatches are caught before a job
+  starts, not after an epoch.
+
+## D9. Instance segmentation baseline is YOLOX-Seg
+
+- **Decision**: YOLOX plus YOLACT-style prototypes; no Mask R-CNN (no RoI operators). Mask metrics are
+  `mask_*` and box metrics keep their names, so detection runs and checkpoints are unchanged; `best.pt` follows
+  `mask_AP`. Box-only instances get no mask loss and are ignored regions in mask evaluation. Masks are
+  rasterised with pycocotools at the prototype stride (4). YOLOX detection checkpoints warm-start it (462
+  tensors load; the 28 prototype and coefficient tensors start fresh).
+- **Trade-offs**: no published COCO number to compare against; cvlib's own result becomes the baseline.
+
+## D10. Pipelines are typed graphs with a detection cache
+
+- **Decision**: video inference and tracking run as pipeline YAML with typed ports, validated before running;
+  outputs are published only on success (`.partial` → `outputs`); per-frame detections are cached by video
+  content, weights identity and model signature. See [Pipelines](../features/pipelines.md).
+- **Trade-offs**: trackers can be compared and tuned without re-running the model. A pipeline job restarts from
+  the first frame after a crash. The cache key does not include the device.
+
+## D11. Checkpoints load with `weights_only=True`; weights and datasets stay out of the repository
+
+- **Decision**: `torch.load(..., weights_only=True)` everywhere; official weights are fetched from their
+  publishers and checked by SHA-256 into `$CVLIB_HOME/weights`.
+- **Trade-offs**: checkpoints must hold only tensors and plain containers; torchvision sources are checked by the hash prefix in
+  their file names; the CSPNeXt ImageNet backbones have no registered source and are read from
+  `$CVLIB_HOME/weights` unchecked.

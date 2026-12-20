@@ -4,24 +4,7 @@
 cvlib: reproduce computer-vision papers in pure PyTorch, compare them with the published numbers, and run the whole loop (graph editor → queue → benchmark → annotation → pre-label → error analysis → retrain) from one web GUI. Design and rules: `docs/PLAN.md`; commands: `docs/USAGE.md`.
 
 ## Where things are
-| Area | Code |
-|---|---|
-| Registry, recipes, overrides | `cvlib/core/` |
-| Model graphs (YAML → validated, shape-inferred `GraphModel`) | `cvlib/graph/`, `configs/models/` |
-| Components | `cvlib/modules/` |
-| Detectors: criterion + postprocess per family | `cvlib/detectors/` |
-| Data, augmentation | `cvlib/data/` |
-| Trainer, evaluator, error breakdown, bench, provenance | `cvlib/engine/` |
-| Weight sources and converters | `cvlib/weights/` |
-| Queue (SQLAlchemy jobs, worker process, GPU allocation) | `cvlib/scheduler/` |
-| Annotation store, formats, video tracks, pre-labelling | `cvlib/annotate/` |
-| FastAPI server, catalog, inference cache | `cvlib/server/` |
-| React GUI (built into `cvlib/server/static/`) | `web/` |
-| Generators for D-FINE / RT-DETR / RTMDet graphs and recipes | `scripts/gen/` |
-| Tasks (detect / instance_seg) and their compatibility checks | `cvlib/tasks.py` |
-| Instance segmentation: masks, YOLOX-Seg components, criterion / postprocess | `cvlib/ops/masks.py`, `cvlib/modules/yolox_seg.py`, `cvlib/detectors/yolox_seg.py` |
-
-| Multi-object tracking: tracker interface, SORT, ByteTrack, MOT files, metrics, synthetic videos | `cvlib/tracking/` |
+Module map, architecture and one document per feature: [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
 
 P1 (hyouka0904/cvlib#1) and instance segmentation (hyouka0904/cvlib#2) are merged into `main`.
 
@@ -33,7 +16,7 @@ Plan (phases): 1 tracker core + synthetic data · 2 tracking inference, CLI, eva
   `scripts/check_trackeval.py`, fixture `tests/data/trackeval/`. Metrics equal TrackEval (commit 12c8791) on
   9 sequences + combined, 25 metrics. TrackEval needs numpy < 1.24: run it from a separate Python 3.10 venv.
 - Phase 2 done: `cvlib/tracking/errors.py` (ID switch, lost, fragmentation, FP, FN, localisation),
-  `cvlib/predictor.py`, CLI `cvlib track run|eval|compare`, MOT import in annotation formats.
+  `cvlib/engine/predictor.py`, CLI `cvlib track run|eval|compare`, MOT import in annotation formats.
 - Phase 3 done: `cvlib/pipeline/` (runtime, nodes, cache, templates, runner), CLI `cvlib pipeline`,
   scheduler kinds `pipeline` and `track_eval`, server `cvlib/server/pipeline_api.py`.
 - Phase 4 done: web `PipelineEditor.tsx` (React Flow, typed ports, live + deep validation, YAML, run dialog),
@@ -65,6 +48,14 @@ Plan (phases): 1 tracker core + synthetic data · 2 tracking inference, CLI, eva
   - Known and left as is: ByteTrack keeps the height velocity of lost tracks (the reference zeroes it; the
     benchmark numbers depend on it); the detection cache key has no device.
 
+## Developer documentation (branch `docs/development-docs`)
+- Added `AGENTS.md` (documentation rules, responsibilities, definition of done) and `@AGENTS.md` in `CLAUDE.md`.
+- Added `docs/DEVELOPMENT.md` (entry point), `docs/architecture.md`, `docs/design/decisions.md`,
+  `docs/guides/{setup,testing}.md` and ten `docs/features/*.md`; README (en, zh-TW) link to them.
+- Developer docs are in English like the code and USAGE.md; AGENTS.md rules are in Chinese (the standard template).
+- Code examples in the feature docs were run on CPU (synthetic data, cached `yolox_s` weights); links and source
+  paths are checked with a script. No code changed.
+
 ## Unfinished / unverified
 - **Tracking:** verified only on synthetic videos (CPU). Not done: MOT17 / MOT20 / DanceTrack (downloads
   blocked); GPU timings; appearance-based trackers (DeepSORT, BoT-SORT); mask IoU matching (seg tracks match
@@ -85,21 +76,9 @@ Plan (phases): 1 tracker core + synthetic data · 2 tracking inference, CLI, eva
   - masks on videos (videos are pre-labelled with boxes);
   - polygons with holes or several parts: pre-labelling keeps the largest part and fills holes.
 
-## Key decisions (not obvious from the code)
-- Parameters live under `nodes.<node_id>.*`, so official checkpoints map by renaming prefixes. Checkpoints load with `weights_only=True`. Weights and datasets never go into the repo.
-- RT-DETR follows `rtdetr_pytorch` (v1): eval input stretched to 640×640, RGB / 255, no mean / std. OpenCV bilinear resize vs the official PIL antialiased resize may shift AP slightly: check this first if AP is off.
-- D-FINE: RepNCSPELAN4 / SCDown follow D-FINE's Apache-2.0 code (never YOLOv9's GPL code). cvlib exempts all norms and biases from weight decay; the official code decays backbone biases.
-- FCOS follows torchvision, not AdelaiDet: points at `x * stride` (no half-stride offset), strides `input // feature`, P6 from P5, GroupNorm head. torchvision decays every parameter; cvlib skips norms and biases.
-- RTMDet follows MMDetection 3.x: BGR with mean / std, letterbox 640 pad 114 (cvlib truncates the resized size, MMDetection rounds: ≤ 1 px), points without offset, mosaic from random images instead of a cache. Only tiny / s start from ImageNet weights.
-- Annotation: files are referenced in place; predictions are pending until accepted; a finished image without shapes is a negative sample; videos store keyframes only (linear interpolation, hold after the last, `_outside` ends a track). Pre-labelling is a queue job so it gets a GPU.
-- GFLOPs are 2 × MACs everywhere (MMDetection reports MACs, so its numbers are half of ours).
-- Instance segmentation:
-  - The baseline is YOLOX-Seg: YOLOX + YOLACT prototypes, written from the paper (never Ultralytics, which is AGPL). Mask R-CNN is out of scope (no RoI ops).
-  - A graph declares `task:`; `cvlib/tasks.py` is the one place for task → IoU types, primary metric, allowed criteria / postprocesses / pipelines / heads.
-  - Mask metrics are `mask_*`; box metrics keep their old names, so detection runs and checkpoints are unchanged. `best.pt` follows `mask_AP`.
-  - Box-only instances: no mask loss in training (never the rectangle as a mask); ignored crowd regions in mask eval; warned when queued.
-  - Masks are rasterised with pycocotools (the same as COCO eval), at the prototype stride (4).
-  - YOLOX detection checkpoints warm-start YOLOX-Seg: 462 tensors load; the 28 missing ones are the proto and coefficient layers.
+## Key decisions
+Technical decisions with reasons and trade-offs: [docs/design/decisions.md](docs/design/decisions.md);
+product decisions: [docs/PLAN.md](docs/PLAN.md).
 
 ## Verification results
 | Check | Result |

@@ -1,0 +1,100 @@
+# Server and web GUI
+
+A FastAPI server with the REST API under `/api`, live updates on `/api/ws`, and the React GUI served at `/`.
+
+## Purpose and scope
+
+- One process for the GUI: the API, the [scheduler](scheduler.md) loop in a background thread, and image
+  inference. Jobs are separate processes, so restarting the server does not stop them.
+- The GUI covers the whole workflow: data and annotation, models and the graph editor, experiments and
+  comparison, inference, pipelines and tracking, in English and Traditional Chinese.
+- Status: **single user, no authentication**. `current_user` and the `auth` middleware are always-pass hooks
+  (user id 1) kept for future multi-user support. Bind to `127.0.0.1` (the default) unless the network is
+  trusted.
+
+## Source
+
+| File | Role |
+|---|---|
+| [`cvlib/server/app.py`](../../cvlib/server/app.py) | `create_app`, `ServerConfig`, jobs / catalog / predict routes, WebSocket |
+| [`cvlib/server/annotate_api.py`](../../cvlib/server/annotate_api.py) | `/api/annotate/...` ([Annotation](annotation.md)) |
+| [`cvlib/server/pipeline_api.py`](../../cvlib/server/pipeline_api.py) | `/api/pipeline...`, `/api/pipelines...`, `/api/jobs/{id}/tracking...` ([Pipelines](pipelines.md)) |
+| [`cvlib/server/catalog.py`](../../cvlib/server/catalog.py) | Recipes, graphs, components, benchmark records, weights, leaderboard |
+| [`cvlib/server/inference.py`](../../cvlib/server/inference.py) | `InferenceService` ([Inference](inference-export-weights.md)) |
+| [`cvlib/server/system.py`](../../cvlib/server/system.py) | GPU (nvidia-smi or torch), CPU and disk status |
+| [`web/`](../../web/) | The GUI (Vite, React, TypeScript) |
+
+## API
+
+| Area | Routes |
+|---|---|
+| System | `GET /health`, `GET /system` |
+| Catalog | `GET /recipes`, `GET /recipes/{ref}`, `POST /recipes` (derive), `GET /graphs`, `GET /graphs/{ref}`, `POST /graphs` (save), `POST /graph/validate`, `GET /components`, `GET /weights`, `GET /benchmarks`, `GET /leaderboard` |
+| Jobs | `GET /jobs`, `POST /jobs`, `POST /sweeps`, `GET /jobs/{id}`, `POST /jobs/{id}/{action}` (cancel / pause / resume), `GET /jobs/{id}/log`, `/metrics`, `/result`, `/files/{name}` |
+| Inference | `POST /predict`, `POST /uploads` |
+| Annotation | `/annotate/projects…`, `/annotate/datasets…`, `/annotate/items…`, `/annotate/snapshots/{id}/train` |
+| Pipelines and tracking | `/pipeline/nodes`, `/pipeline/templates`, `/pipeline/validate`, `/pipeline/run`, `/pipelines/{name}`, `/jobs/{id}/tracking…` |
+
+All paths are under `/api`. FastAPI's generated docs are at `/docs` while the server runs.
+
+**Config ids.** Recipes and graphs are addressed as `builtin/<path>` (the repository's `configs/`) or
+`user/<path>` (`$CVLIB_HOME/configs`). The GUI writes edited graphs and derived recipes only under `user/`;
+built-in files are never changed.
+
+**WebSocket `/api/ws`.** The server pushes `{"type": "jobs"}` (changed job rows), `{"type": "metrics"}` (new
+points of watched jobs) and `{"type": "gpus"}` messages. The client sends
+`{"watch": {"<job id>": <last metric id it has>}}`, at most 20 jobs.
+
+## Web GUI
+
+```text
+web/src/
+├── App.tsx          routes
+├── pages/           one file per page (below)
+├── components/      Layout, Chart, NewJobDialog, SchemaForm, Tour (onboarding), CommandPalette, …
+├── lib/             api (fetch + TanStack Query), live (WebSocket), graph / editor, annotate, video,
+│                    pipeline, tracking, theme, format, useJobMetrics
+└── locales/         en.json, zh-TW.json
+```
+
+| Route | Page |
+|---|---|
+| `/` | Overview |
+| `/data`, `/data/:id`, `/annotate/:id` | Datasets, dataset detail, annotation |
+| `/models`, `/models/*`, `/components`, `/editor` | Recipes and graphs, model detail, component library, graph editor |
+| `/experiments`, `/experiments/:id`, `/compare` | Job list, job detail (metrics, log, errors), comparison |
+| `/inference` | Image inference and video predict jobs |
+| `/pipelines`, `/pipelines/edit/:name`, `/tracking/:id` | Pipeline list, pipeline editor, tracking result viewer |
+| `/settings` | Language, theme, onboarding tour |
+
+Libraries: React Router, TanStack Query, React Flow (graph and pipeline editors), ECharts, zustand, yaml.
+
+## Running
+
+```bash
+uv sync --extra server
+cvlib serve                     # http://127.0.0.1:8765
+```
+
+Options: `--host`, `--port`, `--db`, `--reserve`, `--max-cpu-jobs`, `--no-scheduler`, `--infer-device`.
+
+GUI development: `cd web && npm ci && npm run dev` (Vite proxies `/api` and the WebSocket to port 8765).
+`npm run build` writes the bundle to `cvlib/server/static/`, which is git-ignored; without it `/` shows a short
+text hint. Setup details: [Development setup](../guides/setup.md).
+
+## Tests
+
+Python: [`tests/test_server.py`](../../tests/test_server.py), [`tests/test_annotate_api.py`](../../tests/test_annotate_api.py),
+[`tests/test_server_pipeline.py`](../../tests/test_server_pipeline.py) (FastAPI `TestClient`).
+Web: Vitest files next to the code (`web/src/**/*.test.ts(x)`). See [Testing](../guides/testing.md).
+
+## Extending
+
+- A new route: add it to the relevant router, use `HTTPException(422, …)` for invalid input, and add a typed
+  call in `web/src/lib/api.ts`.
+- A new page: add the component in `pages/`, the route in `App.tsx`, the navigation entry in
+  `components/nav.ts`, and strings to both locale files.
+
+## Related
+
+[Scheduler](scheduler.md) · [Annotation](annotation.md) · [Pipelines](pipelines.md) · [USAGE.md](../USAGE.md)
