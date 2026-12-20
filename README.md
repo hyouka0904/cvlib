@@ -183,6 +183,12 @@ are covered in **[docs/USAGE.md](docs/USAGE.md)**.
 | [docs/PLAN.md](docs/PLAN.md) | design and roadmap (Traditional Chinese) |
 | [benchmarks/](benchmarks/README.md) | benchmark rules and result tables |
 
+## Developer Documentation
+
+Architecture, one document per module, setup and testing guides, and design decisions start at
+**[docs/DEVELOPMENT.md](docs/DEVELOPMENT.md)**. Rules for changes (documentation and definition of done) are in
+[AGENTS.md](AGENTS.md).
+
 ## License
 
 [Apache License 2.0](LICENSE); third-party notices are in [NOTICE](NOTICE).

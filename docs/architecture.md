@@ -1,0 +1,130 @@
+# Architecture
+
+How cvlib's packages fit together and how data flows through training, the queue, the GUI and pipelines.
+Each component is described in its own [feature document](DEVELOPMENT.md#feature-documents).
+
+## Layers
+
+```mermaid
+flowchart TB
+  subgraph Entry["Entry points"]
+    CLI["cli (cvlib …)"]
+    SRV["server (FastAPI + web GUI)"]
+  end
+  subgraph Services
+    SCH[scheduler]
+    ANN[annotate]
+    PIPE[pipeline]
+  end
+  subgraph Engine
+    ENG["engine (trainer, evaluator, predictor, bench)"]
+    EXP[export]
+    TRK[tracking]
+  end
+  subgraph Models
+    API["api (recipe → detector)"]
+    DET[detectors]
+    MOD[modules]
+    GR[graph]
+    TASK[tasks]
+    W[weights]
+  end
+  subgraph Foundation
+    CORE["core (registry, recipes, schema)"]
+    DATA[data]
+    OPS[ops]
+  end
+  CLI --> SCH & ANN & PIPE & ENG & EXP & TRK
+  SRV --> SCH & ANN & PIPE & ENG
+  SCH -. "subprocess: python -m cvlib" .-> CLI
+  PIPE --> ENG & TRK
+  ANN --> ENG
+  ENG --> API & DATA & TASK
+  API --> DET & GR & W
+  DET --> MOD & OPS
+  MOD --> GR
+  GR --> CORE
+  DATA --> CORE & OPS
+```
+
+Arrows point from user to dependency. Some imports go upward inside functions (lazy imports), for example
+`engine.predictor` and `annotate.prelabel` use `server.inference.detection_polygons`, and `scheduler` imports
+`pipeline.spec` and `tasks` to validate jobs. Keep such imports local to the function so that importing a
+lower layer never loads FastAPI.
+
+| Package | Role | Document |
+|---|---|---|
+| `core` | Registries (`MODULES`, `CRITERIA`, `POSTPROCESS`, `TRANSFORMS`, `DATASETS`, `TRACKERS`, `PIPELINE_NODES`), recipe loading and overrides, `Args` schemas | [Model graphs](features/model-graph.md) |
+| `graph`, `modules`, `tasks` | Graph YAML → validated, shape-inferred `GraphModel`; components; task table | [Model graphs](features/model-graph.md) |
+| `detectors`, `ops` | Criterion + postprocess per family; box and mask operations | [Detectors](features/detectors.md) |
+| `data` | COCO datasets, augmentation pipelines, loaders | [Training](features/data-and-training.md) |
+| `engine` | Trainer, evaluator, error breakdown, bench, provenance, predictor | [Training](features/data-and-training.md), [Evaluation](features/evaluation-and-benchmarks.md) |
+| `weights`, `export`, `api` | Official checkpoints and converters, ONNX, recipe → detector | [Inference and export](features/inference-export-weights.md) |
+| `scheduler` | SQLite job queue, worker processes, GPUs | [Scheduler](features/scheduler.md) |
+| `annotate` | Annotation store, formats, pre-labelling, video tracks | [Annotation](features/annotation.md) |
+| `tracking` | Trackers, MOT files, metrics, synthetic videos | [Tracking](features/tracking.md) |
+| `pipeline` | Node graphs for video inference and tracking | [Pipelines](features/pipelines.md) |
+| `server`, `web/` | REST API, WebSocket, React GUI | [Server and GUI](features/server-and-gui.md) |
+| `cli` | `cvlib` command (`cvlib/cli/main.py`) | [USAGE.md](USAGE.md) |
+
+## Model construction
+
+```mermaid
+flowchart LR
+  R["recipe YAML"] --> L["load_recipe (paths, ${CVLIB_HOME}, --set)"]
+  L --> G["graph YAML (+ scale)"] --> RS["resolve: shapes and strides"] --> GM[GraphModel]
+  L --> C["criterion (CRITERIA)"] & P["postprocess (POSTPROCESS)"] & IS[InputSpec]
+  GM & C & P & IS --> D[Detector]
+  W["weights (source / path:converter / checkpoint)"] --> LP[load_pretrained] --> D
+```
+
+## Training
+
+`cvlib train` → `Trainer`: data and augmentation from the recipe, effective batch planning, AMP, EMA, schedule,
+periodic `COCOEvaluator` → `metrics.jsonl`, `last.pt` / `best.pt`, `run_info.json`, `errors.json` in the
+work directory. DDP runs through `torch.distributed.run` on Linux.
+
+## Queue and GUI
+
+```mermaid
+sequenceDiagram
+  participant B as Browser
+  participant S as Server (FastAPI)
+  participant Q as Scheduler thread
+  participant DB as SQLite ($CVLIB_HOME/cvlib.db)
+  participant W as Worker process
+  B->>S: POST /api/jobs
+  S->>Q: add() (recipe checked)
+  Q->>DB: job queued
+  loop every tick
+    Q->>DB: free GPUs, next job by priority
+    Q->>W: python -m cvlib.scheduler.worker dir -- cvlib train …
+    W-->>W: .job.lock, job.log, metrics.jsonl
+    Q->>DB: ingest metrics, reap exit code (.job_exit)
+  end
+  S-->>B: WebSocket /api/ws: jobs, metrics, gpus
+```
+
+The same database holds the annotation tables. Restarting the server does not stop jobs: the new scheduler
+adopts them through their lock files.
+
+## Pipelines and tracking
+
+```mermaid
+flowchart LR
+  V[video_input] --> M["detection_model / instance_seg_model"] --> T["sort / bytetrack"]
+  M <-. cache .-> C[("$CVLIB_HOME/cache/detections")]
+  T --> VZ[visualization] --> VO[video_output]
+  T --> MO[mot_output] & JO[json_output]
+  MO --> E["track eval: HOTA / CLEAR / IDF1"]
+  JO --> A["to-annotation: keyframe tracks"]
+```
+
+## Data on disk
+
+| Path | Content |
+|---|---|
+| `configs/models/`, `configs/recipes/` | Built-in graphs and recipes (`builtin/…` config ids) |
+| `$CVLIB_HOME` (default `~/.cvlib`) | `cvlib.db`, `runs/`, `weights/`, `datasets/`, `configs/` (user graphs and recipes), `pipelines/`, `annotate/`, `uploads/`, `cache/` |
+| `benchmarks/results/` | Result records; `benchmarks/TABLE.md` is generated from them |
+| `cvlib/server/static/` | Built GUI (git-ignored, produced by `npm run build`) |

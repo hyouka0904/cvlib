@@ -175,6 +175,11 @@ cvlib track run video.mp4 --recipe recipe.yaml --weights best.pt --tracker bytet
 | [docs/PLAN.md](docs/PLAN.md) | 設計與路線圖 |
 | [benchmarks/](benchmarks/README.md) | 基準規則與結果表 |
 
+## 開發者文件
+
+架構、各模組文件、開發環境與測試指南、技術決策，請從 **[docs/DEVELOPMENT.md](docs/DEVELOPMENT.md)**（英文）開始。
+修改程式時的文件規範與完成條件見 [AGENTS.md](AGENTS.md)。
+
 ## 授權
 
 [Apache License 2.0](LICENSE)，第三方聲明見 [NOTICE](NOTICE)。官方權重沿用其各自的授權。

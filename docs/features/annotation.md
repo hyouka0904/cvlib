@@ -1,0 +1,117 @@
+# Annotation
+
+The annotation tool: projects, datasets of images and videos, box and polygon labels, video tracks with
+keyframes, import and export, model pre-labelling, error analysis and snapshots for training.
+
+## Purpose and scope
+
+- Label your own data without leaving cvlib, and train on it directly: a snapshot freezes the finished items
+  into COCO files that a recipe can use.
+- The same store serves the GUI (`/api/annotate/...`) and the CLI (`cvlib annotate`, `cvlib prelabel`).
+- Media files stay where they are; the database stores paths. Uploads, thumbnails, extracted frames and
+  snapshots go under `$CVLIB_HOME/annotate`.
+- Status: the editor draws **boxes and polygons**. The database also accepts `mask`, `keypoints`,
+  `rotated_box`, `polyline` and `tag` shapes and a `sam` source, but **there are no editor tools for them
+  and no SAM integration yet**.
+
+## Source
+
+| File | Role |
+|---|---|
+| [`cvlib/annotate/db.py`](../../cvlib/annotate/db.py) | Tables `ann_projects`, `ann_datasets`, `ann_items`, `ann_annotations`, `ann_snapshots` (same database as the scheduler) |
+| [`cvlib/annotate/store.py`](../../cvlib/annotate/store.py) | `AnnotationStore`: every operation the GUI and CLI share |
+| [`cvlib/annotate/formats.py`](../../cvlib/annotate/formats.py) | `import_annotations`, `export`; COCO, YOLO, VOC, MOT |
+| [`cvlib/annotate/prelabel.py`](../../cvlib/annotate/prelabel.py) | `prelabel` (modes `unlabeled`, `all`, `analyze`), `class_mapping`, `match` |
+| [`cvlib/annotate/video.py`](../../cvlib/annotate/video.py) | Keyframe track model, `FrameReader`, `link_tracks` |
+| [`cvlib/server/annotate_api.py`](../../cvlib/server/annotate_api.py) | REST routes |
+| [`web/src/pages/Annotate.tsx`](../../web/src/pages/Annotate.tsx), [`web/src/lib/video.ts`](../../web/src/lib/video.ts), [`web/src/lib/annotate.ts`](../../web/src/lib/annotate.ts) | Editor and track operations |
+
+## Data model
+
+```mermaid
+erDiagram
+  PROJECT ||--o{ DATASET : has
+  PROJECT ||--o{ LABEL : "labels (JSON)"
+  DATASET ||--o{ ITEM : has
+  DATASET ||--o{ SNAPSHOT : freezes
+  ITEM ||--o{ ANNOTATION : has
+```
+
+- Item status: `unlabeled` → `in_progress` → `done` → `reviewed`. `done` with no shapes is a negative sample.
+  Only `done` and `reviewed` items are exported and frozen by default.
+- Annotation status: `pending` (a model prediction waiting for review) or `accepted`. Only accepted
+  annotations count as labels. Source: `manual`, `model`, `sam`, `interpolated` or `import`.
+
+## Video tracks
+
+A video stores only keyframes: annotations with a `track_id` and the `frame` they were set on.
+
+- Between two keyframes the box moves linearly; after the last keyframe it stays until the end.
+- A keyframe with `attributes["_outside"] = true` ends the track at that frame; a later keyframe brings it
+  back.
+- Annotations without a `track_id` exist on their own frame only.
+- The same rules are implemented in Python (`video.py`: `tracks`, `shapes_at`, `annotated_frames`) and in
+  TypeScript (`web/src/lib/video.ts`), which adds the editing operations: split, merge, swap, re-label,
+  delete a range, review a pending track.
+
+## Import and export
+
+| Format | Import | Export |
+|---|---|---|
+| COCO JSON | boxes; single-polygon segmentations with `--polygons` | one JSON (a zip with frames for videos) |
+| YOLO txt | yes | yes |
+| Pascal VOC XML | yes | yes |
+| MOTChallenge | into video tracks (API and GUI; the CLI imports COCO / YOLO / VOC) | `mot.zip`: `<video>/gt/gt.txt` and `seqinfo.ini` per video |
+
+Imports match files to existing items by file name; `mode` replaces or appends. A malformed file raises
+`ValueError` (HTTP 422).
+
+## Pre-labelling and error analysis
+
+`prelabel(store, dataset_id, recipe, weights, conf=0.3, mode="unlabeled", iou_thr=0.5, video_step=5)`:
+
+- `unlabeled` / `all`: predictions on unfinished items become pending annotations. Instance segmentation
+  models give polygons on images; videos always get boxes, sampled every `video_step` frames and linked into
+  pending tracks with `link_tracks`.
+- `analyze`: runs on finished items and marks false positives (pending boxes flagged `fp`) and missed objects
+  (accepted boxes flagged `fn`); for videos it compares on sampled frames and every keyframe.
+- Model classes map to project labels by name, else by position when the counts match.
+- From the GUI it runs as a `prelabel` job in the [scheduler](scheduler.md); the job can use a finished
+  training job's `best.pt`.
+
+## Snapshots and training
+
+`AnnotationStore.snapshot(dataset_id, val_fraction=0.2, seed=0, frame_step=5)` writes `train.json` and
+`val.json` with absolute image paths. Frames of one video stay in the same split. `snapshot_overrides` gives the
+`--set` entries that point a recipe at the snapshot; `POST /api/annotate/snapshots/{id}/train` queues that
+training job.
+
+## Usage
+
+Verified with the synthetic dataset from [Training](data-and-training.md#example):
+
+```bash
+cvlib annotate new demo --labels square circle triangle
+cvlib annotate add-images 1 path/to/images
+cvlib annotate import 1 path/to/val.json --format coco
+cvlib annotate snapshot 1 --val 0.25        # prints the --set overrides for cvlib train
+cvlib prelabel configs/recipes/yolox_s_coco.yaml --dataset 1 --weights yolox_s --mode unlabeled
+```
+
+## Tests
+
+[`tests/test_annotate.py`](../../tests/test_annotate.py), [`tests/test_annotate_api.py`](../../tests/test_annotate_api.py),
+[`tests/test_annotate_polygon.py`](../../tests/test_annotate_polygon.py), [`tests/test_annotate_video.py`](../../tests/test_annotate_video.py),
+[`tests/test_tracking_annotation.py`](../../tests/test_tracking_annotation.py); web:
+`web/src/lib/video.test.ts`, `videoTracks.test.ts`, `videoTracks.property.test.ts`.
+
+## Extending
+
+- A new format: add it to `FORMATS` with an import and an export branch in `formats.py`, and a round-trip test.
+- A new shape tool: the type already exists in `SHAPE_TYPES`; add drawing in `Annotate.tsx`, conversion in
+  `AnnotationStore.coco`, and export support.
+
+## Related
+
+[Training](data-and-training.md) · [Tracking](tracking.md) (tracks from results) · [Server and GUI](server-and-gui.md) ·
+[PLAN.md §8.3](../PLAN.md)
