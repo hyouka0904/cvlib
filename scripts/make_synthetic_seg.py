@@ -25,6 +25,8 @@ from pathlib import Path
 import cv2
 import numpy as np
 
+from cvlib.imageio import imwrite
+
 CLASSES = [{"id": 1, "name": "background", "color": "#202020"},
            {"id": 2, "name": "square", "color": "#e04040"},
            {"id": 5, "name": "disc", "color": "#40c040"}]
@@ -71,8 +73,8 @@ def make_split(out: Path, split: str, n: int, seed: int, blank_every: int = 0) -
         if blank_every and i % blank_every == blank_every - 1:
             mask[:] = 0
         name = f"{split}_{i:04d}"
-        cv2.imwrite(str(out / "images" / f"{name}.jpg"), img, [cv2.IMWRITE_JPEG_QUALITY, 95])
-        cv2.imwrite(str(out / "masks" / f"{name}.png"), mask)
+        imwrite(out / "images" / f"{name}.jpg", img, [cv2.IMWRITE_JPEG_QUALITY, 95])
+        imwrite(out / "masks" / f"{name}.png", mask)
         images.append({"id": i + 1, "file_name": f"images/{name}.jpg", "width": w, "height": h,
                        "mask_file": f"masks/{name}.png"})
     path = out / f"{split}.json"

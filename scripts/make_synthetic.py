@@ -16,6 +16,8 @@ from pathlib import Path
 import cv2
 import numpy as np
 
+from cvlib.imageio import imwrite
+
 CLASSES = ["square", "circle", "triangle"]
 
 
@@ -52,7 +54,7 @@ def make_split(out: Path, split: str, n: int, size: int, seed: int) -> Path:
                          "segmentation": [[round(float(v), 2) for v in poly.reshape(-1)]]})
             ann_id += 1
         name = f"{i:05d}.jpg"
-        cv2.imwrite(str(img_dir / name), img)
+        imwrite(img_dir / name, img)
         images.append({"id": i + 1, "file_name": name, "width": size, "height": size})
     data = {"images": images, "annotations": anns,
             "categories": [{"id": j + 1, "name": c} for j, c in enumerate(CLASSES)]}

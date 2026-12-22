@@ -21,6 +21,8 @@ from pathlib import Path
 import cv2
 import numpy as np
 
+from cvlib.imageio import imwrite
+
 COLORS = {"red": (40, 40, 220), "green": (50, 200, 50), "blue": (220, 60, 40)}  # BGR
 SHAPES = ["square", "circle", "triangle"]
 
@@ -55,7 +57,7 @@ def make_cls_split(out: Path, split: str, n: int, size: int, seed: int) -> Path:
         x, y = int(rng.integers(0, size - s + 1)), int(rng.integers(0, size - s + 1))
         draw_shape(img, SHAPES[int(rng.integers(0, 3))], x, y, s, _color(rng, names[cls]))
         name = f"images/{split}_{i:05d}.jpg"
-        cv2.imwrite(str(out / name), img)
+        imwrite(out / name, img)
         images.append({"id": i + 1, "file_name": name, "width": size, "height": size})
         anns.append({"id": i + 1, "image_id": i + 1, "category_id": cls + 1})
     data = {"task": "classify", "images": images, "annotations": anns,
@@ -89,7 +91,7 @@ def make_scene_split(out: Path, split: str, n: int, size: int, seed: int, max_ob
             anns.append({"id": len(anns) + 1, "image_id": i + 1, "category_id": shape + 1, "bbox": [x, y, s, s],
                          "area": float(s * s), "iscrowd": 0, "color": color})
         name = f"{i:05d}.jpg"
-        cv2.imwrite(str(img_dir / name), img)
+        imwrite(img_dir / name, img)
         images.append({"id": i + 1, "file_name": name, "width": size, "height": size})
     data = {"images": images, "annotations": anns,
             "categories": [{"id": j + 1, "name": c} for j, c in enumerate(SHAPES)]}

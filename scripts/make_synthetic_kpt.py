@@ -27,6 +27,7 @@ import cv2
 import numpy as np
 
 from cvlib.data.synthetic_kpt import category, draw_kite, kite_box, kite_points
+from cvlib.imageio import imwrite
 
 SIZES = [(120, 160), (160, 120), (100, 200), (128, 128)]  # (H, W)
 
@@ -73,7 +74,7 @@ def make_split(out: Path, split: str, n: int, seed: int, occlude: float, skip: f
         h, w = SIZES[i % len(SIZES)]
         img, insts = make_image(rng, h, w, occlude, skip)
         name = f"images/{split}_{i:04d}.png"
-        cv2.imwrite(str(out / name), img)
+        imwrite(out / name, img)
         images.append({"id": i + 1, "file_name": name, "width": w, "height": h})
         for inst in insts:
             vis = inst["keypoints"][2::3]
