@@ -123,6 +123,9 @@ def test_scan_counts_valid_blank_missing_and_invalid(tmp_path):
     assert (st.valid, st.all_ignore, st.missing) == (2, 1, 2)
     assert st.invalid_pixels == 2 and st.invalid_values == [9] and st.examples["invalid"] == ["c"]
     assert st.class_pixels == [2, 1, 0] and st.labelled_pixels == 3
+    write_mask(tmp_path / "v.png", np.array([[1, 255], [255, 0]], np.uint8))  # VOC void borders are ignored
+    st = scan_masks([("v", tmp_path / "v.png", (2, 2))], CLASSES)
+    assert st.invalid_pixels == 0 and st.valid == 1 and st.labelled_pixels == 1
 
 
 def test_dataset_skips_blank_masks_and_maps_ids(synthetic_seg):

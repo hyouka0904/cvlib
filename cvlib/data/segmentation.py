@@ -239,6 +239,7 @@ def scan_masks(items: list[tuple[str, Path | None, tuple[int, int] | None]],
         unknown = hist.copy()
         unknown[known] = 0
         unknown[IGNORE_VALUE] = 0
+        unknown[255] = 0  # VOC "void" (object borders): ignored like 0, as import reads it, so not invalid
         if unknown.any():
             st.invalid_pixels += int(unknown.sum())
             bad.update(int(v) for v in np.nonzero(unknown)[0])
