@@ -64,11 +64,50 @@ export function MaskAnnotate({ id, status, dataset }: { id: number; status?: str
   const setRule = (r: OverlapRule) => { setRuleState(r); localStorage.setItem(RULE_KEY, r); };
   const setOpacity = (v: number) => { setOpacityState(v); localStorage.setItem(OPACITY_KEY, String(v)); };
 
+  const latest = useRef({ layers, dirty, item });
+  latest.current = { layers, dirty, item };
+
+  /** Save what changed; ``statusChange`` also sets the image status (done, reviewed...). Saves run one at a time,
+   * in order (the server never gets an older mask after a newer one), and each saves the layers as they were when
+   * it was asked for; an edit made while it runs stays unsaved and is saved next. */
+  const queue = useRef<Promise<unknown>>(Promise.resolve());
+  const flush = useCallback((statusChange?: ItemStatus): Promise<boolean> => {
+    const snap = latest.current;
+    const run = async (): Promise<boolean> => {
+      const { layers: l, dirty: d, item: it } = snap;
+      if (!l || !it || (!d.label && !d.pending && !statusChange)) return true;
+      if (latest.current.item?.id === it.id) setSave("saving");
+      try {
+        if (d.pending) await ann.saveMask(it.id, l.pending, "pending");
+        const next = d.label || statusChange
+          ? await ann.saveMask(it.id, l.label, "label", statusChange ?? (it.status === "unlabeled" ? "in_progress" : undefined))
+          : it;
+        if (latest.current.item?.id === it.id) {
+          setItem(next);
+          if (latest.current.layers === l) { setDirty({ label: false, pending: false }); setSave("saved"); } else setSave("dirty");
+        }
+        void qc.invalidateQueries({ queryKey: ["ann", "items"] });
+        void qc.invalidateQueries({ queryKey: ["ann", "dataset"] });
+        return true;
+      } catch (e) {
+        if (latest.current.item?.id === it.id) setSave("error");
+        setMessage(e instanceof Error ? e.message : String(e));
+        return false;
+      }
+    };
+    const p = queue.current.then(run, run);
+    queue.current = p.catch(() => undefined);
+    return p;
+  }, [qc]);
+
   // load both layers of the image (a fresh image: zeros, nothing labelled)
   useEffect(() => {
     if (!data.data) return;
     let live = true;
     const it = data.data.item;
+    // another image opened without go() (browser back / forward): save the edits of the one it replaces
+    if (latest.current.item && latest.current.item.id !== it.id) void flush();
+    latest.current = { layers: null, dirty: { label: false, pending: false }, item: it }; // before that save runs
     setItem(it);
     setLayers(null); setPast([]); setFuture([]); setPoints([]); setClosed(false); setDirty({ label: false, pending: false }); setSave("saved");
     setLoadError(null);
@@ -79,33 +118,7 @@ export function MaskAnnotate({ id, status, dataset }: { id: number; status?: str
       setLayers({ label: l.data, pending: p.data });
     }).catch((e) => live && setLoadError(e));
     return () => { live = false; };
-  }, [data.data]);
-
-  const latest = useRef({ layers, dirty, item });
-  latest.current = { layers, dirty, item };
-
-  /** Save what changed; ``statusChange`` also sets the image status (done, reviewed...). */
-  const flush = useCallback(async (statusChange?: ItemStatus): Promise<boolean> => {
-    const { layers: l, dirty: d, item: it } = latest.current;
-    if (!l || !it || (!d.label && !d.pending && !statusChange)) return true;
-    setSave("saving");
-    try {
-      if (d.pending) await ann.saveMask(it.id, l.pending, "pending");
-      const next = d.label || statusChange
-        ? await ann.saveMask(it.id, l.label, "label", statusChange ?? (it.status === "unlabeled" ? "in_progress" : undefined))
-        : it;
-      setItem(next);
-      setDirty({ label: false, pending: false });
-      setSave("saved");
-      void qc.invalidateQueries({ queryKey: ["ann", "items"] });
-      void qc.invalidateQueries({ queryKey: ["ann", "dataset"] });
-      return true;
-    } catch (e) {
-      setSave("error");
-      setMessage(e instanceof Error ? e.message : String(e));
-      return false;
-    }
-  }, [qc]);
+  }, [data.data]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // autosave a moment after the last edit, and when leaving the page
   useEffect(() => {
