@@ -13,13 +13,13 @@ from cvlib.weights.download import SOURCES, fetch
 
 def graph_spec_from_recipe(recipe: dict[str, Any]) -> GraphSpec:
     spec = load_graph_spec(recipe["model"]).with_scale(recipe.get("scale"))
-    if recipe.get("num_classes") is not None:
-        head = recipe.get("head_node") or spec.outputs[0]  # the graph's output node is its head by default
+    head = recipe.get("head_node") or spec.outputs[0]  # the graph's output node is its head by default
+    kpt_head = any(n.id == head and n.type == "KeypointHead" for n in spec.nodes)
+    if recipe.get("num_classes") is not None and not kpt_head:  # (a keypoint model has one class, no class head)
         spec = spec.override_args({head: {"num_classes": int(recipe["num_classes"])}})
-    if recipe.get("num_keypoints") is not None:  # keypoint models: one heatmap per skeleton keypoint
-        head = recipe.get("head_node") or spec.outputs[0]
-        if any(n.id == head and n.type == "KeypointHead" for n in spec.nodes):  # (a detector trained on a
-            spec = spec.override_args({head: {"num_keypoints": int(recipe["num_keypoints"])}})  # keypoint snapshot)
+    if recipe.get("num_keypoints") is not None and kpt_head:  # one heatmap per skeleton keypoint (a detector
+        spec = spec.override_args({head: {"num_keypoints": int(recipe["num_keypoints"])}})  # on a keypoint snapshot
+        # ignores it)
     if recipe.get("graph_overrides"):
         spec = spec.override_args(recipe["graph_overrides"])
     return spec

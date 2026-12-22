@@ -26,7 +26,14 @@ from pydantic import Field
 from cvlib.core.registry import PIPELINE_NODES, TRACKERS
 from cvlib.core.schema import Args
 from cvlib.pipeline.spec import CheckContext, Issue
-from cvlib.pipeline.types import ClassificationResult, DetectionResult, Frame, SequenceInfo, TrackResult
+from cvlib.pipeline.types import (
+    ClassificationResult,
+    DetectionResult,
+    Frame,
+    KeypointResult,
+    SequenceInfo,
+    TrackResult,
+)
 
 VIDEO_SUFFIXES = (".mp4", ".avi", ".mov", ".mkv", ".webm", ".m4v")
 IMAGE_SUFFIXES = (".jpg", ".jpeg", ".png", ".bmp", ".tif", ".tiff", ".webp")
@@ -605,8 +612,9 @@ class Visualization(Node):
     inputs = {"image": Port("Image"), "detections": Port("Detections", required=False),
               "tracks": Port("Tracks", required=False),
               "classifications": Port("Classifications", required=False,
-                                      description="whole-image class, or the class of each detection")}
-    one_of_inputs = ("detections", "tracks", "classifications")
+                                      description="whole-image class, or the class of each detection"),
+              "keypoints": Port("Keypoints", required=False, description="skeletons of the detections")}
+    one_of_inputs = ("detections", "tracks", "classifications", "keypoints")
     outputs = {"rendered": "RenderedFrame"}
     timing = "visualization"
 
@@ -622,6 +630,25 @@ class Visualization(Node):
         tr: TrackResult | None = inputs.get("tracks")
         det: DetectionResult | None = inputs.get("detections")
         cls_res: ClassificationResult | None = inputs.get("classifications")
+        kp: KeypointResult | None = inputs.get("keypoints")
+        if kp is not None and tr is None:
+            from cvlib.viz import draw_keypoints
+
+            thr = 0.0
+            drawn = []
+            for o in kp.objects():
+                if o.get("keypoints") is None:  # a skipped detection: its box, if it has one, in grey
+                    b = o.get("det_box")
+                    if b is not None and p.show_boxes:
+                        drawn.append({"box": [b[0], b[1], b[2] - b[0], b[3] - b[1]],
+                                      "label": f"#{o['index'] + 1} {o.get('skip_reason', '')}"})
+                    continue
+                label = f"#{o['index'] + 1} {o.get('det_name', '')}"
+                if p.show_scores:
+                    label += f" {o['det_score']:.2f}/{o['score']:.2f}"
+                drawn.append({"box": o["box"] if p.show_boxes else None, "label": label,
+                              "keypoints": [[q["x"], q["y"], q["score"]] for q in o["keypoints"]]})
+            return {"rendered": draw_keypoints(img, drawn, kp.skeleton.get("edges") or [], thr)}
         if cls_res is not None and tr is None:
             from cvlib.viz import draw_box_classifications, draw_classification
 
@@ -768,12 +795,13 @@ class JSONOutputParams(Args):
 @register
 class JSONOutput(Node):
     type, category, label = "json_output", "output", "JSON Output"
-    description = ("Writes detections, tracks and/or classifications of every frame as JSON Lines (with "
-                   "per-detection classes: an 'objects' list linking each box to its class).")
+    description = ("Writes detections, tracks, classifications and/or keypoints of every frame as JSON Lines "
+                   "(per-detection classes or skeletons: an 'objects' list linking each box to them).")
     Params = JSONOutputParams
     inputs = {"detections": Port("Detections", required=False), "tracks": Port("Tracks", required=False),
-              "classifications": Port("Classifications", required=False)}
-    one_of_inputs = ("detections", "tracks", "classifications")
+              "classifications": Port("Classifications", required=False),
+              "keypoints": Port("Keypoints", required=False)}
+    one_of_inputs = ("detections", "tracks", "classifications", "keypoints")
     timing = "output"
 
     @classmethod
@@ -814,6 +842,11 @@ class JSONOutput(Node):
                 rec["classification"] = cr.items[0] if cr.items else None
             else:  # every detection with its class, or why it has none
                 rec["objects"] = cr.objects()
+        kp: KeypointResult | None = inputs.get("keypoints")
+        if kp is not None:  # every detection with its skeleton (original pixels), or why it has none
+            rec["height"], rec["width"] = frame.image.shape[:2]
+            rec["skeleton"] = kp.skeleton.get("keypoints")
+            rec["keypoints"] = kp.objects()
         self._f.write(json.dumps(rec, separators=(",", ":")) + "\n")
         self.lines += 1
         return {}
@@ -930,4 +963,4 @@ class MOTOutput(Node):
 
 
 # registers crop, classification_model, image_output, segmentation_model and mask_output
-from cvlib.pipeline import classify_nodes, seg_nodes  # noqa: E402,F401
+from cvlib.pipeline import classify_nodes, kpt_nodes, seg_nodes  # noqa: E402,F401

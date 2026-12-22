@@ -115,7 +115,8 @@ def check_trained_model(node_id: str, p: Any, ctx: CheckContext, task_name: str,
         return [_err(node_id, f"cannot read recipe: {e}", "recipe")]
     if task.name != task_name:
         node = {"detect": "Detection Model", "instance_seg": "Instance Segmentation Model",
-                "classify": "Classification Model", "semantic_seg": "Segmentation Model"}.get(task.name)
+                "classify": "Classification Model", "semantic_seg": "Segmentation Model",
+                "keypoint": "Keypoint Model"}.get(task.name)
         hint = f"use the {node} node" if node else "this node cannot run it"
         return [_err(node_id, f"'{recipe_path.stem}' is a {task.label} model; this node needs {noun} ({hint})",
                      "recipe")]
@@ -136,7 +137,16 @@ def check_trained_model(node_id: str, p: Any, ctx: CheckContext, task_name: str,
         from cvlib.engine.predictor import resolve_classes
 
         try:
-            if not resolve_classes(recipe, weights) and (task_name != "classify" or recipe.get("num_classes") is None):
+            if task_name == "keypoint":
+                from cvlib.data.keypoints import checkpoint_skeleton
+
+                sk = checkpoint_skeleton(spec["path"])
+                if sk is None:
+                    return [_err(node_id, "the checkpoint has no skeleton (not from cvlib keypoint training)",
+                                 "weights")]
+                recipe["num_keypoints"] = sk.num_keypoints
+            elif not resolve_classes(recipe, weights) and (task_name != "classify" or
+                                                           recipe.get("num_classes") is None):
                 return [_err(node_id, f"the checkpoint has no class map (not from cvlib {task.label.lower()} "
                                       "training)" + ("; set classes in the recipe" if task_name == "classify" else ""),
                              "weights")]

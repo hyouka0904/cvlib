@@ -272,7 +272,7 @@ def create_app(cfg: ServerConfig | None = None) -> FastAPI:
             raise HTTPException(404, f"no job {job_id}") from None
 
     job_tasks: dict[int, str | None] = {}
-    JOB_ARTIFACTS = ("result.json", "errors.json", "classification.json", "segmentation.json")
+    JOB_ARTIFACTS = ("result.json", "errors.json", "classification.json", "segmentation.json", "keypoints.json")
 
     def _job_task(j: Any) -> str | None:
         """The model task of a train / eval job (``detect``, ``instance_seg``, ``classify``, ``semantic_seg``), so the
@@ -397,6 +397,34 @@ def create_app(cfg: ServerConfig | None = None) -> FastAPI:
         ok, png = cv2.imencode(".png", img)
         return Response(png.tobytes(), media_type="image/png")
 
+    def _kpt_report(job_id: int) -> tuple[Path, dict[str, Any]]:
+        wd = Path(_get_job(job_id).work_dir)
+        path = wd / "keypoints.json"
+        if not path.exists():
+            raise HTTPException(404, "no keypoint report (not a keypoint job, or no evaluation yet)")
+        return wd, json.loads(path.read_text(encoding="utf-8"))
+
+    @api.get("/jobs/{job_id}/keypoints")
+    def job_keypoints(job_id: int, include_samples: bool = True) -> Any:
+        """The keypoint report of a training or evaluation job (PCK overall and per keypoint, the normaliser
+        and thresholds, the box source, OKS AP when the skeleton has sigmas, every validation instance)."""
+        _, report = _kpt_report(job_id)
+        if not include_samples:
+            report.pop("samples", None)
+        return report
+
+    @api.get("/jobs/{job_id}/keypoints/samples/{index}/image")
+    def job_keypoint_image(job_id: int, index: int) -> FileResponse:
+        """The original image of validation sample ``index`` (the viewer draws ground truth and predictions)."""
+        _, report = _kpt_report(job_id)
+        samples = report.get("samples") or []
+        if not 0 <= index < len(samples):
+            raise HTTPException(404, f"no sample {index}")
+        f = Path(str(samples[index].get("file") or ""))
+        if not f.is_file():
+            raise HTTPException(404, f"image {f.name} is gone")
+        return FileResponse(f)
+
     @api.get("/jobs/{job_id}/files/{name:path}")
     def job_file(job_id: int, name: str) -> FileResponse:
         wd = Path(_get_job(job_id).work_dir).resolve()
@@ -408,7 +436,9 @@ def create_app(cfg: ServerConfig | None = None) -> FastAPI:
     # ------------------------------------------------------------------ inference
     @api.post("/predict")
     def predict(file: Annotated[UploadFile, File()], recipe: Annotated[str, Form()],
-                weights: Annotated[str | None, Form()] = None, conf: Annotated[float, Form()] = 0.3) -> dict[str, Any]:
+                weights: Annotated[str | None, Form()] = None, conf: Annotated[float, Form()] = 0.3,
+                boxes: Annotated[str | None, Form()] = None) -> dict[str, Any]:
+        """``boxes`` (keypoint models): JSON list of instance boxes ``[x, y, w, h]``."""
         import cv2
 
         data = np.frombuffer(file.file.read(), np.uint8)
@@ -416,7 +446,8 @@ def create_app(cfg: ServerConfig | None = None) -> FastAPI:
         if image is None:
             raise HTTPException(422, "could not decode the image")
         try:
-            return infer.predict(image, _recipe_path(recipe), weights or None, conf)
+            box_list = json.loads(boxes) if boxes else None
+            return infer.predict(image, _recipe_path(recipe), weights or None, conf, boxes=box_list)
         except (KeyError, FileNotFoundError, RuntimeError, ValueError) as e:
             raise HTTPException(422, str(e)) from None
 

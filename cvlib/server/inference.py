@@ -20,6 +20,7 @@ class _Loaded:
         self.num_classes: int | None = None
         self.classifier: Any = None  # a ClassifierPredictor when the recipe is an image classifier
         self.segmenter: Any = None  # a SegmentationPredictor when the recipe is a semantic segmenter
+        self.keypointer: Any = None  # a KeypointPredictor when the recipe is a keypoint model
 
 
 class InferenceService:
@@ -49,6 +50,19 @@ class InferenceService:
         from cvlib.tasks import recipe_task
 
         recipe = load_recipe(recipe_path, overrides)
+        if recipe_task(recipe).name == "keypoint":
+            from cvlib.engine.predictor import KeypointPredictor
+
+            if not weights:
+                raise ValueError("a keypoint model needs weights: its skeleton comes from the checkpoint")
+            kp = KeypointPredictor(recipe_path, weights, overrides, str(self._device()))
+            loaded = _Loaded(kp.det, kp.cfg.input_size, kp.names, kp.device, kp.report.summary())
+            loaded.keypointer = kp
+            with self._lock:
+                self._cache[key] = loaded
+                while len(self._cache) > self.cache_size:
+                    self._cache.popitem(last=False)
+            return loaded
         if recipe_task(recipe).name == "semantic_seg":
             from cvlib.engine.predictor import SegmentationPredictor
 
@@ -91,13 +105,28 @@ class InferenceService:
         return loaded
 
     def predict(self, image: np.ndarray, recipe_path: Path, weights: str | None, conf: float = 0.3,
-                overrides: list[str] | None = None) -> dict[str, Any]:
+                overrides: list[str] | None = None, boxes: list[list[float]] | None = None) -> dict[str, Any]:
+        """``boxes`` (keypoint models): instance boxes ``[x, y, w, h]``; without them the whole image is one."""
         import torch
 
         from cvlib.data.transforms import resize_image
 
         m = self.load(recipe_path, weights, overrides)
         t0 = time.perf_counter()
+        if m.keypointer is not None:
+            h, w = image.shape[:2]
+            whole = not boxes
+            boxes = [[0.0, 0.0, float(w), float(h)]] if whole else [[float(v) for v in b] for b in boxes]
+            if any(len(b) != 4 or b[2] <= 0 or b[3] <= 0 for b in boxes):
+                raise ValueError("each box is [x, y, w, h] with positive width and height")
+            with m.lock:
+                kps = m.keypointer.predict(image, boxes)
+            inst = [{"index": i, "box": [round(v, 2) for v in b], **m.keypointer.describe(k)}
+                    for i, (b, k) in enumerate(zip(boxes, kps))]
+            return {"width": int(w), "height": int(h), "detections": [], "keypoints": inst,
+                    "skeleton": m.keypointer.skeleton.to_dict(), "whole_image_box": whole,
+                    "time_ms": round((time.perf_counter() - t0) * 1000, 1), "device": str(m.device),
+                    "weights": m.weights, "class_names": m.names, "task": "keypoint"}
         if m.segmenter is not None:
             import base64
 

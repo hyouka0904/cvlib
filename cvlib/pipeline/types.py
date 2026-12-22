@@ -23,6 +23,7 @@ PORT_TYPES: dict[str, str] = {
     "Crops": "image regions cut out at detection boxes, each linked to its detection",
     "Classifications": "the class of the whole image, or of each detection's crop",
     "SegMask": "a class id for every pixel of the image (semantic segmentation)",
+    "Keypoints": "the keypoints of each detection (skeleton order, original pixels, per-point confidence)",
 }
 
 # a port of type K accepts values of these types (InstanceMasks are Detections with masks)
@@ -36,6 +37,7 @@ ACCEPTS: dict[str, tuple[str, ...]] = {
     "Crops": ("Crops",),
     "Classifications": ("Classifications",),
     "SegMask": ("SegMask",),
+    "Keypoints": ("Keypoints",),
 }
 
 
@@ -158,3 +160,38 @@ class SegmentationResult:
 
     mask: np.ndarray
     classes: list[dict[str, Any]]
+
+
+@dataclass
+class KeypointResult:
+    """Keypoints of one frame, one entry per detection that had a crop: ``index`` (into ``source``), ``box``
+    ``[x, y, w, h]`` the keypoints were estimated in (the detection's, unclipped), ``keypoints`` ``[{name, x, y,
+    score}]`` in skeleton order (original continuous pixels) and ``score`` (mean point confidence).
+    ``skipped`` carries over the detections without a crop (and why)."""
+
+    items: list[dict[str, Any]]
+    skeleton: dict[str, Any]
+    source: DetectionResult | None = None
+    skipped: list[dict[str, Any]] = field(default_factory=list)
+
+    def objects(self) -> list[dict[str, Any]]:
+        """Every detection with its keypoints (or why it has none), in detection order."""
+        by_index = {it["index"]: it for it in self.items}
+        if self.source is None:
+            return [dict(it) for it in self.items]
+        d = self.source
+        why = {s["index"]: s["reason"] for s in self.skipped}
+        out = []
+        for k, (b, sc, lab) in enumerate(zip(d.dets.boxes, d.dets.scores, d.dets.labels.tolist())):
+            box = [round(float(v), 2) for v in b]
+            rec: dict[str, Any] = {"index": k, "det_box": box if all(math.isfinite(v) for v in box) else None,
+                                   "det_label": int(lab), "det_score": round(float(sc), 4)}
+            if d.names and 0 <= lab < len(d.names):
+                rec["det_name"] = d.names[lab]
+            it = by_index.get(k)
+            if it is not None:
+                rec.update(box=it["box"], keypoints=it["keypoints"], score=it["score"])
+            else:
+                rec["skip_reason"] = why.get(k, "no keypoints")
+            out.append(rec)
+        return out
