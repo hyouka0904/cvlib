@@ -249,6 +249,25 @@ def test_empty_validation_set_stops_before_training(tmp_path):
                  "data.img_size=8"]) == 2
 
 
+def test_one_class_is_refused_clearly(tmp_path):
+    import cv2
+
+    from cvlib.engine.classify import ClassificationTrainer
+    from cvlib.tasks import check_recipe
+
+    (tmp_path / "a").mkdir()
+    cv2.imwrite(str(tmp_path / "a" / "x.png"), np.zeros((8, 8, 3), np.uint8))
+    recipe = load_recipe(SMOKE, ["data.img_size=8"])
+    recipe["data"]["train"], recipe["data"]["val"] = {"root": str(tmp_path)}, None
+    with pytest.raises(ValueError, match="at least two classes"):
+        ClassificationTrainer(recipe, tmp_path / "w", device="cpu")
+    (tmp_path / "one.json").write_text(json.dumps({"task": "classify", "categories": [{"id": 1, "name": "a"}],
+                                                   "images": [{"id": 1, "file_name": "a/x.png"}],
+                                                   "annotations": [{"id": 1, "image_id": 1, "category_id": 1}]}))
+    recipe["data"]["train"] = {"ann_file": str(tmp_path / "one.json"), "img_dir": str(tmp_path)}
+    assert any("at least two" in e for e in check_recipe(recipe, "train")[0])  # refused before queueing
+
+
 def test_resume_refuses_another_class_order(trained, synthetic_cls, tmp_path):
     from cvlib.engine.classify import ClassificationTrainer
 

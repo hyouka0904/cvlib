@@ -225,6 +225,9 @@ def _scan_classes(ann_file: Any, split: str, limit: int | None) -> tuple[list[st
                 "image-level class per image"], []
     errors: list[str] = []
     warnings: list[str] = []
+    n_cls = len(data.get("categories") or [])
+    if split == "train" and n_cls < 2:
+        errors.append(f"the train file has {n_cls} classes; a classifier needs at least two")
     if n["labelled"] == 0:
         errors.append(f"the {split} set has no image with exactly one class")
     if n["unlabeled"] or n["multiple"]:

@@ -202,6 +202,9 @@ class ClassificationTrainer:
         self.val_set = build_dataset(dcfg["val"], ClsValTransform(size, resize)) if dcfg.get("val") else None
         if self.val_set is not None:
             check_class_map(self.classes, self.val_set.classes, "the training set", "the validation set")
+        if len(self.classes) < 2:
+            raise ValueError(f"a classifier needs at least two classes; the training set has {len(self.classes)} "
+                             f"[{describe(self.classes)}]")
         if recipe.get("classes"):
             check_class_map(recipe["classes"], self.classes, "the recipe's classes", "the training set")
         if recipe.get("num_classes") is None:
