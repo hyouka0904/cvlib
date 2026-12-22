@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -224,11 +225,17 @@ def test_match_detections(tmp_path):
 
 # ---------------------------------------------------------------------------- model / training
 
+KPT_SMOKE = Path(__file__).resolve().parents[1] / "configs" / "recipes" / "resnet18_kpt_synthetic_smoke.yaml"
+
+
+def kpt_sets(data: Path) -> list[str]:
+    return [f"data.train.ann_file={data / 'train.json'}", f"data.val.ann_file={data / 'val.json'}"]
+
+
 
 def test_head_shapes_and_criterion():
     from cvlib.api import detector_from_recipe
     from cvlib.core.config import load_recipe
-    from tests.conftest import KPT_SMOKE
 
     recipe = load_recipe(KPT_SMOKE)
     recipe["num_keypoints"] = 5
@@ -258,7 +265,6 @@ def test_predictor_multi_instance_maps_to_image(kpt_trained, synthetic_kpt):
     import cv2
 
     from cvlib.engine.predictor import KeypointPredictor
-    from tests.conftest import KPT_SMOKE
 
     work, _ = kpt_trained
     pred = KeypointPredictor(KPT_SMOKE, str(work / "best.pt"), device="cpu")
@@ -281,7 +287,6 @@ def test_predictor_multi_instance_maps_to_image(kpt_trained, synthetic_kpt):
 
 def test_predictor_refuses_other_skeleton(kpt_trained):
     from cvlib.engine.predictor import KeypointPredictor
-    from tests.conftest import KPT_SMOKE
 
     with pytest.raises(SkeletonError, match="lacks"):
         KeypointPredictor(KPT_SMOKE, str(kpt_trained[0] / "best.pt"), device="cpu",
@@ -291,7 +296,6 @@ def test_predictor_refuses_other_skeleton(kpt_trained):
 def test_recipe_checks_report_skeleton_and_instances(synthetic_kpt, tmp_path):
     from cvlib.core.config import load_recipe
     from cvlib.tasks import check_recipe
-    from tests.conftest import KPT_SMOKE, kpt_sets
 
     recipe = load_recipe(KPT_SMOKE, kpt_sets(synthetic_kpt))
     errs, warns = check_recipe(recipe, "train", scan_limit=None)
@@ -309,7 +313,6 @@ def test_recipe_checks_report_skeleton_and_instances(synthetic_kpt, tmp_path):
 
 def test_cli_eval_predict(kpt_trained, synthetic_kpt, tmp_path):
     from cvlib.cli.main import main
-    from tests.conftest import KPT_SMOKE
 
     w = str(kpt_trained[0] / "best.pt")
     sets = [f"data.val.ann_file={synthetic_kpt / 'val.json'}"]
