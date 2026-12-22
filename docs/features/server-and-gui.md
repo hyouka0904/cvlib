@@ -30,9 +30,10 @@ A FastAPI server with the REST API under `/api`, live updates on `/api/ws`, and 
 |---|---|
 | System | `GET /health`, `GET /system` |
 | Catalog | `GET /recipes`, `GET /recipes/{ref}`, `POST /recipes` (derive), `GET /graphs`, `GET /graphs/{ref}`, `POST /graphs` (save), `POST /graph/validate`, `GET /components`, `GET /weights`, `GET /benchmarks`, `GET /leaderboard` |
-| Jobs | `GET /jobs`, `POST /jobs`, `POST /sweeps`, `GET /jobs/{id}`, `POST /jobs/{id}/{action}` (cancel / pause / resume), `GET /jobs/{id}/log`, `/metrics`, `/result`, `/files/{name}` |
-| Inference | `POST /predict`, `POST /uploads` |
-| Annotation | `/annotate/projects…`, `/annotate/datasets…`, `/annotate/items…`, `/annotate/snapshots/{id}/train` |
+| Jobs | `GET /jobs`, `POST /jobs`, `POST /sweeps`, `GET /jobs/{id}` (with `command` and the recipe's model `task`), `POST /jobs/{id}/{action}` (cancel / pause / resume), `GET /jobs/{id}/log`, `/metrics`, `/result`, `/files/{name}` |
+| Classification reports | `GET /jobs/{id}/classification` (confusion matrix, per-class counts, every validation image's prediction; `include_predictions=false` leaves those out), `GET /jobs/{id}/classification/samples/{index}` (the image of one prediction) |
+| Inference | `POST /predict` (a classifier answers with `classification` and no detections), `POST /uploads` |
+| Annotation | `/annotate/projects…` (`task`: `detect` or `classify`), `/annotate/datasets…` (item listings carry each image's accepted and pending `tags`), `/annotate/items…`, `/annotate/snapshots/{id}/train` |
 | Pipelines and tracking | `/pipeline/nodes`, `/pipeline/templates`, `/pipeline/validate`, `/pipeline/run`, `/pipelines/{name}`, `/jobs/{id}/tracking…` |
 
 All paths are under `/api`. FastAPI's generated docs are at `/docs` while the server runs.
