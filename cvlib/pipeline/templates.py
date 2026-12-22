@@ -108,6 +108,29 @@ TEMPLATES: dict[str, dict[str, Any]] = {
                      "inputs": {"keypoints": "keypoints.keypoints"}, "position": [1120, -100]},
         },
     },
+    "track-keypoints": {
+        "description": "Video → Detection Model → ByteTrack → Crop (tracks matched on each frame) → Keypoint "
+                       "Model → Visualization (skeletons with track IDs) → Video / JSON (keypoints per track and "
+                       "frame) / MOT outputs",
+        "nodes": {
+            "video": {"type": "video_input", "params": {"path": ""}, "position": [0, 120]},
+            "detector": {"type": "detection_model", "params": {"recipe": "", "weights": "", "conf": 0.05},
+                         "inputs": {"image": "video.frame"}, "position": [280, 0]},
+            "tracker": {"type": "bytetrack", "inputs": {"detections": "detector.detections"}, "position": [560, 0]},
+            "crop": {"type": "crop", "params": {"padding": 0.0, "min_size": 2.0, "track_box": "detection"},
+                     "inputs": {"image": "video.frame", "tracks": "tracker.tracks"}, "position": [840, 0]},
+            "keypoints": {"type": "keypoint_model", "params": {"recipe": "", "weights": "", "min_score": 0.3},
+                          "inputs": {"image": "video.frame", "crops": "crop.crops"}, "position": [1120, 0]},
+            "viz": {"type": "visualization", "inputs": {"image": "video.frame", "tracks": "tracker.tracks",
+                                                        "keypoints": "keypoints.keypoints"},
+                    "position": [1400, 170]},
+            "video_out": {"type": "video_output", "inputs": {"frames": "viz.rendered"}, "position": [1680, 170]},
+            "json": {"type": "json_output", "params": {"filename": "poses.jsonl"},
+                     "inputs": {"tracks": "tracker.tracks", "keypoints": "keypoints.keypoints"},
+                     "position": [1400, -100]},
+            "mot": {"type": "mot_output", "inputs": {"tracks": "tracker.tracks"}, "position": [840, -170]},
+        },
+    },
 }
 
 KEYPOINT_KEYS = {"keypoint_recipe": "recipe", "keypoint_weights": "weights", "keypoint_job": "job",
@@ -121,8 +144,8 @@ def template(name: str, **params: Any) -> PipelineSpec:
     ``tracker=`` (a tracker type), ``tracker_params=``, ``ground_truth=``, ``conf=``. Templates with a
     classifier take ``classifier_recipe=``, ``classifier_weights=``, ``classifier_job=`` for it (in
     ``classify-images`` the classifier is the only model, so ``recipe=`` etc. fill it too). ``detect-keypoints``
-    takes ``keypoint_recipe=``, ``keypoint_weights=``, ``keypoint_job=`` for its keypoint model; ``recipe=`` etc.
-    fill its detector."""
+    and ``track-keypoints`` take ``keypoint_recipe=``, ``keypoint_weights=``, ``keypoint_job=`` for their keypoint
+    model; ``recipe=`` etc. fill the detector."""
     import copy
 
     if name not in TEMPLATES:

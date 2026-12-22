@@ -177,6 +177,8 @@ def run_pipeline(spec: PipelineSpec, out_dir: str | Path, device: str | None = N
         "warnings": [i.to_dict() for i in issues if i.level == "warning"],
         "provenance": {"env": environment_info(), "nodes": {nid: nodes[nid].provenance() for nid in order}},
     }
+    for nid in order:
+        nodes[nid].finish(result, final)
     (out_dir / "result.json").write_text(json.dumps(result, indent=1, default=str), encoding="utf-8")
     log(f"done: {done} frames in {wall:.1f} s ({result['fps']} fps end to end)")
     return result

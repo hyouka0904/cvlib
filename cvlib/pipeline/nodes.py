@@ -97,6 +97,10 @@ class Node:
     def provenance(self) -> dict[str, Any]:
         return {}
 
+    def finish(self, result: dict[str, Any], outputs: Path) -> None:
+        """After a successful run, with the run record (``result.json`` as a dict, provenance included) and the
+        final outputs folder. A node may add files there and notes to ``result["nodes"][self.id]``."""
+
     @classmethod
     def describe(cls) -> dict[str, Any]:
         """For the GUI palette."""
@@ -548,7 +552,7 @@ class TrackerNode(Node):
                                                 out.det_index)]
         self._out.write(json.dumps({"f": frame.index, "t": rows}, separators=(",", ":")) + "\n")
         self._ids_seq.update(int(i) for i in out.ids)
-        return {"tracks": TrackResult(out, det.names, polys)}
+        return {"tracks": TrackResult(out, det.names, polys, det)}
 
     def end_sequence(self, seq: SequenceInfo, complete: bool) -> None:
         if self._out is not None:
@@ -600,6 +604,7 @@ class VisualizationParams(Args):
     show_trails: bool = Field(True, description="the path of each track")
     trail_length: int = Field(30, ge=1, le=10000, description="frames of path to draw")
     show_lost: bool = Field(False, description="also draw lost tracks (predicted boxes, dashed)")
+    show_keypoints: bool = Field(True, description="skeletons (with tracks: in the track's colour)")
     line_width: int = Field(2, ge=1, le=10)
 
 
@@ -618,6 +623,10 @@ class Visualization(Node):
     outputs = {"rendered": "RenderedFrame"}
     timing = "visualization"
 
+    @classmethod
+    def check(cls, node_id: str, p: Args, ctx: CheckContext) -> list[Issue]:
+        return check_keypoints_match_tracks(node_id, ctx)
+
     def start_sequence(self, seq: SequenceInfo) -> None:
         self.trails: dict[int, deque] = {}
 
@@ -634,7 +643,7 @@ class Visualization(Node):
         if kp is not None and tr is None:
             from cvlib.viz import draw_keypoints
 
-            thr = 0.0
+            thr = kp.min_score if p.show_keypoints else 2.0  # nothing reaches 2.0: boxes only
             drawn = []
             for o in kp.objects():
                 if o.get("keypoints") is None:  # a skipped detection: its box, if it has one, in grey
@@ -643,7 +652,7 @@ class Visualization(Node):
                         drawn.append({"box": [b[0], b[1], b[2] - b[0], b[3] - b[1]],
                                       "label": f"#{o['index'] + 1} {o.get('skip_reason', '')}"})
                     continue
-                label = f"#{o['index'] + 1} {o.get('det_name', '')}"
+                label = f"#{o['track_id']}" if "track_id" in o else f"#{o['index'] + 1} {o.get('det_name', '')}"
                 if p.show_scores:
                     label += f" {o['det_score']:.2f}/{o['score']:.2f}"
                 drawn.append({"box": o["box"] if p.show_boxes else None, "label": label,
@@ -711,10 +720,34 @@ class Visualization(Node):
         alive = set(t.ids.tolist())
         for k in [k for k in self.trails if k not in alive]:
             del self.trails[k]
+        if kp is not None and p.show_keypoints and kp.tracks is not None:
+            from cvlib.viz import draw_keypoints
+
+            drawn = [{"keypoints": [[q["x"], q["y"], q["score"]] for q in o["keypoints"]],
+                      "color": track_color(o["track_id"])}
+                     for o in kp.objects() if o.get("keypoints") is not None]
+            img = draw_keypoints(img, drawn, kp.skeleton.get("edges") or [], kp.min_score)
         return {"rendered": img}
 
 
 # ---------------------------------------------------------------------- outputs
+def check_keypoints_match_tracks(node_id: str, ctx: CheckContext) -> list[Issue]:
+    """Keypoints of one tracker's tracks drawn or written next to another tracker's tracks would pair IDs wrongly."""
+    kp, tr = ctx.upstream(node_id, "keypoints"), ctx.upstream(node_id, "tracks")
+    if kp is None or tr is None or kp.type != "keypoint_model":
+        return []
+    from cvlib.pipeline.kpt_nodes import keypoint_track_source
+
+    src = keypoint_track_source(ctx, kp.id)
+    if src is None:
+        return [Issue("warning", f"'{kp.id}' estimates keypoints of detections, not of tracks: they carry no track "
+                                 f"ID; feed its Crop node with '{tr.id}'.tracks", node_id, "keypoints")]
+    if src != tr.id:
+        return [_err(node_id, f"the keypoints belong to the tracks of '{src}' but the tracks come from '{tr.id}'; "
+                              "connect both to the same tracker", "tracks")]
+    return []
+
+
 def _safe_name(name: str, node_id: str, fld: str, suffixes: tuple[str, ...] | None) -> list[Issue]:
     from pathlib import PurePosixPath, PureWindowsPath
 
@@ -806,12 +839,14 @@ class JSONOutput(Node):
 
     @classmethod
     def check(cls, node_id: str, p: JSONOutputParams, ctx: CheckContext) -> list[Issue]:  # type: ignore[override]
-        return _safe_name(p.filename, node_id, "filename", (".jsonl",))
+        return _safe_name(p.filename, node_id, "filename", (".jsonl",)) + check_keypoints_match_tracks(node_id, ctx)
 
     def __init__(self, node_id: str, params: Args, run: RunContext) -> None:
         super().__init__(node_id, params, run)
         self._f = self.run.path(self.p.filename).open("w", encoding="utf-8")  # type: ignore[attr-defined]
         self.lines = 0
+        self._skeleton: dict[str, Any] | None = None
+        self._by_track = False
 
     def start_sequence(self, seq: SequenceInfo) -> None:
         self._seq = seq.name
@@ -843,11 +878,14 @@ class JSONOutput(Node):
             else:  # every detection with its class, or why it has none
                 rec["objects"] = cr.objects()
         kp: KeypointResult | None = inputs.get("keypoints")
-        if kp is not None:  # every detection with its skeleton (original pixels), or why it has none
+        if kp is not None:  # every detection (or track) with its skeleton (original pixels), or why it has none
             rec["height"], rec["width"] = frame.image.shape[:2]
             rec["skeleton"] = kp.skeleton.get("keypoints")
             rec["skeleton_edges"] = kp.skeleton.get("edges") or []
             rec["keypoints"] = kp.objects()
+            if self._skeleton is None:
+                self._skeleton = kp.skeleton
+                self._by_track = kp.tracks is not None
         self._f.write(json.dumps(rec, separators=(",", ":")) + "\n")
         self.lines += 1
         return {}
@@ -858,7 +896,22 @@ class JSONOutput(Node):
 
     def close(self) -> dict[str, Any]:
         self._f.close()
-        return {"file": self.p.filename, "lines": self.lines}  # type: ignore[attr-defined]
+        out: dict[str, Any] = {"file": self.p.filename, "lines": self.lines}  # type: ignore[attr-defined]
+        if self._skeleton is not None:
+            out["keypoints"] = "tracks" if self._by_track else "detections"
+        return out
+
+    def finish(self, result: dict[str, Any], outputs: Path) -> None:
+        """With keypoints: ``<file stem>.meta.json`` next to the JSON Lines file, with the skeleton, the format
+        and its conventions, the sequences and where the models, weights and parameters came from."""
+        if self._skeleton is None:
+            return
+        from cvlib.pipeline.pose import POSE_FORMAT, pose_meta
+
+        rel = str(Path(self.p.filename).with_suffix(".meta.json"))  # type: ignore[attr-defined]
+        meta = pose_meta(result, self.id, self._skeleton, self._by_track)
+        (outputs / rel).write_text(json.dumps(meta, indent=1, default=str), encoding="utf-8")
+        result["nodes"][self.id].update(meta=rel, format=POSE_FORMAT)
 
 
 class MOTOutputParams(Args):

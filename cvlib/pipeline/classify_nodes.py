@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import math
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import numpy as np
 from pydantic import Field
@@ -17,23 +17,35 @@ from pydantic import Field
 from cvlib.core.schema import Args
 from cvlib.pipeline.nodes import ModelParams, Node, Port, RunContext, _err, _safe_name, register, resolve_model
 from cvlib.pipeline.spec import CheckContext, Issue
-from cvlib.pipeline.types import ClassificationResult, Crop, CropResult, DetectionResult, Frame, SequenceInfo
+from cvlib.pipeline.types import (
+    ClassificationResult,
+    Crop,
+    CropResult,
+    DetectionResult,
+    Frame,
+    SequenceInfo,
+    TrackResult,
+)
 
 
 def crop_detections(image: np.ndarray, det: DetectionResult, padding: float = 0.0, min_size: float = 2.0,
-                    max_crops: int = 0) -> CropResult:
+                    max_crops: int = 0, skip: dict[int, str] | None = None) -> CropResult:
     """Cut each detection box (original pixels) out of ``image``.
 
     The box is widened by ``padding`` (a fraction of its width and height on each side) and clipped to the
     image. A box is skipped when it is not finite (``invalid``), lies entirely outside the image
     (``outside``), has no area left after clipping (``empty``), is narrower or shorter than ``min_size``
-    pixels (``small``), or falls past the ``max_crops`` highest-scoring boxes (``limit``; 0: no limit)."""
+    pixels (``small``), or falls past the ``max_crops`` highest-scoring boxes (``limit``; 0: no limit).
+    ``skip`` names boxes that are left out beforehand, with their reason (they do not count against the limit)."""
     h, w = image.shape[:2]
     boxes, scores = det.dets.boxes, det.dets.scores
     order = sorted(range(len(boxes)), key=lambda k: -float(scores[k]))
     crops: list[Crop] = []
     skipped: list[dict[str, Any]] = []
     for k in order:
+        if skip and k in skip:
+            skipped.append({"index": k, "reason": skip[k]})
+            continue
         x1, y1, x2, y2 = (float(v) for v in boxes[k])
         if not all(math.isfinite(v) for v in (x1, y1, x2, y2)):
             skipped.append({"index": k, "reason": "invalid"})
@@ -65,16 +77,51 @@ class CropParams(Args):
     padding: float = Field(0.0, ge=0.0, le=1.0, description="widen each box by this fraction of its size per side")
     min_size: float = Field(2.0, ge=1.0, description="skip boxes narrower or shorter than this (pixels)")
     max_crops: int = Field(0, ge=0, description="crop only the highest-scoring boxes (0: all)")
+    classes: list[int] | None = Field(None, description="crop only boxes of these class indices (others: "
+                                                        "skipped as 'class')")
+    track_box: Literal["detection", "track"] = Field(
+        "detection", description="with tracks: crop at the detection the track matched on this frame, or at the "
+                                 "tracker's smoothed box")
+
+
+def track_crops(image: np.ndarray, tr: TrackResult, p: CropParams) -> CropResult:
+    """Crops of the tracks of one frame. Row ``i`` of the result's ``source`` is track row ``i``: its box is the
+    matched detection's (``track_box="detection"``, when the tracker passed its detections on) or the tracker's
+    box. Only tracks matched to a detection on this frame are cropped; lost tracks (no detection: their box is a
+    prediction) are skipped as ``no_detection``."""
+    from cvlib.tracking.base import FrameDetections, TrackState
+
+    t = tr.tracks
+    boxes = np.asarray(t.boxes, np.float64).reshape(-1, 4).copy()
+    skip: dict[int, str] = {}
+    src = tr.source
+    for k, (st, di) in enumerate(zip(t.states, t.det_index.tolist())):
+        if st != TrackState.TRACKED or di < 0:
+            skip[k] = "no_detection"
+        elif p.track_box == "detection" and src is not None and di < len(src.dets.boxes):
+            boxes[k] = src.dets.boxes[di]
+        if p.classes is not None and k not in skip and int(t.labels[k]) not in p.classes:
+            skip[k] = "class"
+    det = DetectionResult(FrameDetections(boxes, np.asarray(t.scores, np.float64), np.asarray(t.labels, np.int64)),
+                          tr.names)
+    res = crop_detections(image, det, p.padding, p.min_size, p.max_crops, skip)
+    res.tracks = tr
+    return res
 
 
 @register
 class CropNode(Node):
     type, category, label = "crop", "transform", "Crop Detections"
-    description = ("Cuts each detection box out of the image (clipped to the image) for a classifier; "
-                   "every crop remembers which detection it came from.")
+    description = ("Cuts each detection box, or each track matched on this frame, out of the image (clipped to the "
+                   "image) for a classifier or keypoint model; every crop remembers which detection or track it "
+                   "came from.")
     Params = CropParams
     inputs = {"image": Port("Image", description="the image the detections were found on"),
-              "detections": Port("Detections", description="boxes in original image pixels")}
+              "detections": Port("Detections", required=False, description="boxes in original image pixels"),
+              "tracks": Port("Tracks", required=False,
+                             description="tracks: only those matched to a detection on this frame are cropped")}
+    one_of_inputs = ("detections", "tracks")
+    exclusive_inputs = ("detections", "tracks")
     outputs = {"crops": "Crops"}
     timing = "crop"
 
@@ -86,7 +133,14 @@ class CropNode(Node):
         p: CropParams = self.p  # type: ignore[assignment]
         img = inputs["image"]
         img = img.image if isinstance(img, Frame) else img
-        res = crop_detections(img, inputs["detections"], p.padding, p.min_size, p.max_crops)
+        if inputs.get("tracks") is not None:
+            res = track_crops(img, inputs["tracks"], p)
+        else:
+            det = inputs["detections"]
+            skip = None
+            if p.classes is not None:
+                skip = {k: "class" for k, lab in enumerate(det.dets.labels.tolist()) if int(lab) not in p.classes}
+            res = crop_detections(img, det, p.padding, p.min_size, p.max_crops, skip)
         self.counts["boxes"] += len(res.source.dets.boxes)
         self.counts["crops"] += len(res.crops)
         for s in res.skipped:

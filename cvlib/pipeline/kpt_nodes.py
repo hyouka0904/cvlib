@@ -25,10 +25,55 @@ class KeypointParams(Args):
     job: int | None = ModelParams.model_fields["job"]
     checkpoint: str = ModelParams.model_fields["checkpoint"]
     overrides: list[str] = Field(default_factory=list, description="recipe overrides (key=value)")
-    min_score: float = Field(0.0, ge=0.0, le=1.0, description="drop keypoints below this confidence from the "
-                                                              "drawing (they stay in the JSON with their score)")
+    min_score: float = Field(0.0, ge=0.0, le=1.0, description="draw only keypoints with at least this "
+                                                              "confidence (all points stay in the JSON with their "
+                                                              "score)")
     batch: int = Field(32, ge=1, le=1024, description="instances per forward pass")
     device: str = ModelParams.model_fields["device"]
+
+
+def keypoint_track_source(ctx: CheckContext, kp_id: str) -> str | None:
+    """The tracker whose tracks a keypoint node's crops come from (``None``: crops of detections)."""
+    crop = ctx.upstream(kp_id, "crops")
+    if crop is None or crop.type != "crop":
+        return None
+    tr = ctx.upstream(crop.id, "tracks")
+    return tr.id if tr is not None else None
+
+
+def check_keypoint_sources(node_id: str, p: KeypointParams, ctx: CheckContext, deep_ok: bool) -> list[Issue]:
+    """Warn when the detector finds several classes but every box would get this skeleton."""
+    issues: list[Issue] = []
+    crop = ctx.upstream(node_id, "crops")
+    if crop is None or crop.type != "crop":
+        return issues
+    tracker = ctx.upstream(crop.id, "tracks")
+    det = ctx.upstream(tracker.id, "detections") if tracker is not None else ctx.upstream(crop.id, "detections")
+    crop_p = ctx.params.get(crop.id)
+    det_p = ctx.params.get(det.id) if det is not None else None
+    if not (ctx.deep and deep_ok and det_p is not None and crop_p is not None and getattr(crop_p, "classes", 1) is None
+            and getattr(det_p, "classes", 1) is None and hasattr(det_p, "recipe")):
+        return issues
+    try:
+        from cvlib.core.config import load_recipe
+        from cvlib.data.keypoints import checkpoint_skeleton
+        from cvlib.data.names import recipe_class_names
+        from cvlib.engine.predictor import weights_spec
+
+        rpath, _, overrides = resolve_model(det_p)
+        names = recipe_class_names(load_recipe(rpath, overrides)) or []
+        _, kw, _ = resolve_model(p)
+        sk = checkpoint_skeleton(weights_spec(kw).get("path", ""))
+    except Exception:  # noqa: BLE001  (the model nodes report their own problems)
+        return issues
+    if len(names) > 1:
+        cat = (sk.name if sk is not None else "") or ""
+        hint = (f"; '{cat}' is class {names.index(cat)}: set the Crop node's classes to [{names.index(cat)}]"
+                if cat in names else "; set the Crop node's classes to the detector classes this skeleton is for")
+        issues.append(Issue("warning", f"'{det.id}' finds {len(names)} classes ({', '.join(names[:6])}"
+                                       f"{', ...' if len(names) > 6 else ''}) and every box gets this skeleton"
+                                       f"{hint}", crop.id, "classes"))
+    return issues
 
 
 @register
@@ -46,7 +91,8 @@ class KeypointModel(Node):
     def check(cls, node_id: str, p: KeypointParams, ctx: CheckContext) -> list[Issue]:  # type: ignore[override]
         from cvlib.pipeline.classify_nodes import check_trained_model
 
-        return check_trained_model(node_id, p, ctx, "keypoint", "a keypoint model")
+        issues = check_trained_model(node_id, p, ctx, "keypoint", "a keypoint model")
+        return issues + check_keypoint_sources(node_id, p, ctx, deep_ok=not issues)
 
     def __init__(self, node_id: str, params: Args, run: RunContext) -> None:
         super().__init__(node_id, params, run)
@@ -80,7 +126,8 @@ class KeypointModel(Node):
                  for c, b, k in zip(crops.crops, xywh, kps)]
         self.instances += len(items)
         self.frames += 1
-        return {"keypoints": KeypointResult(items, pred.skeleton.to_dict(), crops.source, list(crops.skipped))}
+        return {"keypoints": KeypointResult(items, pred.skeleton.to_dict(), crops.source, list(crops.skipped),
+                                            crops.tracks, self.p.min_score)}  # type: ignore[attr-defined]
 
     def close(self) -> dict[str, Any]:
         return {"frames": self.frames, "instances": self.instances}

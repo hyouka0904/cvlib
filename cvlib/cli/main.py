@@ -878,7 +878,8 @@ def cmd_pipeline(args: argparse.Namespace) -> int:
             return 0
         spec = template(args.name, video=args.video, images=args.images, recipe=args.recipe, weights=args.weights,
                         classifier_recipe=args.classifier_recipe, classifier_weights=args.classifier_weights,
-                        keypoint_recipe=args.keypoint_recipe, keypoint_weights=args.keypoint_weights)
+                        keypoint_recipe=args.keypoint_recipe, keypoint_weights=args.keypoint_weights,
+                        tracker=args.tracker)
         text = spec.to_yaml()
         if args.output:
             Path(args.output).write_text(text, encoding="utf-8")
@@ -1251,8 +1252,9 @@ def build_parser() -> argparse.ArgumentParser:
     a.add_argument("--weights")
     a.add_argument("--classifier-recipe", help="detect-classify: the classifier's recipe")
     a.add_argument("--classifier-weights", help="detect-classify: the classifier's checkpoint")
-    a.add_argument("--keypoint-recipe", help="detect-keypoints: the keypoint model's recipe")
-    a.add_argument("--keypoint-weights", help="detect-keypoints: the keypoint model's checkpoint")
+    a.add_argument("--keypoint-recipe", help="detect-keypoints, track-keypoints: the keypoint model's recipe")
+    a.add_argument("--keypoint-weights", help="detect-keypoints, track-keypoints: the keypoint model's checkpoint")
+    a.add_argument("--tracker", help="video templates: the tracker node type (bytetrack, sort)")
     pps.add_parser("nodes", help="list node types with their ports")
     pp.set_defaults(func=cmd_pipeline)
 

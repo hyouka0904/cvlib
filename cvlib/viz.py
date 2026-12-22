@@ -82,7 +82,8 @@ KPT_COLORS = [(255, 255, 255), (40, 40, 230), (230, 80, 30), (40, 200, 40), (30,
 def draw_keypoints(image: np.ndarray, instances: list[dict], edges: list[list[int]], conf_thr: float = 0.0,
                    names: list[str] | None = None) -> np.ndarray:
     """Skeletons. Each instance: ``keypoints`` ``[[x, y, score], ...]`` (original continuous pixels), optional
-    ``box`` ``[x, y, w, h]`` and ``label`` text. Points under ``conf_thr`` and their edges are not drawn."""
+    ``box`` ``[x, y, w, h]``, ``label`` text and ``color`` (BGR; default: one per instance). Points under
+    ``conf_thr`` and their edges are not drawn."""
     out = image.copy()
     h, w = out.shape[:2]
     lw = max(1, int(round(min(h, w) / 300)))
@@ -94,7 +95,7 @@ def draw_keypoints(image: np.ndarray, instances: list[dict], edges: list[list[in
     for n, inst in enumerate(instances):
         kps = inst.get("keypoints") or []
         box = inst.get("box")
-        c = _color(n + 1)
+        c = tuple(inst["color"]) if inst.get("color") is not None else _color(n + 1)
         if box is not None and all(np.isfinite(box)):
             x, y, bw, bh = box
             cv2.rectangle(out, pix([x, y]), pix([x + bw, y + bh]), c, lw)

@@ -91,6 +91,7 @@ class TrackResult:
     tracks: Any  # cvlib.tracking.TrackOutput
     names: list[str] | None
     polygons: list[list[float] | None] | None = None
+    source: DetectionResult | None = None  # the detections of this frame (``tracks.det_index`` points into them)
 
 
 @dataclass
@@ -112,6 +113,7 @@ class CropResult:
     crops: list[Crop]
     source: DetectionResult
     skipped: list[dict[str, Any]] = field(default_factory=list)
+    tracks: TrackResult | None = None  # crops of tracks: row ``i`` of ``source`` is track row ``i``
 
 
 @dataclass
@@ -167,12 +169,19 @@ class KeypointResult:
     """Keypoints of one frame, one entry per detection that had a crop: ``index`` (into ``source``), ``box``
     ``[x, y, w, h]`` the keypoints were estimated in (the detection's, unclipped), ``keypoints`` ``[{name, x, y,
     score}]`` in skeleton order (original continuous pixels) and ``score`` (mean point confidence).
-    ``skipped`` carries over the detections without a crop (and why)."""
+    ``skipped`` carries over the detections without a crop (and why).
+
+    With ``tracks`` (keypoints of tracks, from a Crop node fed by a tracker) row ``i`` of ``source`` is track row
+    ``i`` of the frame, and every object also carries ``track_id``, ``state`` (``tracked`` / ``lost``) and the
+    tracker's ``track_box``. ``min_score`` is the drawing threshold of the keypoint node (points below it stay in
+    the JSON with their score)."""
 
     items: list[dict[str, Any]]
     skeleton: dict[str, Any]
     source: DetectionResult | None = None
     skipped: list[dict[str, Any]] = field(default_factory=list)
+    tracks: TrackResult | None = None
+    min_score: float = 0.0
 
     def objects(self) -> list[dict[str, Any]]:
         """Every detection with its keypoints (or why it has none), in detection order."""
@@ -188,10 +197,19 @@ class KeypointResult:
                                    "det_label": int(lab), "det_score": round(float(sc), 4)}
             if d.names and 0 <= lab < len(d.names):
                 rec["det_name"] = d.names[lab]
+            if self.tracks is not None:
+                t = self.tracks.tracks
+                tb = [round(float(v), 2) for v in t.boxes[k]]
+                rec = {"track_id": int(t.ids[k]), "state": t.states[k].value, "class": int(lab),
+                       **({"name": d.names[lab]} if d.names and 0 <= lab < len(d.names) else {}),
+                       "track_box": tb if all(math.isfinite(v) for v in tb) else None,
+                       "det_index": int(t.det_index[k]), **rec}
             it = by_index.get(k)
             if it is not None:
                 rec.update(box=it["box"], keypoints=it["keypoints"], score=it["score"])
             else:
+                if self.tracks is not None:  # a track without keypoints on this frame: explicit nulls
+                    rec.update(box=None, keypoints=None, score=None)
                 rec["skip_reason"] = why.get(k, "no keypoints")
             out.append(rec)
         return out
