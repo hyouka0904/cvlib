@@ -5,6 +5,7 @@ import { useNavigate } from "react-router-dom";
 import clsx from "clsx";
 
 import { DetectionView } from "../components/DetectionView";
+import { KeypointOverlay } from "../components/KeypointOverlay";
 import { IconUpload } from "../components/icons";
 import { Button, Card, Empty, ErrorBox, Field, PageHeader, inputCls } from "../components/ui";
 import { api } from "../lib/api";
@@ -22,7 +23,9 @@ export function Inference() {
   const input = useRef<HTMLInputElement>(null);
   const url = useMemo(() => (file ? URL.createObjectURL(file) : null), [file]);
   useEffect(() => () => { if (url) URL.revokeObjectURL(url); }, [url]);
-  const run = useMutation({ mutationFn: (f: File) => api.predict(f, recipe, weights, conf) });
+  const [boxes, setBoxes] = useState("");
+  const isKpt = recipes.data?.find((r) => r.id === recipe)?.task === "keypoint";
+  const run = useMutation({ mutationFn: (f: File) => api.predict(f, recipe, weights, conf, isKpt && boxes.trim() ? boxes.trim() : undefined) });
   const navigate = useNavigate();
   const [mode, setMode] = useState<"image" | "video">("image");
   const videoInput = useRef<HTMLInputElement>(null);
@@ -73,6 +76,11 @@ export function Inference() {
             <Field label={`${t("inf.conf")} ${conf.toFixed(2)}`} htmlFor="inf-conf">
               <input id="inf-conf" type="range" min={0.05} max={0.95} step={0.05} value={conf} onChange={(e) => setConf(Number(e.target.value))} className="accent-[var(--accent)]" />
             </Field>
+            {isKpt && (
+              <Field label={t("inf.kpt_boxes")} hint={t("inf.kpt_boxes_hint")} htmlFor="inf-boxes">
+                <input id="inf-boxes" className={`${inputCls} font-mono`} value={boxes} onChange={(e) => setBoxes(e.target.value)} placeholder="[[10, 20, 80, 120]]" />
+              </Field>
+            )}
             <input ref={input} type="file" accept="image/*" hidden onChange={(e) => { pick(e.target.files?.[0]); e.target.value = ""; }} />
             <input ref={videoInput} type="file" accept="video/*" hidden onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) video.mutate(f); }} />
             {mode === "video" ? (
@@ -91,7 +99,7 @@ export function Inference() {
           {!weights && <p className="m-0 text-xs text-gold">{t("inf.random")}</p>}
           {run.data && (
             <div className="text-xs text-muted">
-              <div>{run.data.segmentation ? t("inf.seg_done") : t("inf.detections", { n: dets.length })} · {t("inf.time", { ms: run.data.time_ms, device: run.data.device })}</div>
+              <div>{run.data.segmentation ? t("inf.seg_done") : run.data.keypoints ? t("inf.kpt_done", { n: run.data.keypoints.length }) : t("inf.detections", { n: dets.length })} · {t("inf.time", { ms: run.data.time_ms, device: run.data.device })}</div>
               {run.data.task === "instance_seg" && <div className="mt-1">{t("inf.masks")}</div>}
               <div className="mt-1 break-all">{run.data.weights}</div>
             </div>
@@ -105,6 +113,8 @@ export function Inference() {
                 <img src={url} alt="" className="block h-auto w-full" />
                 <img src={`data:image/png;base64,${run.data.segmentation.color_png}`} alt={t("inf.seg_mask")} className="absolute inset-0 h-full w-full [image-rendering:pixelated]" style={{ opacity: segAlpha }} />
               </div>
+            ) : mode === "image" && url && run.data?.keypoints ? (
+              <KeypointOverlay src={url} width={run.data.width} height={run.data.height} instances={run.data.keypoints} edges={run.data.skeleton?.edges ?? []} minScore={conf} highlight={hl} />
             ) : mode === "image" && url && run.data ? (
               <DetectionView src={url} width={run.data.width} height={run.data.height} detections={dets} highlight={hl} />
             ) : (
@@ -142,7 +152,20 @@ export function Inference() {
               </ul>
             </Card>
           )}
-          {run.data && !run.data.classification && !run.data.segmentation && (
+          {run.data?.keypoints && (
+            <Card title={t("inf.keypoints")} extra={run.data.whole_image_box ? <span className="text-xs text-gold">{t("inf.kpt_whole_image")}</span> : undefined}>
+              <p className="mt-0 mb-2 text-xs text-muted">{t("inf.kpt_coords")}</p>
+              {run.data.keypoints.map((it) => (
+                <details key={it.index} className="mb-1" onMouseEnter={() => setHl(it.index)} onMouseLeave={() => setHl(null)} data-testid="inf-kpt-instance">
+                  <summary className="cursor-pointer text-sm">#{it.index + 1} · {t("inf.box")} {it.box.map((v) => v.toFixed(0)).join(", ")} · {t("inf.score")} {it.score.toFixed(2)}</summary>
+                  <table className="w-full text-xs">
+                    <tbody>{it.keypoints.map((p) => <tr key={p.name} className={p.score < conf ? "text-muted" : ""}><td>{p.name}</td><td className="num text-right">{p.x.toFixed(1)}, {p.y.toFixed(1)}</td><td className="num text-right">{p.score.toFixed(2)}</td></tr>)}</tbody>
+                  </table>
+                </details>
+              ))}
+            </Card>
+          )}
+          {run.data && !run.data.classification && !run.data.segmentation && !run.data.keypoints && (
             <Card title={t("inf.detections", { n: dets.length })}>
               {dets.length === 0 ? <Empty>{t("common.none")}</Empty> : (
                 <div className="max-h-80 overflow-auto">

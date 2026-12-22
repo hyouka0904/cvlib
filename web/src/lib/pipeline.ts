@@ -52,7 +52,7 @@ export function freeId(spec: PSpec, base: string): string {
 }
 
 export function addNode(spec: PSpec, type: NodeType, position: [number, number], id?: string): [PSpec, string] {
-  const model = { instance_seg_model: "segmenter", classification_model: "classifier", segmentation_model: "segmenter" }[type.type] ?? "detector";
+  const model = { instance_seg_model: "segmenter", classification_model: "classifier", segmentation_model: "segmenter", keypoint_model: "keypointer" }[type.type] ?? "detector";
   const base = type.type === "mask_output" ? "masks"
     : ({ input: type.is_video ? "video" : "images", model, tracker: "tracker", visualization: "viz" }[type.category] ?? type.type);
   const nid = id ?? freeId(spec, base);

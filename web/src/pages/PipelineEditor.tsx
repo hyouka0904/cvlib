@@ -398,7 +398,7 @@ function ParamPicker({ field, id, node, category, value, onChange }: { field: st
   const jobs = useQuery({ queryKey: ["jobs", "train-done"], queryFn: () => api.jobs({ status: ["done"], limit: 200 }), enabled: category === "model" && field === "job" });
   const upload = useMutation({ mutationFn: (f: File) => api.upload(f, f.name), onSuccess: (r) => onChange(r.path) });
   const file = useRef<HTMLInputElement>(null);
-  const task = ({ instance_seg_model: "instance_seg", classification_model: "classify", segmentation_model: "semantic_seg" } as Record<string, string>)[node] ?? "detect";
+  const task = ({ instance_seg_model: "instance_seg", classification_model: "classify", segmentation_model: "semantic_seg", keypoint_model: "keypoint" } as Record<string, string>)[node] ?? "detect";
   if (category === "model" && field === "recipe") {
     const list = (recipes.data ?? []).filter((r) => (r.task ?? "detect") === task);
     return (

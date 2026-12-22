@@ -5,6 +5,7 @@ import { Link, useParams } from "react-router-dom";
 
 import { LineChartView } from "../components/Chart";
 import { ClassificationReportView } from "../components/ClassificationReport";
+import { KeypointReportView } from "../components/KeypointReport";
 import { SegmentationReportView } from "../components/SegmentationReport";
 import { Bar, Button, Card, Empty, ErrorBox, Loading, PageHeader, StatusBadge } from "../components/ui";
 import { api, ACTIVE, type Job } from "../lib/api";
@@ -61,13 +62,14 @@ function LogView({ job }: { job: Job }) {
 const AP_MAIN = ["AP", "AP50", "AP75"];
 const CLS_MAIN = ["top1", "macro_f1", "top5"]; // classification: accuracy metrics share one chart
 const SEG_MAIN = ["mIoU", "pixel_acc", "mean_acc"]; // semantic segmentation
+const KPT_MAIN = ["PCK", "PCK@0.05", "PCK@0.2", "PCK_visible"]; // keypoints: PCK at the thresholds share one chart
 const MASK_MAIN = ["mask_AP", "mask_AP50", "mask_AP75"];
 const SECONDARY = /^(mask_)?(AP[sml]|AR\w*)$/;
 
 /** Charts for a run's metric names: box AP (and mask AP for instance segmentation) first, then losses, others, lr. */
 export function metricCharts(names: string[], all: boolean, t: (k: string) => string): { title: string; names: string[] }[] {
   const rank = (n: string) => (n.includes("loss") || n === "total" ? 1 : n === "lr" ? 3 : 2);
-  const rest = names.filter((n) => !AP_MAIN.includes(n) && !MASK_MAIN.includes(n) && !CLS_MAIN.includes(n) && !SEG_MAIN.includes(n) && (all || !SECONDARY.test(n)));
+  const rest = names.filter((n) => !AP_MAIN.includes(n) && !MASK_MAIN.includes(n) && !CLS_MAIN.includes(n) && !SEG_MAIN.includes(n) && !KPT_MAIN.includes(n) && (all || !SECONDARY.test(n)));
   rest.sort((a, b) => rank(a) - rank(b) || a.localeCompare(b));
   const out: { title: string; names: string[] }[] = [];
   const ap = AP_MAIN.filter((n) => names.includes(n));
@@ -78,6 +80,8 @@ export function metricCharts(names: string[], all: boolean, t: (k: string) => st
   if (cls.length) out.push({ title: t("exp.accuracy"), names: cls });
   const seg = SEG_MAIN.filter((n) => names.includes(n));
   if (seg.length) out.push({ title: t("exp.seg_chart"), names: seg });
+  const kpt = KPT_MAIN.filter((n) => names.includes(n));
+  if (kpt.length) out.push({ title: "PCK", names: kpt });
   const title = (n: string) => (n === "acc" ? t("exp.train_acc") : n); // classification: accuracy on training batches
   return out.concat(rest.map((n) => ({ title: title(n), names: [n] })));
 }
@@ -218,7 +222,7 @@ function ClassificationView({ job }: { job: Job }) {
     queryKey: ["classification", job.id, job.status],
     queryFn: () => api.classification(job.id),
     enabled: (job.kind === "train" || job.kind === "eval") && job.status !== "queued"
-      && hasArtifact(job, "classification.json", job.task !== "detect" && job.task !== "instance_seg" && job.task !== "semantic_seg"),
+      && hasArtifact(job, "classification.json", job.task !== "detect" && job.task !== "instance_seg" && job.task !== "semantic_seg" && job.task !== "keypoint"),
     retry: false,
     refetchInterval: ACTIVE.includes(job.status) ? 30_000 : false,
   });
@@ -236,11 +240,22 @@ function SegmentationView({ job }: { job: Job }) {
   return res.data ? <SegmentationReportView jobId={job.id} report={res.data} /> : null;
 }
 
+function KeypointView({ job }: { job: Job }) {
+  const res = useQuery({
+    queryKey: ["keypoints", job.id, job.status, job.artifacts?.includes("keypoints.json")],
+    queryFn: () => api.keypoints(job.id),
+    enabled: (job.kind === "train" || job.kind === "eval") && job.status !== "queued" && hasArtifact(job, "keypoints.json", job.task === "keypoint"),
+    retry: false,
+    refetchInterval: ACTIVE.includes(job.status) ? 30_000 : false,
+  });
+  return res.data ? <KeypointReportView jobId={job.id} report={res.data} /> : null;
+}
+
 function ResultView({ job }: { job: Job }) {
   const { t } = useTranslation();
   const res = useQuery({ queryKey: ["result", job.id], queryFn: () => api.result(job.id), enabled: job.status === "done" && (job.kind === "eval" || job.kind === "bench") && hasArtifact(job, "result.json", true), retry: false });
   if (!res.data) return null;
-  const { provenance: _p, errors: _e, classification: _c, segmentation: _s, ...rest } = res.data as Record<string, unknown>;
+  const { provenance: _p, errors: _e, classification: _c, segmentation: _s, keypoints: _k, ...rest } = res.data as Record<string, unknown>;
   return (
     <Card title={t("exp.result")}>
       <pre className="m-0 max-h-80 overflow-auto rounded-[10px] bg-inner p-3 font-mono text-xs">{JSON.stringify(rest, null, 2)}</pre>
@@ -273,7 +288,8 @@ export function ExperimentDetail() {
       <MetricsView job={j} />
       <ClassificationView job={j} />
       <SegmentationView job={j} />
-      {j.task !== "classify" && j.task !== "semantic_seg" && <ErrorsView job={j} />}
+      <KeypointView job={j} />
+      {j.task !== "classify" && j.task !== "semantic_seg" && j.task !== "keypoint" && <ErrorsView job={j} />}
       <ResultView job={j} />
       {j.kind === "predict" && <PredictOutput job={j} />}
       <div className="grid grid-cols-1 gap-5 xl:grid-cols-[2fr_1fr]">

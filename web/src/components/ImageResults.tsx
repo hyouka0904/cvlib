@@ -14,11 +14,18 @@ export interface PipelineObject {
   cls_label?: number; cls_name?: string; cls_score?: number; cls_top?: { label: number; name: string; score: number }[];
   crop_box?: number[]; class_id?: number; skip_reason?: string;
 }
+/** One detection of a detect → crop → keypoints pipeline: ``det_box`` [x1, y1, x2, y2] from the detector, ``box``
+ * [x, y, w, h] the keypoints were estimated in, points in original image pixels (or why it has none). */
+export interface KptObject {
+  index: number; det_box: number[] | null; det_label: number; det_score: number; det_name?: string;
+  box?: number[]; keypoints?: { name: string; x: number; y: number; score: number }[]; score?: number; skip_reason?: string;
+}
 export interface ImageRecord {
   sequence: string; frame: number; source: string;
   classification?: { label: number; name: string; score: number; top: { label: number; name: string; score: number }[] } | null;
   objects?: PipelineObject[];
   detections?: { box: number[]; score: number; label: number; name?: string }[];
+  keypoints?: KptObject[]; skeleton?: string[]; skeleton_edges?: [number, number][]; width?: number; height?: number;
 }
 
 /** The lines of a JSON output, skipping blank ones. */
@@ -43,7 +50,7 @@ export function imageOutputs(info: TrackingInfo): { json: string[]; images: stri
   for (const [nid, o] of Object.entries(info.outputs)) {
     if (o.type === "json_output" && o.file) {
       const inputs = info.pipeline.nodes[nid]?.inputs ?? {};
-      if (inputs.classifications || inputs.detections) json.push(o.file);
+      if (inputs.classifications || inputs.detections || inputs.keypoints) json.push(o.file);
     }
     if (o.type === "image_output" && Array.isArray(o.files)) images.push(...(o.files as string[]));
   }
@@ -74,6 +81,9 @@ export function ImageResults({ job, info }: { job: number; info: TrackingInfo })
   const rec = recs[at];
   const img = imageFor(rec, images, at, recs.length);
   const objects = rec.objects ?? [];
+  const kobjs = rec.keypoints ?? [];
+  const hlBoxes = [...objects.filter((o) => o.box).map((o) => ({ index: o.index, box: o.box! })),
+    ...kobjs.filter((o) => o.det_box).map((o) => ({ index: o.index, box: o.det_box! }))];
   return (
     <div className="grid grid-cols-1 gap-5 xl:grid-cols-[14rem_1fr]">
       <Card title={t("pres.images", { count: recs.length })} className="xl:max-h-[75vh] xl:overflow-y-auto">
@@ -83,7 +93,7 @@ export function ImageResults({ job, info }: { job: number; info: TrackingInfo })
               <button type="button" aria-current={i === pick} onClick={() => { setPick(i); setHl(null); setSize(null); }}
                 className={clsx("w-full truncate rounded-md px-2 py-1.5 text-left text-[13px]", i === pick ? "bg-accent-soft text-accent" : "hover:bg-hover")}>
                 {stem(r.source)}
-                <span className="ml-1 text-xs text-muted">{r.classification ? r.classification.name : r.objects ? `· ${r.objects.length}` : ""}</span>
+                <span className="ml-1 text-xs text-muted">{r.classification ? r.classification.name : r.objects ? `· ${r.objects.length}` : r.keypoints ? `· ${r.keypoints.length}` : ""}</span>
               </button>
             </li>
           ))}
@@ -95,11 +105,11 @@ export function ImageResults({ job, info }: { job: number; info: TrackingInfo })
             <div className="relative w-full" style={{ maxWidth: size ? Math.min(760, size[0] * 3) : 760 }}>
               <img src={api.fileUrl(job, `outputs/${img}`)} alt={stem(rec.source)} className="block w-full rounded-lg" style={{ imageRendering: size && size[0] < 400 ? "pixelated" : undefined }}
                 onLoad={(e) => setSize([e.currentTarget.naturalWidth, e.currentTarget.naturalHeight])} />
-              {size && objects.length > 0 && (
+              {size && hlBoxes.length > 0 && (
                 <svg viewBox={`0 0 ${size[0]} ${size[1]}`} className="pointer-events-none absolute inset-0 h-full w-full" data-testid="box-links">
-                  {objects.filter((o) => o.box).map((o) => (
+                  {hlBoxes.map((o) => (
                     <g key={o.index}>
-                      <rect x={o.box![0]} y={o.box![1]} width={o.box![2] - o.box![0]} height={o.box![3] - o.box![1]} fill="none"
+                      <rect x={o.box[0]} y={o.box[1]} width={o.box[2] - o.box[0]} height={o.box[3] - o.box[1]} fill="none"
                         stroke={hl === o.index ? "#facc15" : "transparent"} strokeWidth={Math.max(2, size[0] / 150)} />
                     </g>
                   ))}
@@ -118,6 +128,47 @@ export function ImageResults({ job, info }: { job: number; info: TrackingInfo })
             </div>
           )}
         </Card>
+        {rec.keypoints && (
+          <Card title={t("pres.kpt_objects", { count: kobjs.length })}>
+            {!kobjs.length ? <Empty>{t("pres.no_detections")}</Empty> : (
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[640px] text-sm" data-testid="kpt-object-table">
+                  <thead>
+                    <tr className="text-left text-xs text-muted">
+                      {["#", t("pres.det_class"), t("pres.det_score"), t("pres.kpt_box"), t("pres.kpt_score"), t("pres.kpt_points")].map((h) => <th key={h} className="px-1.5 py-1 font-medium">{h}</th>)}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {kobjs.map((o) => (
+                      <tr key={o.index} tabIndex={0} onMouseEnter={() => setHl(o.index)} onMouseLeave={() => setHl(null)} onFocus={() => setHl(o.index)} onBlur={() => setHl(null)}
+                        className={clsx("border-t border-line align-top", hl === o.index && "bg-hover")}>
+                        <td className="num px-1.5 py-1 font-bold">{o.index + 1}</td>
+                        <td className="px-1.5 py-1">{o.det_name ?? o.det_label}</td>
+                        <td className="num px-1.5 py-1">{o.det_score.toFixed(3)}</td>
+                        {o.skip_reason ? (
+                          <td colSpan={3} className="px-1.5 py-1 text-muted" title={o.skip_reason}>{t(`pres.skip_${o.skip_reason}`, { defaultValue: o.skip_reason })}</td>
+                        ) : (
+                          <>
+                            <td className="num px-1.5 py-1 text-xs text-muted">{o.box?.map((v) => Math.round(v)).join(", ")}</td>
+                            <td className="num px-1.5 py-1">{pct(o.score)}</td>
+                            <td className="px-1.5 py-1 text-xs">
+                              <details><summary className="cursor-pointer">{t("pres.kpt_n_points", { count: o.keypoints?.length ?? 0 })}</summary>
+                                <table className="w-full">{/* original image pixels */}
+                                  <tbody>{(o.keypoints ?? []).map((p) => <tr key={p.name}><td>{p.name}</td><td className="num text-right">{p.x.toFixed(1)}, {p.y.toFixed(1)}</td><td className="num text-right text-muted">{p.score.toFixed(2)}</td></tr>)}</tbody>
+                                </table>
+                              </details>
+                            </td>
+                          </>
+                        )}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+            <p className="mt-2 mb-0 text-xs text-muted">{t("pres.kpt_coords_hint")}</p>
+          </Card>
+        )}
         {rec.objects && (
           <Card title={t("pres.objects", { count: objects.length })}>
             {!objects.length ? <Empty>{t("pres.no_detections")}</Empty> : (

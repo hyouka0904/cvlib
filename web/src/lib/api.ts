@@ -1,5 +1,6 @@
 // Typed client for the cvlib server API (cvlib/server/app.py).
 import type { NodeCatalog, PIssue, PSpec } from "./pipeline";
+import type { Skeleton } from "./keypoints";
 
 export type JobStatus = "queued" | "running" | "pausing" | "cancelling" | "paused" | "done" | "failed" | "cancelled";
 export type JobKind = "train" | "eval" | "bench" | "predict" | "export" | "prelabel" | "pipeline" | "track_eval";
@@ -133,7 +134,12 @@ export interface PredictResult {
   class_names: string[] | null; task?: string;
   classification?: ClassResult; // image classifiers: the whole image's class instead of detections
   segmentation?: SegResult; // semantic segmenters: pixel share per class and the colour mask
+  keypoints?: KptInstance[]; // keypoint models: one per instance box, points in original image pixels
+  skeleton?: Skeleton;
+  whole_image_box?: boolean; // no boxes were given: the whole image was one instance
 }
+export interface KptPoint { name: string; x: number; y: number; score: number }
+export interface KptInstance { index: number; box: [number, number, number, number]; keypoints: KptPoint[]; score: number }
 
 export class ApiError extends Error {
   constructor(public status: number, message: string) {
@@ -267,12 +273,15 @@ export const api = {
   classification: (id: number) => request<ClassificationReport>(`/jobs/${id}/classification`),
   sampleUrl: (id: number, index: number) => `/api/jobs/${id}/classification/samples/${index}`,
   segmentation: (id: number) => request<SegmentationReport>(`/jobs/${id}/segmentation`),
+  keypoints: (id: number) => request<KeypointReport>(`/jobs/${id}/keypoints`),
+  kptSampleUrl: (id: number, index: number) => `/api/jobs/${id}/keypoints/samples/${index}/image`,
   segSampleUrl: (id: number, index: number, kind: SegSampleKind) => `/api/jobs/${id}/segmentation/samples/${index}/${kind}`,
-  predict: (file: Blob, recipe: string, weights: string, conf: number) => {
+  predict: (file: Blob, recipe: string, weights: string, conf: number, boxes?: string) => {
     const form = new FormData();
     form.append("file", file);
     form.append("recipe", recipe);
     if (weights) form.append("weights", weights);
+    if (boxes) form.append("boxes", boxes); // keypoint models: JSON [[x, y, w, h], ...] (none: the whole image)
     form.append("conf", String(conf));
     return request<PredictResult>("/predict", { method: "POST", body: form });
   },
@@ -321,6 +330,35 @@ export interface SegmentationReport {
   miou_rule?: string;
   val_scan?: { valid: number; all_ignore: number; missing: number; invalid_pixels: number } | null;
   train_scan?: { valid: number; all_ignore: number; missing: number; invalid_pixels: number } | null;
+}
+
+/** One evaluated instance: ground truth [K, 3] (x, y, v), prediction [K, 3] (x, y, confidence) or null (no matched
+ * detection), per-point error in pixels and whether it is within thr × norm. */
+export interface KptSampleInstance {
+  ann_id?: number; bbox: number[]; crop_box: number[]; gt: number[][]; pred: number[][] | null;
+  errors: (number | null)[]; correct: (boolean | null)[]; norm: number; pck: number | null;
+}
+export interface KptSample {
+  index: number; image_id?: number; file?: string; width: number; height: number; instances: KptSampleInstance[];
+  pck: number | null; mean_error_px: number | null; misses: number;
+}
+/** The keypoint report of a train or eval job (cvlib/engine/keypoint.py keypoint_report). */
+export interface KeypointReport {
+  task: "keypoint";
+  skeleton: Skeleton;
+  metrics: Record<string, number>;
+  per_keypoint: { index: number; name: string; PCK: number | null; counted: number; mean_error_px: number | null; visible: number; occluded: number }[];
+  num_instances: number;
+  num_samples: number;
+  samples: KptSample[];
+  best_metric: string;
+  box_source: string;
+  coordinates?: string;
+  pck_rule: { thr: number; norm: string; counted: string; misses: string };
+  oks: { sigmas: number[]; keypoints: string[]; area: string } | null;
+  epoch?: number;
+  best_epoch?: number | null;
+  detections?: Record<string, unknown>;
 }
 
 /** The classification report of a train or eval job (cvlib/engine/classify.py classification_report). */

@@ -6,7 +6,9 @@ import { Link, useNavigate } from "react-router-dom";
 
 import { IconX } from "../components/icons";
 import { Button, Card, Empty, ErrorBox, Field, Loading, PageHeader, inputCls, textareaCls } from "../components/ui";
+import { SkeletonEditor } from "../components/SkeletonEditor";
 import { ann, parseNames, type ProjectTask } from "../lib/annotate";
+import type { Skeleton } from "../lib/keypoints";
 
 export function Data() {
   const { t } = useTranslation();
@@ -25,7 +27,12 @@ export function Data() {
       <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
         {projects.data?.map((p) => (
           <Card key={p.id} title={p.name} extra={<span className="text-muted">{t("data.n_items", { count: p.items ?? 0 })}</span>}>
-            <div className="mb-2 text-xs text-muted" data-testid="project-task">{t(`data.task_${p.task === "classify" || p.task === "semantic_seg" ? p.task : "detect"}`)}</div>
+            <div className="mb-2 text-xs text-muted" data-testid="project-task">{t(`data.task_${p.task === "classify" || p.task === "semantic_seg" || p.task === "keypoint" ? p.task : "detect"}`)}</div>
+            {p.task === "keypoint" && p.labels[0]?.skeleton && (
+              <div className="mb-2 text-xs text-muted" data-testid="project-skeleton">
+                {t("data.skeleton_summary", { count: p.labels[0].skeleton.keypoints.length, names: p.labels[0].skeleton.keypoints.slice(0, 6).join(", ") })}
+              </div>
+            )}
             <div className="mb-3 flex flex-wrap gap-1.5">
               {p.task === "classify" && p.tags.slice(0, 12).map((c) => (
                 <span key={c.id} className="inline-flex items-center gap-1.5 rounded-md bg-inner px-2 py-0.5 text-xs">
@@ -83,17 +90,22 @@ function NewProjectDialog({ open, onOpenChange }: { open: boolean; onOpenChange:
   const [labels, setLabels] = useState("");
   const [tags, setTags] = useState("");
   const [task, setTask] = useState<ProjectTask>("detect");
+  const [skeleton, setSkeleton] = useState<Skeleton>({ keypoints: [], edges: [], flip_pairs: [] });
+  const [skErrors, setSkErrors] = useState<string[]>([]);
   // a segmentation project starts with a background class: unlabelled pixels are not background
   const pickTask = (k: ProjectTask) => {
     setTask(k);
     if (k === "semantic_seg" && !labels.trim()) setLabels("background");
     if (k !== "semantic_seg" && labels.trim() === "background") setLabels("");
   };
+  const kptBlocked = task === "keypoint" && (skErrors.length > 0 || !skeleton.keypoints.length || parseNames(labels).length !== 1);
   const create = useMutation({
     mutationFn: () => ann.createProject(task === "classify"
       ? { name: name.trim(), labels: [], tags: parseNames(labels), task, dataset: "default" }
       : task === "semantic_seg"
         ? { name: name.trim(), labels: parseNames(labels), tags: [], task, dataset: "default" }
+        : task === "keypoint"
+          ? { name: name.trim(), labels: [{ name: parseNames(labels)[0], skeleton: { ...skeleton, name: parseNames(labels)[0] } }], tags: [], task, dataset: "default" }
         : { name: name.trim(), labels: parseNames(labels), tags: parseNames(tags), task, dataset: "default" }),
     onSuccess: (p) => {
       qc.invalidateQueries({ queryKey: ["ann", "projects"] });
@@ -106,7 +118,7 @@ function NewProjectDialog({ open, onOpenChange }: { open: boolean; onOpenChange:
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-20 bg-black/50" />
-        <Dialog.Content aria-describedby={undefined} className="fixed top-1/2 left-1/2 z-30 max-h-[90vh] w-[min(520px,calc(100vw-24px))] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-[14px] border border-line bg-panel p-6 shadow-2xl">
+        <Dialog.Content aria-describedby={undefined} className="fixed top-1/2 left-1/2 z-30 max-h-[90vh] w-[min(640px,calc(100vw-24px))] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-[14px] border border-line bg-panel p-6 shadow-2xl">
           <div className="mb-4 flex items-center">
             <Dialog.Title className="m-0 text-lg font-bold">{t("data.new_project")}</Dialog.Title>
             <Dialog.Close aria-label={t("common.close")} className="ml-auto rounded-lg p-2 text-muted hover:bg-hover"><IconX /></Dialog.Close>
@@ -117,16 +129,26 @@ function NewProjectDialog({ open, onOpenChange }: { open: boolean; onOpenChange:
             </Field>
             <fieldset className="m-0 flex flex-col gap-2 border-0 p-0">
               <legend className="mb-1.5 text-sm font-semibold">{t("data.task")}</legend>
-              {(["detect", "classify", "semantic_seg"] as const).map((k) => (
+              {(["detect", "classify", "semantic_seg", "keypoint"] as const).map((k) => (
                 <label key={k} className="flex cursor-pointer items-start gap-2 rounded-lg border border-line p-2.5 text-sm has-[:checked]:border-accent">
                   <input type="radio" name="pj-task" value={k} checked={task === k} onChange={() => pickTask(k)} className="mt-0.5" />
                   <span><span className="font-semibold">{t(`data.task_${k}`)}</span><span className="block text-xs text-muted">{t(`data.task_${k}_hint`)}</span></span>
                 </label>
               ))}
             </fieldset>
-            <Field label={t(task === "detect" ? "data.labels" : "data.classes")} hint={t(task === "classify" ? "data.classes_hint" : task === "semantic_seg" ? "data.seg_classes_hint" : "data.labels_hint")} htmlFor="pj-labels">
-              <textarea id="pj-labels" value={labels} onChange={(e) => setLabels(e.target.value)} placeholder={task === "classify" ? "cat, dog, bird" : task === "semantic_seg" ? "background, road, car" : "car, person, bike"} className={textareaCls} />
-            </Field>
+            {task === "keypoint" ? (
+              <>
+                <Field label={t("data.kpt_category")} hint={t("data.kpt_category_hint")} htmlFor="pj-labels">
+                  <input id="pj-labels" value={labels} onChange={(e) => setLabels(e.target.value)} placeholder="person" className={inputCls} />
+                </Field>
+                <SkeletonEditor value={skeleton} onChange={(sk, errs) => { setSkeleton(sk); setSkErrors(errs); }} idPrefix="pj-sk" />
+                {skErrors.length > 0 && <ul role="alert" className="m-0 list-disc pl-5 text-xs text-red">{skErrors.map((e) => <li key={e}>{e}</li>)}</ul>}
+              </>
+            ) : (
+              <Field label={t(task === "detect" ? "data.labels" : "data.classes")} hint={t(task === "classify" ? "data.classes_hint" : task === "semantic_seg" ? "data.seg_classes_hint" : "data.labels_hint")} htmlFor="pj-labels">
+                <textarea id="pj-labels" value={labels} onChange={(e) => setLabels(e.target.value)} placeholder={task === "classify" ? "cat, dog, bird" : task === "semantic_seg" ? "background, road, car" : "car, person, bike"} className={textareaCls} />
+              </Field>
+            )}
             {task === "detect" && (
               <Field label={t("data.tags")} hint={t("data.tags_hint")} htmlFor="pj-tags">
                 <input id="pj-tags" value={tags} onChange={(e) => setTags(e.target.value)} placeholder="night, rain" className={inputCls} />
@@ -135,7 +157,7 @@ function NewProjectDialog({ open, onOpenChange }: { open: boolean; onOpenChange:
             {create.error && <ErrorBox error={create.error} />}
             <div className="flex justify-end gap-2">
               <Dialog.Close asChild><Button variant="ghost">{t("common.cancel")}</Button></Dialog.Close>
-              <Button type="submit" variant="primary" disabled={!name.trim() || create.isPending}>{t("common.create")}</Button>
+              <Button type="submit" variant="primary" disabled={!name.trim() || create.isPending || kptBlocked}>{t("common.create")}</Button>
             </div>
           </form>
         </Dialog.Content>

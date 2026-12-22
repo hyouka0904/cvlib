@@ -14,6 +14,7 @@ import {
 } from "../lib/editor";
 import { trackColor } from "../lib/tracking";
 import { Strip } from "../components/ItemStrip";
+import { KeypointAnnotate } from "./KeypointAnnotate";
 import { MaskAnnotate } from "./MaskAnnotate";
 import {
   coverage, deleteRange, endTrack, flagFrames, fmtTime, isOutside, keyFrames, mergeTracks, nextFlag, nextTrackId, relabelTrack, removeKey, removeTrack,
@@ -51,6 +52,7 @@ export function Annotate() {
   if (ds.error) return <div className="p-6"><ErrorBox error={ds.error} onRetry={() => ds.refetch()} /></div>;
   if (!ds.data) return <div className="p-6"><Loading /></div>;
   if (ds.data.project.task === "semantic_seg") return <MaskAnnotate id={id} status={status} dataset={ds.data} />;
+  if (ds.data.project.task === "keypoint") return <KeypointAnnotate id={id} status={status} dataset={ds.data} />;
   return <ShapeAnnotate />;
 }
 

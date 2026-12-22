@@ -1,5 +1,6 @@
 // Client for the annotation API (cvlib/server/annotate_api.py).
 import { ApiError, type Job } from "./api";
+import type { Skeleton } from "./keypoints";
 import { deflate, inflate, type MaskLayer } from "./semseg";
 
 export type ItemStatus = "unlabeled" | "in_progress" | "done" | "reviewed";
@@ -7,9 +8,9 @@ export const ITEM_STATUSES: ItemStatus[] = ["unlabeled", "in_progress", "done", 
 export type AttrType = "bool" | "select" | "text";
 
 export interface AttrDef { name: string; type: AttrType; options?: string[] }
-export interface Label { id: number; name: string; color: string; attributes: AttrDef[] }
+export interface Label { id: number; name: string; color: string; attributes: AttrDef[]; skeleton?: Skeleton }
 export interface TagDef { id: number; name: string; color?: string }
-export type ProjectTask = "detect" | "classify" | "semantic_seg";
+export type ProjectTask = "detect" | "classify" | "semantic_seg" | "keypoint";
 export type MaskLayerName = "label" | "pending";
 
 export interface Project {
@@ -73,7 +74,7 @@ export interface Item {
 }
 export interface Ann {
   id?: number;
-  shape_type: "bbox" | "polygon" | "tag";
+  shape_type: "bbox" | "polygon" | "tag" | "keypoints";
   geometry: number[];
   label_id: number;
   attributes: Record<string, unknown>;
@@ -94,6 +95,18 @@ export interface Stats {
   status_counts: Record<ItemStatus, number>;
   classification?: ClassificationStats;
   segmentation?: SegmentationStats;
+  keypoints?: KeypointStats;
+}
+export type KptIssueKey = "no_box" | "no_keypoints" | "pending_only" | "wrong_length" | "other_label";
+/** Readiness of a keypoint dataset (see cvlib.annotate.keypoints.KeypointStore.keypoint_stats). */
+export interface KeypointStats {
+  skeleton: Skeleton;
+  items: { total: number; done: number; not_done: number; videos: number; with_instances: number };
+  instances: { total: number; usable: number; pending_points: number; rejected_points: number } & Record<KptIssueKey, number>;
+  per_keypoint: { index: number; name: string; visible: number; occluded: number; unlabelled: number; pending: number }[];
+  examples: Partial<Record<KptIssueKey | "videos" | "not_done", number[]>>;
+  handling: Record<string, string>;
+  empty_keypoints: string[];
 }
 export interface Issue { kind: string; item_id: number; item: string; annotation_id: number | null; [k: string]: unknown }
 export interface Checks { totals: Record<string, number>; issues: Issue[]; truncated: boolean }
@@ -122,7 +135,7 @@ const send = <T>(method: string, path: string, body: unknown) =>
 export const ann = {
   projects: () => req<Project[]>("/projects"),
   project: (id: number) => req<Project>(`/projects/${id}`),
-  createProject: (body: { name: string; labels: (Partial<Label> | string)[]; tags: (Partial<TagDef> | string)[]; task?: ProjectTask; dataset?: string }) =>
+  createProject: (body: { name: string; labels: (Partial<Label> | string)[]; tags: (Partial<TagDef> | string)[]; task?: ProjectTask; dataset?: string; skeleton?: Skeleton | string }) =>
     send<Project>("POST", "/projects", body),
   patchProject: (id: number, body: { name?: string; labels?: Partial<Label>[]; tags?: Partial<TagDef>[] }) => send<Project>("PATCH", `/projects/${id}`, body),
   deleteProject: (id: number) => req<void>(`/projects/${id}`, { method: "DELETE" }),
@@ -184,6 +197,7 @@ export const ann = {
   maskPngUrl: (id: number, layer: MaskLayerName = "label", color = false) => `${BASE}/items/${id}/mask.png?layer=${layer}${color ? "&color=true" : ""}`,
   imageUrl: (id: number, thumb?: 128 | 256 | 512) => `${BASE}/items/${id}/image${thumb ? `?thumb=${thumb}` : ""}`,
   frameUrl: (id: number, frame: number) => `${BASE}/items/${id}/frame/${frame}`,
+  skeletonTemplates: () => req<{ templates: Record<string, Skeleton>; coordinates: string; visibility: Record<string, string> }>("/skeleton-templates"),
 };
 
 export const STATUS_TONE: Record<ItemStatus, "muted" | "blue" | "accent" | "gold"> = {
