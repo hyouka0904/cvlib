@@ -264,6 +264,30 @@ def test_cli_eval_predict_and_mismatch(trained, synthetic_cls, tmp_path, capsys)
     assert "class order differs" in capsys.readouterr().err
 
 
+def test_cli_refuses_partial_weights_and_keeps_subfolder_names(trained, synthetic_cls, tmp_path, capsys):
+    import shutil
+
+    from cvlib.cli.main import main
+
+    work, _ = trained
+    ckpt = torch.load(work / "best.pt", map_location="cpu", weights_only=True)
+    for key in ("model", "ema"):
+        if ckpt.get(key):
+            ckpt[key] = {k: v for k, v in ckpt[key].items() if ".fc." not in k and not k.startswith("fc.")}
+    torch.save(ckpt, tmp_path / "partial.pt")
+    sets = ["--set", f"data.val.ann_file={synthetic_cls / 'val.json'}", f"data.val.img_dir={synthetic_cls}",
+            "data.img_size=32"]
+    capsys.readouterr()
+    assert main(["eval", str(SMOKE), "--weights", str(tmp_path / "partial.pt"), *sets]) == 2
+    assert "do not fit" in capsys.readouterr().err
+    for sub in ("a", "b"):  # the same file name in two sub-folders
+        (tmp_path / "src" / sub).mkdir(parents=True)
+        shutil.copy(synthetic_cls / "images" / "val_00000.jpg", tmp_path / "src" / sub / "x.jpg")
+    assert main(["predict", str(SMOKE), str(tmp_path / "src"), "--weights", str(work / "best.pt"),
+                 "--output", str(tmp_path / "out"), "--set", "data.img_size=32"]) == 0
+    assert (tmp_path / "out" / "a" / "x.jpg").is_file() and (tmp_path / "out" / "b" / "x.jpg").is_file()
+
+
 def test_predictor_rejects_mismatched_expected_classes(trained):
     from cvlib.engine.predictor import ClassifierPredictor
 

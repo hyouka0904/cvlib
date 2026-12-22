@@ -157,6 +157,13 @@ def resolve_classes(recipe: dict[str, Any], weights: str | None) -> list[dict[st
     return classes
 
 
+def check_classifier_load(report: Any, recipe_name: str) -> None:
+    """Refuse a checkpoint that leaves part of a classifier random: it would give confident nonsense."""
+    if report.missing or report.shape_mismatch or not report.loaded:
+        raise ValueError(f"the weights do not fit the classifier built from {recipe_name} ({report.summary()}); "
+                         "use the checkpoint trained with this recipe")
+
+
 class ClassifierPredictor:
     """An image classifier loaded for inference on BGR images (whole images or crops)."""
 
@@ -187,10 +194,7 @@ class ClassifierPredictor:
                                    ("cuda" if torch.cuda.is_available() else "cpu"))
         det = detector_from_recipe(recipe, with_criterion=False)
         self.report = load_pretrained(det, weights_spec(weights))
-        if self.report.missing or self.report.shape_mismatch or not self.report.loaded:
-            # a classifier with part of its weights random gives confident nonsense: refuse it
-            raise ValueError(f"the weights do not fit the classifier built from {Path(recipe_path).name} "
-                             f"({self.report.summary()}); use the checkpoint trained with this recipe")
+        check_classifier_load(self.report, Path(recipe_path).name)
         self.det = det.to(self.device).eval()
         size = (recipe.get("data") or {}).get("img_size", 224)
         self.size = (size, size) if isinstance(size, int) else tuple(size)

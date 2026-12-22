@@ -119,7 +119,7 @@ def _eval_classifier(args: argparse.Namespace, recipe: dict) -> int:
     from cvlib.data.classification import check_class_map as check_map
     from cvlib.engine.classify import REPORT_NAME, evaluate_classifier, format_report
     from cvlib.engine.precision import resolve_amp
-    from cvlib.engine.predictor import resolve_classes
+    from cvlib.engine.predictor import check_classifier_load, resolve_classes
     from cvlib.tasks import check_recipe
 
     errs, warns = check_recipe(recipe, "eval", scan_limit=None)
@@ -142,7 +142,16 @@ def _eval_classifier(args: argparse.Namespace, recipe: dict) -> int:
     recipe["num_classes"] = len(classes)
     device = torch.device(args.device or ("cuda" if torch.cuda.is_available() else "cpu"))
     det = detector_from_recipe(recipe, with_criterion=False).to(device)
-    print(f"weights: {load_pretrained(det, _weights_arg(args.weights)).summary()}")
+    if args.weights:
+        rep = load_pretrained(det, _weights_arg(args.weights))
+        print(f"weights: {rep.summary()}")
+        try:
+            check_classifier_load(rep, Path(args.recipe).name)
+        except ValueError as e:
+            print(f"error: {e}", file=sys.stderr)
+            return 2
+    else:
+        print("WARNING: no --weights: evaluating a randomly initialised classifier", file=sys.stderr)
     loader = build_loader(dataset, args.batch, shuffle=False, num_workers=args.workers)
     report = evaluate_classifier(det, loader, device, classes, resolve_amp(args.amp, device))
     report["val_counts"] = dataset.counts()
@@ -199,7 +208,8 @@ def _predict_classifier(args: argparse.Namespace) -> int:
         if out:
             from cvlib.viz import draw_classification
 
-            target = out / f.name if src.is_dir() else out
+            target = out / f.relative_to(src) if src.is_dir() else out  # sub-folders may repeat names
+            target.parent.mkdir(parents=True, exist_ok=True)
             if not cv2.imwrite(str(target), draw_classification(frame, rec)):
                 print(f"cannot write {target}", file=sys.stderr)
                 return 1
