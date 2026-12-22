@@ -9,7 +9,7 @@ import { Link, useParams, useSearchParams } from "react-router-dom";
 
 import { ImageResults } from "../components/ImageResults";
 import { Modal } from "../components/Modal";
-import { Bar, Button, Card, ErrorBox, Field, Loading, PageHeader, StatusBadge, Tag, compactCls, inputCls } from "../components/ui";
+import { Bar, Button, Card, Empty, ErrorBox, Field, Loading, PageHeader, StatusBadge, Tag, compactCls, inputCls } from "../components/ui";
 import { ann } from "../lib/annotate";
 import { ACTIVE, UNFINISHED, api, pipelines, type Job, type TrackError, type TrackingInfo } from "../lib/api";
 import { drawFrame, stepFrame, summarize, TrackIndex, trackColor, type DrawOpts } from "../lib/tracking";
@@ -112,7 +112,8 @@ function Result({ job, info }: { job: Job; info: TrackingInfo }) {
         )}
       </div>
       {node && seq ? <Viewer key={`${seq.name}:${node}`} job={job.id} info={info} seq={seq.name} node={node} hasGt={hasGt} />
-        : <ImageResults job={job.id} info={info} />}
+        : seqs.some((s) => s.is_video) ? <Empty>{t("trk.no_tracker")}</Empty> // a video run without a tracker: its files are below
+          : <ImageResults job={job.id} info={info} />}
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
         {node && <Metrics info={info} seq={seq?.name} />}
         <Timings info={info} />
