@@ -1049,7 +1049,7 @@
     "detect_pairs": "Find by name",
     "sigmas": "OKS sigmas (optional)",
     "sigmas_hint": "One per keypoint, in order. Without them OKS AP is not reported (PCK is).",
-    "unknown_names": "{{what}}: unknown keypoints {{names}}",
+    "unknown_names": "{{what}}: cannot read {{names}}; write pairs of keypoint names or numbers, such as left-right",
     "bad_sigmas": "sigmas must be positive numbers"
   },
   "kpt": {

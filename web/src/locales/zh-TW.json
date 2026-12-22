@@ -1016,7 +1016,7 @@
     "detect_pairs": "依名稱找出",
     "sigmas": "OKS sigmas（選填）",
     "sigmas_hint": "每個關鍵點一個，依序。未設定時不報告 OKS AP（仍報告 PCK）。",
-    "unknown_names": "{{what}}：未知的關鍵點 {{names}}",
+    "unknown_names": "{{what}}：無法讀取 {{names}}；請寫成關鍵點名稱或編號的成對形式，例如 left-right",
     "bad_sigmas": "sigmas 必須是正數"
   },
   "kpt": {

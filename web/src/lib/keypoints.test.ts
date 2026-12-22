@@ -86,4 +86,10 @@ describe("skeletons", () => {
     expect(r.unknown).toEqual(["x"]);
     expect(formatPairs([[1, 2]], KITE.keypoints)).toBe("left-right");
   });
+
+  it("parses names that contain the separator, and reports a pair it cannot read instead of dropping it", () => {
+    const names = ["left-eye", "right-eye", "nose"];
+    expect(parsePairs("left-eye-right-eye, nose - left-eye, 3-1", names)).toEqual({ pairs: [[0, 1], [2, 0], [2, 0]], unknown: [] });
+    expect(parsePairs("left-eye-ear-x, nose", names)).toEqual({ pairs: [], unknown: ["left-eye-ear-x", "nose"] });
+  });
 });

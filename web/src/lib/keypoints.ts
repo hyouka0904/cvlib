@@ -154,7 +154,9 @@ export function editErrors(old: Skeleton, next: Skeleton): string[] {
   return errs;
 }
 
-/** "a-b, b-c" with keypoint names or 1-based numbers -> 0-based pairs; unknown names are reported. */
+/** "a-b, b-c" with keypoint names or 1-based numbers -> 0-based pairs; unknown names are reported. Names may
+ * contain the separator themselves ("left-eye - right-eye"): every split is tried and the first whose two sides
+ * are both keypoints wins. */
 export function parsePairs(text: string, names: string[]): { pairs: [number, number][]; unknown: string[] } {
   const pairs: [number, number][] = [];
   const unknown: string[] = [];
@@ -163,14 +165,21 @@ export function parsePairs(text: string, names: string[]): { pairs: [number, num
     const i = names.indexOf(t);
     if (i >= 0) return i;
     if (/^\d+$/.test(t) && Number(t) >= 1 && Number(t) <= names.length) return Number(t) - 1;
-    unknown.push(t);
     return -1;
   };
-  for (const part of text.split(/[,\n;]/)) {
-    const ends = part.split(/-|–|↔/);
-    if (ends.length !== 2 || !ends[0].trim() || !ends[1].trim()) continue;
-    const a = find(ends[0]), b = find(ends[1]);
-    if (a >= 0 && b >= 0) pairs.push([a, b]);
+  for (const raw of text.split(/[,\n;]/)) {
+    const part = raw.trim();
+    if (!part) continue;
+    const cuts = [...part.matchAll(/-|–|↔/g)].map((m) => m.index!);
+    let found: [number, number] | null = null;
+    for (const c of cuts) {
+      const a = find(part.slice(0, c)), b = find(part.slice(c + 1));
+      if (a >= 0 && b >= 0) { found = [a, b]; break; }
+    }
+    if (found) pairs.push(found);
+    else if (cuts.length === 1) { // one separator: name whichever side is unknown
+      for (const side of [part.slice(0, cuts[0]), part.slice(cuts[0] + 1)]) if (find(side) < 0) unknown.push(side.trim() || part);
+    } else unknown.push(part);
   }
   return { pairs, unknown };
 }
