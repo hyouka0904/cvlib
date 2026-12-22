@@ -2,7 +2,7 @@
 // and showing what was recognised for the selected track on the current frame.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import clsx from "clsx";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router-dom";
 
@@ -52,8 +52,8 @@ export function useActionLabels(job: number, seq: string, node: string | undefin
   const list = (projects.data ?? []).filter((p) => p.task === "action").flatMap((p) => (p.datasets ?? []).map((d) => ({ id: d.id, name: `${p.name} / ${d.name}`, labels: p.labels })));
   const current = list.find((d) => d.id === dataset);
   const segments = useQuery({ queryKey: ["ann", "segments", current?.id, job, seq, node], queryFn: () => ann.segments(current!.id, job, seq, node), enabled: !!node && !!current });
-  const setDataset = (id: number | null) => { choose(id); if (id) localStorage.setItem(REMEMBER, String(id)); };
-  return { list, current, setDataset, source: segments.data?.source ?? null, segments: segments.data?.segments ?? [], error: projects.error ?? segments.error, loading: projects.isLoading };
+  useEffect(() => { if (current) localStorage.setItem(REMEMBER, String(current.id)); }, [current?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  return { list, current, setDataset: choose, source: segments.data?.source ?? null, segments: segments.data?.segments ?? [], error: projects.error ?? segments.error, loading: projects.isLoading };
 }
 export type ActionLabels = ReturnType<typeof useActionLabels>;
 
@@ -236,7 +236,7 @@ export function ActionPanel({ runs, usable, run, results, error, track, frame, o
   onRun: () => void; onChoose: (id: number) => void; onJump: (f: number, track: number) => void; labels?: Label[];
 }) {
   const { t } = useTranslation();
-  const waiting = runs.filter((r) => UNFINISHED.includes(r.status));
+  const waiting = runs.filter((r) => UNFINISHED.includes(r.status) && !r.outputs.length); // the results are there just before the job ends
   const failed = runs[0]?.status === "failed" ? runs[0] : null;
   const row = results?.tracks.find((x) => x.track_id === track);
   const now = segmentAt(row?.segments, frame);

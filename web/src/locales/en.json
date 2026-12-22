@@ -988,7 +988,8 @@
     "pose_reason_none": "not estimated",
     "pose_keypoint": "Keypoint",
     "pose_score": "Score",
-    "pose_below": "below the drawing threshold {{thr}}: kept in the JSON, not drawn"
+    "pose_below": "below the drawing threshold {{thr}}: kept in the JSON, not drawn",
+    "stage_action": "Action model"
   },
   "pres": {
     "nothing": "This run saved no image results.",
@@ -1219,6 +1220,7 @@
     "no_misclassified": "No misclassified windows.",
     "track": "Track",
     "see": "See in video",
-    "no_job": "no pose job"
+    "no_job": "no pose job",
+    "confusion_hint": "Rows: true class, columns: predicted class; the unit is a window. Click a cell to list its windows."
   }
 }

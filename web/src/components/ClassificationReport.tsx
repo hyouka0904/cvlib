@@ -48,7 +48,7 @@ export function ClassificationReportView({ jobId, report }: { jobId: number; rep
       </Card>
       <div className="grid grid-cols-1 gap-5 xl:grid-cols-2">
         <Card title={t("exp.confusion")}>
-          <p className="mt-0 mb-2 text-xs text-muted">{t("exp.confusion_hint")}</p>
+          <p className="mt-0 mb-2 text-xs text-muted">{t(action ? "act.confusion_hint" : "exp.confusion_hint")}</p>
           <div className="overflow-x-auto">
             <table className="border-collapse text-xs" aria-label={t("exp.confusion")}>
               <thead>

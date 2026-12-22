@@ -315,7 +315,7 @@ function FrameCanvas({ job, seq, frame, width, height, index, opts, gt, names, m
     ctx.clearRect(0, 0, c.width, c.height);
     if (img) ctx.drawImage(img, 0, 0, c.width, c.height);
     else { ctx.fillStyle = "#111"; ctx.fillRect(0, 0, c.width, c.height); }
-    drawFrame(ctx, index, frame, s, small ? { ...opts, ids: false, scores: false } : opts, gt, small ? null : names);
+    drawFrame(ctx, index, frame, s, small ? { ...opts, ids: false, scores: false, tags: undefined } : opts, gt, small ? null : names);
     if (poseOpts) drawPoses(ctx, poses, s, small ? { ...poseOpts, points: false } : poseOpts);
   }, [img, index, frame, s, opts, gt, names, small, poses, poseOpts]);
   const click = onPick && ((e: React.MouseEvent<HTMLCanvasElement>) => {

@@ -961,7 +961,8 @@
     "pose_reason_none": "未估計",
     "pose_keypoint": "關鍵點",
     "pose_score": "分數",
-    "pose_below": "低於繪圖門檻 {{thr}}：保留在 JSON 中，但不畫出"
+    "pose_below": "低於繪圖門檻 {{thr}}：保留在 JSON 中，但不畫出",
+    "stage_action": "動作模型"
   },
   "pres": {
     "nothing": "這次執行沒有存下影像結果。",
@@ -1186,6 +1187,7 @@
     "no_misclassified": "沒有錯分的視窗。",
     "track": "軌跡",
     "see": "在影片中查看",
-    "no_job": "無骨架工作"
+    "no_job": "無骨架工作",
+    "confusion_hint": "列：真實類別，欄：預測類別，單位為視窗。點選格子可列出對應視窗。"
   }
 }

@@ -52,6 +52,14 @@ describe("action labels", () => {
     await waitFor(() => expect(sent).toHaveLength(1));
     expect(sent[0]).toEqual({ method: "POST", path: "/api/annotate/datasets/3/actions/segments", body: { track_id: 1, start_frame: 12, end_frame: 30, label_id: 1, job_id: 5, node: "json", sequence: "a" } });
   });
+  it("remembers the dataset a link opened", async () => {
+    const { unmount } = show(<Labels frame={0} />); // opened with dataset 3 in the address
+    await screen.findByTestId("act-start-here");
+    unmount();
+    function Plain() { const l = useActionLabels(5, "a", "json", null); return <span data-testid="now">{l.current?.name}</span>; }
+    show(<Plain />);
+    await waitFor(() => expect(screen.getByTestId("now")).toHaveTextContent("moves / default"));
+  });
   it("refuses an end before the start", async () => {
     show(<Labels frame={12} />);
     fireEvent.click(await screen.findByTestId("act-start-here"));
