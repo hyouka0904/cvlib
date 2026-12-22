@@ -1,15 +1,18 @@
 // A pipeline run: progress while it runs (leave and come back at any time), then the tracked video with IDs,
 // trails, ground truth and states, the track list, the error list (each error jumps to its frame), metrics,
 // timings, outputs, a comparison with the other runs of a sweep, and sending tracks to the annotation tool.
+// On pose tracks also: action labels of time segments and the recognised actions.
 import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import clsx from "clsx";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Link, useParams, useSearchParams } from "react-router-dom";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 
+import { ActionDownloads, ActionPanel, LabelPanel, RecogniseDialog, SegmentTable, Timeline, useActionLabels, useActionRuns, type Range } from "../components/ActionPanels";
 import { ImageResults } from "../components/ImageResults";
 import { Modal } from "../components/Modal";
 import { Bar, Button, Card, Empty, ErrorBox, Field, Loading, PageHeader, StatusBadge, Tag, compactCls, inputCls } from "../components/ui";
+import { actionTags, classColor, reasonKey, trackingLink } from "../lib/actions";
 import { ann } from "../lib/annotate";
 import { ACTIVE, UNFINISHED, api, pipelines, type Job, type PoseFrames, type PoseRow, type TrackError, type TrackingInfo } from "../lib/api";
 import { drawFrame, drawPoses, stepFrame, summarize, trackAt, TrackIndex, trackColor, type DrawOpts, type PoseDrawOpts } from "../lib/tracking";
@@ -95,6 +98,7 @@ function Result({ job, info }: { job: Job; info: TrackingInfo }) {
   const trackerIds = Object.keys(info.trackers);
   const node = trackerIds.includes(params.get("node") ?? "") ? params.get("node")! : trackerIds[0];
   const set = (k: string, v: string) => setParams((p) => { const n = new URLSearchParams(p); n.set(k, v); return n; }, { replace: true });
+  const actions = Object.values(info.pipeline.nodes).some((n) => n.type === "action_output");
   const hasGt = !!info.evaluation?.per_sequence?.[seq?.name ?? ""] || !!info.errors[seq?.name ?? ""];
 
   return (
@@ -113,6 +117,7 @@ function Result({ job, info }: { job: Job; info: TrackingInfo }) {
         )}
       </div>
       {node && seq ? <Viewer key={`${seq.name}:${node}`} job={job.id} info={info} seq={seq.name} node={node} hasGt={hasGt} />
+        : actions && seq ? <ActionRunResult key={seq.name} job={job.id} seq={seq.name} />
         : seqs.some((s) => s.is_video) ? <Empty>{t("trk.no_tracker")}</Empty> // a video run without a tracker: its files are below
           : <ImageResults job={job.id} info={info} />}
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
@@ -139,11 +144,21 @@ function Viewer({ job, info, seq, node, hasGt }: { job: number; info: TrackingIn
   const [minScore, setMinScore] = useState<number | null>(null);
   const index = useMemo(() => new TrackIndex(tracks.data?.frames ?? []), [tracks.data]);
   const summary = useMemo(() => summarize(tracks.data?.frames ?? []), [tracks.data]);
-  const [frame, setFrame] = useState(record.start ?? 0);
+  // a link can open the page at a track and frame range (a misclassified window, a labelled video)
+  const [params] = useSearchParams();
+  const given = (k: string) => (params.get(k) == null || Number.isNaN(Number(params.get(k))) ? null : Number(params.get(k)));
+  const opened: Range | null = given("start") != null && given("end") != null ? { start: given("start")!, end: given("end")! } : null;
+  const [frame, setFrame] = useState(given("frame") ?? record.start ?? 0);
   const [playing, setPlaying] = useState(false);
   const [opts, setOpts] = useState<Omit<DrawOpts, "highlight" | "highlightGt">>({ ids: true, scores: false, trails: true, trailLength: 30, lost: false, gt: hasGt });
-  const [focus, setFocus] = useState<{ ids: number[]; gt: number[] }>({ ids: [], gt: [] });
+  const [focus, setFocus] = useState<{ ids: number[]; gt: number[] }>({ ids: given("track") != null ? [given("track")!] : [], gt: [] });
   const [send, setSend] = useState(false);
+  const labels = useActionLabels(job, seq, poseNode, given("dataset"));
+  const [chosenRun, setChosenRun] = useState<number | null>(given("actions"));
+  const acts = useActionRuns(job, seq, poseNode, chosenRun);
+  const [recognise, setRecognise] = useState(false);
+  const [showActions, setShowActions] = useState(true);
+  const tags = useMemo(() => (showActions && acts.results ? actionTags(acts.results.tracks, frame, t("act.unknown")) : undefined), [showActions, acts.results, frame, t]);
 
   useEffect(() => {
     if (!playing || !index.frames.length) return;
@@ -162,7 +177,7 @@ function Viewer({ job, info, seq, node, hasGt }: { job: number; info: TrackingIn
     const r = videoRef.current?.getBoundingClientRect();
     if (r && (r.top < 0 || r.top > window.innerHeight * 0.5)) videoRef.current?.scrollIntoView({ block: "start", behavior: "smooth" });
   };
-  const draw: DrawOpts = { ...opts, highlight: new Set(focus.ids), highlightGt: new Set(focus.gt) };
+  const draw: DrawOpts = { ...opts, highlight: new Set(focus.ids), highlightGt: new Set(focus.gt), tags };
   const pd = poses.data;
   const poseOpts: PoseDrawOpts | undefined = pd && skeletons
     ? { edges: pd.skeleton.edges, minScore: minScore ?? pd.min_score, highlight: draw.highlight, points: true } : undefined;
@@ -174,6 +189,19 @@ function Viewer({ job, info, seq, node, hasGt }: { job: number; info: TrackingIn
   if (tracks.error) return <ErrorBox error={tracks.error} />;
   if (!tracks.data) return <Loading />;
   const lo = index.frames[0] ?? 0, hi = index.frames[index.frames.length - 1] ?? 0;
+
+  const track = focus.ids[0] ?? null;
+  const span = summary.find((s) => s.id === track);
+  const classes = acts.results?.meta.classes ?? labels.current?.labels.map((l) => l.name) ?? [];
+  const rows = [
+    ...(opened && track === given("track") ? [{ label: t("act.opened"), bars: [{ ...opened, color: "#fc8181", text: `${opened.start}–${opened.end}` }] }] : []),
+    ...(labels.current ? [{ label: t("act.row_labels"), bars: labels.segments.filter((s) => s.track_id === track).map((s) => {
+      const l = labels.current!.labels.find((x) => x.id === s.label_id);
+      return { start: s.start_frame, end: s.end_frame, color: l?.color ?? "#999", text: l?.name ?? t("act.removed_class") };
+    }) }] : []),
+    ...(acts.results ? [{ label: t("act.row_actions"), bars: (acts.results.tracks.find((x) => x.track_id === track)?.segments ?? []).map((s) => ({
+      start: s.start_frame, end: s.end_frame, color: classColor(s.action, classes, labels.current?.labels), text: s.action ?? `${t("act.unknown")} (${t(reasonKey(s.reason))})`, faint: s.action == null })) }] : []),
+  ];
 
   return (
     <div className="grid grid-cols-1 gap-4 2xl:grid-cols-[minmax(0,1fr)_380px]">
@@ -188,12 +216,14 @@ function Viewer({ job, info, seq, node, hasGt }: { job: number; info: TrackingIn
             <input type="range" min={lo} max={hi} value={frame} onChange={(e) => jump(Number(e.target.value), focus.ids, focus.gt)} aria-label={t("trk.frame")} className="min-w-40 flex-1" />
             <span className="num w-24 text-right text-sm" data-testid="frame-number">{t("trk.frame")} {frame}</span>
           </div>
+          {poseNode && track != null && rows.length > 0 && <Timeline lo={lo} hi={hi} frame={frame} rows={rows} onPick={(f) => jump(f, focus.ids, focus.gt)} />}
           <div className="flex flex-wrap items-center gap-4 text-sm">
             {(["ids", "scores", "trails", "lost"] as const).map((k) => (
               <label key={k} className="flex items-center gap-1.5"><input type="checkbox" checked={opts[k]} onChange={(e) => setOpts((o) => ({ ...o, [k]: e.target.checked }))} />{t(`trk.show_${k}`)}</label>
             ))}
             {hasGt && <label className="flex items-center gap-1.5"><input type="checkbox" checked={opts.gt} onChange={(e) => setOpts((o) => ({ ...o, gt: e.target.checked }))} />{t("trk.show_gt")}</label>}
             {pd && <label className="flex items-center gap-1.5"><input type="checkbox" checked={skeletons} onChange={(e) => setSkeletons(e.target.checked)} data-testid="show-skeletons" />{t("trk.show_skeletons")}</label>}
+            {acts.results && <label className="flex items-center gap-1.5"><input type="checkbox" checked={showActions} onChange={(e) => setShowActions(e.target.checked)} data-testid="show-actions" />{t("act.show")}</label>}
             {pd && skeletons && (
               <label className="flex items-center gap-1.5" title={t("trk.kpt_min_score_hint")}>{t("trk.kpt_min_score")}
                 <input type="number" min={0} max={1} step={0.05} value={minScore ?? pd.min_score} onChange={(e) => setMinScore(Math.min(1, Math.max(0, Number(e.target.value) || 0)))} className={clsx(compactCls, "h-8 w-20")} aria-label={t("trk.kpt_min_score")} />
@@ -225,11 +255,38 @@ function Viewer({ job, info, seq, node, hasGt }: { job: number; info: TrackingIn
             </table>
           </div>
         </Card>
+        {poseNode && <ActionPanel {...acts} track={track} frame={frame} labels={labels.current?.labels} onRun={() => setRecognise(true)} onChoose={setChosenRun} onJump={(f, id) => jump(f, [id])} />}
+        {poseNode && <LabelPanel labels={labels} job={job} seq={seq} node={poseNode} track={track} frame={frame} span={span ? { start: span.start, end: span.end } : null} fps={record.fps} onJump={(f, id) => jump(f, [id])} />}
         {poseNode && <PosePanel job={job} seq={seq} node={poseNode} poses={pd} error={poses.error} frame={frame} track={focus.ids[0] ?? null} names={names} index={index} />}
         {hasGt && <ErrorList events={errors.data?.events} error={errors.error} onPick={(e) => jump(e.frame, [e.pred_id, e.prev_pred_id].filter((v): v is number => v != null), e.gt_id != null ? [e.gt_id] : [])} />}
       </div>
+      {poseNode && <RecogniseDialog open={recognise} onClose={() => setRecognise(false)} job={job} seq={seq} node={poseNode} several={info.sequences.length > 1} />}
       <SendDialog open={send} onClose={() => setSend(false)} job={job} seq={seq} node={node} />
     </div>
+  );
+}
+
+/** The page of an action recognition job: it has no video of its own, so its tracks link to the pose job. */
+function ActionRunResult({ job, seq }: { job: number; seq: string }) {
+  const { t } = useTranslation();
+  const navigate = useNavigate();
+  const res = useQuery({ queryKey: ["actions", job, seq], queryFn: () => pipelines.actions(job, seq), staleTime: Infinity });
+  if (res.error) return <ErrorBox error={res.error} />;
+  if (!res.data) return <Loading />;
+  const r = res.data, src = r.meta.source.job;
+  return (
+    <Card title={t("act.title")} extra={<ActionDownloads job={job} out={{ file: r.file, csv: r.csv }} />}>
+      <p className="mt-0 mb-3 text-sm">{src != null ? <Link to={trackingLink(src, { sequence: seq, actions: job })} data-testid="act-source">{t("act.open_video", { job: src })} →</Link> : <span className="text-muted">{t("act.from_file", { file: r.meta.source.file })}</span>}</p>
+      <div className="grid gap-4 xl:grid-cols-2">
+        {r.tracks.map((tr) => (
+          <section key={tr.track_id} className="rounded-lg border border-line p-3">
+            <h3 className="m-0 mb-1 text-sm font-bold"><span className="mr-1.5 inline-block h-2.5 w-2.5 rounded-full" style={{ background: trackColor(tr.track_id) }} />#{tr.track_id}</h3>
+            <SegmentTable track={tr} classes={r.meta.classes} onPick={(f) => { if (src != null) navigate(trackingLink(src, { sequence: seq, track: tr.track_id, actions: job, start: f, end: tr.segments.find((s) => s.start_frame === f)?.end_frame })); }} />
+          </section>
+        ))}
+        {!r.tracks.length && <Empty>{t("act.no_tracks")}</Empty>}
+      </div>
+    </Card>
   );
 }
 

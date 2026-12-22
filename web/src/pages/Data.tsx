@@ -27,7 +27,7 @@ export function Data() {
       <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
         {projects.data?.map((p) => (
           <Card key={p.id} title={p.name} extra={<span className="text-muted">{t("data.n_items", { count: p.items ?? 0 })}</span>}>
-            <div className="mb-2 text-xs text-muted" data-testid="project-task">{t(`data.task_${p.task === "classify" || p.task === "semantic_seg" || p.task === "keypoint" ? p.task : "detect"}`)}</div>
+            <div className="mb-2 text-xs text-muted" data-testid="project-task">{t(`data.task_${p.task === "classify" || p.task === "semantic_seg" || p.task === "keypoint" || p.task === "action" ? p.task : "detect"}`)}</div>
             {p.task === "keypoint" && p.labels[0]?.skeleton && (
               <div className="mb-2 text-xs text-muted" data-testid="project-skeleton">
                 {t("data.skeleton_summary", { count: p.labels[0].skeleton.keypoints.length, names: p.labels[0].skeleton.keypoints.slice(0, 6).join(", ") })}
@@ -129,7 +129,7 @@ function NewProjectDialog({ open, onOpenChange }: { open: boolean; onOpenChange:
             </Field>
             <fieldset className="m-0 flex flex-col gap-2 border-0 p-0">
               <legend className="mb-1.5 text-sm font-semibold">{t("data.task")}</legend>
-              {(["detect", "classify", "semantic_seg", "keypoint"] as const).map((k) => (
+              {(["detect", "classify", "semantic_seg", "keypoint", "action"] as const).map((k) => (
                 <label key={k} className="flex cursor-pointer items-start gap-2 rounded-lg border border-line p-2.5 text-sm has-[:checked]:border-accent">
                   <input type="radio" name="pj-task" value={k} checked={task === k} onChange={() => pickTask(k)} className="mt-0.5" />
                   <span><span className="font-semibold">{t(`data.task_${k}`)}</span><span className="block text-xs text-muted">{t(`data.task_${k}_hint`)}</span></span>
@@ -145,8 +145,8 @@ function NewProjectDialog({ open, onOpenChange }: { open: boolean; onOpenChange:
                 {skErrors.length > 0 && <ul role="alert" className="m-0 list-disc pl-5 text-xs text-red">{skErrors.map((e) => <li key={e}>{e}</li>)}</ul>}
               </>
             ) : (
-              <Field label={t(task === "detect" ? "data.labels" : "data.classes")} hint={t(task === "classify" ? "data.classes_hint" : task === "semantic_seg" ? "data.seg_classes_hint" : "data.labels_hint")} htmlFor="pj-labels">
-                <textarea id="pj-labels" value={labels} onChange={(e) => setLabels(e.target.value)} placeholder={task === "classify" ? "cat, dog, bird" : task === "semantic_seg" ? "background, road, car" : "car, person, bike"} className={textareaCls} />
+              <Field label={t(task === "detect" ? "data.labels" : "data.classes")} hint={t(task === "action" ? "act.classes_hint" : task === "classify" ? "data.classes_hint" : task === "semantic_seg" ? "data.seg_classes_hint" : "data.labels_hint")} htmlFor="pj-labels">
+                <textarea id="pj-labels" value={labels} onChange={(e) => setLabels(e.target.value)} placeholder={task === "action" ? "wave, sit_down, stand_up" : task === "classify" ? "cat, dog, bird" : task === "semantic_seg" ? "background, road, car" : "car, person, bike"} className={textareaCls} />
               </Field>
             )}
             {task === "detect" && (

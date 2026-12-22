@@ -10,16 +10,29 @@ import { SkeletonEditor } from "../components/SkeletonEditor";
 import { VirtualGrid } from "../components/VirtualGrid";
 import { Bar, Button, Card, Empty, ErrorBox, Field, Loading, PageHeader, StatusBadge, Tag, WarningList, compactCls, inputCls } from "../components/ui";
 import { api, type Job } from "../lib/api";
-import { ann, ITEM_STATUSES, parseNames, STATUS_TONE, type AttrDef, type ClassificationStats, type DatasetInfo, type Item, type ItemOrder, type KeypointStats, type KptIssueKey, type Label, type SegmentationStats, type Snapshot, type TagDef } from "../lib/annotate";
+import { ann, ITEM_STATUSES, parseNames, STATUS_TONE, type AttrDef, type ClassificationStats, type DatasetInfo, type Item, type ItemOrder, type KeypointStats, type KptIssueKey, type Label, type SegmentationStats, type Snapshot, type SnapshotSplit, type TagDef } from "../lib/annotate";
 import type { Skeleton } from "../lib/keypoints";
 import { useLive } from "../lib/live";
+import { ActionDataset } from "./ActionDataset";
 
 type Filter = "all" | ItemOrder | (typeof ITEM_STATUSES)[number];
 type DialogName = "add" | "import" | "export" | "prelabel" | "train" | "labels" | null;
 
+/** Whether a training job read one of the dataset's snapshots. */
+export const trainsOn = (j: Job, d?: DatasetInfo) =>
+  j.kind === "train" && j.overrides.some((o) => o.includes("/snapshots/") && d?.snapshots.some((s) => o.includes(s.path.replace(/\\/g, "/"))));
+
 export function Dataset() {
-  const { t } = useTranslation();
   const id = Number(useParams().id);
+  const info = useQuery({ queryKey: ["ann", "dataset", id], queryFn: () => ann.dataset(id) });
+  if (info.isLoading) return <Loading />;
+  if (info.error || !info.data) return <ErrorBox error={info.error} onRetry={() => info.refetch()} />;
+  return info.data.project.task === "action" ? <ActionDataset d={info.data} /> : <MediaDataset key={id} id={id} />;
+}
+
+/** A dataset of images and videos. */
+function MediaDataset({ id }: { id: number }) {
+  const { t } = useTranslation();
   const navigate = useNavigate();
   const qc = useQueryClient();
   const info = useQuery({ queryKey: ["ann", "dataset", id], queryFn: () => ann.dataset(id) });
@@ -44,7 +57,7 @@ export function Dataset() {
   const live = useLive((s) => s.jobs);
   const mine = useMemo(() => (jobs.data?.jobs ?? [])
     .map((j) => ({ ...j, ...(live[j.id] ?? {}) }) as Job)
-    .filter((j) => (j.kind === "prelabel" && j.extra_args[j.extra_args.indexOf("--dataset") + 1] === String(id) && j.extra_args.includes("--dataset")) || (j.kind === "train" && j.overrides.some((o) => o.includes("/snapshots/") && info.data?.snapshots.some((s) => o.includes(s.path.replace(/\\/g, "/"))))))
+    .filter((j) => (j.kind === "prelabel" && j.extra_args[j.extra_args.indexOf("--dataset") + 1] === String(id) && j.extra_args.includes("--dataset")) || trainsOn(j, info.data))
     .slice(0, 6), [jobs.data, live, id, info.data]);
   // jobs already done when the page opened need no refresh; one that finishes while it is open does
   const finished = useRef<Set<number> | null>(null);
@@ -136,19 +149,7 @@ export function Dataset() {
           {mine.length > 0 && <JobsCard jobs={mine} />}
           {d.project.task === "classify" ? <ClassReadinessCard id={id} d={d} /> : d.project.task === "semantic_seg" ? <SegReadinessCard id={id} d={d} /> : d.project.task === "keypoint" ? <KptReadinessCard id={id} d={d} /> : <StatsCard id={id} items={d.items} />}
           {d.project.task !== "semantic_seg" && <ChecksCard id={id} />}
-          {d.snapshots.length > 0 && (
-            <Card title={t("data.snapshots")}>
-              <ul className="m-0 flex list-none flex-col gap-2 p-0 text-sm">
-                {d.snapshots.slice(0, 5).map((s) => (
-                  <li key={s.id} className="flex items-center gap-2">
-                    <span className="truncate">{s.name}</span>
-                    <span className="text-xs text-muted" title={t("data.train_val")}>{s.counts.train?.images ?? 0}/{s.counts.val?.images ?? 0}</span>
-                    <button type="button" className="ml-auto text-[13px] text-accent hover:underline" onClick={() => { setSnapshot(s); setDialog("train"); }}>{t("data.train")}</button>
-                  </li>
-                ))}
-              </ul>
-            </Card>
-          )}
+          <SnapshotsCard d={d} onTrain={(s) => { setSnapshot(s); setDialog("train"); }} />
         </div>
       </div>
 
@@ -212,7 +213,27 @@ function ProgressCard({ d }: { d: DatasetInfo }) {
   );
 }
 
-function JobsCard({ jobs }: { jobs: Job[] }) {
+/** The newest snapshots with their training / validation sizes (images, or segments of an action dataset). */
+export function SnapshotsCard({ d, onTrain }: { d: DatasetInfo; onTrain: (s: Snapshot) => void }) {
+  const { t } = useTranslation();
+  if (!d.snapshots.length) return null;
+  const size = (s?: SnapshotSplit) => s?.segments ?? s?.images ?? 0;
+  return (
+    <Card title={t("data.snapshots")}>
+      <ul className="m-0 flex list-none flex-col gap-2 p-0 text-sm">
+        {d.snapshots.slice(0, 5).map((s) => (
+          <li key={s.id} className="flex items-center gap-2">
+            <span className="truncate">{s.name}</span>
+            <span className="text-xs text-muted" title={t(d.project.task === "action" ? "act.train_val" : "data.train_val", { train: s.counts.train?.recordings, val: s.counts.val?.recordings })}>{size(s.counts.train)}/{size(s.counts.val)}</span>
+            <button type="button" className="ml-auto text-[13px] text-accent hover:underline" onClick={() => onTrain(s)}>{t("data.train")}</button>
+          </li>
+        ))}
+      </ul>
+    </Card>
+  );
+}
+
+export function JobsCard({ jobs }: { jobs: Job[] }) {
   const { t } = useTranslation();
   return (
     <Card title={t("data.jobs")}>
@@ -542,8 +563,8 @@ function ExportDialog({ open, onClose, id, task }: { open: boolean; onClose: () 
 export function fitsProject(recipeTask: string | undefined | null, projectTask: string, training = false): boolean {
   const r = recipeTask ?? "detect";
   if (training && projectTask === "keypoint" && r === "detect") return true;
-  if (projectTask === "classify" || projectTask === "semantic_seg" || projectTask === "keypoint") return r === projectTask;
-  return r !== "classify" && r !== "semantic_seg" && r !== "keypoint";
+  if (projectTask === "classify" || projectTask === "semantic_seg" || projectTask === "keypoint" || projectTask === "action") return r === projectTask;
+  return r !== "classify" && r !== "semantic_seg" && r !== "keypoint" && r !== "action";
 }
 
 function useRecipes(open: boolean) {
@@ -626,7 +647,7 @@ function PrelabelDialog({ open, onClose, d }: { open: boolean; onClose: () => vo
   );
 }
 
-function TrainDialog({ open, onClose, d, snapshot }: { open: boolean; onClose: () => void; d: DatasetInfo; snapshot: Snapshot | null }) {
+export function TrainDialog({ open, onClose, d, snapshot }: { open: boolean; onClose: () => void; d: DatasetInfo; snapshot: Snapshot | null }) {
   const { t } = useTranslation();
   const qc = useQueryClient();
   const recipes = useRecipes(open);
@@ -638,13 +659,14 @@ function TrainDialog({ open, onClose, d, snapshot }: { open: boolean; onClose: (
   const classify = d.project.task === "classify";
   const seg = d.project.task === "semantic_seg";
   const kpt = d.project.task === "keypoint";
+  const action = d.project.task === "action";
   const [partial, setPartial] = useState(false);
   const fitting = (recipes.data ?? []).filter((r) => fitsProject(r.task, d.project.task, true))
     .sort((a, b) => Number((a.task ?? "detect") !== d.project.task) - Number((b.task ?? "detect") !== d.project.task)); // the project's own task first
   useEffect(() => {
-    if (open && (classify || seg || kpt) && fitting.length && !fitting.some((r) => r.id === recipe)) setRecipe(fitting[0].id);
+    if (open && (classify || seg || kpt || action) && fitting.length && !fitting.some((r) => r.id === recipe)) setRecipe(fitting[0].id);
     // a keypoint project trains its keypoint model or, on the same boxes, a detector
-  }, [open, classify, seg, kpt, fitting, recipe]);
+  }, [open, classify, seg, kpt, action, fitting, recipe]);
   const stats = useQuery({ queryKey: ["ann", "stats", d.id, "train", open], queryFn: () => ann.stats(d.id), enabled: open && (classify || seg || kpt) && !snapshot });
   const kptReady = stats.data?.keypoints;
   const readiness = stats.data?.classification;
@@ -661,7 +683,7 @@ function TrainDialog({ open, onClose, d, snapshot }: { open: boolean; onClose: (
   return (
     <Modal open={open} onOpenChange={(o) => { if (!o) { run.reset(); onClose(); } }} title={t("data.snapshot_train")}>
       <form className="flex flex-col gap-4" onSubmit={(e) => { e.preventDefault(); run.mutate(); }}>
-        <p className="m-0 text-[13px] text-muted">{snapshot ? t("data.train_existing", { name: snapshot.name }) : classify ? t("data.snapshot_hint_classify") : seg ? t("data.snapshot_hint_seg") : kpt ? t("data.snapshot_hint_kpt") : t("data.snapshot_hint", { count: done })}</p>
+        <p className="m-0 text-[13px] text-muted">{snapshot ? t("data.train_existing", { name: snapshot.name }) : classify ? t("data.snapshot_hint_classify") : seg ? t("data.snapshot_hint_seg") : kpt ? t("data.snapshot_hint_kpt") : action ? t("act.snapshot_hint") : t("data.snapshot_hint", { count: done })}</p>
         {classify && !snapshot && (readiness ? <div className="rounded-lg border border-line p-3"><ClassReadiness c={readiness} compact /></div> : <Loading />)}
         {kpt && !snapshot && (kptReady ? <div className="rounded-lg border border-line p-3"><KptReadiness c={kptReady} compact /></div> : <Loading />)}
         {seg && !snapshot && (segReady ? <div className="rounded-lg border border-line p-3"><SegReadiness c={segReady} compact /></div> : <Loading />)}
@@ -675,16 +697,16 @@ function TrainDialog({ open, onClose, d, snapshot }: { open: boolean; onClose: (
         )}
         {!snapshot && (
           <Field label={`${t("data.val_fraction")} ${Math.round(val * 100)}%`} htmlFor="tr-val">
-            <input id="tr-val" type="range" min={0} max={0.5} step={0.05} value={val} onChange={(e) => setVal(Number(e.target.value))} />
+            <input id="tr-val" type="range" min={action ? 0.05 : 0} max={0.5} step={0.05} value={val} onChange={(e) => setVal(Number(e.target.value))} />
           </Field>
         )}
-        {!snapshot && !classify && !seg && !kpt && <FrameStep id="tr-step" value={step} onChange={setStep} />}
-        <Field label={t("inf.recipe")} htmlFor="tr-recipe" hint={t(kpt ? "data.recipe_hint_kpt" : "data.recipe_hint")}>
+        {!snapshot && !classify && !seg && !kpt && !action && <FrameStep id="tr-step" value={step} onChange={setStep} />}
+        <Field label={t("inf.recipe")} htmlFor="tr-recipe" hint={t(kpt ? "data.recipe_hint_kpt" : action ? "act.recipe_hint" : "data.recipe_hint")}>
           <select id="tr-recipe" value={recipe} onChange={(e) => setRecipe(e.target.value)} className={inputCls}>
             {fitting.map((r) => <option key={r.id} value={r.id}>{r.name}{r.task && r.task !== "detect" ? ` · ${t(`task.${r.task}`)}` : ""}</option>)}
           </select>
         </Field>
-        {!classify && !seg && !kpt && (
+        {!classify && !seg && !kpt && !action && (
           <Field label={t("data.init_weights")} htmlFor="tr-weights" hint={t("data.init_weights_hint")}>
             <input id="tr-weights" value={weights} onChange={(e) => setWeights(e.target.value)} placeholder="yolox_s" className={inputCls} />
           </Field>
@@ -695,7 +717,7 @@ function TrainDialog({ open, onClose, d, snapshot }: { open: boolean; onClose: (
         {run.data && <p role="status" className="m-0 text-sm text-accent">{t("data.queued")} <Link to={`/experiments/${run.data.id}`}>#{run.data.id}</Link></p>}
         <WarningList items={run.data?.warnings} />
         {run.error && <ErrorBox error={run.error} />}
-        <div className="flex justify-end"><Button type="submit" variant="primary" disabled={run.isPending || (!snapshot && !done && !seg) || (classify && !snapshot && !readiness?.counts.labeled) || (seg && !snapshot && segUsable < 1) || (kpt && !snapshot && !kptReady?.instances.usable)}>{t("data.queue")}</Button></div>
+        <div className="flex justify-end"><Button type="submit" variant="primary" disabled={run.isPending || (!snapshot && !done && !seg && !action) || (classify && !snapshot && !readiness?.counts.labeled) || (seg && !snapshot && segUsable < 1) || (kpt && !snapshot && !kptReady?.instances.usable)}>{t("data.queue")}</Button></div>
       </form>
     </Modal>
   );
@@ -772,15 +794,17 @@ function LabelsDialog({ open, onClose, d }: { open: boolean; onClose: () => void
   );
 }
 
-function ClassesDialog({ open, onClose, d }: { open: boolean; onClose: () => void; d: DatasetInfo }) {
+export function ClassesDialog({ open, onClose, d }: { open: boolean; onClose: () => void; d: DatasetInfo }) {
   const { t } = useTranslation();
   const seg = d.project.task === "semantic_seg"; // segmentation classes are the project labels (ids in the masks)
+  const action = d.project.task === "action"; // so are the classes of action segments
+  const byLabel = seg || action;
   const [rows, setRows] = useState<{ id?: number; name: string; color?: string }[]>([]);
-  useEffect(() => { if (open) setRows((seg ? d.project.labels : d.project.tags).map((x) => ({ id: x.id, name: x.name, color: x.color }))); }, [open, d.project, seg]);
+  useEffect(() => { if (open) setRows((byLabel ? d.project.labels : d.project.tags).map((x) => ({ id: x.id, name: x.name, color: x.color }))); }, [open, d.project, byLabel]);
   const save = useMutation({
     mutationFn: () => {
       const keep = rows.filter((r) => r.name.trim()).map((r) => ({ ...r, name: r.name.trim() }));
-      return ann.patchProject(d.project.id, seg ? { labels: keep.map((r) => ({ ...r, attributes: [] })) } : { tags: keep });
+      return ann.patchProject(d.project.id, byLabel ? { labels: keep.map((r) => ({ ...r, attributes: [] })) } : { tags: keep });
     },
     onSuccess: onClose,
   });
@@ -788,7 +812,7 @@ function ClassesDialog({ open, onClose, d }: { open: boolean; onClose: () => voi
   return (
     <Modal open={open} onOpenChange={(o) => !o && onClose()} title={t("data.edit_classes")}>
       <form className="flex flex-col gap-3" onSubmit={(e) => { e.preventDefault(); save.mutate(); }}>
-        <p className="m-0 text-[13px] text-muted">{t(seg ? "data.seg_classes_edit_hint" : "data.classes_edit_hint")}</p>
+        <p className="m-0 text-[13px] text-muted">{t(action ? "act.classes_edit_hint" : seg ? "data.seg_classes_edit_hint" : "data.classes_edit_hint")}</p>
         {rows.map((r, i) => (
           <div key={r.id ?? `new-${i}`} className="flex items-center gap-2">
             <span className="num w-5 text-right text-xs text-muted">{i < 9 ? i + 1 : ""}</span>

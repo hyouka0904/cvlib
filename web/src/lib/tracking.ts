@@ -75,7 +75,7 @@ export function stepFrame(frames: number[], f: number, dir: 1 | -1): number {
   return frames[0];
 }
 
-export interface DrawOpts { ids: boolean; scores: boolean; trails: boolean; trailLength: number; lost: boolean; gt: boolean; highlight: Set<number>; highlightGt: Set<number> }
+export interface DrawOpts { ids: boolean; scores: boolean; trails: boolean; trailLength: number; lost: boolean; gt: boolean; highlight: Set<number>; highlightGt: Set<number>; tags?: Map<number, string> }
 
 /** Draw tracks (and ground truth) of frame ``f`` in image coordinates scaled by ``s``. */
 export function drawFrame(ctx: CanvasRenderingContext2D, index: TrackIndex, f: number, s: number, o: DrawOpts,
@@ -114,7 +114,7 @@ export function drawFrame(ctx: CanvasRenderingContext2D, index: TrackIndex, f: n
     if (state !== "t") ctx.setLineDash([3, 3]);
     ctx.strokeRect(x1 * s, y1 * s, (x2 - x1) * s, (y2 - y1) * s);
     ctx.setLineDash([]);
-    const text = [o.ids ? `#${id}` : "", names?.[cls] ?? "", o.scores && state === "t" ? score.toFixed(2) : "", state !== "t" ? "lost" : ""].filter(Boolean).join(" ");
+    const text = [o.ids ? `#${id}` : "", names?.[cls] ?? "", o.scores && state === "t" ? score.toFixed(2) : "", state !== "t" ? "lost" : "", o.tags?.get(id) ?? ""].filter(Boolean).join(" ");
     if (text) label(ctx, text, x1 * s, y1 * s - 3, color, "#000");
     ctx.globalAlpha = 1;
   }

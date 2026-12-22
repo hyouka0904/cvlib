@@ -15,6 +15,7 @@ import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom"
 import { Modal } from "../components/Modal";
 import { SchemaFields } from "../components/SchemaForm";
 import { Button, ErrorBox, Field, Loading, Tag, compactCls, inputCls, textareaCls } from "../components/ui";
+import { trainJobsOf } from "../lib/actions";
 import { api, parseGrid, pipelines, splitArgs } from "../lib/api";
 import { commit, initHistory, redo as redoH, undo as undoH, type History } from "../lib/editor";
 import {
@@ -395,7 +396,7 @@ function Inspector({ id, spec, types, issues, edit, onRenamed, onDelete }: {
 }
 
 const hasPicker = (category: string, field: string) =>
-  (category === "model" && ["recipe", "job", "weights"].includes(field)) || (category === "input" && field === "path") || field === "ground_truth";
+  (category === "model" && ["recipe", "job", "weights"].includes(field)) || (category === "input" && ["path", "job"].includes(field)) || field === "ground_truth";
 
 /** Pickers for the parameters that name things the server knows: recipes, weights, training jobs, files. */
 function ParamPicker({ field, id, node, category, value, onChange }: { field: string; id: string; node: string; category: string; value: unknown; onChange: (v: unknown) => void }) {
@@ -403,9 +404,10 @@ function ParamPicker({ field, id, node, category, value, onChange }: { field: st
   const recipes = useQuery({ queryKey: ["recipes"], queryFn: api.recipes, enabled: category === "model" && (field === "recipe" || field === "job") });
   const weights = useQuery({ queryKey: ["weights"], queryFn: api.weights, enabled: category === "model" && field === "weights" });
   const jobs = useQuery({ queryKey: ["jobs", "train-done"], queryFn: () => api.jobs({ status: ["done"], limit: 200 }), enabled: category === "model" && field === "job" });
+  const poses = useQuery({ queryKey: ["pose-jobs"], queryFn: pipelines.poseJobs, enabled: node === "pose_input" && field === "job" });
   const upload = useMutation({ mutationFn: (f: File) => api.upload(f, f.name), onSuccess: (r) => onChange(r.path) });
   const file = useRef<HTMLInputElement>(null);
-  const task = ({ instance_seg_model: "instance_seg", classification_model: "classify", segmentation_model: "semantic_seg", keypoint_model: "keypoint" } as Record<string, string>)[node] ?? "detect";
+  const task = ({ instance_seg_model: "instance_seg", classification_model: "classify", segmentation_model: "semantic_seg", keypoint_model: "keypoint", action_model: "action" } as Record<string, string>)[node] ?? "detect";
   if (category === "model" && field === "recipe") {
     const list = (recipes.data ?? []).filter((r) => (r.task ?? "detect") === task);
     return (
@@ -416,10 +418,18 @@ function ParamPicker({ field, id, node, category, value, onChange }: { field: st
       </select>
     );
   }
+  if (category === "input" && field === "job") { // finished runs with keypoints of tracks
+    const list = [...new Map((poses.data ?? []).map((j) => [j.id, j])).values()];
+    return (
+      <select id={id} value={value == null ? "" : String(value)} onChange={(e) => onChange(e.target.value ? Number(e.target.value) : undefined)} className={clsx(compactCls, "h-8")}>
+        <option value="">—</option>
+        {value != null && value !== "" && !list.some((j) => j.id === Number(value)) && <option value={String(value)}>#{String(value)}</option>}
+        {list.map((j) => <option key={j.id} value={j.id}>#{j.id} {j.name}</option>)}
+      </select>
+    );
+  }
   if (category === "model" && field === "job") {
-    // training jobs of this node's task (a job whose recipe is not in the catalogue stays listed)
-    const taskOf = new Map((recipes.data ?? []).map((r) => [r.id, r.task ?? "detect"]));
-    const list = (jobs.data?.jobs ?? []).filter((j) => j.kind === "train" && (!j.recipe_id || !taskOf.has(j.recipe_id) || taskOf.get(j.recipe_id) === task));
+    const list = trainJobsOf(jobs.data?.jobs, recipes.data, task);
     return (
       <select id={id} value={value == null ? "" : String(value)} onChange={(e) => onChange(e.target.value ? Number(e.target.value) : undefined)} className={clsx(compactCls, "h-8")}>
         <option value="">—</option>
@@ -440,7 +450,7 @@ function ParamPicker({ field, id, node, category, value, onChange }: { field: st
     return (
       <div className="flex gap-1.5">
         <input id={id} value={String(value ?? "")} onChange={(e) => onChange(e.target.value || undefined)} placeholder={t("pipe.path_hint")} className={clsx(compactCls, "h-8 min-w-0 flex-1 font-mono")} />
-        {field === "path" && (
+        {field === "path" && node !== "pose_input" && (
           <>
             <input ref={file} type="file" className="hidden" accept={node === "video_input" ? "video/*" : "image/*"} aria-label={t("pipe.upload")}
               onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) upload.mutate(f); }} />

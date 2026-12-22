@@ -1,4 +1,5 @@
 // Client for the annotation API (cvlib/server/annotate_api.py).
+import type { ActionOverview, LabelSegment, PoseSource } from "./actions";
 import { ApiError, type Job } from "./api";
 import type { Skeleton } from "./keypoints";
 import { deflate, inflate, type MaskLayer } from "./semseg";
@@ -10,7 +11,7 @@ export type AttrType = "bool" | "select" | "text";
 export interface AttrDef { name: string; type: AttrType; options?: string[] }
 export interface Label { id: number; name: string; color: string; attributes: AttrDef[]; skeleton?: Skeleton }
 export interface TagDef { id: number; name: string; color?: string }
-export type ProjectTask = "detect" | "classify" | "semantic_seg" | "keypoint";
+export type ProjectTask = "detect" | "classify" | "semantic_seg" | "keypoint" | "action";
 export type MaskLayerName = "label" | "pending";
 
 export interface Project {
@@ -24,10 +25,10 @@ export interface Project {
   datasets?: DatasetRow[];
 }
 export interface DatasetRow { id: number; project_id: number; name: string; created_at: number }
-export interface SnapshotSplit { images: number; boxes?: number; per_class?: Record<string, number> }
+export interface SnapshotSplit { images?: number; sources?: number; recordings?: number; segments?: number; boxes?: number; per_class?: Record<string, number> }
 export interface Snapshot {
   id: number; dataset_id: number; name: string; path: string; val_fraction: number; seed: number;
-  counts: { train?: SnapshotSplit; val?: SnapshotSplit; task?: string; skipped?: Record<string, number> };
+  counts: { train?: SnapshotSplit; val?: SnapshotSplit; task?: string; skipped?: Record<string, number>; missing_classes?: { train: string[]; val: string[] } };
   created_at: number;
 }
 /** Readiness of a classification dataset (store.classification_stats). */
@@ -132,6 +133,8 @@ async function req<T>(path: string, init?: RequestInit): Promise<T> {
 const send = <T>(method: string, path: string, body: unknown) =>
   req<T>(path, { method, headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
 
+type SegmentBody = Pick<LabelSegment, "track_id" | "start_frame" | "end_frame" | "label_id">;
+
 export const ann = {
   projects: () => req<Project[]>("/projects"),
   project: (id: number) => req<Project>(`/projects/${id}`),
@@ -181,6 +184,15 @@ export const ann = {
     send<{ item: Item; annotations: Ann[] }>("PUT", `/items/${id}/annotations`, { annotations, status }),
   setStatus: (ids: number[], status: ItemStatus) => send<{ changed: number }>("POST", "/items/status", { ids, status }),
   deleteItems: (ids: number[]) => send<{ deleted: number }>("POST", "/items/delete", { ids }),
+  // action datasets: time segments of the tracks of pose jobs
+  actions: (id: number) => req<ActionOverview>(`/datasets/${id}/actions`),
+  segments: (id: number, job: number, sequence: string, node?: string) =>
+    req<{ source: PoseSource | null; segments: LabelSegment[] }>(`/datasets/${id}/actions/segments?${new URLSearchParams({ job_id: String(job), sequence, ...(node ? { node } : {}) })}`),
+  addSegment: (id: number, body: SegmentBody & { job_id: number; node?: string; sequence: string }) => send<LabelSegment>("POST", `/datasets/${id}/actions/segments`, body),
+  changeSegment: (segment: number, body: SegmentBody) => send<LabelSegment>("PUT", `/actions/segments/${segment}`, body),
+  deleteSegment: (segment: number) => req<void>(`/actions/segments/${segment}`, { method: "DELETE" }),
+  patchSource: (source: number, body: { group?: string; accept?: boolean }) => send<PoseSource>("PATCH", `/actions/sources/${source}`, body),
+  deleteSource: (source: number) => req<void>(`/actions/sources/${source}`, { method: "DELETE" }),
   /** A class mask (semantic segmentation): zeros when the image has none yet. */
   mask: async (id: number, layer: MaskLayerName = "label"): Promise<MaskLayer> => {
     const res = await fetch(`${BASE}/items/${id}/mask?layer=${layer}`);

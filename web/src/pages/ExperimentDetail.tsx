@@ -294,7 +294,7 @@ export function ExperimentDetail() {
       <ClassificationView job={j} />
       <SegmentationView job={j} />
       <KeypointView job={j} />
-      {j.task !== "classify" && j.task !== "semantic_seg" && j.task !== "keypoint" && <ErrorsView job={j} />}
+      {j.task !== "classify" && j.task !== "semantic_seg" && j.task !== "keypoint" && j.task !== "action" && <ErrorsView job={j} />}
       <ResultView job={j} />
       {j.kind === "predict" && <PredictOutput job={j} />}
       <div className="grid grid-cols-1 gap-5 xl:grid-cols-[2fr_1fr]">

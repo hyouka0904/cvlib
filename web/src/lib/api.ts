@@ -1,4 +1,5 @@
 // Typed client for the cvlib server API (cvlib/server/app.py).
+import type { ActionResults, ActionRun, PoseJob } from "./actions";
 import type { NodeCatalog, PIssue, PSpec } from "./pipeline";
 import type { Skeleton } from "./keypoints";
 
@@ -240,6 +241,9 @@ export const pipelines = {
   poseSeriesUrl: (job: number, sequence: string, track: number, node?: string, format: "csv" | "json" = "csv") =>
     `/api/jobs/${job}/tracking/poses/series?${new URLSearchParams({ sequence, track: String(track), format, ...(node ? { node } : {}) })}`,
   poseExportUrl: (job: number, node?: string) => `/api/jobs/${job}/tracking/poses/export${node ? `?${new URLSearchParams({ node })}` : ""}`,
+  poseJobs: () => request<PoseJob[]>("/pose-jobs"),
+  actionRuns: (job: number, node?: string) => request<ActionRun[]>(`/jobs/${job}/tracking/actions${node ? `?${new URLSearchParams({ node })}` : ""}`),
+  actions: (job: number, sequence?: string) => request<ActionResults>(`/jobs/${job}/actions?${new URLSearchParams({ windows: "false", ...(sequence ? { sequence } : {}) })}`),
   frameUrl: (job: number, sequence: string, f: number, maxSide = 1280) => `/api/jobs/${job}/tracking/frame?${new URLSearchParams({ sequence, f: String(f), max_side: String(maxSide) })}`,
   toAnnotation: (job: number, body: { dataset_id: number; sequence: string; node?: string; include_lost?: boolean; tolerance?: number }) =>
     post<{ item_id: number; dataset_id: number; project_id: number; tracks: number; keyframes: number; id_offset: number }>(`/jobs/${job}/tracking/to-annotation`, body),
@@ -382,16 +386,26 @@ export interface KeypointReport {
 
 /** The classification report of a train or eval job (cvlib/engine/classify.py classification_report). */
 export interface ClassificationReport {
-  task: "classify";
+  task: "classify" | "action";
   classes: { id: number; name: string }[];
-  metrics: { top1: number; macro_f1: number; top5?: number; val_loss?: number };
+  metrics: { top1: number; macro_f1: number; segment_top1?: number; top5?: number; val_loss?: number };
   per_class: { index: number; id: number; name: string; support: number; predicted: number; precision: number; recall: number; f1: number }[];
   confusion: number[][];
   num_samples: number;
-  predictions: { index: number; true: number; pred: number; score: number; true_score: number; top: [number, number][]; file?: string; image_id?: number }[];
+  predictions: { index: number; true: number; pred: number; score: number; true_score: number; top: [number, number][]; file?: string; image_id?: number; job?: number | null; node?: string | null; sequence?: string; track_id?: number; start_frame?: number; end_frame?: number; start_time?: number; end_time?: number; segment_start?: number; segment_end?: number; valid_ratio?: number }[];
   best_metric: string;
   epoch?: number;
   best_epoch?: number | null;
   train_counts?: number[];
   val_counts?: number[];
+  // action models: the unit is a window; segments are the labelled ranges they were cut from
+  unit?: "window";
+  num_segments?: number;
+  train_segments?: number[];
+  val_segments?: number[];
+  train_groups?: number;
+  val_groups?: number;
+  train_skipped?: Record<string, number>;
+  val_skipped?: Record<string, number>;
+  sequence?: Record<string, number | string>;
 }
