@@ -79,11 +79,12 @@ def check_keypoint_sources(node_id: str, p: KeypointParams, ctx: CheckContext, d
 @register
 class KeypointModel(Node):
     type, category, label = "keypoint_model", "model", "Keypoint Model"
-    description = ("Estimates the keypoints of each detection (from a Crop Detections node) on the original "
-                   "image; every skeleton keeps its detection's index, box and class.")
+    description = ("Estimates the keypoints of each crop (detections, or tracks matched on this frame, from a Crop "
+                   "node) on the original image; every skeleton keeps its detection's index, box and class, or its "
+                   "track ID.")
     Params = KeypointParams
     inputs = {"image": Port("Image", description="the original image (points are in its pixels)"),
-              "crops": Port("Crops", description="the detections to estimate, from Crop Detections")}
+              "crops": Port("Crops", description="the detections or tracks to estimate, from a Crop node")}
     outputs = {"keypoints": "Keypoints"}
     timing = "keypoints"
 
