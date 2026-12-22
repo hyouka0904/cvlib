@@ -57,9 +57,11 @@ CSV_COLUMNS = ["video", "sequence", "track_id", "start_frame", "end_frame", "sta
 
 
 def merge_windows(first: int, last: int, windows: list[dict[str, Any]], names: list[str], threshold: float, fps: float,
-                  min_duration: float = 0.0) -> list[dict[str, Any]]:
+                  min_duration: float = 0.0, step: int = 1) -> list[dict[str, Any]]:
     """The segments of frames ``first`` to ``last``. ``windows``: ``{"start_frame", "end_frame", "probs"}``, with
-    ``probs`` ``None`` for a window with too little data. The rule is in the module's documentation."""
+    ``probs`` ``None`` for a window with too little data. ``step``: the video was read every
+    ``step``-th frame; the frames in between take the result of the read frame before them, so that a segment always
+    holds one that can be shown. The rule is in the module's documentation."""
     n = last - first + 1
     total, hits, seen = np.zeros((n, len(names))), np.zeros(n), np.zeros(n, bool)
     for w in windows:
@@ -68,6 +70,8 @@ def merge_windows(first: int, last: int, windows: list[dict[str, Any]], names: l
         if w["probs"] is not None:
             total[a:b] += w["probs"]
             hits[a:b] += 1
+    read = np.arange(n) // step * step
+    total, hits, seen = total[read], hits[read], seen[read]
     mean = total / np.maximum(hits, 1)[:, None]
     best = mean.argmax(1)
     state: list[int | str] = []
@@ -251,8 +255,9 @@ class ActionModel(RecipeNode):
         return {"threshold": p.threshold, "window_stride": p.stride or cfg.stride, "min_duration": p.min_duration,
                 "min_valid": cfg.min_valid, "max_gap": cfg.max_gap,
                 "merge": "per frame, average the class probabilities of the judged windows covering it; the best "
-                         "class if it reaches the threshold, else unknown; consecutive frames with the same result "
-                         "form a segment",
+                         "class if it reaches the threshold, else unknown; a frame the pipeline did not read takes "
+                         "the result of the read frame before it; consecutive frames with the same result form a "
+                         "segment",
                 "score": "mean over the segment's frames of the averaged class probability",
                 "frames": "0-based video frames; start_frame and end_frame both belong to the segment; start_time = "
                           "start_frame / fps, end_time = (end_frame + 1) / fps",
@@ -278,7 +283,8 @@ class ActionModel(RecipeNode):
                          "score": round(float(q[c]), 4) if q is not None else None,
                          "reason": "low_score" if low else None if ok else "not_enough_data", "probs": q})
         frames = track.series["frames"]
-        segments = merge_windows(frames[0], frames[-1], rows, pred.names, p.threshold, track.fps, p.min_duration)
+        segments = merge_windows(frames[0], frames[-1], rows, pred.names, p.threshold, track.fps, p.min_duration,
+                                 track.step)
         for r in rows:
             r["probs"] = [round(float(v), 4) for v in r["probs"]] if r["probs"] is not None else None
         for k, v in (("tracks", 1), ("windows", len(rows)), ("windows_judged", sum(good)), ("segments", len(segments)),

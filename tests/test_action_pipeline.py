@@ -54,6 +54,19 @@ def spec_for(poses, weights, **kw) -> PipelineSpec:
                     action_weights=str(weights), action_device="cpu", **kw)
 
 
+def test_segments_hold_a_read_frame():
+    """With a frame step, windows end between two read frames: a segment of the frames in between could not be shown."""
+    ws = [{"start_frame": 0, "end_frame": 16, "probs": np.array([0.8, 0.2])},
+          {"start_frame": 13, "end_frame": 30, "probs": np.array([0.1, 0.9])}]
+    segs = merge_windows(0, 30, ws, ["A", "B"], 0.6, 30.0, step=3)
+    # read frames 15 (both windows: 0.45 / 0.55) and 18 (the second only)
+    assert [(x["start_frame"], x["end_frame"], x["action"]) for x in segs] == [
+        (0, 14, "A"), (15, 17, None), (18, 30, "B")]
+    ws[0]["end_frame"], ws[1]["start_frame"] = 17, 16  # both windows on 16 and 17 only, which nobody read
+    segs = merge_windows(0, 30, ws, ["A", "B"], 0.6, 30.0, step=3)
+    assert [(x["start_frame"], x["end_frame"], x["action"]) for x in segs] == [(0, 17, "A"), (18, 30, "B")]
+
+
 def test_recognises_each_track_on_its_own(action_trained, pose_run, tmp_path):
     work, _ = action_trained
     seqs, poses = pose_run
