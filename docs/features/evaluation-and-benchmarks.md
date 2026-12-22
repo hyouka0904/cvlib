@@ -63,6 +63,9 @@ flowchart LR
 A record holds `kind` (`eval` / `bench`), `name`, the metrics and a `provenance` block. `build_tables`
 groups them into accuracy, size and per-device speed tables.
 
+`cvlib bench` measures a model at its own input: `data.img_size` (square), `data.input_size` for a keypoint model
+(`[width, height]` in the record) or `[keypoints, samples]` for an action model. `--size` asks for another square.
+
 ## Example
 
 ```bash

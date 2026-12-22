@@ -1,8 +1,9 @@
 """Model size and speed measurement.
 
-Rules (docs/PLAN.md §5.4): batch 1, square input (640 by default), warm-up
-before timing, and the postprocess (including NMS) is part of the measured
-latency so NMS-free DETRs and NMS-based YOLOs are compared fairly.
+Rules (docs/PLAN.md §5.4): batch 1, the model's own input size (square, 640 by
+default; a keypoint crop or an action window is not square), warm-up before
+timing, and the postprocess (including NMS) is part of the measured latency so
+NMS-free DETRs and NMS-based YOLOs are compared fairly.
 """
 
 from __future__ import annotations
@@ -20,7 +21,7 @@ from torch.utils.flop_counter import FlopCounterMode
 class SpeedResult:
     device: str
     dtype: str
-    size: int
+    size: int | list[int]  # side of a square input, or [width, height]
     warmup: int
     iters: int
     latency_ms: float  # mean, model + postprocess
@@ -70,14 +71,15 @@ def _sync(device: torch.device) -> None:
 
 
 @torch.no_grad()
-def measure_speed(detector: torch.nn.Module, size: int = 640, warmup: int = 100, iters: int = 1000,
+def measure_speed(detector: torch.nn.Module, size: int | tuple[int, int] = 640, warmup: int = 100, iters: int = 1000,
                   half: bool = False) -> SpeedResult:
     """Batch-1 latency of preprocessing-free inference: normalize + network + postprocess."""
     device = next(detector.parameters()).device
     detector.eval()
     dtype = torch.float16 if half and device.type == "cuda" else torch.float32
     model = detector.half() if dtype == torch.float16 else detector
-    x = torch.rand(1, 3, size, size, device=device, dtype=dtype) * 255
+    h, w = (size, size) if isinstance(size, int) else size
+    x = torch.rand(1, 3, h, w, device=device, dtype=dtype) * 255
     for _ in range(warmup):
         model.predict(x)
     _sync(device)
@@ -98,7 +100,8 @@ def measure_speed(detector: torch.nn.Module, size: int = 640, warmup: int = 100,
     mean = sum(totals) / len(totals)
     return SpeedResult(
         device=torch.cuda.get_device_name(device) if device.type == "cuda" else "cpu",
-        dtype=str(dtype).replace("torch.", ""), size=size, warmup=warmup, iters=iters,
+        dtype=str(dtype).replace("torch.", ""), size=size if isinstance(size, int) else [w, h],
+        warmup=warmup, iters=iters,
         latency_ms=round(mean, 3), latency_p50_ms=round(ordered[len(ordered) // 2], 3),
         latency_p90_ms=round(ordered[math.ceil(len(ordered) * 0.9) - 1], 3),
         model_ms=round(sum(nets) / len(nets), 3), fps=round(1000.0 / mean, 1),

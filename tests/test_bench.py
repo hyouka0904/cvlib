@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import pytest
 import torch
 
 from cvlib.api import detector_from_recipe
@@ -122,3 +123,25 @@ def test_drawing_skips_invalid_boxes_and_unknown_labels():
     assert np.array_equal(draw_detections(img, nan), img)
     far = Detections(torch.tensor([[4.0, 4.0, 1e12, 1e12]]), torch.ones(1), torch.tensor([7]))
     assert draw_detections(img, far, class_names=["a"]).any()
+
+
+def test_cli_bench_uses_the_models_own_input(tmp_path, capsys):
+    """A keypoint model takes 192x256 crops and an action model windows; both were measured at 640x640 (the action
+    model failed)."""
+    def bench(recipe):
+        assert main(["bench", str(ROOT / "configs/recipes" / recipe), "--warmup", "0", "--iters", "1",
+                     "--device", "cpu", "--save", str(tmp_path / f"{recipe}.json")]) == 0
+        return json.loads(capsys.readouterr().out)
+
+    kpt = bench("simplepose_r18_coco.yaml")
+    assert kpt["size"]["input"] == [192, 256] == kpt["speed"]["size"]
+    assert 5 < kpt["size"]["gflops"] < 7
+    act = bench("pose_tcn_action.yaml")
+    assert act["size"]["input"] == [17, 16] and 0 < act["size"]["gflops"] < 0.1
+    text = build_tables(load_records([tmp_path]))
+    assert "| 192x256 |" in text
+
+
+def test_cli_export_of_a_keypoint_model_says_it_cannot(tmp_path):
+    with pytest.raises(SystemExit, match="cannot be exported to ONNX"):
+        main(["export", str(ROOT / "configs/recipes/simplepose_r18_coco.yaml"), "-o", str(tmp_path / "x.onnx")])

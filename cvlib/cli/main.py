@@ -546,6 +546,22 @@ def _predict_keypoints(args: argparse.Namespace) -> int:
     return 0
 
 
+def _model_input(recipe: dict, square: int | None) -> int | tuple[int, int]:
+    """The input a model works on, as ``size`` or ``(height, width)``: a keypoint model takes crops of its own shape,
+    an action model windows of samples x keypoints."""
+    if square:
+        return square
+    data = recipe.get("data") or {}
+    if data.get("input_size"):
+        w, h = data["input_size"]
+        return int(h), int(w)
+    if recipe.get("sequence"):
+        from cvlib.data.action import SequenceConfig
+
+        return SequenceConfig.from_recipe(recipe).window, int(recipe.get("num_keypoints") or 17)
+    return data.get("img_size", 640)
+
+
 def cmd_bench(args: argparse.Namespace) -> int:
     import torch
 
@@ -563,8 +579,10 @@ def cmd_bench(args: argparse.Namespace) -> int:
     det = detector_from_recipe(recipe, with_criterion=False).to(device).eval()
     if args.weights:  # weights do not change speed, but a real model makes score-dependent NMS realistic
         print(f"weights: {load_pretrained(det, weights_spec(args.weights)).summary()}", file=sys.stderr)
-    size = args.size or (recipe.get("data") or {}).get("img_size", 640)
-    stats = {"params": count_params(det.model), "gflops": round(count_flops(det, size) / 1e9, 2), "input": size}
+    size = _model_input(recipe, args.size)
+    gflops = count_flops(det, size) / 1e9
+    stats = {"params": count_params(det.model), "gflops": round(gflops, 2 if gflops >= 0.1 else 5),
+             "input": size if isinstance(size, int) else [size[1], size[0]]}  # width, height
     speed = measure_speed(det, size, args.warmup, args.iters, half=args.half).to_dict() if args.iters > 0 else None
     record = {"kind": "bench", "name": args.name or Path(args.recipe).stem, "recipe": str(args.recipe),
               "weights": args.weights, "size": stats, "speed": speed, "provenance": provenance(recipe, args.recipe)}
@@ -579,10 +597,13 @@ def cmd_export(args: argparse.Namespace) -> int:
     from cvlib.core.config import load_recipe
     from cvlib.engine.predictor import weights_spec
     from cvlib.export.onnx import check_onnx, export_onnx
+    from cvlib.tasks import recipe_task
 
     recipe = load_recipe(args.recipe, args.set)
     recipe.pop("pretrained", None)
     det = detector_from_recipe(recipe, with_criterion=False).eval()
+    if not hasattr(det.postprocess, "deploy"):
+        raise SystemExit(f"error: {recipe_task(recipe).label.lower()} models cannot be exported to ONNX yet")
     if args.weights:
         print(f"weights: {load_pretrained(det, weights_spec(args.weights)).summary()}", file=sys.stderr)
     else:
