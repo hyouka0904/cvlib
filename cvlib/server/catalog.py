@@ -16,6 +16,7 @@ from typing import Any
 import yaml
 
 import cvlib
+from cvlib.core.config import PATH_KEYS, expand_vars, load_yaml
 from cvlib.weights.download import cvlib_home
 
 
@@ -74,13 +75,13 @@ def _get(d: Any, *keys: str) -> Any:
 
 def recipe_summary(rid: str, path: Path) -> dict[str, Any]:
     try:
-        r = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+        r = load_yaml(path.read_text(encoding="utf-8")) or {}
     except (OSError, yaml.YAMLError) as e:
         return {"id": rid, "name": path.stem, "error": str(e)}
     if not isinstance(r, dict):
         return {"id": rid, "name": path.stem, "error": "a recipe is a YAML mapping"}
     model = r.get("model")
-    model_id = config_id((path.parent / model).resolve()) if isinstance(model, str) else None
+    model_id = config_id((path.parent / expand_vars(model)).resolve()) if isinstance(model, str) else None
     return {
         "id": rid, "name": path.stem, "model": model_id or model, "task": _graph_task(path, model),
         "scale": r.get("scale"),
@@ -98,7 +99,7 @@ def _graph_task(recipe_path: Path, model: Any) -> str | None:
     if not isinstance(model, str):
         return None
     try:
-        g = yaml.safe_load((recipe_path.parent / os.path.expandvars(model)).resolve().read_text(encoding="utf-8"))
+        g = yaml.safe_load((recipe_path.parent / expand_vars(model)).resolve().read_text(encoding="utf-8"))
         return str((g or {}).get("task", "detect"))
     except (OSError, yaml.YAMLError, AttributeError):
         return None
@@ -214,11 +215,9 @@ def save_graph(name: str, text: str, overwrite: bool = False) -> dict[str, Any]:
 def derive_recipe(base_ref: str, graph_ref: str, name: str, overwrite: bool = False) -> dict[str, Any]:
     """Copy a recipe as ``user/recipes/<name>.yaml`` with its ``model`` pointing at another graph.
     Relative paths of the base recipe are made absolute so they keep pointing at the same files."""
-    from cvlib.core.config import PATH_KEYS
-
     base = resolve_config(base_ref)
     graph = resolve_config(graph_ref)
-    data = yaml.safe_load(base.read_text(encoding="utf-8")) or {}
+    data = load_yaml(base.read_text(encoding="utf-8")) or {}
 
     def fix(node: Any) -> Any:
         if isinstance(node, dict):

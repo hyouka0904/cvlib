@@ -8,8 +8,8 @@ resolved against the recipe file; ``${VAR}`` is expanded from the environment
 
 from __future__ import annotations
 
-import copy
 import os
+import re
 from pathlib import Path
 from typing import Any
 
@@ -17,10 +17,25 @@ import yaml
 
 from cvlib.weights.download import cvlib_home
 
-PATH_KEYS = {"model", "ann_file", "img_dir", "path"}
+PATH_KEYS = {"model", "ann_file", "img_dir", "mask_dir", "root", "path"}
 
 
-def _expand(value: str) -> str:
+class _Loader(yaml.SafeLoader):
+    """Safe YAML that also reads ``1e-4`` as a number: YAML 1.1 wants a dot (``1.0e-4``), and a learning rate
+    without one would silently become a string."""
+
+
+_Loader.add_implicit_resolver("tag:yaml.org,2002:float", re.compile(r"^[-+]?[0-9]+(?:\.[0-9]*)?[eE][-+]?[0-9]+$"),
+                              list("-+0123456789"))
+
+
+def load_yaml(stream: Any) -> Any:
+    """``yaml.safe_load`` for recipes and overrides, with exponent numbers like ``1e-4`` read as floats."""
+    return yaml.load(stream, Loader=_Loader)  # noqa: S506  (a SafeLoader)
+
+
+def expand_vars(value: str) -> str:
+    """``${VAR}`` from the environment (``CVLIB_HOME`` has a default) and ``~``."""
     env = dict(os.environ)
     env.setdefault("CVLIB_HOME", str(cvlib_home()))
     out = value
@@ -34,7 +49,7 @@ def _resolve_paths(node: Any, base: Path) -> Any:
         out = {}
         for k, v in node.items():
             if k in PATH_KEYS and isinstance(v, str):
-                p = Path(_expand(v))
+                p = Path(expand_vars(v))
                 out[k] = str(p if p.is_absolute() else (base / p).resolve())
             else:
                 out[k] = _resolve_paths(v, base)
@@ -60,15 +75,14 @@ def parse_overrides(items: list[str] | None) -> list[tuple[str, Any]]:
         if "=" not in item:
             raise ValueError(f"override must look like key.path=value, got '{item}'")
         k, v = item.split("=", 1)
-        out.append((k.strip(), yaml.safe_load(v)))
+        out.append((k.strip(), load_yaml(v)))
     return out
 
 
 def load_recipe(path: str | Path, overrides: list[str] | None = None) -> dict[str, Any]:
     path = Path(path).resolve()
     with path.open("r", encoding="utf-8") as f:
-        cfg = yaml.safe_load(f) or {}
-    cfg = copy.deepcopy(cfg)
+        cfg = load_yaml(f) or {}
     for k, v in parse_overrides(overrides):
         set_by_path(cfg, k, v)
     cfg = _resolve_paths(cfg, path.parent)
