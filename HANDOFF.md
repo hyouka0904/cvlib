@@ -340,7 +340,7 @@ product decisions: [docs/PLAN.md](docs/PLAN.md).
   fine-tune `resnet18_cls` on a public set; then multi-label (sigmoid head, per-class thresholds) and video classification.
 - Keypoints: with COCO / download.pytorch.org reachable, train the ImageNet-initialised `resnet18_kpt` on COCO person keypoints and record OKS AP.
 - Video pose tracking: measure on real video with identity and keypoint truth (e.g. PoseTrack-style data); then keypoint editing in video, temporal smoothing, skeleton-assisted association.
-- Action recognition: second real-footage round with `standing` from the front and `walking` away from the camera in training, and a new test recording.
+- Action recognition: second real-footage round with `standing` from the front in training, and a new test recording.
 - Merge `claude` into `main` when the user asks.
 - Semantic segmentation: with download.pytorch.org reachable, train the ImageNet-initialised `resnet18_seg` on VOC and
   record mIoU; then a brush tool / SAM-assisted masks, ONNX export of segmenters.

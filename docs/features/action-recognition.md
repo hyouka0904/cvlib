@@ -247,8 +247,8 @@ If the pose job's file changes after a recognition run, the page says that the t
 
 It is one small round. Setup, confusion matrix, failures and timing are in
 [`benchmarks/real_action/RESULTS.md`](../../benchmarks/real_action/RESULTS.md), the steps in
-[the guide](../guides/real-action-check.md). The main weakness found: with few training videos the view (towards or away
-from the camera) can stand in for the action.
+[the guide](../guides/real-action-check.md). The main weakness found: every training segment of `standing` showed
+people from behind, and both test segments of `standing` seen from the front failed.
 
 `evaluate_action_runs` ([`cvlib/pipeline/action_eval.py`](../../cvlib/pipeline/action_eval.py)) gives these numbers. It
 compares recognition with labels that name people by box, not by track ID, so people who were never detected count too:

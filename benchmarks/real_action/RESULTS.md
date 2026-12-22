@@ -13,7 +13,7 @@ rules: [docs/guides/real-action-check.md](../../docs/guides/real-action-check.md
 | Tracker | ByteTrack, default settings |
 | Keypoints | `simplepose_r18_coco` (official weights), COCO-17 |
 | Action model | recipe `pose_tcn_action` unchanged: windows of 16 samples at 10 per second, stride 4, 40 epochs, batch 32, AdamW 0.002 |
-| Recognition | threshold 0.6, minimum duration 0.3 s (defaults). Chosen before any test video was recognised; validation gave no reason to change them |
+| Recognition | threshold 0.6, minimum duration 0.3 s (defaults). Chosen before any test video was recognised; validation gave no reason to change them. After a first recognition run on the test videos, and before any score was computed, one defect was fixed (segments that lay between two processed frames); model and settings stayed the same |
 | Labels | entered in the GUI (46 segments), snapshot and training queued from the dataset page |
 | Machine | 4 cores of an Intel Xeon 2.1 GHz, no GPU |
 
@@ -52,23 +52,32 @@ all. Person-frames without a track stay in every denominator.
 | `standing` | 1347 | 11 | 0.923 | 0.752 | 0.829 |
 
 The frames of one segment are not independent: 150 of the 291 wrong frames are a single person. With 28 segments of
-11 people, most of them filmed from both cameras, the numbers would move a lot with other footage.
+12 people, eight of them labelled in both cameras, the numbers would move a lot with other footage.
 
 ## Failures looked at
 
 | Test segment | Outcome | Cause |
 |---|---|---|
-| G299 `black-shirt`, 151–600, standing | 150 frames `walking` | **Classification.** One track, every frame detected, skeleton on the body. The person faces the camera with the feet together. All 11 training segments of `standing` show people from behind or the side, while 14 of the 26 `walking` ones come towards the camera, so the view probably stands in for the action |
-| G330 `suit`, 0–110, walking | 37 frames `standing` | **Classification.** One track, skeleton right. The person walks slowly away from the camera, so the position in the picture hardly changes, and a similar view is `standing` in the training data. The second camera sees the same walk from another side and gets it right |
+| G299 `black-shirt`, 151–600, standing | 150 frames `walking` | **Classification.** One track, every frame detected, skeleton on the body. The person faces the camera with the feet together. All 11 training segments of `standing` show the person from behind, while 14 of the 26 `walking` ones face the camera, so the view probably stands in for the action (see below) |
+| G330 `suit`, 0–110, walking | 37 frames `standing` | **Classification.** One track, skeleton right. The person walks away from the camera. Why this one fails is not known: training has 12 `walking` segments from behind, and others who walk away in the same video are recognised. The second camera sees the same walk from the front and gets it right |
 | G330 `bag`, 210–600, standing | 78 no track, 43 `walking`, 10 unknown | **Detection, then classification.** From about frame 330 the detector gives no separate box, because another person stands partly in front; track 16 is lost and never comes back. Before that the person faces the camera, as in the first row |
-| G330 `hood`, 965–1395, walking | 84 correct, 48 `standing`, 12 unknown | **Classification.** The person slows down, walks away from the camera and lifts both hands to the hood (frames 1200–1350) |
+| G330 `hood`, 965–1395, walking | 84 correct, 48 `standing`, 12 unknown | **Classification.** The errors fall mostly where the person, walking away from the camera, lifts both hands to the hood (about frames 1200–1300); no training segment was checked for such a pose |
 | G330 `hat`, 60–330, standing | 44 correct, 13 `walking`, 33 unknown, 1 no track | **Missed boxes and unstable boxes.** The person stands between chairs; 11 frames have no detection and the box jumps, which moves the skeleton. 24 unknown frames are below the threshold, 9 have no keypoints |
+
+**View and action.** The view was computed from the skeletons: median of (left minus right shoulder x) / torso length,
+front above 0.25, back below −0.25.
+
+| Segments | front | side | back |
+|---|---|---|---|
+| training `walking` / `standing` | 14 / 0 | 0 / 0 | 12 / 11 |
+| test `standing`: correct of all | 0 of 2 | — | 9 of 9 |
+| test `walking`: correct of all | 4 of 4 | 3 of 3 | 9 of 10 |
 
 No failure was caused by windows with too little data or by weak keypoints: at least 98.5 % of the points inside the
 labelled segments were above the confidence limit. ID changes: every segment lies on one track, except `red-pullover` in G330 (two IDs near the crossing with `hood` at frame 1395).
 
-What to try next, on new training footage and a new test recording: `standing` seen from the front, `walking` away from
-the camera, and people beside furniture. The present test videos have now been looked at and must not be used to tune.
+What to try next, on new training footage and a new test recording: `standing` seen from the front first of all, then
+people beside furniture and people who move their arms while they walk. The present test videos have now been looked at and must not be used to tune.
 
 ## Tracks and skeletons looked at
 

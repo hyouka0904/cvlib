@@ -99,7 +99,7 @@ matched one to one by box overlap (IoU ≥ 0.3). Every unit has one outcome:
 | Outcome | Meaning |
 |---|---|
 | `correct`, `wrong` | the person's track has an action, the same or another one |
-| `unknown` | there is a track, but the recognition gave no action (`low_score`, `short`, `too_little_data` …) |
+| `unknown` | there is a track, but the recognition gave no action (`low_score`, `not_enough_data`, `no_data`, `too_short`) |
 | `no_track` | no track lies on the person: not detected, lost, or its box went to someone else |
 
 | Number | Denominator |
