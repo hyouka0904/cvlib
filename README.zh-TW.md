@@ -115,6 +115,11 @@
 再用模型預標註並修正。Pipeline 可分類整張圖，或分類偵測器的每個框（偵測 → 裁切 → 分類）。
 說明見 [Image classification](docs/USAGE.md#image-classification)。
 
+**語意分割。** ResNet-18 加 FPN 解碼器（`resnet18_seg`）做逐像素分類：在遮罩編輯器用多邊形塗類別
+（未標註像素一律忽略），訓練後查看 mIoU、像素準確率、各類別 IoU 與每張圖的錯誤像素，再用模型預標註、
+只修正需要的像素。遮罩以原始解析度連同類別對照表匯入匯出；`segment-images` Pipeline 輸出類別遮罩與
+彩色疊圖。說明見 [Semantic segmentation](docs/USAGE.md#semantic-segmentation)。
+
 **追蹤。** 在合成影片上以訓練好的 YOLOX-Tiny 權重實測（CPU，非官方基準）：
 ByteTrack HOTA 79.4 / IDF1 89.4，SORT 68.6 / 68.7。見
 [`benchmarks/tracking_synthetic.md`](benchmarks/tracking_synthetic.md) 與

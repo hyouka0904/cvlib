@@ -30,10 +30,11 @@ A FastAPI server with the REST API under `/api`, live updates on `/api/ws`, and 
 |---|---|
 | System | `GET /health`, `GET /system` |
 | Catalog | `GET /recipes`, `GET /recipes/{ref}`, `POST /recipes` (derive), `GET /graphs`, `GET /graphs/{ref}`, `POST /graphs` (save), `POST /graph/validate`, `GET /components`, `GET /weights`, `GET /benchmarks`, `GET /leaderboard` |
-| Jobs | `GET /jobs`, `POST /jobs`, `POST /sweeps`, `GET /jobs/{id}` (with `command` and the recipe's model `task`), `POST /jobs/{id}/{action}` (cancel / pause / resume), `GET /jobs/{id}/log`, `/metrics`, `/result`, `/files/{name}` |
+| Jobs | `GET /jobs`, `POST /jobs`, `POST /sweeps`, `GET /jobs/{id}` (with `command`, the recipe's model `task` and `artifacts`, the report files the job has written), `POST /jobs/{id}/{action}` (cancel / pause / resume), `GET /jobs/{id}/log`, `/metrics`, `/result`, `/files/{name}` |
 | Classification reports | `GET /jobs/{id}/classification` (confusion matrix, per-class counts, every validation image's prediction; `include_predictions=false` leaves those out), `GET /jobs/{id}/classification/samples/{index}` (the image of one prediction) |
-| Inference | `POST /predict` (a classifier answers with `classification` and no detections), `POST /uploads` |
-| Annotation | `/annotate/projects…` (`task`: `detect` or `classify`), `/annotate/datasets…` (item listings carry each image's accepted and pending `tags`), `/annotate/items…`, `/annotate/snapshots/{id}/train` |
+| Segmentation reports | `GET /jobs/{id}/segmentation` (metrics, per-class IoU, the mIoU rule, every validation image's scores; `include_samples=false` leaves those out), `GET /jobs/{id}/segmentation/samples/{index}/{kind}` (PNG: `image`, `gt`, `pred`, `error`, `overlay`) |
+| Inference | `POST /predict` (a classifier answers with `classification`, a segmenter with `segmentation`: classes with pixel shares and a colour mask; neither with detections), `POST /uploads` |
+| Annotation | `/annotate/projects…` (`task`: `detect`, `classify` or `semantic_seg`), `/annotate/datasets…` (item listings carry each image's accepted and pending `tags`), `/annotate/items…` (semantic segmentation: `GET/PUT /annotate/items/{id}/mask?layer=label|pending`, zlib bytes with `X-Width` / `X-Height`; `GET …/mask.png`), `/annotate/snapshots/{id}/train` |
 | Pipelines and tracking | `/pipeline/nodes`, `/pipeline/templates`, `/pipeline/validate`, `/pipeline/run`, `/pipelines/{name}`, `/jobs/{id}/tracking…` |
 
 All paths are under `/api`. FastAPI's generated docs are at `/docs` while the server runs.

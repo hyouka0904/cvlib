@@ -271,6 +271,41 @@ cvlib prelabel runs/<run>/recipe.yaml --dataset 1 --weights runs/<run>/best.pt
   crop → classifier). Each detection is listed with its class in `objects.jsonl` and on the result page.
 - **Not supported yet:** multi-label, video classification, ONNX export of classifiers.
 
+## Semantic segmentation
+
+One class per pixel; unlabelled pixels are ignored. The baseline is ResNet-18 with an FPN decoder
+(`resnet18_seg`); the smoke recipe trains from scratch on a synthetic shapes set in about a minute on CPU.
+
+```bash
+python scripts/make_synthetic_seg.py $CVLIB_HOME/datasets/synthetic_seg   # background / square / disc, ids 1, 2, 5
+cvlib train configs/recipes/resnet18_seg_synthetic_smoke.yaml
+cvlib eval runs/<run>/recipe.yaml --weights runs/<run>/best.pt --save       # mIoU, pixel acc, per-class IoU
+cvlib predict runs/<run>/recipe.yaml images/ --weights runs/<run>/best.pt --output seg_out/   # masks/, overlay/, classes.json
+cvlib annotate new streets --task semantic_seg --labels background road car
+cvlib annotate import 1 masks.zip --format masks
+cvlib prelabel runs/<run>/recipe.yaml --dataset 1 --weights runs/<run>/best.pt --conf 0.5
+cvlib annotate export 1 out.zip --format masks
+```
+
+- **Masks.** An 8-bit PNG the size of the image; the value is the class id (1–254), `0` = not labelled
+  (ignored in training and metrics), `255` is reserved (VOC's 255 imports as 0). Paint `background` as a class:
+  unlabelled is not background. The class map (id, name, colour) is stored in the snapshot, the checkpoint,
+  the run's recipe, the report and the pipeline's `classes.json`.
+- **Metrics.** mIoU over the classes present in the ground truth or the predictions (a class absent from both
+  is left out; one that is only predicted scores 0), pixel accuracy and per-class IoU, on the original image
+  size. **best.pt** follows mIoU.
+- **GUI.** Data → *New project* → *Semantic segmentation* (`background` is prefilled). The mask editor fills
+  polygons with a class (F), erases them back to unlabelled (E), accepts (A) or rejects (X) predictions inside a
+  polygon, previews each change with the overlap rule (replace / keep) and has opacity, zoom and undo. The
+  Dataset page shows valid / all-ignore / partial / invalid images before training (*include partial* trains
+  unfinished images on their labelled pixels only). The Experiment page shows val loss, mIoU, pixel accuracy,
+  per-class IoU and every validation image's ground truth, prediction and error pixels.
+- **Pre-labelling** writes predictions only to unlabelled pixels; pixels under the confidence stay unlabelled
+  and a rerun keeps everything you confirmed.
+- **Pipelines.** Template `segment-images` (images → segmenter → mask output): class masks, colour overlays and
+  `classes.json` at the original size.
+- **Not supported yet:** panoptic, video, multi-label pixels, ONNX export of segmenters.
+
 ## Multi-object tracking and pipelines
 
 Tracking is an inference step, not a training task. Any trained detector

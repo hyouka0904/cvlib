@@ -133,3 +133,35 @@ Add a new record at the end when a choice is made or changed; keep superseded re
   validation sets); training on images with several tags as soft labels.
 - **Trade-offs**: top-1 matches the published numbers of the baselines; on imbalanced data the user should
   read macro F1 and the per-class table, which the Experiment page shows next to it.
+
+## D14. Semantic segmentation masks hold raw class ids, 0 is ignore
+
+- **Decision**: a label mask is an 8-bit PNG the size of its image whose values are the classes' raw ids
+  (1–254); `0` means not labelled and is ignored in training and every metric; `255` is reserved because the
+  model uses it as `IGNORE_INDEX`. "Background" is an ordinary class the annotator paints. The model index is the
+  position in the class map (ascending id), and the class map `[{id, name, color}]` travels with the snapshot,
+  checkpoint, recipe, report and pipeline output; `check_class_map` compares them. Masks are resized with
+  nearest interpolation and padded with the ignore index. The annotation store keeps confirmed labels and model
+  predictions in two separate masks, and predictions only ever fill unlabelled pixels. See
+  [Semantic segmentation](../features/semantic-segmentation.md).
+- **Alternatives**: masks of model indices (break when classes are added or reordered); `0` = background as in
+  many datasets (makes "not labelled yet" and "background" indistinguishable, so partial labels would train
+  wrong pixels); VOC's `255` = ignore (kept as an import alias only, because 0 is what an empty canvas holds);
+  RGB colour masks (ambiguous after a palette change, lossy with JPEG).
+- **Trade-offs**: at most 254 classes per project; masks are not human-readable without the colour preview the
+  export adds under `color/`. A partially labelled image can be trained on safely, and pre-labelling can be
+  rerun any number of times without touching confirmed pixels.
+
+## D15. Segmentation mIoU counts classes present in ground truth or predictions; best.pt follows it
+
+- **Decision**: mIoU is the mean of per-class IoU taken from the confusion matrix accumulated over the whole
+  validation set at the original image size. A class absent from the ground truth and never predicted is left
+  out (0/0); a class absent but predicted gets IoU 0. `best.pt` is the epoch with the highest mIoU (ties: lower
+  validation loss). The report records which classes counted, and the Experiment page states the rule.
+- **Alternatives**: mean of per-image mIoU (unstable with small objects); counting absent classes as IoU 1 or 0
+  (inflates or deflates the mean on small validation sets); pixel accuracy as the selection metric (dominated by
+  background).
+- **Trade-offs**: matches the usual benchmark definition (VOC, Cityscapes); on a validation set that lacks a
+  class, its mIoU is not comparable to one that has it, which is why the per-class table and `present` flags are
+  shown next to it.
+

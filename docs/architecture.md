@@ -57,13 +57,13 @@ lower layer never loads FastAPI.
 | `core` | Registries (`MODULES`, `CRITERIA`, `POSTPROCESS`, `TRANSFORMS`, `DATASETS`, `TRACKERS`, `PIPELINE_NODES`), recipe loading and overrides, `Args` schemas | [Model graphs](features/model-graph.md) |
 | `graph`, `modules`, `tasks` | Graph YAML → validated, shape-inferred `GraphModel`; components; task table | [Model graphs](features/model-graph.md) |
 | `detectors`, `ops` | Criterion + postprocess per family; box and mask operations | [Detectors](features/detectors.md) |
-| `data` | COCO datasets, augmentation pipelines, loaders | [Training](features/data-and-training.md) |
-| `engine` | Trainer, evaluator, error breakdown, bench, provenance, predictor; classification trainer and report | [Training](features/data-and-training.md), [Evaluation](features/evaluation-and-benchmarks.md), [Classification](features/classification.md) |
+| `data` | COCO datasets, augmentation pipelines, loaders; class-id masks | [Training](features/data-and-training.md), [Semantic segmentation](features/semantic-segmentation.md) |
+| `engine` | Trainer, evaluator, error breakdown, bench, provenance, predictor; classification and segmentation trainers and reports | [Training](features/data-and-training.md), [Evaluation](features/evaluation-and-benchmarks.md), [Classification](features/classification.md), [Semantic segmentation](features/semantic-segmentation.md) |
 | `weights`, `export`, `api` | Official checkpoints and converters, ONNX, recipe → detector | [Inference and export](features/inference-export-weights.md) |
 | `scheduler` | SQLite job queue, worker processes, GPUs | [Scheduler](features/scheduler.md) |
-| `annotate` | Annotation store, formats, pre-labelling, video tracks | [Annotation](features/annotation.md) |
+| `annotate` | Annotation store, formats, pre-labelling, video tracks, pixel masks | [Annotation](features/annotation.md) |
 | `tracking` | Trackers, MOT files, metrics, synthetic videos | [Tracking](features/tracking.md) |
-| `pipeline` | Node graphs for video inference and tracking; crop and classification nodes | [Pipelines](features/pipelines.md), [Classification](features/classification.md) |
+| `pipeline` | Node graphs for video inference and tracking; crop, classification and segmentation nodes | [Pipelines](features/pipelines.md), [Classification](features/classification.md), [Semantic segmentation](features/semantic-segmentation.md) |
 | `server`, `web/` | REST API, WebSocket, React GUI | [Server and GUI](features/server-and-gui.md) |
 | `cli` | `cvlib` command (`cvlib/cli/main.py`) | [USAGE.md](USAGE.md) |
 
@@ -85,7 +85,10 @@ periodic `COCOEvaluator` → `metrics.jsonl`, `last.pt` / `best.pt`, `run_info.j
 work directory. DDP runs through `torch.distributed.run` on Linux. A graph with the `classify` task trains with
 `ClassificationTrainer` instead (same optimiser, schedule and checkpoint layout; validation writes top-1,
 macro F1, the confusion matrix and `classification.json`). The class map travels with the checkpoint; see
-[Image classification](features/classification.md).
+[Image classification](features/classification.md). A `semantic_seg` graph trains with `SegmentationTrainer`
+(a subclass of it): validation runs on the original image size and writes mIoU, pixel accuracy, per-class IoU,
+`segmentation.json` and the predicted masks of the validation images; `best.pt` follows mIoU. See
+[Semantic segmentation](features/semantic-segmentation.md).
 
 ## Queue and GUI
 
@@ -132,6 +135,7 @@ flowchart LR
   I -. "classify-images" .-> CL
   CL --> VZ[visualization] --> IO[image_output]
   CL --> JO["json_output (objects: box ↔ class)"]
+  I -. "segment-images" .-> SG[segmentation_model] --> MO["mask_output (masks, overlays, classes.json)"]
 ```
 
 ## Data on disk

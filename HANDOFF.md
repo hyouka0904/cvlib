@@ -88,6 +88,30 @@ Design: [docs/features/classification.md](docs/features/classification.md); deci
   - Left as is (by design, same as detection): with nothing held out, the snapshot validates on the training
     images.
 
+## Semantic segmentation + faster CI (branch `feat/semantic-segmentation`, PR hyouka0904/cvlib#7, base `claude`, waiting for the user to merge)
+Per-pixel classes for still images, wired into annotation, training, the GUI and pipelines. Design:
+[docs/features/semantic-segmentation.md](docs/features/semantic-segmentation.md); decisions D14 (mask encoding,
+0 = ignore) and D15 (mIoU rule, `best.pt` = mIoU).
+
+- CI: pytest runs in two duration-balanced shards per OS (`CVLIB_SHARD=i/n`, `tests/durations.json`); pushes run CI
+  only on `main` / `claude` (feature branches run through their PR); a slow pipeline test uses 40 frames.
+- Core: `semantic_seg` task, `SegHead` (FPN decoder), `SegmentationCriterion` (ignore 255, safe all-ignore batch),
+  `SegmentationDataset` / joint resize (nearest masks, pad with ignore), `SegmentationTrainer` (mIoU, pixel acc,
+  per-class IoU on the original size, `segmentation.json`, `seg_preds/`), `SegmentationPredictor`; `resnet18_seg`
+  graph and recipes; `scripts/make_synthetic_seg.py`.
+- Annotation: `semantic_seg` projects, label + pending masks per image, readiness (valid / all-ignore / partial /
+  unlabelled / pending / invalid), snapshots with `include_partial`, `masks` import / export (VOC 255 → 0, classes
+  matched by name), `prelabel_segment` (pending only on unlabelled pixels, low confidence stays unlabelled).
+- Server / pipeline: mask routes, segmentation report and sample PNGs, `artifacts` on the job view, segmenter in
+  `/predict`; nodes `segmentation_model` and `mask_output`, template `segment-images`.
+- GUI: mask editor, readiness card, training dialog, experiment report with sample viewer, inference overlay,
+  pipeline nodes and mask results; Model Editor offers the `semantic_seg` task.
+- Fixes found on the way: pre-label jobs wrote masks to the default annotation folder instead of the server's;
+  the Experiment page requested `errors.json` / reports a job never wrote (now follows `artifacts`); the Model
+  Editor saved segmentation graphs as detection; editor shortcuts died after clicking a radio or slider; the
+  CLI could not create `semantic_seg` projects or move masks.
+- Commits: `git log --oneline b506f09..feat/semantic-segmentation`.
+
 ## Developer documentation (branch `docs/development-docs`)
 - Added `AGENTS.md` (documentation rules, responsibilities, definition of done) and `@AGENTS.md` in `CLAUDE.md`.
 - Added `docs/DEVELOPMENT.md` (entry point), `docs/architecture.md`, `docs/design/decisions.md`,
@@ -97,6 +121,10 @@ Design: [docs/features/classification.md](docs/features/classification.md); deci
   paths are checked with a script. No code changed.
 
 ## Unfinished / unverified
+- **Semantic segmentation:** verified on the synthetic shapes set only (CPU). Not done: VOC / Cityscapes or another
+  public benchmark (the ImageNet-initialised `resnet18_seg` recipe needs download.pytorch.org, blocked here);
+  panoptic, video, multi-label pixels, ONNX export of segmenters (refused); brush / SAM tools in the mask editor
+  (polygons only); GPU timings. The Playwright flow is a script run against a local server, not part of CI.
 - **Image classification:** verified on synthetic colour images only (CPU). Not done: ImageNet or another public
   benchmark (the `resnet18_imagenet_tv` download from download.pytorch.org is blocked, so the ImageNet-initialised
   recipe has not been trained here); multi-label, video classification, joint multitask models, ONNX export of
@@ -143,6 +171,8 @@ product decisions: [docs/PLAN.md](docs/PLAN.md).
 | Detect → crop → classify, 40 synthetic scenes (YOLOX-tiny AP 0.90 / AP50 1.0 + the classifier above) | 91 / 91 ground-truth objects matched (IoU ≥ 0.5), colour correct 91 / 91, 3 extra detections; crop boxes equal the clipped detection boxes |
 | Classification GUI flow 1 (Playwright) | classify project → 36 images registered → 27 labelled by keyboard (3 deliberately wrong) → readiness 27 / 36 (9 unlabeled) → `resnet18_cls` template edited (head dropout 0.2) → saved → recipe derived → training queued from the Dataset page: 10 epochs top-1 0.40 (confusion cell "red → blue" opens 2 images with truth / prediction / confidence; 3 misclassified listed), 60 epochs top-1 1.0 → pre-label with job #2: 9 / 9 suggestions correct → accept, change, reject → second pre-label keeps all three reviews; no page errors |
 | Classification GUI flow 2 (Playwright) | `detect-classify` template → detector recipe + weights, classifier = training job #2 → Check (no issues) → saved → reopened (both weight choices kept) → queued → 40 overlays + `objects.jsonl`; table rows map to the numbered boxes; with this small GUI-trained classifier colour correct 65 / 91 (the 240-image classifier above: 91 / 91). `classify-images` template also run from the GUI |
+| ResNet-18 segmenter, GUI-trained (24 train images of 4 sizes, 5 val, 96 px, width-64 head, 40 epochs, CPU, about 40 s) | mIoU 0.890, pixel acc 0.971, per-class IoU background 0.967 / square 0.851 / disc 0.851; `segment-images` pipeline on 6 val images: pixel accuracy vs ground truth 0.925–0.984 |
+| Semantic segmentation GUI flow (Playwright) | project (background prefilled) → 30 images registered → 22 masks imported (ids 1, 2, 5 mapped to 1, 2, 3) → 2 images painted with polygons (overlap preview keep 0 / replace 400 px, erase strip back to unlabelled, saved, reloaded: 96×64, square 784 = GT) → readiness 24 valid / 6 unlabelled → `resnet18_seg` edited (head width 64) → saved → recipe derived → training queued from the Dataset page → report (mIoU, per-class table, rule) → sample viewer image / GT / prediction / error → no request for reports the job did not write, no failed API call → pre-label (conf 0.5) → accept left half, reject top-right quarter, paint a corner, save, reload → rerun on all at conf 0.95 keeps every confirmed pixel, 3 513 low-confidence pixels stay unlabelled → export: 25 masks at the original size, values within {0, 1, 2, 3}, imported masks round-trip → `segment-images` from the Pipeline Editor (saved, reopened, run): masks the image size, overlay = 0.5 blend aligned with the mask (residual 2.6 vs 3.6 when shifted 3 px) |
 | GUI walkthrough (Playwright, synthetic data) | polygon drawn → `yolox_seg` template → edited (16 prototypes) → saved → recipe derived → snapshot training queued (30 epochs: mask AP 0.285, box AP 0.212) → charts labelled Mask AP / Box AP → pre-label job → 7 pending polygons → one accepted with a vertex moved, one rejected; no page errors |
 
 ## Gotchas
@@ -155,15 +185,17 @@ product decisions: [docs/PLAN.md](docs/PLAN.md).
 
 ## Test commands and results
 - `uvx ruff check .` — passes.
-- `uv run --no-sync pytest -n auto` — 399 passed (about 2.5 min on 4 cores, CPU; export tests skip without onnxruntime). Classification: `tests/test_classification.py`, `tests/test_classification_annotate.py`, `tests/test_pipeline_classify.py`, one flow in `tests/test_annotate_api.py`.
-- `cd web && npm run typecheck && npm test && npm run build` — 106 passed.
+- `uv run --no-sync pytest -n auto` — 427 passed (semantic segmentation branch, 96 s on 4 cores; before it: 399 passed) (about 2.5 min on 4 cores, CPU; export tests skip without onnxruntime). Semantic segmentation: `tests/test_semantic_seg.py`, `tests/test_semseg_annotate.py`, `tests/test_semseg_api.py`, `tests/test_pipeline_semseg.py`. Classification: `tests/test_classification.py`, `tests/test_classification_annotate.py`, `tests/test_pipeline_classify.py`, one flow in `tests/test_annotate_api.py`.
+- `cd web && npm run typecheck && npm test && npm run build` — 131 passed (before semantic segmentation: 106).
 - TrackEval cross-check (separate Python 3.10 venv with numpy < 1.24): `python scripts/check_trackeval.py --trackeval <TrackEval> --python <venv>/bin/python [--files name=gt,pred ...]` — matches.
 
 ## Next steps
 - Tracking: with MOT17 / MOT20 / DanceTrack reachable, evaluate SORT and ByteTrack on real data; GPU timings.
 - Image classification: with download.pytorch.org reachable, fetch `resnet18_imagenet_tv`, record its full SHA-256 and
   fine-tune `resnet18_cls` on a public set; then multi-label (sigmoid head, per-class thresholds) and video classification.
-- Merge `claude` into `main` when the user asks.
+- Merge PR hyouka0904/cvlib#7 into `claude` when the user confirms; merge `claude` into `main` when the user asks.
+- Semantic segmentation: with download.pytorch.org reachable, train the ImageNet-initialised `resnet18_seg` on VOC and
+  record mIoU; then a brush tool / SAM-assisted masks, ONNX export of segmenters.
 - Instance segmentation: with COCO reachable, train `yolox_s_seg_coco` and record box / mask AP.
 - With COCO reachable: `cvlib eval configs/recipes/<recipe>.yaml --weights <source>` for every model; targets in `benchmarks/paper.yaml` (accept |ΔAP| ≤ 0.3; RT-DETR-R18 compare with 46.4 from `rtdetr_pytorch`).
 - With download.pytorch.org / download.openmmlab.com reachable: fetch `fcos_r50_fpn_torchvision` and `rtmdet_*`, record full SHA-256, check that every tensor loads, evaluate (FCOS 39.2; RTMDet 41.1 / 44.6 / 49.4 / 51.5 / 52.8).

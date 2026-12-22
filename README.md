@@ -122,6 +122,12 @@ classes: label whole images in a classification project, train from the Dataset 
 the confusion matrix with the misclassified images, pre-label and fix. Pipelines classify whole images or
 each detector box (detect → crop → classify). See [Image classification](docs/USAGE.md#image-classification).
 
+**Semantic segmentation.** ResNet-18 with an FPN decoder (`resnet18_seg`) for per-pixel classes: paint
+class masks with polygons in the mask editor (unlabelled pixels are ignored), train, read mIoU / pixel accuracy /
+per-class IoU with each image's error pixels, pre-label and fix only the pixels you want. Masks import and
+export at the original resolution with their class map; the `segment-images` pipeline writes class masks and
+colour overlays. See [Semantic segmentation](docs/USAGE.md#semantic-segmentation).
+
 **Tracking.** Measured on synthetic videos with trained YOLOX-Tiny weights (CPU, not an official benchmark):
 ByteTrack HOTA 79.4 / IDF1 89.4, SORT 68.6 / 68.7. See
 [`benchmarks/tracking_synthetic.md`](benchmarks/tracking_synthetic.md) and

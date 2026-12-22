@@ -104,6 +104,7 @@ class Conv(nn.Module):
 | `detect` | `bbox` | `AP` | any criterion / postprocess / head not claimed by another task |
 | `instance_seg` | `bbox`, `segm` | `mask_AP` | `YOLOXSegCriterion`, `YOLOXSegPostprocess`, augment pipeline `seg`, head `YOLOXSegHead` |
 | `classify` | none (image-level) | `top1` | `ClassificationCriterion`, `ClassificationPostprocess`, augment pipeline `classify`, head `ClassifierHead`; no ONNX export ([details](classification.md)) |
+| `semantic_seg` | none (pixel-level) | `mIoU` | `SegmentationCriterion`, `SegmentationPostprocess`, augment pipeline `semseg`, head `SegHead`; no ONNX export ([details](semantic-segmentation.md)) |
 
 - `check_graph(spec)` checks the graph's output node against its task.
 - `check_compatibility(task, recipe)` checks criterion, postprocess and augmentation.

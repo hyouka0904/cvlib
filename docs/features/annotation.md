@@ -12,7 +12,9 @@ keyframes, import and export, model pre-labelling, error analysis and snapshots 
   snapshots go under `$CVLIB_HOME/annotate`.
 - Projects have a task: `detect` (boxes and polygons, the default) or `classify` (one class per image; the
   classes are the project's image tags). Classification projects are described in
-  [Image classification](classification.md).
+  [Image classification](classification.md). A third task, `semantic_seg`, stores one class-id mask per image
+  (plus a pending mask of model predictions) and has its own mask editor; see
+  [Semantic segmentation](semantic-segmentation.md).
 - Status: the editor draws **boxes and polygons** and picks **whole-image classes**. The database also accepts
   `mask`, `keypoints`, `rotated_box` and `polyline` shapes and a `sam` source, but **there are no editor tools
   for them and no SAM integration yet**.
@@ -64,10 +66,12 @@ A video stores only keyframes: annotations with a `track_id` and the `frame` the
 | COCO JSON | boxes; single-polygon segmentations with `--polygons` | one JSON (a zip with frames for videos) |
 | YOLO txt | yes | yes |
 | Pascal VOC XML | yes | yes |
-| MOTChallenge | into video tracks (API and GUI; the CLI imports COCO / YOLO / VOC) | `mot.zip`: `<video>/gt/gt.txt` and `seqinfo.ini` per video |
+| MOTChallenge | into video tracks (API and GUI; the CLI imports COCO / YOLO / VOC / masks) | `mot.zip`: `<video>/gt/gt.txt` and `seqinfo.ini` per video |
 
 Classification projects exchange image classes only as COCO-style classification files (see
-[Image classification](classification.md)). Imports match files to existing items by file name; `mode` replaces
+[Image classification](classification.md)). Semantic segmentation projects use only the `masks` format
+(`classes.json` + `masks/<image name>.png` at the original size; see
+[Semantic segmentation](semantic-segmentation.md)). Imports match files to existing items by file name; `mode` replaces
 or appends. A malformed file raises
 `ValueError` (HTTP 422).
 
@@ -83,6 +87,8 @@ or appends. A malformed file raises
 - Model classes map to project labels by name, else by position when the counts match.
 - Classification projects (`prelabel_classify`): one pending class per image with its confidence; images with
   an accepted class are kept; `analyze` is refused. Classes map by id and name, then by name.
+- Semantic segmentation projects (`prelabel_segment`): an original-size pending mask on unlabelled pixels only;
+  pixels under `conf` stay unlabelled and confirmed pixels never change; `analyze` is refused.
 - From the GUI it runs as a `prelabel` job in the [scheduler](scheduler.md); the job can use a finished
   training job's `best.pt`.
 
@@ -90,7 +96,9 @@ or appends. A malformed file raises
 
 `AnnotationStore.snapshot(dataset_id, val_fraction=0.2, seed=0, frame_step=5)` writes `train.json` and
 `val.json` with absolute image paths. Frames of one video stay in the same split. Classification snapshots
-take finished still images with exactly one accepted class, split per class, and record what they left out. `snapshot_overrides` gives the
+take finished still images with exactly one accepted class, split per class, and record what they left out.
+Semantic segmentation snapshots write a mask per image and take finished images with labelled pixels (and, with
+`include_partial`, unfinished ones, trained only on their labelled pixels). `snapshot_overrides` gives the
 `--set` entries that point a recipe at the snapshot; `POST /api/annotate/snapshots/{id}/train` queues that
 training job.
 

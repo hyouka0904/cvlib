@@ -21,6 +21,7 @@ before they run, process one frame at a time, and write a run record with timing
 | [`cvlib/pipeline/types.py`](../../cvlib/pipeline/types.py) | Port types and values: `Frame`, `DetectionResult`, `TrackResult`, `compatible` |
 | [`cvlib/pipeline/nodes.py`](../../cvlib/pipeline/nodes.py) | `Node` base class and the built-in nodes; one node per registered tracker |
 | [`cvlib/pipeline/classify_nodes.py`](../../cvlib/pipeline/classify_nodes.py) | `crop`, `classification_model`, `image_output` |
+| [`cvlib/pipeline/seg_nodes.py`](../../cvlib/pipeline/seg_nodes.py) | `segmentation_model`, `mask_output` |
 | [`cvlib/pipeline/runner.py`](../../cvlib/pipeline/runner.py) | `run_pipeline`: streams frames, writes outputs and `result.json` |
 | [`cvlib/pipeline/cache.py`](../../cvlib/pipeline/cache.py) | `DetectionCache` under `$CVLIB_HOME/cache/detections` |
 | [`cvlib/pipeline/templates.py`](../../cvlib/pipeline/templates.py) | `TEMPLATES`, `template(name, **fill)` |
@@ -50,6 +51,8 @@ Inputs reference `<node>.<port>`. `position` (editor layout) is optional. `--set
 | `video_input`, `image_input` | input | → `frame` (VideoFrame) / `image` (Image) |
 | `detection_model`, `instance_seg_model` | model | `image` → `detections` (Detections / InstanceMasks) |
 | `classification_model` | model | `image` or `crops` (one of them) → `classifications` |
+| `segmentation_model` | model | `image` → `mask` (class ids at the original size) |
+| `mask_output` | output | `mask`, `image`? → `masks/*.png`, `overlay/*.jpg`, `classes.json` |
 | `crop` | transform | `image`, `detections` → `crops` (boxes clipped, each linked to its detection) |
 | `sort`, `bytetrack` | tracker | `detections` → `tracks` |
 | `visualization` | visualization | `image`, `detections`?, `tracks`?, `classifications`? → `rendered` |
@@ -61,7 +64,8 @@ Inputs reference `<node>.<port>`. `position` (editor layout) is optional. `--set
 `?` marks optional inputs. `cvlib pipeline nodes` prints every type with its ports and parameters. A model node
 takes `recipe` and `weights`, or `job` (a finished training job's recipe and `best.pt`). Crop and
 classification nodes, the `classify-images` and `detect-classify` templates and the box ↔ class JSON are
-described in [Image classification](classification.md).
+described in [Image classification](classification.md); the segmentation nodes and the `segment-images`
+template in [Semantic segmentation](semantic-segmentation.md).
 
 ## Validation
 
@@ -107,7 +111,7 @@ and `GET /api/jobs/{id}/tracking…` (tracks, ground truth, errors, frames) plus
 ## Tests
 
 [`tests/test_pipeline.py`](../../tests/test_pipeline.py), [`tests/test_pipeline_robustness.py`](../../tests/test_pipeline_robustness.py),
-[`tests/test_server_pipeline.py`](../../tests/test_server_pipeline.py), [`tests/test_pipeline_classify.py`](../../tests/test_pipeline_classify.py); web: `web/src/lib/pipeline.test.ts`,
+[`tests/test_server_pipeline.py`](../../tests/test_server_pipeline.py), [`tests/test_pipeline_classify.py`](../../tests/test_pipeline_classify.py), [`tests/test_pipeline_semseg.py`](../../tests/test_pipeline_semseg.py); web: `web/src/lib/pipeline.test.ts`,
 `tracking.test.ts`.
 
 ## Extending
