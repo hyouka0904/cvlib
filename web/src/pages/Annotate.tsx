@@ -111,25 +111,34 @@ function ShapeAnnotate() {
   // ------------------------------------------------------------------ saving
   const pendingSave = useRef<{ id: number; anns: Ann[]; status?: ItemStatus } | null>(null);
   const timer = useRef<number | undefined>(undefined);
-  const flush = useCallback(async (statusChange?: ItemStatus) => {
+  /** Saves run one at a time, in order: two requests in flight could reach the server in the other order and
+   * leave the older annotations stored. Each run takes the newest pending edit when its turn comes. */
+  const queue = useRef<Promise<boolean>>(Promise.resolve(true));
+  const flush = useCallback((statusChange?: ItemStatus): Promise<boolean> => {
     window.clearTimeout(timer.current);
-    const job = pendingSave.current ?? (statusChange && item ? { id: item.id, anns: hist.present } : null);
-    pendingSave.current = null;
-    if (!job) return true;
-    setSave("saving");
-    try {
-      const res = await ann.save(job.id, job.anns, statusChange ?? job.status);
-      if (res.item.id === loadedFor.current) setItem(res.item);
-      setSave("saved");
-      void qc.invalidateQueries({ queryKey: ["ann", "items"] });
-      return true;
-    } catch (e) {
-      // keep the unsaved edit queued (unless a newer one replaced it) so leaving warns and the next save retries
-      pendingSave.current ??= { id: job.id, anns: job.anns, status: statusChange ?? job.status };
-      setSave("error");
-      setMessage((e as Error).message);
-      return false;
-    }
+    const fallback: { id: number; anns: Ann[]; status?: ItemStatus } | null = statusChange && item ? { id: item.id, anns: hist.present } : null;
+    const run = async (): Promise<boolean> => {
+      const job = pendingSave.current ?? fallback;
+      pendingSave.current = null;
+      if (!job) return true;
+      setSave("saving");
+      try {
+        const res = await ann.save(job.id, job.anns, statusChange ?? job.status);
+        if (res.item.id === loadedFor.current) setItem(res.item);
+        setSave(pendingSave.current ? "dirty" : "saved"); // an edit made meanwhile is still to be saved
+        void qc.invalidateQueries({ queryKey: ["ann", "items"] });
+        return true;
+      } catch (e) {
+        // keep the unsaved edit queued (unless a newer one replaced it) so leaving warns and the next save retries
+        pendingSave.current ??= { id: job.id, anns: job.anns, status: statusChange ?? job.status };
+        setSave("error");
+        setMessage((e as Error).message);
+        return false;
+      }
+    };
+    const p = queue.current.then(run, run);
+    queue.current = p.catch(() => false);
+    return p;
   }, [item, hist.present, qc]);
 
   const update = useCallback((fn: (anns: Ann[]) => Ann[]) => {

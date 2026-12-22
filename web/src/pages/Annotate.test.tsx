@@ -1,0 +1,49 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import "../i18n";
+import { setLang } from "../i18n";
+import { ann, type DatasetInfo, type Item } from "../lib/annotate";
+import { Annotate } from "./Annotate";
+
+const item: Item = {
+  id: 1, dataset_id: 1, kind: "image", path: "/d/1.jpg", name: "1.jpg", width: 40, height: 30, frames: 0, fps: 0,
+  status: "in_progress", n_ann: 0, n_pending: 0, fp: 0, fn: 0, updated_at: 0,
+};
+const dataset = {
+  id: 1, project_id: 1, name: "d", created_at: 0, items: 1, pending: 0, errors: 0, snapshots: [],
+  status_counts: { unlabeled: 0, in_progress: 1, done: 0, reviewed: 0 },
+  project: { id: 1, name: "p", task: "detect", tags: [], labels: [{ id: 1, name: "car", color: "#f00", attributes: [] }] },
+} as unknown as DatasetInfo;
+
+describe("shape editor saving", () => {
+  afterEach(() => vi.restoreAllMocks());
+  globalThis.ResizeObserver ??= class { observe() {} unobserve() {} disconnect() {} } as unknown as typeof ResizeObserver;
+
+  it("sends one save at a time, so an older save can never land after a newer one", async () => {
+    setLang("en");
+    vi.spyOn(ann, "item").mockResolvedValue({ item, annotations: [], prev: null, next: null });
+    vi.spyOn(ann, "dataset").mockResolvedValue(dataset);
+    vi.spyOn(ann, "items").mockResolvedValue({ items: [item], next: null, total: 1 } as never);
+    const pending: (() => void)[] = [];
+    const save = vi.spyOn(ann, "save").mockImplementation((_id, anns) =>
+      new Promise((resolve) => { pending.push(() => resolve({ item, annotations: anns })); }));
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter initialEntries={["/annotate/1"]}><Routes><Route path="/annotate/:id" element={<Annotate />} /></Routes></MemoryRouter>
+      </QueryClientProvider>,
+    );
+    await screen.findByLabelText(/Image canvas/);
+    fireEvent.keyDown(window, { key: "Enter" }); // mark done: saves
+    fireEvent.keyDown(window, { key: "Enter" }); // a second save while the first is on its way
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(1));
+    await new Promise((r) => setTimeout(r, 30));
+    expect(save).toHaveBeenCalledTimes(1); // the second one waits
+    await act(async () => pending[0]());
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(2));
+    await act(async () => pending[1]());
+  });
+});
