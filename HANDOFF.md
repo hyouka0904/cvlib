@@ -204,8 +204,9 @@ packages, scripts and web pages were read through. Commits: `git log --oneline 5
 - Graphs: an even kernel at stride 1 is refused by validation instead of failing while running.
 - Web: page commands ran with an old state; result files named with `#`, `?` or `%`; long videos in the track list;
   tracking progress; several dialogs that kept an old result.
-- Not covered by a test of their own: the dialog resets (save graph, add images, duplicate pipeline), the pipeline
-  editor's validation race and the DDP branches with more than one real process.
+- The dialog resets and the pipeline editor's validation race are tested in `web/src/pages/dialogs.test.tsx`; the
+  DDP fixes by a real two-process training run on CPU (gloo) in `tests/test_dist.py`. Each test fails without its
+  fix. NCCL on several GPUs is still not run here.
 - Left as is on purpose: the order in which pending masks are resolved; label files of same-named images in YOLO /
   VOC exports (a limit of those formats).
 
@@ -293,8 +294,8 @@ product decisions: [docs/PLAN.md](docs/PLAN.md).
 
 ## Test commands and results
 - `uvx ruff check .` — passes.
-- `uv run --no-sync pytest -n auto` — 525 passed on `claude` after the overall round (4 workers, 134 s); 502 passed on `claude` after video pose tracking (`tests/test_pose_tracking.py`); 492 passed after the post-keypoint bug hunt; 483 passed after keypoints (keypoints: `tests/test_keypoint.py`, `tests/test_keypoint_annotate.py`, `tests/test_keypoint_api.py`, `tests/test_pipeline_keypoint.py`); 437 passed (semantic segmentation branch after the bug hunt, about 2 min on 4 cores; 427 before the hunt; before the branch: 399) (about 2.5 min on 4 cores, CPU; export tests skip without onnxruntime). Semantic segmentation: `tests/test_semantic_seg.py`, `tests/test_semseg_annotate.py`, `tests/test_semseg_api.py`, `tests/test_pipeline_semseg.py`. Classification: `tests/test_classification.py`, `tests/test_classification_annotate.py`, `tests/test_pipeline_classify.py`, one flow in `tests/test_annotate_api.py`.
-- `cd web && npm run typecheck && npm test && npm run build` — 162 passed on `claude` after the overall round; 158 passed on `claude` after video pose tracking; 156 after the bug hunt; 151 after keypoints; 136 passed (131 before the bug hunt; before semantic segmentation: 106).
+- `uv run --no-sync pytest -n auto` — 526 passed on `claude` after the overall round; 502 passed on `claude` after video pose tracking (`tests/test_pose_tracking.py`); 492 passed after the post-keypoint bug hunt; 483 passed after keypoints (keypoints: `tests/test_keypoint.py`, `tests/test_keypoint_annotate.py`, `tests/test_keypoint_api.py`, `tests/test_pipeline_keypoint.py`); 437 passed (semantic segmentation branch after the bug hunt, about 2 min on 4 cores; 427 before the hunt; before the branch: 399) (about 2.5 min on 4 cores, CPU; export tests skip without onnxruntime). Semantic segmentation: `tests/test_semantic_seg.py`, `tests/test_semseg_annotate.py`, `tests/test_semseg_api.py`, `tests/test_pipeline_semseg.py`. Classification: `tests/test_classification.py`, `tests/test_classification_annotate.py`, `tests/test_pipeline_classify.py`, one flow in `tests/test_annotate_api.py`.
+- `cd web && npm run typecheck && npm test && npm run build` — 166 passed on `claude` after the overall round; 158 passed on `claude` after video pose tracking; 156 after the bug hunt; 151 after keypoints; 136 passed (131 before the bug hunt; before semantic segmentation: 106).
 - TrackEval cross-check (separate Python 3.10 venv with numpy < 1.24): `python scripts/check_trackeval.py --trackeval <TrackEval> --python <venv>/bin/python [--files name=gt,pred ...]` — matches.
 
 ## Next steps
