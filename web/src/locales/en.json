@@ -857,7 +857,8 @@
     "tpl_detect-classify": "Detect, then classify each object",
     "tpl_classify-images": "Classify images",
     "tpl_segment-images": "Segment images (class masks)",
-    "tpl_detect-keypoints": "Detect, then estimate keypoints"
+    "tpl_detect-keypoints": "Detect, then estimate keypoints",
+    "tpl_track-keypoints": "Track objects and their keypoints in a video"
   },
   "pcat": {
     "input": "Input",

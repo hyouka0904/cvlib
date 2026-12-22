@@ -832,7 +832,8 @@
     "tpl_detect-classify": "先偵測，再分類每個物件",
     "tpl_classify-images": "分類圖片",
     "tpl_segment-images": "語意分割圖片（類別遮罩）",
-    "tpl_detect-keypoints": "先偵測，再估計關鍵點"
+    "tpl_detect-keypoints": "先偵測，再估計關鍵點",
+    "tpl_track-keypoints": "追蹤影片中的物件及其骨架"
   },
   "pcat": {
     "input": "輸入",

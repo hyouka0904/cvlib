@@ -181,10 +181,10 @@ function Viewer({ job, info, seq, node, hasGt }: { job: number; info: TrackingIn
           <FrameCanvas job={job} seq={seq} frame={frame} width={record.width} height={record.height} index={index} opts={draw} gt={gt.data?.frames[String(frame)]} names={names} maxSide={960}
             poses={poseOpts ? pd?.frames[String(frame)] : undefined} poseOpts={poseOpts} onPick={pick} />
           <div className="flex flex-wrap items-center gap-2">
-            <button type="button" className={compactCls} onClick={() => jump(stepFrame(index.frames, frame, -1))} aria-label={t("trk.prev")}>◀</button>
+            <button type="button" className={compactCls} onClick={() => jump(stepFrame(index.frames, frame, -1), focus.ids, focus.gt)} aria-label={t("trk.prev")}>◀</button>
             <button type="button" className={clsx(compactCls, "w-20")} onClick={() => setPlaying((p) => !p)}>{playing ? t("trk.pause") : t("trk.play")}</button>
-            <button type="button" className={compactCls} onClick={() => jump(stepFrame(index.frames, frame, 1))} aria-label={t("trk.next")}>▶</button>
-            <input type="range" min={lo} max={hi} value={frame} onChange={(e) => jump(Number(e.target.value))} aria-label={t("trk.frame")} className="min-w-40 flex-1" />
+            <button type="button" className={compactCls} onClick={() => jump(stepFrame(index.frames, frame, 1), focus.ids, focus.gt)} aria-label={t("trk.next")}>▶</button>
+            <input type="range" min={lo} max={hi} value={frame} onChange={(e) => jump(Number(e.target.value), focus.ids, focus.gt)} aria-label={t("trk.frame")} className="min-w-40 flex-1" />
             <span className="num w-24 text-right text-sm" data-testid="frame-number">{t("trk.frame")} {frame}</span>
           </div>
           <div className="flex flex-wrap items-center gap-4 text-sm">
