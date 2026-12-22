@@ -99,9 +99,25 @@ class SegmentationStore:
         return project
 
     def _write_atomic(self, path: Path, mask: np.ndarray) -> None:
-        tmp = path.with_name(path.stem + ".tmp.png")
-        write_mask(tmp, mask)
-        tmp.replace(path)
+        """Write next to ``path`` and replace it, under a name of its own: two saves of one mask at the same time
+        (two tabs, a save racing a pre-label job) must not write into the same temporary file."""
+        import os
+        import time
+        import uuid
+
+        tmp = path.with_name(f"{path.stem}.{uuid.uuid4().hex[:12]}.tmp.png")
+        try:
+            write_mask(tmp, mask)
+            for attempt in range(5):  # Windows refuses while a reader has the file open
+                try:
+                    os.replace(tmp, path)
+                    return
+                except PermissionError:
+                    if attempt == 4:
+                        raise
+                    time.sleep(0.05 * (attempt + 1))
+        finally:
+            tmp.unlink(missing_ok=True)
 
     def save_item_mask(self, item_id: int, mask: np.ndarray, layer: str = "label",
                        status: str | None = None) -> dict[str, Any]:

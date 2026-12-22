@@ -61,6 +61,34 @@ def test_masks_are_validated_and_counted(seg_project):
         store.update_project(p["id"], labels=p["labels"] + [{"id": 255, "name": "x"}])
 
 
+def test_simultaneous_saves_of_one_mask_do_not_collide(seg_project):
+    """Two saves of the same mask (two tabs, or a save racing a pre-label job) each write a temporary file of their
+    own; they used to share one, so a save could fail or replace the mask with another save's half-written file."""
+    import threading
+
+    store, _, ds = seg_project
+    it = store.list_items(ds["id"])["items"][0]
+    h, w = it["height"], it["width"]
+    errors: list[BaseException] = []
+
+    def save(v: int) -> None:
+        try:
+            for _ in range(10):
+                store.save_item_mask(it["id"], np.full((h, w), v, np.uint8))
+        except BaseException as e:  # noqa: BLE001
+            errors.append(e)
+
+    threads = [threading.Thread(target=save, args=(v,)) for v in (1, 2, 3)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert not errors, errors
+    mask = store.read_item_mask(it["id"])
+    assert len(np.unique(mask)) == 1 and int(mask[0, 0]) in (1, 2, 3)  # one whole save won
+    assert not list(store.mask_path(it["id"]).parent.glob("*.tmp.png"))
+
+
 def test_pending_predictions_never_overwrite_confirmed_pixels(seg_project):
     store, _, ds = seg_project
     it = store.list_items(ds["id"])["items"][0]
