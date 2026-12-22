@@ -126,6 +126,12 @@ def test_image_folder_dataset(tmp_path):
     assert ds.classes == [{"id": 1, "name": "cat"}, {"id": 2, "name": "dog"}] and ds.labels == [0, 1]
 
 
+def test_classification_augment_rejects_detection_keys():
+    with pytest.raises(ValueError, match="mosaic_prob.*do not apply"):
+        ClsTrainTransform.from_cfg(32, {"pipeline": "classify", "mosaic_prob": 0.5})
+    assert ClsTrainTransform.from_cfg(32, {"pipeline": "classify", "hflip": 0.0}).hflip == 0.0
+
+
 def test_transforms_and_collate():
     img = np.random.default_rng(0).integers(0, 255, (40, 60, 3), dtype=np.uint8)
     x, lab, _ = ClsTrainTransform(32)(img, 2, {})

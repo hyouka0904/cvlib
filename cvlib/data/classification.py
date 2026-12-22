@@ -206,6 +206,10 @@ class ClsTrainTransform:
     def from_cfg(size: int | tuple[int, int], cfg: dict[str, Any] | None) -> ClsTrainTransform:
         cfg = dict(cfg or {})
         cfg.pop("pipeline", None)
+        known = ("scale", "ratio", "hflip", "vflip", "hsv", "hsv_gains")
+        unknown = sorted(set(cfg) - set(known))
+        if unknown:  # e.g. detection keys such as mosaic_prob left in a classification recipe
+            raise ValueError(f"augment keys {unknown} do not apply to classification; it takes {', '.join(known)}")
         for k in ("scale", "ratio", "hsv_gains"):
             if k in cfg:
                 cfg[k] = tuple(cfg[k])
