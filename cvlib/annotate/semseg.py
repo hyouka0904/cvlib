@@ -1,0 +1,384 @@
+"""Semantic segmentation in the annotation store: per-image class masks, pending predictions, readiness,
+snapshots and the mask export / import.
+
+A semantic segmentation project (task ``semantic_seg``) uses its ``labels`` as the classes (ids 1..254, each
+with a colour). Every still image has up to two masks under ``<files_dir>/masks/``, the size of the image:
+
+* ``<item_id>.png``: the confirmed labels (raw class id per pixel, ``0`` = not labelled yet);
+* ``<item_id>.pending.png``: model predictions waiting for review, only on pixels that are not labelled
+  (``0`` = no prediction, for example below the pre-labelling confidence).
+
+Saving labels clears the pending pixels they cover; accepting copies pending pixels into unlabelled ones;
+rejecting deletes them. Item counters: ``n_ann`` is the number of classes present in the confirmed mask,
+``n_pending`` is 1 while pending pixels remain.
+
+Readiness (:meth:`SegmentationStore.segmentation_stats`): a *valid* sample is a finished (done / reviewed) image
+with at least one labelled pixel; *all_ignore* is finished but has none (left out of training); *partial*
+is not finished but has labelled pixels (used only when a snapshot is taken with ``include_partial``: its
+unlabelled pixels are ignored, pending pixels never count); *invalid* counts images holding values that are
+not classes of the project (for example a deleted class): those pixels are written as 0 in snapshots.
+"""
+
+from __future__ import annotations
+
+import json
+import random
+import time
+from collections.abc import Callable
+from pathlib import Path, PurePosixPath
+from typing import Any
+
+import numpy as np
+
+from cvlib.data.segmentation import IGNORE_VALUE, MAX_CLASS_ID, colorize, read_mask, write_mask
+
+DONE = ("done", "reviewed")
+LAYERS = ("label", "pending")
+
+
+def _class_ids(project: dict[str, Any]) -> set[int]:
+    return {int(lb["id"]) for lb in project.get("labels") or []}
+
+
+def check_class_ids(labels: list[dict[str, Any]]) -> None:
+    bad = [lb["id"] for lb in labels if not 1 <= int(lb["id"]) <= MAX_CLASS_ID]
+    if bad:
+        raise ValueError(f"semantic segmentation class ids must be 1..{MAX_CLASS_ID} (masks are 8-bit PNGs, 0 means "
+                         f"'not labelled'), got {bad}")
+
+
+class SegmentationStore:
+    """Mixin of :class:`cvlib.annotate.store.AnnotationStore` (needs ``files_dir``, ``get_item``,
+    ``get_dataset``, ``iter_annotations``, ``Session`` and the ORM helpers)."""
+
+    files_dir: Path
+
+    # ------------------------------------------------------------------ masks
+    def mask_path(self, item_id: int, layer: str = "label") -> Path:
+        if layer not in LAYERS:
+            raise ValueError(f"mask layer must be label or pending, not {layer!r}")
+        return self.files_dir / "masks" / (f"{item_id}.png" if layer == "label" else f"{item_id}.pending.png")
+
+    def read_item_mask(self, item_id: int, layer: str = "label") -> np.ndarray | None:
+        """The item's mask (``uint8 [H, W]``) or ``None`` when there is none yet."""
+        it = self.get_item(item_id)  # type: ignore[attr-defined]
+        p = self.mask_path(item_id, layer)
+        if not p.is_file():
+            return None
+        return read_mask(p, (it["height"], it["width"]) if it["height"] else None)
+
+    def _seg_project(self, item: dict[str, Any]) -> dict[str, Any]:
+        project = self.get_dataset(item["dataset_id"])["project"]  # type: ignore[attr-defined]
+        if project.get("task") != "semantic_seg":
+            raise ValueError("class masks belong to semantic segmentation projects; this project is "
+                             f"'{project.get('task')}'")
+        if item["kind"] == "video":
+            raise ValueError("semantic segmentation labels still images; videos are not supported yet")
+        return project
+
+    def _write_atomic(self, path: Path, mask: np.ndarray) -> None:
+        tmp = path.with_name(path.stem + ".tmp.png")
+        write_mask(tmp, mask)
+        tmp.replace(path)
+
+    def save_item_mask(self, item_id: int, mask: np.ndarray, layer: str = "label",
+                       status: str | None = None) -> dict[str, Any]:
+        """Store a mask layer of an image. Values must be 0 or class ids of the project (values already in
+        the stored layer stay allowed, so an image that still holds a deleted class can be saved). Saving
+        labels drops the pending pixels they cover. Returns the updated item."""
+        from cvlib.annotate.db import ITEM_STATUSES, Item
+
+        if status is not None and status not in ITEM_STATUSES:
+            raise ValueError(f"status must be one of {', '.join(ITEM_STATUSES)}")
+        it = self.get_item(item_id)  # type: ignore[attr-defined]
+        project = self._seg_project(it)
+        mask = np.asarray(mask)
+        if mask.dtype != np.uint8 or mask.ndim != 2:
+            raise ValueError("a class mask is a 2-D array of 8-bit class ids")
+        if tuple(mask.shape) != (it["height"], it["width"]):
+            raise ValueError(f"the mask is {mask.shape[1]}x{mask.shape[0]} but the image is "
+                             f"{it['width']}x{it['height']}")
+        allowed = _class_ids(project) | {IGNORE_VALUE}
+        old = self.read_item_mask(item_id, layer)
+        if old is not None:
+            allowed |= {int(v) for v in np.unique(old)}
+        bad = sorted({int(v) for v in np.unique(mask)} - allowed)
+        if bad:
+            raise ValueError(f"values {bad} are not classes of the project (classes: "
+                             f"{sorted(_class_ids(project))}, 0 = not labelled)")
+        self.mask_path(item_id).parent.mkdir(parents=True, exist_ok=True)
+        label = mask if layer == "label" else self.read_item_mask(item_id, "label")
+        pending = mask if layer == "pending" else self.read_item_mask(item_id, "pending")
+        if layer == "label":
+            self._write_atomic(self.mask_path(item_id), mask)
+        if pending is not None:
+            if label is not None:
+                pending = np.where(label == IGNORE_VALUE, pending, IGNORE_VALUE).astype(np.uint8)
+            if pending.any():
+                self._write_atomic(self.mask_path(item_id, "pending"), pending)
+            else:
+                self.mask_path(item_id, "pending").unlink(missing_ok=True)
+        with self.Session.begin() as s:  # type: ignore[attr-defined]
+            row = s.get(Item, item_id)
+            n_classes = 0 if label is None else int(np.count_nonzero(np.bincount(label.ravel(), minlength=256)[1:]))
+            row.n_ann = n_classes
+            row.n_pending = int(pending is not None and bool(pending.any()))
+            if status is not None:
+                row.status = status
+            elif row.status == "unlabeled" and n_classes:
+                row.status = "in_progress"
+            row.updated_at = time.time()
+            s.flush()
+            return row.to_dict()
+
+    def resolve_mask_pending(self, dataset_id: int, accept: bool, item_ids: list[int] | None = None) -> int:
+        """Accept (copy into unlabelled pixels) or reject the pending masks of a dataset; returns the images."""
+        n = 0
+        for it, _ in list(self.iter_annotations(dataset_id)):  # type: ignore[attr-defined]
+            if (item_ids is not None and it["id"] not in item_ids) or not it["n_pending"]:
+                continue
+            pending = self.read_item_mask(it["id"], "pending")
+            if pending is None:
+                continue
+            if accept:
+                label = self.read_item_mask(it["id"]) if self.mask_path(it["id"]).is_file() else None
+                label = np.zeros_like(pending) if label is None else label
+                merged = np.where(label == IGNORE_VALUE, pending, label).astype(np.uint8)
+                self.save_item_mask(it["id"], merged)
+            else:
+                self.mask_path(it["id"], "pending").unlink(missing_ok=True)
+                label = self.read_item_mask(it["id"])
+                self.save_item_mask(it["id"], label if label is not None else
+                                    np.zeros((it["height"], it["width"]), np.uint8))
+            n += 1
+        return n
+
+    def drop_masks(self, item_ids: list[int]) -> None:
+        for i in item_ids:
+            for layer in LAYERS:
+                self.mask_path(i, layer).unlink(missing_ok=True)
+
+    # ------------------------------------------------------------------ readiness
+    def segmentation_stats(self, dataset_id: int, examples: int = 20) -> dict[str, Any]:
+        """Which images a snapshot uses, and why the others are left out (see the module docstring)."""
+        ds = self.get_dataset(dataset_id)  # type: ignore[attr-defined]
+        classes = ds["project"]["labels"]
+        ids = np.array(sorted(_class_ids(ds["project"])), np.int64)
+        known = np.zeros(256, bool)
+        known[ids] = True
+        counts = {"total": 0, "valid": 0, "all_ignore": 0, "partial": 0, "unlabeled": 0, "pending": 0,
+                  "invalid": 0, "videos": 0, "not_done": 0}
+        ex: dict[str, list[int]] = {k: [] for k in counts if k not in ("total", "valid")}
+        pixels = np.zeros(256, np.int64)
+        totals = {"labelled_pixels": 0, "pixels": 0, "invalid_pixels": 0}
+        invalid_values: set[int] = set()
+
+        def note(kind: str, item_id: int) -> None:
+            counts[kind] += 1
+            if len(ex[kind]) < examples:
+                ex[kind].append(item_id)
+
+        for it, _ in self.iter_annotations(dataset_id):  # type: ignore[attr-defined]
+            counts["total"] += 1
+            if it["kind"] == "video":
+                note("videos", it["id"])
+                continue
+            if it["n_pending"]:
+                note("pending", it["id"])
+            p = self.mask_path(it["id"])
+            hist = np.bincount(read_mask(p).ravel(), minlength=256) if p.is_file() else np.zeros(256, np.int64)
+            labelled = int(hist[known].sum())
+            bad = hist.copy()
+            bad[known] = 0
+            bad[IGNORE_VALUE] = 0
+            if bad.any():
+                note("invalid", it["id"])
+                totals["invalid_pixels"] += int(bad.sum())
+                invalid_values.update(int(v) for v in np.nonzero(bad)[0])
+            done = it["status"] in DONE
+            if done and labelled:
+                counts["valid"] += 1
+            elif done:
+                note("all_ignore", it["id"])
+            elif labelled:
+                note("partial", it["id"])
+            else:
+                note("unlabeled", it["id"])
+            if not done:
+                counts["not_done"] += 1
+            if done or labelled:
+                pixels += np.where(known, hist, 0)
+                totals["labelled_pixels"] += labelled
+                totals["pixels"] += int(hist.sum()) if p.is_file() else it["width"] * it["height"]
+        per_class = [{"label_id": c["id"], "name": c["name"], "color": c.get("color"), "pixels": int(pixels[c["id"]])}
+                     for c in classes]
+        return {"counts": counts, "examples": ex, "per_class": per_class, **totals,
+                "invalid_values": sorted(invalid_values),
+                "empty_classes": [c["name"] for c in per_class if not c["pixels"]]}
+
+    # ------------------------------------------------------------------ snapshot
+    def _segmentation_snapshot(self, dataset_id: int, name: str | None, val_fraction: float, seed: int,
+                               include_partial: bool = False) -> dict[str, Any]:
+        from cvlib.annotate.db import Snapshot
+
+        ds = self.get_dataset(dataset_id)  # type: ignore[attr-defined]
+        classes = ds["project"]["labels"]
+        if len(classes) < 2:
+            raise ValueError("a segmenter needs at least two classes (e.g. background and one object)")
+        check_class_ids(classes)
+        stats = self.segmentation_stats(dataset_id)
+        known = np.zeros(256, bool)
+        known[[int(c["id"]) for c in classes]] = True
+        chosen = []
+        for it, _ in self.iter_annotations(dataset_id):  # type: ignore[attr-defined]
+            if it["kind"] == "video" or not self.mask_path(it["id"]).is_file():
+                continue
+            if it["status"] in DONE or (include_partial and it["n_ann"]):
+                chosen.append(it)
+        usable = []
+        for it in chosen:
+            m = read_mask(self.mask_path(it["id"]), (it["height"], it["width"]))
+            if known[m].any():
+                usable.append((it, m))
+        if not usable:
+            c = stats["counts"]
+            raise ValueError(f"no image is ready: {c['all_ignore']} finished images have no labelled pixel, "
+                             f"{c['partial']} are partly labelled but not done (take the snapshot with partial "
+                             f"images to use them), {c['unlabeled']} are not labelled")
+        order = [it["id"] for it, _ in usable]
+        rng = random.Random(seed)
+        rng.shuffle(order)
+        n_val = max(1, round(len(order) * val_fraction)) if val_fraction > 0 and len(order) > 1 else 0
+        val_ids = set(order[:n_val])
+        with self.Session.begin() as s:  # type: ignore[attr-defined]
+            snap = Snapshot(dataset_id=dataset_id, name=name or "", path="", val_fraction=val_fraction, seed=seed)
+            s.add(snap)
+            s.flush()
+            sid = snap.id
+        out = self.files_dir / "snapshots" / f"{sid:05d}"
+        (out / "masks").mkdir(parents=True, exist_ok=True)
+        cats = [{"id": int(c["id"]), "name": c["name"], "color": c.get("color")} for c in classes]
+        entries = []
+        for it, m in usable:
+            clean = np.where(known[m] | (m == IGNORE_VALUE), m, IGNORE_VALUE).astype(np.uint8)  # invalid -> 0
+            write_mask(out / "masks" / f"{it['id']}.png", clean)
+            hist = np.bincount(clean.ravel(), minlength=256)
+            entries.append(({"id": it["id"], "file_name": it["path"], "width": it["width"], "height": it["height"],
+                             "mask_file": f"masks/{it['id']}.png", "status": it["status"]}, hist))
+        counts: dict[str, Any] = {"task": "semantic_seg", "include_partial": include_partial,
+                                  "skipped": {k: v for k, v in stats["counts"].items() if k not in ("total", "valid")}}
+        for split, keep in (("train", lambda i: i not in val_ids or not val_ids), ("val", lambda i: i in val_ids)):
+            part = [(im, h) for im, h in entries if keep(im["id"])]
+            data = {"task": "semantic_seg", "ignore_value": IGNORE_VALUE,
+                    "info": {"description": ds["project"]["name"]}, "categories": cats,
+                    "images": [im for im, _ in part]}
+            (out / f"{split}.json").write_text(json.dumps(data), encoding="utf-8")
+            hsum = sum((h for _, h in part), np.zeros(256, np.int64))
+            counts[split] = {"images": len(part), "labelled_pixels": int(hsum[known].sum()),
+                             "per_class": {c["name"]: int(hsum[int(c["id"])]) for c in cats}}
+        if not val_ids:
+            (out / "val.json").write_text((out / "train.json").read_text(encoding="utf-8"), encoding="utf-8")
+            counts["val"] = dict(counts["train"])
+        with self.Session.begin() as s:  # type: ignore[attr-defined]
+            snap = s.get(Snapshot, sid)
+            snap.path, snap.counts = str(out), counts
+            snap.name = snap.name or f"snapshot-{sid}"
+            return snap.to_dict()
+
+    # ------------------------------------------------------------------ export / import
+    def mask_name(self, item: dict[str, Any]) -> str:
+        """``masks/<item name without its extension>.png`` (sub-folders kept)."""
+        return PurePosixPath(item["name"].replace("\\", "/")).with_suffix(".png").as_posix()
+
+    def export_masks(self, dataset_id: int, statuses: tuple[str, ...] | None = None) -> dict[str, bytes]:
+        """``{path: bytes}`` of a mask export: ``classes.json`` (class map, ignore value, encoding),
+        ``masks/<name>.png`` (raw class ids, original resolution, 0 = not labelled) and ``color/<name>.png``
+        (the palette preview, for people; not for training). Images without a mask are left out."""
+        import cv2
+
+        ds = self.get_dataset(dataset_id)  # type: ignore[attr-defined]
+        if ds["project"].get("task") != "semantic_seg":
+            raise ValueError("only semantic segmentation projects export class masks")
+        classes = [{"id": int(c["id"]), "name": c["name"], "color": c.get("color")} for c in ds["project"]["labels"]]
+        files: dict[str, bytes] = {}
+        seen: dict[str, str] = {}
+        index = []
+        for it, _ in self.iter_annotations(dataset_id, statuses):  # type: ignore[attr-defined]
+            if it["kind"] == "video" or not self.mask_path(it["id"]).is_file():
+                continue
+            rel = self.mask_name(it)
+            if rel in seen:
+                raise ValueError(f"images {seen[rel]} and {it['name']} would share the mask name {rel}; rename one")
+            seen[rel] = it["name"]
+            m = read_mask(self.mask_path(it["id"]), (it["height"], it["width"]))
+            ok, png = cv2.imencode(".png", m)
+            ok2, prev = cv2.imencode(".png", colorize(m, classes))
+            if not (ok and ok2):
+                raise OSError(f"cannot encode the mask of {it['name']}")
+            files[f"masks/{rel}"] = png.tobytes()
+            files[f"color/{rel}"] = prev.tobytes()
+            index.append({"image": it["name"], "mask": f"masks/{rel}", "width": it["width"], "height": it["height"],
+                          "status": it["status"]})
+        files["classes.json"] = json.dumps({
+            "task": "semantic_seg", "classes": classes, "ignore_value": IGNORE_VALUE,
+            "encoding": "masks/*.png: 8-bit single-channel PNG, the image's size; each pixel holds the class id "
+                        "(1..254) of 'classes', 0 = not labelled (ignored). color/*.png are previews only.",
+            "images": index}, indent=1).encode()
+        return files
+
+    def import_masks(self, dataset_id: int, files: dict[str, bytes], status: str | None = "done",
+                     progress: Callable[[int], None] | None = None) -> dict[str, Any]:
+        """Import class masks (``classes.json`` + ``masks/<image name>.png``, as :meth:`export_masks` writes).
+        Classes are matched by name (new names are added to the project); 255 (VOC "void") reads as not
+        labelled. Each mask must have its image's size. Returns counts and unmatched file names."""
+        import cv2
+
+        from cvlib.annotate.formats import _labels_by_name, _Matcher
+
+        ds = self.get_dataset(dataset_id)  # type: ignore[attr-defined]
+        if ds["project"].get("task") != "semantic_seg":
+            raise ValueError("class masks import into semantic segmentation projects")
+        cfile = next((k for k in files if PurePosixPath(k).name == "classes.json"), None)
+        if cfile is None:
+            raise ValueError("classes.json is missing: it says which class each mask value is")
+        info = json.loads(files[cfile])
+        if int(info.get("ignore_value", IGNORE_VALUE)) != IGNORE_VALUE:
+            raise ValueError(f"ignore_value {info['ignore_value']} is not supported; cvlib masks use 0")
+        file_classes = info.get("classes") or []
+        for c in file_classes:
+            if not 1 <= int(c["id"]) <= 255:
+                raise ValueError(f"class id {c['id']} of {c.get('name')} is outside 1..254")
+        ids = _labels_by_name(self, dataset_id, [str(c["name"]) for c in file_classes])  # type: ignore[arg-type]
+        lut = np.full(256, -1, np.int64)
+        lut[IGNORE_VALUE] = IGNORE_VALUE
+        lut[255] = IGNORE_VALUE
+        for c in file_classes:
+            lut[int(c["id"])] = ids[str(c["name"])]
+        root = PurePosixPath(cfile).parent / "masks"  # masks/ next to classes.json
+        match = _Matcher(self, dataset_id)  # type: ignore[arg-type]
+        done, unmatched = 0, []
+        masks = [k for k in files if k.lower().endswith(".png") and PurePosixPath(k).is_relative_to(root)]
+        for k in sorted(masks):
+            it = match.stem(PurePosixPath(k).relative_to(root).as_posix())
+            if it is None:
+                unmatched.append(k)
+                continue
+            m = cv2.imdecode(np.frombuffer(files[k], np.uint8), cv2.IMREAD_UNCHANGED)
+            if m is None or m.ndim != 2:
+                raise ValueError(f"{k}: not a single-channel class-id PNG (is it a colour preview?)")
+            if m.dtype != np.uint8:
+                if int(m.max(initial=0)) > 255:
+                    raise ValueError(f"{k}: value {int(m.max())} does not fit; class ids are 1..254")
+                m = m.astype(np.uint8)
+            if tuple(m.shape) != (it["height"], it["width"]):
+                raise ValueError(f"{k}: the mask is {m.shape[1]}x{m.shape[0]} but {it['name']} is "
+                                 f"{it['width']}x{it['height']}")
+            mapped = lut[m]
+            if (mapped < 0).any():
+                bad = sorted({int(v) for v in np.unique(m[mapped < 0])})
+                raise ValueError(f"{k}: values {bad} are not in classes.json")
+            self.save_item_mask(it["id"], mapped.astype(np.uint8), status=status)
+            done += 1
+            if progress:
+                progress(done)
+        return {"items": done, "annotations": done, "unmatched": unmatched[:100], "unmatched_count": len(unmatched)}

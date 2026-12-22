@@ -14,6 +14,7 @@ from sqlalchemy import delete, func, or_, select, update
 from sqlalchemy.orm import Session, sessionmaker
 
 from cvlib.annotate.db import ITEM_STATUSES, SHAPE_TYPES, Annotation, Dataset, Item, Project, Snapshot
+from cvlib.annotate.semseg import SegmentationStore, check_class_ids
 from cvlib.annotate.video import READER, VIDEO_SUFFIXES, annotated_frames, is_outside, shapes_at, tracks, video_info
 from cvlib.scheduler.db import open_db
 
@@ -21,9 +22,10 @@ IMAGE_SUFFIXES = (".jpg", ".jpeg", ".png", ".bmp", ".webp", ".tif", ".tiff")
 PALETTE = ("#4fd1c5", "#f6ad55", "#63b3ed", "#fc8181", "#b794f4", "#68d391", "#f687b3", "#faf089",
            "#76e4f7", "#fbb6ce", "#9ae6b4", "#d6bcfa")
 DONE = ("done", "reviewed")
-# annotation project kinds: "detect" (boxes and polygons, also used for instance segmentation and tracking)
-# and "classify" (one image-level class per image; the classes are the project's tags)
-PROJECT_TASKS = ("detect", "classify")
+# annotation project kinds: "detect" (boxes and polygons, also used for instance segmentation and tracking),
+# "classify" (one image-level class per image; the classes are the project's tags) and "semantic_seg" (a class
+# mask per image; the classes are the project's labels, see cvlib.annotate.semseg)
+PROJECT_TASKS = ("detect", "classify", "semantic_seg")
 MEDIA_SUFFIXES = IMAGE_SUFFIXES + VIDEO_SUFFIXES
 VIDEO_IMAGE_ID = 1 << 40  # COCO image ids of video frames: VIDEO_IMAGE_ID + item_id * 10**7 + frame
 
@@ -125,7 +127,7 @@ def _count(it: Item, rows: Iterable[Annotation]) -> None:
     it.fn = sum(1 for r in rows if r.flag == "fn")
 
 
-class AnnotationStore:
+class AnnotationStore(SegmentationStore):
     def __init__(self, db: sessionmaker | str | Path | None = None, files_dir: str | Path | None = None) -> None:
         self.Session = db if isinstance(db, sessionmaker) else open_db(db)
         if files_dir is None:
@@ -145,6 +147,8 @@ class AnnotationStore:
             tags, labels = (tags or labels), []
         labels = _with_ids(labels, colours=True)
         tags = _with_ids(tags, colours=task == "classify")
+        if task == "semantic_seg":
+            check_class_ids(labels)
         with self.Session.begin() as s:
             p = Project(name=name.strip() or "project", task=task, labels=labels, tags=tags)
             s.add(p)
@@ -159,6 +163,8 @@ class AnnotationStore:
                 p.name = name.strip() or p.name
             if labels is not None:
                 p.labels = _with_ids(labels, colours=True, floor=self._max_id(s, p, tags=False))
+                if p.task == "semantic_seg":
+                    check_class_ids(p.labels)
             if tags is not None:
                 p.tags = _with_ids(tags, colours=p.task == "classify", floor=self._max_id(s, p, tags=True))
             return p.to_dict()
@@ -345,7 +351,9 @@ class AnnotationStore:
     def delete_items(self, item_ids: Sequence[int]) -> int:
         with self.Session.begin() as s:
             s.execute(delete(Annotation).where(Annotation.item_id.in_(list(item_ids))))
-            return int(s.execute(delete(Item).where(Item.id.in_(list(item_ids)))).rowcount or 0)
+            n = int(s.execute(delete(Item).where(Item.id.in_(list(item_ids)))).rowcount or 0)
+        self.drop_masks(list(item_ids))
+        return n
 
     # ------------------------------------------------------------------ annotations
     def get_annotations(self, item_id: int, frame: int | None = None) -> list[dict[str, Any]]:
@@ -376,6 +384,8 @@ class AnnotationStore:
                 shape = a.get("shape_type", "bbox")
                 if shape not in SHAPE_TYPES:
                     raise ValueError(f"unknown shape_type {shape!r}")
+                if project.task == "semantic_seg":
+                    raise ValueError("a semantic segmentation project labels pixels: save class masks, not shapes")
                 if project.task == "classify" and shape != "tag":
                     raise ValueError("a classification project labels whole images: only image classes (tags), "
                                      "no boxes or polygons")
@@ -485,6 +495,8 @@ class AnnotationStore:
                "status_counts": ds["status_counts"]}
         if ds["project"].get("task") == "classify":
             out["classification"] = self.classification_stats(dataset_id)
+        if ds["project"].get("task") == "semantic_seg":
+            out["segmentation"] = self.segmentation_stats(dataset_id)
         return out
 
     def classification_stats(self, dataset_id: int, examples: int = 20) -> dict[str, Any]:
@@ -644,12 +656,18 @@ class AnnotationStore:
                 "tags": project["tags"], "images": images, "annotations": annotations}
 
     def snapshot(self, dataset_id: int, name: str | None = None, val_fraction: float = 0.2,
-                 seed: int = 0, frame_step: int = 5) -> dict[str, Any]:
-        """Freeze the finished items into ``train.json`` / ``val.json`` (absolute paths; ``img_dir`` "/" keeps them)."""
+                 seed: int = 0, frame_step: int = 5, include_partial: bool = False) -> dict[str, Any]:
+        """Freeze the finished items into ``train.json`` / ``val.json`` (absolute paths; ``img_dir`` "/" keeps them).
+
+        ``include_partial`` (semantic segmentation only) also takes images that are not marked done but have
+        labelled pixels; their unlabelled pixels are ignored in training."""
         if not 0.0 <= val_fraction < 1.0:
             raise ValueError("val_fraction must be in [0, 1)")
-        if self.get_dataset(dataset_id)["project"].get("task") == "classify":
+        task = self.get_dataset(dataset_id)["project"].get("task")
+        if task == "classify":
             return self._classification_snapshot(dataset_id, name, val_fraction, seed)
+        if task == "semantic_seg":
+            return self._segmentation_snapshot(dataset_id, name, val_fraction, seed, include_partial)
         full = self.coco(dataset_id, frame_step=frame_step)
         # frames of one video stay in the same split, or val would hold near-copies of training frames
         group = {im["id"]: (im["video"] if "video" in im else im["id"]) for im in full["images"]}
@@ -764,7 +782,7 @@ class AnnotationStore:
             project = self._project(s, self._dataset(s, snap.dataset_id).project_id)
             n = len(project.tags if project.task == "classify" else project.labels)
         p = Path(snap.path)
-        if (snap.counts or {}).get("task") == "classify":  # the classes frozen with the snapshot, not today's
+        if (snap.counts or {}).get("task") in ("classify", "semantic_seg"):  # classes frozen with the snapshot
             n = len(json.loads((p / "train.json").read_text(encoding="utf-8"))["categories"])
         return [f"data.train.ann_file={(p / 'train.json').as_posix()}", "data.train.img_dir=/",
                 f"data.val.ann_file={(p / 'val.json').as_posix()}", "data.val.img_dir=/", f"num_classes={n}"]

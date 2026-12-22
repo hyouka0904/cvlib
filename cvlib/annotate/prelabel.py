@@ -15,6 +15,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+import numpy as np
 from sqlalchemy import update
 
 from cvlib.annotate.db import Item
@@ -74,6 +75,8 @@ def prelabel(store: AnnotationStore, dataset_id: int, recipe: str | Path, weight
     ds = store.get_dataset(dataset_id)
     if ds["project"].get("task") == "classify":
         return prelabel_classify(store, dataset_id, recipe, weights, conf, mode, device, overrides, progress)
+    if ds["project"].get("task") == "semantic_seg":
+        return prelabel_segment(store, dataset_id, recipe, weights, conf, mode, device, overrides, progress)
     labels = ds["project"]["labels"]
     if not labels:
         raise ValueError("the project has no labels")
@@ -180,7 +183,7 @@ def prelabel(store: AnnotationStore, dataset_id: int, recipe: str | Path, weight
 
 
 def classifier_mapping(model_classes: list[dict[str, Any]] | None, model_names: list[str],
-                       project_classes: list[dict[str, Any]]) -> dict[int, int]:
+                       project_classes: list[dict[str, Any]], what: str = "classifier") -> dict[int, int]:
     """Model output index -> project class (tag) id.
 
     A model trained on a snapshot of this project has the same class map (ids and names) and maps one to
@@ -193,9 +196,9 @@ def classifier_mapping(model_classes: list[dict[str, Any]] | None, model_names: 
     names = [c["name"] for c in model_classes] if model_classes else model_names
     missing = [n for n in names if n.lower() not in by_name]
     if missing:
-        raise ValueError(f"the classifier's classes {missing} are not classes of this project "
+        raise ValueError(f"the {what}'s classes {missing} are not classes of this project "
                          f"({', '.join(c['name'] for c in project_classes)}); add them to the project or use a "
-                         "classifier trained on it")
+                         f"{what} trained on it")
     return {i: by_name[n.lower()] for i, n in enumerate(names)}
 
 
@@ -268,6 +271,71 @@ def prelabel_classify(store: AnnotationStore, dataset_id: int, recipe: str | Pat
     flush()
     totals.update(mode=mode, conf=conf, seconds=round(time.time() - t0, 1), weights=weights, total=len(todo),
                   mapped_classes=len(mapping), task="classify")
+    return totals
+
+
+def prelabel_segment(store: AnnotationStore, dataset_id: int, recipe: str | Path, weights: str | None,
+                     conf: float = 0.5, mode: str = "unlabeled", device: str | None = None,
+                     overrides: list[str] | None = None,
+                     progress: Callable[[int, int], None] | None = None) -> dict[str, Any]:
+    """Pre-label a semantic segmentation dataset: each image gets the model's per-pixel classes as a
+    *pending* mask on its original size.
+
+    Confirmed pixels (manual edits and accepted predictions) are never changed: predictions go only to
+    unlabelled pixels, and a rerun replaces the earlier pending mask. Pixels whose confidence (probability
+    of the predicted class) is under ``conf`` stay unlabelled. ``mode``: ``unlabeled`` (status unlabeled) or
+    ``all`` (unlabeled and in progress); finished images are left alone. Videos are skipped."""
+    import cv2
+
+    from cvlib.data.segmentation import IGNORE_VALUE
+    from cvlib.engine.predictor import SegmentationPredictor
+
+    if mode == "analyze":
+        raise ValueError("error analysis compares boxes; for a semantic segmentation dataset train and look at the "
+                         "experiment's per-class IoU and error pixels instead")
+    if mode not in ("unlabeled", "all"):
+        raise ValueError("mode must be unlabeled or all")
+    if not weights:
+        raise ValueError("pre-labelling needs trained segmenter weights")
+    if not 0.0 <= conf <= 1.0:
+        raise ValueError("conf must be in [0, 1]")
+    project = store.get_dataset(dataset_id)["project"]
+    classes = project["labels"]
+    if len(classes) < 2:
+        raise ValueError("the project needs at least two classes")
+    pred = SegmentationPredictor(recipe, weights, overrides, device)
+    mapping = classifier_mapping(pred.classes, pred.names, classes, what="segmenter")
+    lut = np.zeros(256, np.uint8)
+    for i, cid in mapping.items():
+        lut[i] = cid
+    statuses = {"unlabeled": ("unlabeled",), "all": ("unlabeled", "in_progress")}[mode]
+    todo = [it for it, _ in store.iter_annotations(dataset_id, statuses)]
+    totals = {"items": 0, "predicted_pixels": 0, "kept_pixels": 0, "low_confidence_pixels": 0, "unreadable": 0,
+              "videos": 0}
+    t0 = time.time()
+    for n, it in enumerate(todo):
+        if it["kind"] == "video":
+            totals["videos"] += 1
+        else:
+            img = cv2.imread(it["path"], cv2.IMREAD_COLOR)
+            if img is None:
+                totals["unreadable"] += 1
+            else:
+                idx, confidence = pred.segment(img)
+                ids = lut[idx]
+                low = confidence < conf
+                label = store.read_item_mask(it["id"])
+                free = np.ones(ids.shape, bool) if label is None else label == IGNORE_VALUE
+                pending = np.where(free & ~low, ids, IGNORE_VALUE).astype(np.uint8)
+                totals["items"] += 1
+                totals["predicted_pixels"] += int(np.count_nonzero(pending))
+                totals["kept_pixels"] += int((~free).sum())
+                totals["low_confidence_pixels"] += int((free & low).sum())
+                store.save_item_mask(it["id"], pending, layer="pending", status=it["status"])
+        if progress:
+            progress(n + 1, len(todo))
+    totals.update(mode=mode, conf=conf, seconds=round(time.time() - t0, 1), weights=weights, total=len(todo),
+                  mapped_classes=len(mapping), task="semantic_seg")
     return totals
 
 

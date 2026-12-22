@@ -19,7 +19,7 @@ from xml.etree import ElementTree as ET
 from cvlib.annotate.store import DONE, AnnotationStore, polygon_area, shape_box
 from cvlib.annotate.video import shapes_at, tracks
 
-FORMATS = ("coco", "yolo", "voc", "mot")  # import and export; MOT: video tracks only
+FORMATS = ("coco", "yolo", "voc", "mot", "masks")  # import and export; MOT: video tracks only; masks: semantic seg
 EXPORT_FORMATS = FORMATS
 
 
@@ -60,8 +60,18 @@ def _zip(files: dict[str, str | bytes]) -> bytes:
 def export(store: AnnotationStore, dataset_id: int, fmt: str, statuses: tuple[str, ...] | None = DONE,
            include_pending: bool = False, frame_step: int = 1) -> tuple[bytes, str]:
     """Returns ``(content, file name)``. COCO is one JSON file (a zip with the frames when the dataset
-    holds videos); YOLO, VOC and MOT are zips."""
-    if store.get_dataset(dataset_id)["project"].get("task") == "classify":
+    holds videos); YOLO, VOC and MOT are zips; ``masks`` (semantic segmentation projects) is a zip of class-id
+    PNGs, colour previews and ``classes.json``."""
+    task = store.get_dataset(dataset_id)["project"].get("task")
+    if (task == "semantic_seg") != (fmt == "masks"):
+        if task == "semantic_seg":
+            raise ValueError("a semantic segmentation project exports class masks (format masks); COCO, YOLO, VOC and "
+                             "MOT hold boxes or image classes")
+        raise ValueError("format masks is for semantic segmentation projects; this project exports coco, yolo, voc "
+                         "or mot")
+    if fmt == "masks":
+        return _zip(store.export_masks(dataset_id, statuses)), "masks.zip"
+    if task == "classify":
         if fmt != "coco":
             raise ValueError("a classification project exports image classes as a COCO-style classification file "
                              "(format coco); YOLO, VOC and MOT hold boxes")
@@ -266,7 +276,17 @@ def import_annotations(store: AnnotationStore, dataset_id: int, fmt: str, files:
                        progress: Callable[[int], None] | None = None, polygons: bool = False) -> dict[str, Any]:
     """Import into existing items. See ``_import``. A malformed file raises ValueError (a missing key
     would otherwise surface as KeyError, which the API reports as "not found")."""
-    store.get_dataset(dataset_id)  # an unknown dataset stays a KeyError
+    task = store.get_dataset(dataset_id)["project"].get("task")  # an unknown dataset stays a KeyError
+    if (task == "semantic_seg") != (fmt == "masks"):
+        if task == "semantic_seg":
+            raise ValueError("a semantic segmentation project imports class masks (format masks: classes.json and "
+                             "masks/*.png); COCO, YOLO, VOC and MOT hold boxes or image classes")
+        raise ValueError("format masks is for semantic segmentation projects")
+    if fmt == "masks":
+        try:
+            return store.import_masks(dataset_id, files, status, progress)
+        except (KeyError, TypeError) as e:
+            raise ValueError(f"malformed mask export: {type(e).__name__} {e}") from None
     try:
         return _import(store, dataset_id, fmt, files, mode, status, progress, polygons)
     except (KeyError, IndexError, TypeError) as e:

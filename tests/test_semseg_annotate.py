@@ -1,0 +1,208 @@
+"""Semantic segmentation in the annotation store: masks, pending predictions, readiness, snapshots, export /
+import and pre-labelling."""
+
+from __future__ import annotations
+
+import io
+import json
+import zipfile
+from pathlib import Path
+
+import cv2
+import numpy as np
+import pytest
+
+from cvlib.annotate import AnnotationStore
+from cvlib.annotate.formats import bundle_from_bytes, export, import_annotations
+from cvlib.data.segmentation import read_mask
+
+SEG_SMOKE = Path(__file__).resolve().parents[1] / "configs" / "recipes" / "resnet18_seg_synthetic_smoke.yaml"
+
+
+def _bundle(data: Path, split: str = "train") -> dict[str, bytes]:
+    """A mask export built from a synthetic_seg split (classes ids 1, 2, 5)."""
+    info = json.loads((data / f"{split}.json").read_text())
+    files = {"classes.json": json.dumps({"classes": info["categories"], "ignore_value": 0}).encode()}
+    for im in info["images"]:
+        files[f"masks/{Path(im['file_name']).stem}.png"] = (data / im["mask_file"]).read_bytes()
+    return files
+
+
+@pytest.fixture
+def seg_project(tmp_path, synthetic_seg):
+    store = AnnotationStore(tmp_path / "db.sqlite", tmp_path / "files")
+    p = store.create_project("shapes", ["background", "square", "disc"], task="semantic_seg")
+    ds = store.create_dataset(p["id"], "train")
+    store.add_files(ds["id"], sorted((synthetic_seg / "images").glob("train_*.jpg")), root=synthetic_seg / "images")
+    return store, p, ds
+
+
+def test_masks_are_validated_and_counted(seg_project):
+    store, p, ds = seg_project
+    assert [lb["id"] for lb in p["labels"]] == [1, 2, 3] and p["task"] == "semantic_seg"
+    it = store.list_items(ds["id"])["items"][0]
+    h, w = it["height"], it["width"]
+    with pytest.raises(ValueError, match="image is"):
+        store.save_item_mask(it["id"], np.zeros((h + 1, w), np.uint8))
+    with pytest.raises(ValueError, match=r"values \[7\]"):
+        store.save_item_mask(it["id"], np.full((h, w), 7, np.uint8))
+    with pytest.raises(ValueError, match="8-bit"):
+        store.save_item_mask(it["id"], np.zeros((h, w), np.int32))
+    with pytest.raises(ValueError, match="save class masks"):
+        store.save_annotations(it["id"], [{"label_id": 1, "geometry": [0, 0, 4, 4]}])
+    m = np.zeros((h, w), np.uint8)
+    m[:5] = 1
+    m[5:10, :10] = 3
+    row = store.save_item_mask(it["id"], m)
+    assert row["n_ann"] == 2 and row["status"] == "in_progress"
+    assert np.array_equal(store.read_item_mask(it["id"]), m)
+    assert store.read_item_mask(it["id"], "pending") is None
+    with pytest.raises(ValueError, match="1..254"):
+        store.update_project(p["id"], labels=p["labels"] + [{"id": 255, "name": "x"}])
+
+
+def test_pending_predictions_never_overwrite_confirmed_pixels(seg_project):
+    store, _, ds = seg_project
+    it = store.list_items(ds["id"])["items"][0]
+    h, w = it["height"], it["width"]
+    label = np.zeros((h, w), np.uint8)
+    label[:, :10] = 1  # confirmed background on the left
+    store.save_item_mask(it["id"], label)
+    pred = np.full((h, w), 2, np.uint8)
+    row = store.save_item_mask(it["id"], pred, layer="pending")
+    pending = store.read_item_mask(it["id"], "pending")
+    assert row["n_pending"] == 1 and (pending[:, :10] == 0).all() and (pending[:, 10:] == 2).all()
+    label[:, 10:12] = 3  # a manual edit covers some pending pixels: they go away
+    store.save_item_mask(it["id"], label)
+    pending = store.read_item_mask(it["id"], "pending")
+    assert (pending[:, 10:12] == 0).all() and (pending[:, 12:] == 2).all()
+    assert store.resolve_mask_pending(ds["id"], accept=True) == 1
+    merged = store.read_item_mask(it["id"])
+    assert (merged[:, :10] == 1).all() and (merged[:, 10:12] == 3).all() and (merged[:, 12:] == 2).all()
+    assert store.read_item_mask(it["id"], "pending") is None and store.get_item(it["id"])["n_pending"] == 0
+    store.save_item_mask(it["id"], np.full((h, w), 0, np.uint8) + 0, layer="pending")
+    assert store.get_item(it["id"])["n_pending"] == 0  # nothing left on unlabelled pixels
+
+
+def test_readiness_snapshot_and_partial_images(seg_project, synthetic_seg):
+    store, p, ds = seg_project
+    res = import_annotations(store, ds["id"], "masks", _bundle(synthetic_seg), status="done")
+    assert res["items"] == 18 and res["unmatched_count"] == 0
+    items = store.list_items(ds["id"])["items"]
+    st = store.segmentation_stats(ds["id"])["counts"]
+    assert st["valid"] == 15 and st["all_ignore"] == 3  # every 6th synthetic mask is blank
+    # a partly labelled image that is not done, and a removed class
+    store.set_status([items[0]["id"]], "in_progress")
+    st = store.segmentation_stats(ds["id"])["counts"]
+    assert st["partial"] == 1 and st["valid"] == 14
+    with pytest.raises(ValueError, match="no image is ready"):
+        empty = store.create_dataset(p["id"], "empty")
+        store.snapshot(empty["id"])
+    snap = store.snapshot(ds["id"], val_fraction=0.25, seed=1)
+    c = snap["counts"]
+    assert c["task"] == "semantic_seg" and c["train"]["images"] + c["val"]["images"] == 14
+    assert c["skipped"]["partial"] == 1 and c["skipped"]["all_ignore"] == 3
+    snap2 = store.snapshot(ds["id"], include_partial=True)
+    assert snap2["counts"]["train"]["images"] + snap2["counts"]["val"]["images"] == 15
+    train = json.loads((Path(snap["path"]) / "train.json").read_text())
+    assert train["task"] == "semantic_seg" and [c["id"] for c in train["categories"]] == [1, 2, 3]
+    im = train["images"][0]
+    m = read_mask(Path(snap["path"]) / im["mask_file"], (im["height"], im["width"]))
+    assert set(np.unique(m)) <= {0, 1, 2, 3}
+    # removing "disc" makes its pixels invalid: counted, and written as unlabelled in snapshots
+    store.update_project(p["id"], labels=[lb for lb in p["labels"] if lb["name"] != "disc"])
+    full = store.segmentation_stats(ds["id"])
+    assert full["counts"]["invalid"] > 0 and full["invalid_values"] == [3]
+    snap3 = store.snapshot(ds["id"])
+    for im in json.loads((Path(snap3["path"]) / "train.json").read_text())["images"]:
+        assert 3 not in np.unique(read_mask(Path(snap3["path"]) / im["mask_file"]))
+    assert "num_classes=2" in store.snapshot_overrides(snap3["id"])
+
+
+def test_export_import_round_trip_keeps_pixels_and_maps_classes(seg_project, synthetic_seg, tmp_path):
+    store, p, ds = seg_project
+    import_annotations(store, ds["id"], "masks", _bundle(synthetic_seg), status="done")
+    data, name = export(store, ds["id"], "masks", statuses=None)
+    assert name == "masks.zip"
+    files = bundle_from_bytes(data, name)
+    info = json.loads(files["classes.json"])
+    assert info["ignore_value"] == 0 and [c["name"] for c in info["classes"]] == ["background", "square", "disc"]
+    first = store.list_items(ds["id"])["items"][0]
+    png = files[f"masks/{Path(first['name']).with_suffix('.png').as_posix()}"]
+    m = cv2.imdecode(np.frombuffer(png, np.uint8), cv2.IMREAD_UNCHANGED)
+    assert m.shape == (first["height"], first["width"]) and m.dtype == np.uint8
+    assert np.array_equal(m, store.read_item_mask(first["id"]))
+    prev = cv2.imdecode(np.frombuffer(files[f"color/{Path(first['name']).with_suffix('.png').as_posix()}"], np.uint8),
+                        cv2.IMREAD_UNCHANGED)
+    assert prev.ndim == 3  # the preview is a colour image, the training mask is not
+    with pytest.raises(ValueError, match="format masks"):
+        export(store, ds["id"], "coco")
+
+    # into a project whose classes have other ids (and one more): mapped by name
+    p2 = store.create_project("other", ["disc", "car", "square", "background"], task="semantic_seg")
+    ds2 = store.create_dataset(p2["id"], "copy")
+    store.add_files(ds2["id"], sorted((synthetic_seg / "images").glob("train_*.jpg")), root=synthetic_seg / "images")
+    res = import_annotations(store, ds2["id"], "masks", files, status="in_progress")
+    assert res["items"] == 18
+    by = {c["name"]: c["id"] for c in store.get_project(p2["id"])["labels"]}
+    it2 = store.find_item(ds2["id"], first["path"])
+    m2 = store.read_item_mask(it2["id"])
+    src = store.read_item_mask(first["id"])
+    old = {c["name"]: c["id"] for c in p["labels"]}
+    for n in ("background", "square", "disc"):
+        assert np.array_equal(m2 == by[n], src == old[n])
+    assert np.array_equal(m2 == 0, src == 0)
+
+    # VOC-style 255 reads as unlabelled; colour, wrong size and unknown values are refused
+    k = f"masks/{Path(first['name']).with_suffix('.png').as_posix()}"
+    voc = m.copy()
+    voc[:3] = 255
+    ok, enc = cv2.imencode(".png", voc)
+    import_annotations(store, ds2["id"], "masks", {**files, k: enc.tobytes()})
+    assert (store.read_item_mask(it2["id"])[:3] == 0).all()
+    for bad, msg in ((np.zeros((4, 4, 3), np.uint8), "single-channel"), (np.zeros((4, 4), np.uint8), "mask is 4x4"),
+                     (np.full(m.shape, 9, np.uint8), r"values \[9\]")):
+        ok, enc = cv2.imencode(".png", bad)
+        with pytest.raises(ValueError, match=msg):
+            import_annotations(store, ds2["id"], "masks", {"classes.json": files["classes.json"], k: enc.tobytes()})
+    with pytest.raises(ValueError, match="classes.json"):
+        import_annotations(store, ds2["id"], "masks", {k: png})
+    det = store.create_project("boxes", ["a"])
+    dd = store.create_dataset(det["id"], "d")
+    with pytest.raises(ValueError, match="semantic segmentation projects"):
+        import_annotations(store, dd["id"], "masks", files)
+    # the zip itself is a valid archive
+    assert zipfile.is_zipfile(io.BytesIO(data))
+
+
+def test_prelabel_keeps_confirmed_pixels_and_low_confidence_unlabelled(seg_project, seg_trained):
+    from cvlib.annotate.prelabel import prelabel
+
+    store, p, ds = seg_project
+    work, _ = seg_trained
+    items = store.list_items(ds["id"])["items"]
+    a, b, done = items[0], items[1], items[2]
+    h, w = a["height"], a["width"]
+    manual = np.zeros((h, w), np.uint8)
+    manual[:8] = 3  # a person painted "disc" over the top rows (whatever the model thinks)
+    store.save_item_mask(a["id"], manual)
+    store.save_item_mask(done["id"], np.ones((done["height"], done["width"]), np.uint8), status="done")
+    res = first = prelabel(store, ds["id"], SEG_SMOKE, str(work / "best.pt"), conf=0.0, mode="all")
+    assert res["task"] == "semantic_seg" and res["items"] == len(items) - 1  # the done image is left alone
+    pa = store.read_item_mask(a["id"], "pending")
+    assert (pa[:8] == 0).all() and (pa[8:] > 0).all()  # only unlabelled pixels get predictions
+    assert np.array_equal(store.read_item_mask(a["id"]), manual)
+    assert store.read_item_mask(done["id"], "pending") is None
+    assert set(np.unique(pa)) <= {0, 1, 2, 3}  # model ids 1, 2, 5 mapped to the project's by name
+    # rerun with a confidence floor: the pending mask is replaced, low pixels stay unlabelled
+    res = prelabel(store, ds["id"], SEG_SMOKE, str(work / "best.pt"), conf=0.999, mode="all")
+    pb = store.read_item_mask(b["id"], "pending")
+    assert res["low_confidence_pixels"] > 0 and res["predicted_pixels"] < first["predicted_pixels"]
+    assert pb is None or (pb == 0).any()
+    assert np.array_equal(store.read_item_mask(a["id"]), manual)
+    with pytest.raises(ValueError, match="error analysis"):
+        prelabel(store, ds["id"], SEG_SMOKE, str(work / "best.pt"), mode="analyze")
+    other = store.create_project("o", ["sky", "road"], task="semantic_seg")
+    od = store.create_dataset(other["id"], "d")
+    with pytest.raises(ValueError, match="segmenter's classes"):
+        prelabel(store, od["id"], SEG_SMOKE, str(work / "best.pt"))
