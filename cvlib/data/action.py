@@ -69,6 +69,9 @@ class SequenceConfig:
             problems.append(f"window must be at least 2 samples, got {self.window}")
         if self.stride < 1:
             problems.append(f"stride must be at least 1 sample, got {self.stride}")
+        elif self.stride > self.window:
+            problems.append(f"stride ({self.stride}) must not be larger than window ({self.window}): the samples "
+                            "between two windows would never be looked at")
         if self.normalize not in NORMALIZE:
             problems.append(f"normalize must be one of {', '.join(NORMALIZE)}, got '{self.normalize}'")
         if not 0 <= self.min_point_score <= 1:
@@ -245,14 +248,20 @@ def window_input(run: Run, start: int, cfg: SequenceConfig) -> np.ndarray:
 
 def track_windows(series: dict[str, Any], num_keypoints: int, fps: float, cfg: SequenceConfig, step: int = 1,
                   first: int | None = None, last: int | None = None, stride: int | None = None) -> list[Window]:
-    """Every window of one track, in time order, including those with too little data (see ``valid_ratio``)."""
-    out = []
+    """Every window of one track, in time order, including those with too little data (see ``valid_ratio``).
+
+    Windows that only touch (``stride`` = ``window``) share no sample; the first then also holds the video frames
+    between its last sample and the next window, so that a run has no frame without a window."""
+    out: list[Window] = []
     for r, run in enumerate(track_runs(series, num_keypoints, fps, cfg, step, first, last)):
         n = len(run.pos)
         for s in window_starts(n, cfg.window, stride or cfg.stride):
             e = min(s + cfg.window, n) - 1
             ratio = float(run.valid[s:s + cfg.window].sum()) / (cfg.window * num_keypoints)
-            out.append(Window(int(round(run.pos[s])), run.last if e == n - 1 else int(round(run.pos[e])), r, ratio,
+            start = int(round(run.pos[s]))
+            if s and out[-1].end_frame < start - 1:
+                out[-1].end_frame = start - 1
+            out.append(Window(start, run.last if e == n - 1 else int(round(run.pos[e])), r, ratio,
                               window_input(run, s, cfg)))
     return out
 

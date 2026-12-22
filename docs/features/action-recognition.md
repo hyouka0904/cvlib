@@ -80,7 +80,7 @@ reads the same data again even after the pose job was deleted or repeated.
  "skeleton": {"name": "kite", "keypoints": ["top", "left", "right", "bottom", "centre"], "edges": [[0, 1], [0, 2]]},
  "categories": [{"id": 1, "name": "left_to_right"}, {"id": 2, "name": "right_to_left"}],
  "sources": [{"id": 3, "job": 12, "node": "json", "sequence": "clip", "video": "/videos/clip.mp4", "video_sha256": "…",
-              "poses_sha256": "…", "group": "recording 2", "fps": 15.0, "frames": 90, "step": 1, "poses": "poses/00003.json"}],
+              "poses_sha256": "…", "group": "9f2c…", "fps": 15.0, "frames": 90, "step": 1, "poses": "poses/00003.json"}],
  "segments": [{"id": 7, "source": 3, "track_id": 2, "start_frame": 4, "end_frame": 39, "category_id": 2}]}
 ```
 
@@ -91,7 +91,8 @@ reads the same data again even after the pose job was deleted or repeated.
 - At least two recordings are needed. Among 300 seeded random choices the split keeps every class in training first,
   then covers most classes in validation, then comes closest to the requested share of segments. `missing_classes` in
   the snapshot's counts names classes one side lacks.
-- Training refuses data whose two sides share a group, also when the files were written by hand.
+- `group` in the files names a recording by the hash (or path) of one of its videos, so it means the same in every
+  snapshot. Training refuses data whose two sides share a group, also when the files were written by hand.
 
 ## From a track to windows
 
@@ -102,7 +103,7 @@ section, which is stored in the checkpoint.
 |---|---|---|
 | `fps` | 10 | samples per second of video time, whatever the frame rate of the video |
 | `window` | 16 | samples per window |
-| `stride` | 8 | samples between windows (`pose_tcn_action`: 4) |
+| `stride` | 8 | samples between windows, at most `window` (`pose_tcn_action`: 4) |
 | `normalize` | `window` | `window`: relative to the window's mean box centre, so movement across the image is kept; `frame`: relative to each sample's own box centre, pose only |
 | `min_point_score` | 0.2 | points below this confidence are missing |
 | `max_gap` | 0.5 | seconds without any valid point before the track is cut |
@@ -181,7 +182,7 @@ cvlib pipeline run actions.yaml --out runs/actions
 | Node | Parameters |
 |---|---|
 | `pose_input` | `job` (a finished pose job) or `path`; `node`; `sequence` (default: every video) |
-| `action_model` | `recipe` + `weights`, or `job`; `threshold` (0.6); `stride` (default: the model's); `min_duration` (0.3 s); `batch`; `device` |
+| `action_model` | `recipe` + `weights`, or `job`; `threshold` (0.6); `stride` (default: the model's; at most its window); `min_duration` (0.3 s); `batch`; `device` |
 | `action_output` | `filename` (`actions.jsonl`) |
 
 **Merging windows into segments.** For every video frame from a track's first to its last:
@@ -224,7 +225,7 @@ If the pose job's file changes after a recognition run, the page says that the t
 | `GET /api/annotate/datasets/{id}/actions` | sources with state and recording, counts per class, warnings |
 | `GET`, `POST /api/annotate/datasets/{id}/actions/segments` | segments of one video (`job_id`, `sequence`, `node`); add one |
 | `PUT`, `DELETE /api/annotate/actions/segments/{id}` | change or delete a segment |
-| `PATCH`, `DELETE /api/annotate/actions/sources/{id}` | `group`, `accept` a changed result; remove a source with its labels |
+| `PATCH`, `DELETE /api/annotate/actions/sources/{id}` | `group`, `accept` a changed result (also takes over the video's new content, frame rate and frame count); remove a source with its labels |
 | `GET /api/jobs/{pose job}/tracking/actions` | recognition runs on this job, with files and `stale` |
 | `GET /api/jobs/{action job}/actions` | segments per track (`sequence`, `node`, `windows=false`) |
 

@@ -298,3 +298,14 @@ def test_eval_command_matches_training(action_trained, action_data, tmp_path, ca
     assert rec["metrics"]["macro_f1"] == pytest.approx(metrics["macro_f1"], abs=1e-6)
     assert main(["predict", str(SMOKE), "x.png", "--weights", str(work / "best.pt")]) == 2
     assert "recognize-actions" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("fps", [10.0, 29.97, 60.0])
+def test_touching_windows_leave_no_frame_out(fps):
+    """With stride = window the frames between two samples of neighbouring windows belong to the first."""
+    s = track(range(200), moving(200))
+    ws = track_windows(s, 2, fps, SequenceConfig(fps=10, window=4, stride=4))
+    assert len(ws) > 2 and ws[0].start_frame == 0 and ws[-1].end_frame == 199
+    assert all(b.start_frame <= a.end_frame + 1 for a, b in zip(ws, ws[1:]))
+    with pytest.raises(SequenceConfigError, match=r"stride \(5\) must not be larger than window \(4\)"):
+        SequenceConfig(window=4, stride=5)

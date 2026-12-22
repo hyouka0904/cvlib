@@ -201,18 +201,25 @@ class ActionModel(RecipeNode):
 
         issues = check_trained_model(node_id, p, ctx, "action", "an action model")
         src = ctx.upstream(node_id, "poses")
-        if issues or not ctx.deep or src is None or src.id not in ctx.params:
+        if issues or not ctx.deep:
             return issues
+        from cvlib.data.action import SequenceConfig
         from cvlib.data.keypoints import compare_skeletons
         from cvlib.engine.predictor import read_checkpoint
 
+        ckpt = read_checkpoint(resolve_model(p)[1])
+        problem = cls._stride_problem(p, SequenceConfig.from_dict(ckpt["sequence"]).window) if ckpt.get("sequence") \
+            else None
+        if problem:
+            issues = [_err(node_id, problem, "stride")]
+        if src is None or src.id not in ctx.params:
+            return issues
         try:
             run = PoseInput.open(ctx.params[src.id])
         except (ValueError, FileNotFoundError):
             return issues  # the input node says so
-        skeleton = read_checkpoint(resolve_model(p)[1]).get("skeleton")
-        errors, warnings = compare_skeletons(skeleton, run.skeleton, "the action model", "the pose tracks")
-        return [_err(node_id, e, "job" if p.job else "weights") for e in errors] + \
+        errors, warnings = compare_skeletons(ckpt.get("skeleton"), run.skeleton, "the action model", "the pose tracks")
+        return issues + [_err(node_id, e, "job" if p.job else "weights") for e in errors] + \
             [Issue("warning", w, node_id) for w in warnings if "sigmas" not in w]
 
     def __init__(self, node_id: str, params: Args, run: RunContext) -> None:
@@ -222,7 +229,18 @@ class ActionModel(RecipeNode):
     def _load(self, device: str | None) -> Any:
         from cvlib.engine.predictor import ActionPredictor
 
-        return ActionPredictor(self.recipe_path, self.weights, self.overrides, device)
+        pred = ActionPredictor(self.recipe_path, self.weights, self.overrides, device)
+        problem = self._stride_problem(self.p, pred.sequence.window)  # type: ignore[arg-type]
+        if problem:
+            raise ValueError(problem)
+        return pred
+
+    @staticmethod
+    def _stride_problem(p: ActionParams, window: int) -> str | None:
+        if p.stride is None or p.stride <= window:
+            return None
+        return (f"stride {p.stride} is larger than the model's window of {window} samples: the frames between two "
+                "windows would not be looked at")
 
     def _about(self) -> dict[str, Any]:
         return {"skeleton": self._pred.skeleton.to_dict(), "sequence": self._pred.sequence.to_dict()}

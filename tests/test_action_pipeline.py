@@ -153,3 +153,17 @@ def test_validation_names_what_does_not_fit(action_trained, cls_trained, pose_ru
     s = template("detect-classify").to_dict()
     s["nodes"]["action"] = {"type": "action_model", "inputs": {"poses": "crop.crops"}}
     assert any("takes PoseTrack" in e for e in errors(PipelineSpec.from_dict(s)))
+
+
+def test_a_wide_stride_is_checked_and_touching_windows_join(action_trained, pose_run, tmp_path):
+    work, _ = action_trained
+    _, poses = pose_run
+    s = spec_for(poses, work / "best.pt").to_dict()
+    s["nodes"]["action"]["params"]["stride"] = 50
+    spec = PipelineSpec.from_dict(s)
+    assert any("stride 50 is larger than the model's window" in str(i) for i in validate(spec) if i.level == "error")
+    s["nodes"]["action"]["params"]["stride"] = 12  # the model's window
+    run_pipeline(PipelineSpec.from_dict(s), tmp_path / "run", device="cpu", log=lambda *_: None)
+    segs = [g for r in read_actions(tmp_path / "run" / "outputs" / "actions.jsonl") for g in r["segments"]]
+    # only the one-second gap is without data, not the single frames between two windows
+    assert all(g["end_time"] - g["start_time"] > 0.4 for g in segs if g["reason"] == "no_data")
