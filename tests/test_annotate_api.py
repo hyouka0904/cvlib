@@ -164,6 +164,7 @@ def test_classification_project_snapshot_train_report_and_prelabel(client, synth
     assert job.status_code == 201, job.text
     run_job(client, job.json()["id"])
     jid = job.json()["id"]
+    assert client.get(f"/api/jobs/{jid}").json()["task"] == "classify"
     rep = client.get(f"/api/jobs/{jid}/classification").json()
     assert [c["name"] for c in rep["classes"]] == ["red", "green", "blue"]
     assert [c["id"] for c in rep["classes"]] == tag_ids

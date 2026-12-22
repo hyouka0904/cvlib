@@ -207,7 +207,7 @@ function ClassificationView({ job }: { job: Job }) {
   const res = useQuery({
     queryKey: ["classification", job.id, job.status],
     queryFn: () => api.classification(job.id),
-    enabled: (job.kind === "train" || job.kind === "eval") && job.status !== "queued",
+    enabled: (job.kind === "train" || job.kind === "eval") && job.status !== "queued" && job.task !== "detect" && job.task !== "instance_seg",
     retry: false,
     refetchInterval: ACTIVE.includes(job.status) ? 30_000 : false,
   });
@@ -250,7 +250,7 @@ export function ExperimentDetail() {
       {j.error && <ErrorBox error={j.error} />}
       <MetricsView job={j} />
       <ClassificationView job={j} />
-      <ErrorsView job={j} />
+      {j.task !== "classify" && <ErrorsView job={j} />}
       <ResultView job={j} />
       {j.kind === "predict" && <PredictOutput job={j} />}
       <div className="grid grid-cols-1 gap-5 xl:grid-cols-[2fr_1fr]">

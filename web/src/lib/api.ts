@@ -30,6 +30,7 @@ export interface Job {
   restarts: number;
   latest?: { epoch?: number; progress?: number };
   command?: string[];
+  task?: string | null; // model task of the job's recipe (single-job view); null when unknown
 }
 
 export interface Recipe {

@@ -271,11 +271,29 @@ def create_app(cfg: ServerConfig | None = None) -> FastAPI:
         except KeyError:
             raise HTTPException(404, f"no job {job_id}") from None
 
+    job_tasks: dict[int, str | None] = {}
+
+    def _job_task(j: Any) -> str | None:
+        """The model task of a train / eval job (``detect``, ``instance_seg``, ``classify``), so the experiment
+        page asks only for the reports that job writes; ``None`` when the recipe cannot be read."""
+        if j.kind not in ("train", "eval", "bench", "predict", "export", "prelabel"):
+            return None
+        if j.id not in job_tasks:
+            from cvlib.core.config import load_recipe
+            from cvlib.tasks import recipe_task
+
+            try:
+                job_tasks[j.id] = recipe_task(load_recipe(j.recipe, list(j.overrides or []))).name
+            except Exception:  # noqa: BLE001  (a moved or broken recipe: the page asks for everything)
+                return None
+        return job_tasks[j.id]
+
     @api.get("/jobs/{job_id}")
     def job(job_id: int) -> dict[str, Any]:
         j = _get_job(job_id)
         d = _job(j)
         d["command"] = sch.command(j)
+        d["task"] = _job_task(j)
         return d
 
     @api.post("/jobs/{job_id}/{action}")

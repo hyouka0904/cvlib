@@ -102,6 +102,7 @@ def test_jobs_api(client):
 
     detail = client.get(f"/api/jobs/{job['id']}").json()
     assert detail["command"][-4:] == ["--iters", "0", "--set", "train.batch=2"]
+    assert detail["task"] == "detect"  # the experiment page asks only for the reports a detector writes
     assert client.get("/api/jobs/99").status_code == 404
     assert client.post("/api/jobs/3/pause").json()["status"] == "paused"
     assert client.post("/api/jobs/3/resume").json()["status"] == "queued"
