@@ -131,6 +131,9 @@ def _eval_classifier(args: argparse.Namespace, recipe: dict) -> int:
     val = recipe["data"]["val"]
     resize = cls_resize(recipe)
     dataset = build_dataset(val, ClsValTransform(recipe["data"].get("img_size", 224), resize))
+    if len(dataset) == 0:
+        print(f"error: the evaluation set has no labelled images (left out: {dataset.skipped})", file=sys.stderr)
+        return 2
     try:
         classes = resolve_classes(recipe, args.weights) if args.weights else None
         source = Path(str(val.get("ann_file") or val.get("root"))).name
@@ -142,16 +145,13 @@ def _eval_classifier(args: argparse.Namespace, recipe: dict) -> int:
     recipe["num_classes"] = len(classes)
     device = torch.device(args.device or ("cuda" if torch.cuda.is_available() else "cpu"))
     det = detector_from_recipe(recipe, with_criterion=False).to(device)
-    if args.weights:
-        rep = load_pretrained(det, _weights_arg(args.weights))
-        print(f"weights: {rep.summary()}")
-        try:
-            check_classifier_load(rep, Path(args.recipe).name)
-        except ValueError as e:
-            print(f"error: {e}", file=sys.stderr)
-            return 2
-    else:
-        print("WARNING: no --weights: evaluating a randomly initialised classifier", file=sys.stderr)
+    rep = load_pretrained(det, _weights_arg(args.weights))  # --weights is required
+    print(f"weights: {rep.summary()}")
+    try:
+        check_classifier_load(rep, Path(args.recipe).name)
+    except ValueError as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 2
     loader = build_loader(dataset, args.batch, shuffle=False, num_workers=args.workers)
     report = evaluate_classifier(det, loader, device, classes, resolve_amp(args.amp, device))
     report["val_counts"] = dataset.counts()

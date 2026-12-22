@@ -226,6 +226,26 @@ def test_predictor_refuses_weights_that_do_not_fit(trained, tmp_path):
     assert ClassifierPredictor(work / "recipe.yaml", str(work / "best.pt"), device="cpu").report.loaded
 
 
+def test_empty_validation_set_stops_before_training(tmp_path):
+    import cv2
+
+    from cvlib.cli.main import main
+    from cvlib.engine.classify import ClassificationTrainer
+
+    for split, n in (("train", 2), ("val", 0)):
+        for c in ("a", "b"):
+            (tmp_path / split / c).mkdir(parents=True)
+            for i in range(n):
+                cv2.imwrite(str(tmp_path / split / c / f"{i}.png"), np.zeros((8, 8, 3), np.uint8))
+    recipe = load_recipe(SMOKE, ["data.img_size=8"])
+    recipe["data"]["train"], recipe["data"]["val"] = {"root": str(tmp_path / "train")}, {"root": str(tmp_path / "val")}
+    with pytest.raises(ValueError, match="validation set has no labelled images"):
+        ClassificationTrainer(recipe, tmp_path / "w", device="cpu")
+    assert main(["eval", str(SMOKE), "--weights", str(tmp_path / "none.pt"), "--set",
+                 f"data.val.root={tmp_path / 'val'}", "data.val.ann_file=",
+                 "data.img_size=8"]) == 2
+
+
 def test_resume_refuses_another_class_order(trained, synthetic_cls, tmp_path):
     from cvlib.engine.classify import ClassificationTrainer
 

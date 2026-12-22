@@ -85,6 +85,8 @@ def classification_report(labels: np.ndarray, probs: np.ndarray, classes: list[d
                           loss: float | None = None, samples: list[dict[str, Any]] | None = None) -> dict[str, Any]:
     """Metrics and the full report of one evaluation. ``labels`` ``[N]``, ``probs`` ``[N, C]``."""
     n_cls = len(classes)
+    if len(labels) == 0:
+        raise ValueError("no labelled images to evaluate")
     if probs.ndim != 2 or probs.shape[1] != n_cls:
         raise ValueError(f"the model gives {probs.shape[-1]} classes but the class map has {n_cls}")
     preds = probs.argmax(1) if len(probs) else np.zeros(0, np.int64)
@@ -211,6 +213,9 @@ class ClassificationTrainer:
         recipe["class_names"] = [c["name"] for c in self.classes]
         if len(self.train_set) == 0:
             raise ValueError(f"the training set has no labelled images (left out: {self.train_set.skipped})")
+        if self.val_set is not None and len(self.val_set) == 0:  # found now, not after the first epoch
+            raise ValueError(f"the validation set has no labelled images (left out: {self.val_set.skipped}); "
+                             "give it images or remove data.val")
         for split, ds in (("train", self.train_set), ("val", self.val_set)):
             if ds is not None and any(ds.skipped.values()):
                 self._print(f"WARNING: {split}: left out {ds.skipped['unlabeled']} images without a class and "
