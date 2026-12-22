@@ -350,8 +350,10 @@ cvlib prelabel runs/<run>/recipe.yaml --dataset 1 --weights runs/<run>/best.pt -
   detector and the keypoint model separately. Train both from a keypoint project: a keypoint recipe, and a
   detection recipe on the same boxes. Every detection keeps its index, box, class, score and skeleton, with its
   points in original pixels.
-- **Not supported yet:** 3D pose, skeleton tracking in video, action recognition, bottom-up models, several
-  skeletons in one project, ONNX export of keypoint models.
+- **Video:** template `track-keypoints` follows each object with a tracker and estimates its keypoints on every
+  frame it is detected; see [Video pose tracking](#video-pose-tracking).
+- **Not supported yet:** 3D pose, action recognition, bottom-up models, several skeletons in one project, ONNX
+  export of keypoint models.
 
 ## Multi-object tracking and pipelines
 
@@ -480,6 +482,35 @@ and register it with `@TRACKERS.register("name")`. It becomes a pipeline node,
 a `--tracker` choice and a palette entry with its parameter form, with no other
 change. Other node types subclass `cvlib.pipeline.nodes.Node` (ports, `Params`,
 `check`, `process`) and use `@register`.
+
+## Video pose tracking
+
+Keypoints per track over a video: detector → tracker → crop of each track matched on the frame → keypoint model.
+The output is one JSON line per frame with every track's ID, boxes and keypoints (original pixels, per-point
+confidence), so each ID's keypoints can be read as a time series.
+
+```bash
+python scripts/make_synthetic_pose.py $CVLIB_HOME/datasets/synthetic_pose     # evaluation video + training frames
+cvlib train configs/recipes/yolox_tiny_pose_synthetic.yaml --set schedule.epochs=12
+cvlib train configs/recipes/resnet18_kpt_synthetic_smoke.yaml \
+    --set data.train.ann_file=$CVLIB_HOME/datasets/synthetic_pose/train.json data.val.ann_file=$CVLIB_HOME/datasets/synthetic_pose/val.json
+cvlib pipeline template track-keypoints -o poses.yaml --video $CVLIB_HOME/datasets/synthetic_pose/videos/pose-000.mp4 \
+    --recipe runs/<det>/recipe.yaml --weights runs/<det>/best.pt \
+    --keypoint-recipe runs/<kpt>/recipe.yaml --keypoint-weights runs/<kpt>/best.pt \
+    --ground-truth $CVLIB_HOME/datasets/synthetic_pose/videos/pose-000/gt/gt.txt
+cvlib pipeline run poses.yaml --out runs/poses
+# outputs/: tracked.mp4 (skeletons with track IDs), poses.jsonl, poses.meta.json, mot/pose-000.txt
+```
+
+- **GUI.** Pipelines → *Track objects and their keypoints in a video* → upload the video, pick both models →
+  Check → Save → Run. The result page draws skeletons in track colours. Click a track to see its keypoints on
+  the current frame, as written in `poses.jsonl`. Download one track as CSV, or every track as a zip.
+- **Missing frames stay missing.** A lost track (no detection matched) is listed with `keypoints: null` and
+  `skip_reason: no_detection`. Nothing is interpolated.
+- **Python:** `cvlib.pipeline.pose.read_pose_series` gives `{sequence: {track_id: series}}`; `series_array`
+  gives a NaN-padded `[T, K, 3]` array.
+
+Details, conventions and ID rules: [docs/features/video-pose-tracking.md](features/video-pose-tracking.md).
 
 ## ONNX export
 

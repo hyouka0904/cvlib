@@ -125,6 +125,10 @@
 真值、預測與誤差線。預標註後可逐點接受、拒絕或拖曳修正。`detect-keypoints` Pipeline 串接偵測器與關鍵點
 模型，以原圖像素輸出骨架疊圖與 JSON。說明見 [Keypoint estimation](docs/USAGE.md#keypoint-estimation)。
 
+**影片骨架追蹤。** `track-keypoints` Pipeline 以 ByteTrack 或 SORT 追蹤每個物件，並在每個偵測到它的幀估計
+關鍵點。輸出帶 Track ID 的骨架影片，以及每幀一行的 JSON，可依 ID 讀回成關鍵點時間序列（CSV、JSON 或
+NumPy）。遺失的幀維持空白，不會補值。說明見 [Video pose tracking](docs/USAGE.md#video-pose-tracking)。
+
 **追蹤。** 在合成影片上以訓練好的 YOLOX-Tiny 權重實測（CPU，非官方基準）：
 ByteTrack HOTA 79.4 / IDF1 89.4，SORT 68.6 / 68.7。見
 [`benchmarks/tracking_synthetic.md`](benchmarks/tracking_synthetic.md) 與

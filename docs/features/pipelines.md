@@ -52,9 +52,9 @@ Inputs reference `<node>.<port>`. `position` (editor layout) is optional. `--set
 | `detection_model`, `instance_seg_model` | model | `image` → `detections` (Detections / InstanceMasks) |
 | `classification_model` | model | `image` or `crops` (one of them) → `classifications` |
 | `segmentation_model` | model | `image` → `mask` (class ids at the original size) |
-| `keypoint_model` | model | `image`, `crops` → `keypoints` (per detection, original pixels) |
+| `keypoint_model` | model | `image`, `crops` → `keypoints` (per detection or per track, original pixels) |
 | `mask_output` | output | `mask`, `image`? → `masks/*.png`, `overlay/*.jpg`, `classes.json` |
-| `crop` | transform | `image`, `detections` → `crops` (boxes clipped, each linked to its detection) |
+| `crop` | transform | `image`, `detections` or `tracks` → `crops` (each linked to its detection, or to its track when fed by a tracker: only tracks matched on the frame) |
 | `sort`, `bytetrack` | tracker | `detections` → `tracks` |
 | `visualization` | visualization | `image`, `detections`?, `tracks`?, `classifications`?, `keypoints`? → `rendered` |
 | `video_output` | output | `frames` → `tracked.mp4` |
@@ -67,7 +67,12 @@ takes `recipe` and `weights`, or `job` (a finished training job's recipe and `be
 classification nodes, the `classify-images` and `detect-classify` templates and the box ↔ class JSON are
 described in [Image classification](classification.md); the segmentation nodes and the `segment-images`
 template in [Semantic segmentation](semantic-segmentation.md); the keypoint node and the `detect-keypoints`
-template in [Keypoint estimation](keypoint-estimation.md).
+template in [Keypoint estimation](keypoint-estimation.md); keypoints per track and the `track-keypoints` template in
+[Video pose tracking](video-pose-tracking.md).
+
+A node may define `finish(result, outputs)`: the runner calls it after the last frame, before it writes
+`result.json`, so an output can write a sidecar file with the run's provenance (`json_output` writes
+`<file>.meta.json` this way when it holds keypoints).
 
 ## Validation
 
@@ -98,7 +103,7 @@ flowchart LR
 Verified on CPU with a 60-frame synthetic video (`cvlib track synth`) and the official `yolox_s` weights:
 
 ```bash
-cvlib pipeline template                       # track-video, track-video-seg, detect-images
+cvlib pipeline template                       # lists every template (track-video, track-keypoints, …)
 cvlib pipeline template track-video -o track.yaml --video synth-000.mp4 --recipe yolox_s_coco --weights yolox_s
 cvlib pipeline validate track.yaml
 cvlib pipeline run track.yaml --out runs/track
@@ -107,7 +112,7 @@ cvlib pipeline run track.yaml --out runs/track
 
 API: `GET /api/pipeline/nodes`, `GET /api/pipeline/templates`, `POST /api/pipeline/validate`,
 `GET|PUT|DELETE /api/pipelines/{name}` (saved under `$CVLIB_HOME/pipelines`), `POST /api/pipeline/run`,
-and `GET /api/jobs/{id}/tracking…` (tracks, ground truth, errors, frames) plus
+and `GET /api/jobs/{id}/tracking…` (tracks, ground truth, errors, frames, poses) plus
 `POST /api/jobs/{id}/tracking/to-annotation`.
 
 ## Tests

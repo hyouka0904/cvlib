@@ -326,6 +326,7 @@ On the synthetic set (120 training images), 15 CPU epochs take about 30 s and re
 
 ## Related
 
-- [annotation.md](annotation.md), [pipelines.md](pipelines.md), [model-graph.md](model-graph.md),
+- [video-pose-tracking.md](video-pose-tracking.md) (keypoints per track in video), [annotation.md](annotation.md),
+  [pipelines.md](pipelines.md), [model-graph.md](model-graph.md),
   [server-and-gui.md](server-and-gui.md)
 - [../design/decisions.md](../design/decisions.md): why top-down, the coordinate convention, and PCK's normaliser

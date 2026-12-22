@@ -135,6 +135,11 @@ lines. Pre-label, then accept, reject or drag the predicted points one by one. T
 runs a detector and a keypoint model and writes skeleton overlays and JSON in original pixels. See
 [Keypoint estimation](docs/USAGE.md#keypoint-estimation).
 
+**Video pose tracking.** The `track-keypoints` pipeline tracks each object (ByteTrack or SORT) and estimates its
+keypoints on every frame it is detected. It writes a skeleton video with track IDs and one JSON line per frame,
+which can be read back as one keypoint series per ID (CSV, JSON or NumPy). Lost frames stay empty and are never
+filled in. See [Video pose tracking](docs/USAGE.md#video-pose-tracking).
+
 **Tracking.** Measured on synthetic videos with trained YOLOX-Tiny weights (CPU, not an official benchmark):
 ByteTrack HOTA 79.4 / IDF1 89.4, SORT 68.6 / 68.7. See
 [`benchmarks/tracking_synthetic.md`](benchmarks/tracking_synthetic.md) and

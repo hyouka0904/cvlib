@@ -108,5 +108,5 @@ arrive in `FrameDetections.features`. A pipeline node is created for every regis
 
 ## Related
 
-[Pipelines](pipelines.md) · [Annotation](annotation.md) · [Evaluation](evaluation-and-benchmarks.md) ·
+[Pipelines](pipelines.md) · [Video pose tracking](video-pose-tracking.md) · [Annotation](annotation.md) · [Evaluation](evaluation-and-benchmarks.md) ·
 [NOTICE](../../NOTICE) (ByteTrack reference, MIT)

@@ -47,6 +47,7 @@ Details: [architecture.md](architecture.md).
 | Image classification (task, trainer, class map, crop / classify nodes) | `cvlib/engine/classify.py`, `cvlib/data/classification.py`, `cvlib/pipeline/classify_nodes.py` | [features/classification.md](features/classification.md) |
 | Semantic segmentation (mask encoding, segmenter, mIoU report, mask editor, mask nodes) | `cvlib/data/segmentation.py`, `cvlib/engine/segment.py`, `cvlib/annotate/semseg.py`, `cvlib/pipeline/seg_nodes.py` | [features/semantic-segmentation.md](features/semantic-segmentation.md) |
 | Keypoint estimation (skeletons, crop geometry, PCK / OKS report, keypoint editor, keypoint node) | `cvlib/data/keypoints.py`, `cvlib/engine/keypoint.py`, `cvlib/annotate/keypoints.py`, `cvlib/pipeline/kpt_nodes.py` | [features/keypoint-estimation.md](features/keypoint-estimation.md) |
+| Video pose tracking (keypoints per track, pose JSON Lines and series, skeleton result page) | `cvlib/pipeline/pose.py`, `cvlib/pipeline/classify_nodes.py` (track crops), `cvlib/tracking/synthetic_pose.py` | [features/video-pose-tracking.md](features/video-pose-tracking.md) |
 
 ## Directory structure
 
