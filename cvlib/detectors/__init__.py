@@ -4,6 +4,7 @@ from cvlib.detectors import (  # noqa: F401  (registers criteria / postprocesses
     fcos,
     rtdetr,
     rtmdet,
+    segmenter,
     yolox,
     yolox_seg,
 )

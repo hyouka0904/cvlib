@@ -41,6 +41,8 @@ def cmd_train(args: argparse.Namespace) -> int:
     work_dir = Path(args.work_dir or Path("runs") / Path(args.recipe).stem)
     if recipe_task(recipe).name == "classify":
         from cvlib.engine.classify import ClassificationTrainer as Trainer  # noqa: N814
+    elif recipe_task(recipe).name == "semantic_seg":
+        from cvlib.engine.segment import SegmentationTrainer as Trainer  # noqa: N814
     trainer = Trainer(recipe, work_dir, device=args.device, resume=args.resume)
     metrics = trainer.train()
     if metrics:
@@ -62,6 +64,8 @@ def cmd_eval(args: argparse.Namespace) -> int:
 
     if _task(recipe).name == "classify":
         return _eval_classifier(args, recipe)
+    if _task(recipe).name == "semantic_seg":
+        return _eval_segmenter(args, recipe)
     val = recipe["data"]["val"]
     from cvlib.detectors.base import InputSpec
 
@@ -174,6 +178,125 @@ def _eval_classifier(args: argparse.Namespace, recipe: dict) -> int:
         saved = save_record(args.save, record)
         Path(saved).with_name(REPORT_NAME).write_text(json.dumps(report), encoding="utf-8")
         print(f"saved {saved}", file=sys.stderr)
+    return 0
+
+
+def _eval_segmenter(args: argparse.Namespace, recipe: dict) -> int:
+    import torch
+
+    from cvlib.api import detector_from_recipe, load_pretrained
+    from cvlib.data.classification import ClassMapError
+    from cvlib.data.segmentation import SegValTransform, build_dataset, build_loader, check_class_map, seg_resize
+    from cvlib.engine.precision import resolve_amp
+    from cvlib.engine.predictor import resolve_classes
+    from cvlib.engine.segment import REPORT_NAME, evaluate_segmenter, format_report
+    from cvlib.tasks import check_recipe
+
+    errs, warns = check_recipe(recipe, "eval", scan_limit=None)
+    for w in warns:
+        print(f"WARNING: {w}", file=sys.stderr)
+    if errs:
+        print("error: " + "; ".join(errs), file=sys.stderr)
+        return 2
+    val = recipe["data"]["val"]
+    try:
+        dataset = build_dataset(val, SegValTransform(recipe["data"].get("img_size", 256), seg_resize(recipe)))
+    except ValueError as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 2
+    if len(dataset) == 0:
+        print("error: the evaluation set has no image with a labelled pixel", file=sys.stderr)
+        return 2
+    try:
+        classes = resolve_classes(recipe, args.weights) if args.weights else None
+        source = Path(str(val.get("ann_file") or val.get("root"))).name
+        check_class_map(classes, dataset.classes, "the model", f"the evaluation set ({source})")
+    except ClassMapError as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 2
+    classes = dataset.classes  # same ids and names as the model's (checked), with the dataset's colours
+    recipe["num_classes"] = len(classes)
+    device = torch.device(args.device or ("cuda" if torch.cuda.is_available() else "cpu"))
+    det = detector_from_recipe(recipe, with_criterion=False).to(device)
+    rep = load_pretrained(det, _weights_arg(args.weights))
+    print(f"weights: {rep.summary()}")
+    if rep.missing or rep.shape_mismatch or not rep.loaded:
+        print(f"error: the weights do not fit the segmenter built from {Path(args.recipe).name} ({rep.summary()})",
+              file=sys.stderr)
+        return 2
+    loader = build_loader(dataset, args.batch, shuffle=False, num_workers=args.workers)
+    pred_dir = Path(args.save).parent / "seg_preds" if args.save else None
+    report = evaluate_segmenter(det, loader, device, classes, resolve_amp(args.amp, device), pred_dir)
+    report["val_scan"] = dataset.scan.to_dict()
+    print(format_report(report))
+    metrics = report["metrics"]
+    print(json.dumps(metrics, indent=2))
+    if args.save:
+        from cvlib.engine.bench import count_params
+        from cvlib.engine.provenance import provenance
+        from cvlib.engine.report import save_record
+
+        record = {"kind": "eval", "task": "semantic_seg", "name": args.name or Path(args.recipe).stem,
+                  "recipe": str(args.recipe), "weights": args.weights,
+                  "dataset": Path(str(val.get("ann_file") or val.get("root"))).stem, "metrics": metrics,
+                  "size": {"params": count_params(det.model), "input": recipe["data"].get("img_size", 256)},
+                  "provenance": provenance(recipe, args.recipe)}
+        saved = save_record(args.save, record)
+        Path(saved).with_name(REPORT_NAME).write_text(json.dumps(report), encoding="utf-8")
+        print(f"saved {saved}", file=sys.stderr)
+    return 0
+
+
+def _predict_segmenter(args: argparse.Namespace) -> int:
+    import cv2
+
+    from cvlib.data.classification import IMAGE_SUFFIXES
+    from cvlib.data.segmentation import overlay, write_mask
+    from cvlib.engine.predictor import SegmentationPredictor
+
+    if not args.weights:
+        print("error: a segmenter needs --weights (its class map comes from the checkpoint)", file=sys.stderr)
+        return 2
+    try:
+        pred = SegmentationPredictor(args.recipe, args.weights, args.set, args.device)
+    except ValueError as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 2
+    print(f"weights: {pred.report.summary()}", file=sys.stderr)
+    src = Path(args.source)
+    if src.suffix.lower() in VIDEO_SUFFIXES:
+        print("error: video segmentation is not supported (still images only)", file=sys.stderr)
+        return 2
+    files = sorted(f for f in src.rglob("*") if f.suffix.lower() in IMAGE_SUFFIXES) if src.is_dir() else [src]
+    out = Path(args.output) if args.output else None
+    records = []
+    for f in files:
+        frame = cv2.imread(str(f))
+        if frame is None:
+            print(f"cannot read {f}", file=sys.stderr)
+            return 1
+        idx, conf = pred.segment(frame)
+        ids = pred.to_ids(idx)  # every pixel gets its most likely class (thresholds apply to pre-labelling)
+        rec = {"file": str(f), "width": int(frame.shape[1]), "height": int(frame.shape[0]), **pred.describe(ids)}
+        if out:  # <out>/masks/<rel>.png (class ids) and <out>/overlay/<rel> (colour preview)
+            rel = f.relative_to(src) if src.is_dir() else Path(f.name)
+            write_mask(out / "masks" / rel.with_suffix(".png"), ids)
+            target = out / "overlay" / rel
+            target.parent.mkdir(parents=True, exist_ok=True)
+            cv2.imwrite(str(target), overlay(frame, ids, pred.classes))
+            rec["mask"] = str(out / "masks" / rel.with_suffix(".png"))
+        records.append(rec)
+        if not args.save:
+            print(json.dumps(rec))
+    if out:
+        out.mkdir(parents=True, exist_ok=True)
+        (out / "classes.json").write_text(json.dumps({"classes": pred.classes, "ignore_value": 0}, indent=1),
+                                          encoding="utf-8")
+    if args.save:
+        Path(args.save).parent.mkdir(parents=True, exist_ok=True)
+        Path(args.save).write_text(json.dumps({"source": str(src), "task": "semantic_seg", "classes": pred.classes,
+                                               "results": records}), encoding="utf-8")
+        print(f"saved {args.save}", file=sys.stderr)
     return 0
 
 
@@ -363,6 +486,8 @@ def cmd_predict(args: argparse.Namespace) -> int:
 
     if recipe_task(recipe).name == "classify":
         return _predict_classifier(args)
+    if recipe_task(recipe).name == "semantic_seg":
+        return _predict_segmenter(args)
     recipe.setdefault("num_classes", args.num_classes)
     recipe["postprocess"] = {**recipe.get("postprocess", {}), "score_thr": args.conf}
     device = torch.device(args.device or ("cuda" if torch.cuda.is_available() else "cpu"))

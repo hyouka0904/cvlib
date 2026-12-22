@@ -1,3 +1,14 @@
 """Graph components. Importing this package registers all of them."""
 
-from cvlib.modules import classify, dfine, fcos, layers, resnet, rtdetr, rtmdet, yolox, yolox_seg  # noqa: F401
+from cvlib.modules import (  # noqa: F401
+    classify,
+    dfine,
+    fcos,
+    layers,
+    resnet,
+    rtdetr,
+    rtmdet,
+    segment,
+    yolox,
+    yolox_seg,
+)

@@ -1,0 +1,16 @@
+# ResNet-18 + FPN decoder semantic segmentation, ImageNet-initialised backbone. Point data at a semantic
+# segmentation snapshot (the annotation tool writes one) or a mask export folder ({root: ...}).
+model: ../models/resnet18_seg.yaml
+pretrained: {source: resnet18_imagenet_tv}
+input: {color: rgb, scale: 0.00392156862745098, mean: [0.485, 0.456, 0.406], std: [0.229, 0.224, 0.225], resize: letterbox}
+criterion: {type: SegmentationCriterion}
+postprocess: {type: SegmentationPostprocess}
+data:
+  img_size: 512
+  num_workers: 4
+  train: {ann_file: "${CVLIB_HOME}/datasets/seg/train.json"}
+  val: {ann_file: "${CVLIB_HOME}/datasets/seg/val.json"}
+augment: {pipeline: semseg, scale: [0.5, 1.5], hflip: 0.5, hsv: true}
+optim: {type: AdamW, lr: 0.0005, base_batch: 16, weight_decay: 0.01}
+schedule: {type: cosine, epochs: 60, warmup_epochs: 2, min_lr_ratio: 0.01}
+train: {batch: 16, amp: auto, ema: false, eval_interval: 1, save_interval: 0, log_interval: 20}

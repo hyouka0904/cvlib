@@ -122,3 +122,36 @@ def cls_trained(synthetic_cls, tmp_path_factory):
                                                                 "train.log_interval=1"])
     metrics = ClassificationTrainer(recipe, work, device="cpu").train()
     return work, metrics
+
+
+SEG_SMOKE = ROOT / "configs" / "recipes" / "resnet18_seg_synthetic_smoke.yaml"
+
+
+@pytest.fixture(scope="session")
+def synthetic_seg(tmp_path_factory) -> Path:
+    """Shapes segmentation set: non-square images, classes background / square / disc (ids 1, 2, 5),
+    unlabelled strips, every 6th training mask blank."""
+    out = tmp_path_factory.mktemp("synthetic_seg")
+    mod = _load_script("make_synthetic_seg")
+    mod.make_split(out, "train", 18, 0, blank_every=6)
+    mod.make_split(out, "val", 6, 1)
+    return out
+
+
+def seg_sets(data: Path, size: int = 64) -> list[str]:
+    """``--set`` entries pointing the segmentation smoke recipe at a synthetic_seg folder."""
+    return [f"data.train.ann_file={data / 'train.json'}", f"data.val.ann_file={data / 'val.json'}",
+            f"data.img_size={size}"]
+
+
+@pytest.fixture(scope="session")
+def seg_trained(synthetic_seg, tmp_path_factory):
+    """A ResNet-18 segmenter trained for three epochs on ``synthetic_seg``: ``(work dir, last metrics)``."""
+    from cvlib.core.config import load_recipe
+    from cvlib.engine.segment import SegmentationTrainer
+
+    work = tmp_path_factory.mktemp("seg_run")
+    recipe = load_recipe(SEG_SMOKE, seg_sets(synthetic_seg) + ["schedule.epochs=3", "train.batch=6",
+                                                                "train.log_interval=1"])
+    metrics = SegmentationTrainer(recipe, work, device="cpu").train()
+    return work, metrics

@@ -31,6 +31,7 @@ class Task:
     heads: tuple[str, ...] = ()  # component types allowed as the graph's output (empty: any not claimed)
     needs_masks: bool = False
     image_level: bool = False  # one label per image (classification), no boxes
+    dense: bool = False  # one label per pixel (semantic segmentation), no boxes
 
 
 TASKS: dict[str, Task] = {
@@ -41,6 +42,9 @@ TASKS: dict[str, Task] = {
     "classify": Task("classify", "Image classification", (), "top1",
                      criteria=("ClassificationCriterion",), postprocesses=("ClassificationPostprocess",),
                      pipelines=("classify",), heads=("ClassifierHead",), image_level=True),
+    "semantic_seg": Task("semantic_seg", "Semantic segmentation", (), "mIoU",
+                         criteria=("SegmentationCriterion",), postprocesses=("SegmentationPostprocess",),
+                         pipelines=("semseg",), heads=("SegHead",), dense=True),
 }
 
 _CLAIMED_CRITERIA = {c for t in TASKS.values() for c in t.criteria}
@@ -106,7 +110,12 @@ def check_compatibility(task: Task, recipe: dict[str, Any]) -> list[str]:
     if task.image_level and resize == "keep_ratio":
         errors.append("input.resize keep_ratio gives images of different sizes; a classifier needs a fixed input: "
                       "use center_crop, stretch or letterbox")
-    if not task.image_level and resize == "center_crop":
+    if task.dense and resize in ("keep_ratio", "center_crop"):
+        errors.append(f"input.resize {resize} does not fit semantic segmentation (masks must map back to the whole "
+                      "image at a fixed input size): use letterbox or stretch")
+    if task.dense and (recipe.get("train") or {}).get("multi_scale"):
+        errors.append("train.multi_scale is not used by semantic segmentation; set augment.scale instead")
+    if not task.image_level and not task.dense and resize == "center_crop":
         errors.append(f"input.resize center_crop cuts off the image edges and their boxes; it is for "
                       f"classification only: a {task.label.lower()} model uses letterbox, stretch or keep_ratio")
     if task.needs_masks and (recipe.get("train") or {}).get("multi_scale"):
@@ -236,6 +245,50 @@ def _scan_classes(ann_file: Any, split: str, limit: int | None) -> tuple[list[st
     return errors, warnings
 
 
+def _scan_seg(ann_file: Any, split: str, limit: int | None, mask_dir: Any = None) -> tuple[list[str], list[str]]:
+    """Errors / warnings about a semantic segmentation file: its task, classes and masks."""
+    from cvlib.data.segmentation import MAX_CLASS_ID, scan_masks
+
+    path = Path(str(ann_file))
+    try:
+        if limit is not None and path.stat().st_size > limit:
+            return [], []
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return [], []
+    if data.get("task") != "semantic_seg":
+        kind = data.get("task") or "detection"
+        return [f"the {split} file is a '{kind}' dataset; a semantic segmentation model needs a semantic "
+                "segmentation snapshot (a class mask per image)"], []
+    cats = data.get("categories") or []
+    errors: list[str] = []
+    if split == "train" and len(cats) < 2:
+        errors.append(f"the train file has {len(cats)} classes; a segmenter needs at least two (e.g. background and "
+                      "one object)")
+    bad = [c.get("id") for c in cats if not 1 <= int(c.get("id", 0)) <= MAX_CLASS_ID]
+    if bad:
+        errors.append(f"the {split} file has class ids {bad}; mask class ids must be 1..{MAX_CLASS_ID}")
+        return errors, []
+    if len(data.get("images", [])) > 2000:  # large sets: the trainer scans the masks when it starts
+        return errors, []
+    root = Path(str(mask_dir)) if mask_dir else path.parent
+    st = scan_masks([(im.get("file_name", "?"), root / im["mask_file"] if im.get("mask_file") else None,
+                      (int(im["height"]), int(im["width"])) if im.get("height") else None)
+                     for im in data.get("images", [])], cats)
+    warnings: list[str] = []
+    if st.missing:
+        errors.append(f"{split}: {st.missing} masks are missing, unreadable or not the image size (e.g. "
+                      f"{', '.join(st.examples.get('missing', []))})")
+    if st.valid == 0 and not st.missing:
+        errors.append(f"the {split} set has no image with a labelled pixel")
+    if st.all_ignore:
+        warnings.append(f"{split}: {st.valid} images are used; {st.all_ignore} have no labelled pixel and are left out")
+    if st.invalid_pixels:
+        warnings.append(f"{split}: {st.invalid_pixels} pixels carry values that are not classes {st.invalid_values}; "
+                        "they are ignored")
+    return errors, warnings
+
+
 def check_recipe(recipe: dict[str, Any], kind: str = "train", scan_limit: int | None = SCAN_LIMIT_BYTES,
                  scan_data: bool = True) -> tuple[list[str], list[str]]:
     """``(errors, warnings)`` for running ``kind`` (train / eval / predict / ...) with ``recipe``."""
@@ -257,12 +310,23 @@ def check_recipe(recipe: dict[str, Any], kind: str = "train", scan_limit: int | 
                 e, w = _scan_classes(data[split]["ann_file"], split, scan_limit)
                 errors += e
                 warnings += w
-    if not task.image_level and scan_data and kind in ("train", "eval"):
+    if task.dense and scan_data and kind in ("train", "eval"):
         data = recipe.get("data") or {}
         for split in (["train"] if kind == "train" else []) + ["val"]:
-            if isinstance(data.get(split), dict) and _peek_task(data[split].get("ann_file")) == "classify":
+            if isinstance(data.get(split), dict) and data[split].get("ann_file"):
+                e, w = _scan_seg(data[split]["ann_file"], split, scan_limit, data[split].get("mask_dir"))
+                errors += e
+                warnings += w
+    if not task.image_level and not task.dense and scan_data and kind in ("train", "eval"):
+        data = recipe.get("data") or {}
+        for split in (["train"] if kind == "train" else []) + ["val"]:
+            peek = isinstance(data.get(split), dict) and _peek_task(data[split].get("ann_file"))
+            if peek == "classify":
                 errors.append(f"the {split} file is a classification dataset (one class per image, no boxes); a "
                               f"{task.label.lower()} model needs box annotations; pick a classification model")
+            elif peek == "semantic_seg":
+                errors.append(f"the {split} file is a semantic segmentation dataset (class masks, no boxes); a "
+                              f"{task.label.lower()} model needs box annotations; pick a semantic segmentation model")
     if task.needs_masks and scan_data and kind in ("train", "eval"):
         data = recipe.get("data") or {}
         splits = (["train"] if kind == "train" else []) + ["val"]

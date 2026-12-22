@@ -229,3 +229,75 @@ class ClassifierPredictor:
 
     def name(self, label: int) -> str:
         return self.names[label] if 0 <= label < len(self.names) else str(label)
+
+
+class SegmentationPredictor:
+    """A semantic segmenter loaded for inference on BGR images. Results are on the original image size."""
+
+    task = "semantic_seg"
+
+    def __init__(self, recipe_path: str | Path, weights: str, overrides: list[str] | None = None,
+                 device: str | None = None, expected_classes: list[dict[str, Any]] | None = None) -> None:
+        import torch
+
+        from cvlib.api import detector_from_recipe, load_pretrained
+        from cvlib.core.config import load_recipe
+        from cvlib.data.classification import check_class_map
+        from cvlib.data.segmentation import seg_class_map, seg_resize
+        from cvlib.tasks import recipe_task
+
+        recipe = load_recipe(recipe_path, overrides)
+        if recipe_task(recipe).name != "semantic_seg":
+            raise ValueError(f"{recipe_path} is a {recipe_task(recipe).label.lower()} recipe, not a semantic segmenter")
+        classes = resolve_classes(recipe, weights)
+        if not classes:
+            raise ValueError("the segmenter's classes are unknown: use a checkpoint from cvlib training or set "
+                             "classes in the recipe")
+        self.classes = seg_class_map(classes)
+        if expected_classes is not None:
+            check_class_map(self.classes, expected_classes, "the segmenter", "the project's classes")
+        self.recipe = recipe
+        self.device = torch.device(device if device and device != "auto" else
+                                   ("cuda" if torch.cuda.is_available() else "cpu"))
+        det = detector_from_recipe(recipe, with_criterion=False)
+        self.report = load_pretrained(det, weights_spec(weights))
+        if self.report.missing or self.report.shape_mismatch or not self.report.loaded:
+            raise ValueError(f"the weights do not fit the segmenter built from {Path(recipe_path).name} "
+                             f"({self.report.summary()}); use the checkpoint trained with this recipe")
+        self.det = det.to(self.device).eval()
+        size = (recipe.get("data") or {}).get("img_size", 512)
+        self.size = (size, size) if isinstance(size, int) else tuple(size)
+        self.resize = seg_resize(recipe)
+        self.num_classes = len(self.classes)
+        self.names = [c["name"] for c in self.classes]
+        self.signature = model_signature(recipe)
+
+    def segment(self, image: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        """``(index [H, W] uint8, confidence [H, W] float32)`` on the original image size."""
+        import torch
+
+        from cvlib.data.segmentation import prepare, unresize_probs
+
+        x, ratio = prepare(image, self.size, self.resize)
+        with torch.inference_mode():
+            probs = self.det.predict(x.to(self.device))[0].probs
+            full = unresize_probs(probs, image.shape[:2], ratio, self.resize)
+            conf, idx = full.max(0)
+        return idx.byte().cpu().numpy(), conf.float().cpu().numpy()
+
+    def to_ids(self, index: np.ndarray, confidence: np.ndarray | None = None, threshold: float = 0.0) -> np.ndarray:
+        """Model indices → raw class ids (``uint8``); pixels below ``threshold`` confidence become 0 (unlabelled)."""
+        from cvlib.data.segmentation import IGNORE_VALUE, index_to_id
+
+        ids = index_to_id(self.classes)[index]
+        if confidence is not None and threshold > 0:
+            ids = np.where(confidence >= threshold, ids, IGNORE_VALUE).astype(np.uint8)
+        return ids
+
+    def describe(self, ids: np.ndarray) -> dict[str, Any]:
+        """Pixel share of each class in a raw-id mask."""
+        hist = np.bincount(ids.ravel(), minlength=256)
+        total = int(ids.size)
+        return {"classes": [{"id": c["id"], "name": c["name"], "color": c["color"], "pixels": int(hist[c["id"]]),
+                             "share": round(int(hist[c["id"]]) / total, 5) if total else 0.0} for c in self.classes],
+                "unlabelled": int(hist[0])}
