@@ -366,7 +366,8 @@ def prelabel_segment(store: AnnotationStore, dataset_id: int, recipe: str | Path
                 totals["size_changed"] += 1  # the file was replaced since it was added: its masks would not fit
             else:
                 idx, confidence = pred.segment(img)
-                if _current(store, it, statuses) is None:  # finished or deleted while the model ran
+                now = _current(store, it, statuses)
+                if now is None:  # finished or deleted while the model ran
                     totals["changed"] += 1
                     continue
                 ids = lut[idx]
@@ -378,7 +379,7 @@ def prelabel_segment(store: AnnotationStore, dataset_id: int, recipe: str | Path
                 totals["predicted_pixels"] += int(np.count_nonzero(pending))
                 totals["kept_pixels"] += int((~free).sum())
                 totals["low_confidence_pixels"] += int((free & low).sum())
-                store.save_item_mask(it["id"], pending, layer="pending", status=it["status"])
+                store.save_item_mask(it["id"], pending, layer="pending", status=now["status"])
     totals.update(mode=mode, conf=conf, seconds=round(time.time() - t0, 1), weights=weights, total=len(todo),
                   mapped_classes=len(mapping), task="semantic_seg")
     return totals

@@ -9,11 +9,14 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import threading
 from pathlib import Path
 from typing import Any
 
 import numpy as np
+
+from cvlib.core.files import replace_file
 
 _HASH_LOCK = threading.Lock()
 
@@ -47,10 +50,13 @@ def file_sha256(path: str | Path) -> str:
             known = {}
         known = {k: v for k, v in known.items() if not k.startswith(f"{p}|")}
         known[key] = digest
-        index.parent.mkdir(parents=True, exist_ok=True)
-        tmp = index.with_suffix(f".{threading.get_ident()}.tmp")
-        tmp.write_text(json.dumps(known), encoding="utf-8")
-        tmp.replace(index)
+        tmp = index.with_suffix(f".{os.getpid()}.{threading.get_ident()}.tmp")
+        try:  # only a shortcut: another process may be reading it (Windows), the disk may be full
+            index.parent.mkdir(parents=True, exist_ok=True)
+            tmp.write_text(json.dumps(known), encoding="utf-8")
+            replace_file(tmp, index)
+        except OSError:
+            tmp.unlink(missing_ok=True)
     return digest
 
 

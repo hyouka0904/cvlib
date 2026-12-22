@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import json
 import random
+import threading
 import time
 from collections.abc import Callable
 from pathlib import Path, PurePosixPath
@@ -31,10 +32,12 @@ from typing import Any
 import numpy as np
 
 from cvlib.annotate.snapshot import split_val, write_snapshot
+from cvlib.core.files import remove_file, replace_file
 from cvlib.data.segmentation import IGNORE_VALUE, MAX_CLASS_ID, colorize, decode_mask, read_mask, write_mask
 
 DONE = ("done", "reviewed")
 LAYERS = ("label", "pending")
+_LOCK = threading.RLock()  # a save reads both layers, writes both and counts them: one at a time
 
 
 def _class_ids(project: dict[str, Any]) -> set[int]:
@@ -86,9 +89,10 @@ class SegmentationStore:
         """The item's mask (``uint8 [H, W]``) or ``None`` when there is none yet."""
         it = self.get_item(item_id)  # type: ignore[attr-defined]
         p = self.mask_path(item_id, layer)
-        if not p.is_file():
+        try:
+            return read_mask(p, (it["height"], it["width"]) if it["height"] else None)
+        except FileNotFoundError:
             return None
-        return read_mask(p, (it["height"], it["width"]) if it["height"] else None)
 
     def _seg_project(self, item: dict[str, Any]) -> dict[str, Any]:
         project = self.get_dataset(item["dataset_id"])["project"]  # type: ignore[attr-defined]
@@ -102,30 +106,21 @@ class SegmentationStore:
     def _write_atomic(self, path: Path, mask: np.ndarray) -> None:
         """Write next to ``path`` and replace it, under a name of its own: two saves of one mask at the same time
         (two tabs, a save racing a pre-label job) must not write into the same temporary file."""
-        import os
-        import time
         import uuid
 
         tmp = path.with_name(f"{path.stem}.{uuid.uuid4().hex[:12]}.tmp.png")
         try:
             write_mask(tmp, mask)
-            for attempt in range(5):  # Windows refuses while a reader has the file open
-                try:
-                    os.replace(tmp, path)
-                    return
-                except PermissionError:
-                    if attempt == 4:
-                        raise
-                    time.sleep(0.05 * (attempt + 1))
+            replace_file(tmp, path)
         finally:
-            tmp.unlink(missing_ok=True)
+            remove_file(tmp)
 
     def save_item_mask(self, item_id: int, mask: np.ndarray, layer: str = "label",
                        status: str | None = None) -> dict[str, Any]:
         """Store a mask layer of an image. Values must be 0 or class ids of the project (values already in
         the stored layer stay allowed, so an image that still holds a deleted class can be saved). Saving
         labels drops the pending pixels they cover. Returns the updated item."""
-        from cvlib.annotate.db import ITEM_STATUSES, Item
+        from cvlib.annotate.db import ITEM_STATUSES
 
         if status is not None and status not in ITEM_STATUSES:
             raise ValueError(f"status must be one of {', '.join(ITEM_STATUSES)}")
@@ -140,6 +135,13 @@ class SegmentationStore:
             raise ValueError(f"the mask is {mask.shape[1]}x{mask.shape[0]} but the image is "
                              f"{it['width']}x{it['height']}")
         allowed = _class_ids(project) | {IGNORE_VALUE}
+        with _LOCK:
+            return self._store_mask(item_id, project, mask, layer, status, allowed)
+
+    def _store_mask(self, item_id: int, project: dict[str, Any], mask: np.ndarray, layer: str, status: str | None,
+                    allowed: set[int]) -> dict[str, Any]:
+        from cvlib.annotate.db import Item
+
         old = self.read_item_mask(item_id, layer)
         if old is not None:
             allowed |= {int(v) for v in np.unique(old)}
@@ -158,7 +160,7 @@ class SegmentationStore:
             if pending.any():
                 self._write_atomic(self.mask_path(item_id, "pending"), pending)
             else:
-                self.mask_path(item_id, "pending").unlink(missing_ok=True)
+                remove_file(self.mask_path(item_id, "pending"))
         with self.Session.begin() as s:  # type: ignore[attr-defined]
             row = s.get(Item, item_id)
             n_classes = 0 if label is None else int(np.count_nonzero(np.bincount(label.ravel(), minlength=256)[1:]))
@@ -180,28 +182,29 @@ class SegmentationStore:
         for it, _ in list(self.iter_annotations(dataset_id)):  # type: ignore[attr-defined]
             if (item_ids is not None and it["id"] not in item_ids) or not it["n_pending"]:
                 continue
-            pending = self.read_item_mask(it["id"], "pending")
-            if pending is None:
-                continue
-            if accept:
-                label = self.read_item_mask(it["id"]) if self.mask_path(it["id"]).is_file() else None
-                label = np.zeros_like(pending) if label is None else label
-                take = (label == IGNORE_VALUE) & known[pending]
-                merged = np.where(take, pending, label).astype(np.uint8)
-                self.mask_path(it["id"], "pending").unlink(missing_ok=True)  # all taken, or of deleted classes
-                self.save_item_mask(it["id"], merged)
-            else:
-                self.mask_path(it["id"], "pending").unlink(missing_ok=True)
-                label = self.read_item_mask(it["id"])
-                self.save_item_mask(it["id"], label if label is not None else
-                                    np.zeros((it["height"], it["width"]), np.uint8))
+            with _LOCK:
+                pending = self.read_item_mask(it["id"], "pending")
+                if pending is None:
+                    continue
+                if accept:
+                    label = self.read_item_mask(it["id"]) if self.mask_path(it["id"]).is_file() else None
+                    label = np.zeros_like(pending) if label is None else label
+                    take = (label == IGNORE_VALUE) & known[pending]
+                    merged = np.where(take, pending, label).astype(np.uint8)
+                    remove_file(self.mask_path(it["id"], "pending"))  # all taken, or of deleted classes
+                    self.save_item_mask(it["id"], merged)
+                else:
+                    remove_file(self.mask_path(it["id"], "pending"))
+                    label = self.read_item_mask(it["id"])
+                    self.save_item_mask(it["id"], label if label is not None else
+                                        np.zeros((it["height"], it["width"]), np.uint8))
             n += 1
         return n
 
     def drop_masks(self, item_ids: list[int]) -> None:
         for i in item_ids:
             for layer in LAYERS:
-                self.mask_path(i, layer).unlink(missing_ok=True)
+                remove_file(self.mask_path(i, layer))
 
     # ------------------------------------------------------------------ readiness
     def segmentation_stats(self, dataset_id: int, examples: int = 20) -> dict[str, Any]:

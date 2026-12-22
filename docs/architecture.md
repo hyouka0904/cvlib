@@ -54,7 +54,7 @@ lower layer never loads FastAPI.
 
 | Package | Role | Document |
 |---|---|---|
-| `core` | Registries (`MODULES`, `CRITERIA`, `POSTPROCESS`, `TRANSFORMS`, `DATASETS`, `TRACKERS`, `PIPELINE_NODES`), recipe loading and overrides, `Args` schemas | [Model graphs](features/model-graph.md) |
+| `core` | Registries (`MODULES`, `CRITERIA`, `POSTPROCESS`, `TRANSFORMS`, `DATASETS`, `TRACKERS`, `PIPELINE_NODES`), recipe loading and overrides, `Args` schemas; `files`: replacing and reading files that others have open (Windows) | [Model graphs](features/model-graph.md) |
 | `graph`, `modules`, `tasks` | Graph YAML → validated, shape-inferred `GraphModel`; components; task table | [Model graphs](features/model-graph.md) |
 | `detectors`, `ops` | Criterion + postprocess per family; box and mask operations | [Detectors](features/detectors.md) |
 | `data` | COCO datasets, augmentation pipelines, loaders; class-id masks; skeletons and keypoint crops; windows of pose tracks | [Training](features/data-and-training.md), [Semantic segmentation](features/semantic-segmentation.md), [Keypoints](features/keypoint-estimation.md), [Actions](features/action-recognition.md) |

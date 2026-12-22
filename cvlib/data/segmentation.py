@@ -147,9 +147,12 @@ def decode_mask(src: str | Path | bytes, name: str | None = None) -> np.ndarray:
 
     from PIL import Image, UnidentifiedImageError
 
+    from cvlib.core.files import read_file
+
     label = name or ("mask" if isinstance(src, bytes) else str(src))
     try:
-        with Image.open(io.BytesIO(src) if isinstance(src, bytes) else str(src)) as im:
+        # a file is read whole: the annotation store may replace it at this moment
+        with Image.open(io.BytesIO(src if isinstance(src, bytes) else read_file(src))) as im:
             mode = im.mode
             if mode in ("RGB", "RGBA", "CMYK", "YCbCr", "LAB", "HSV", "RGBX", "RGBa", "PA"):
                 bands = len(im.getbands())

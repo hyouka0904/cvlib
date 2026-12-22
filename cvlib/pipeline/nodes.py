@@ -835,13 +835,11 @@ class VideoOutput(Node):
         self._writer.write(img)
         every = self.p.preview_every  # type: ignore[attr-defined]
         if every and time.monotonic() - self._last_preview >= every:
-            from cvlib.imageio import imwrite
+            from cvlib.imageio import imwrite_atomic
 
             self._last_preview = time.monotonic()
-            prev = self.run.out_dir.parent / "preview.jpg"
-            tmp = prev.with_suffix(".tmp.jpg")
-            if imwrite(str(tmp), img):
-                tmp.replace(prev)
+            # the GUI may be reading the last one: then this preview is left out
+            imwrite_atomic(self.run.out_dir.parent / "preview.jpg", img)
         return {}
 
     def end_sequence(self, seq: SequenceInfo, complete: bool) -> None:

@@ -22,6 +22,7 @@ from torch import nn
 from torch.nn.parallel import DistributedDataParallel as DDP
 
 from cvlib.api import detector_from_recipe, load_pretrained
+from cvlib.core.files import replace_file
 from cvlib.engine import dist
 from cvlib.engine.ema import ModelEMA
 from cvlib.engine.logger import MetricLogger, build_logger
@@ -253,7 +254,8 @@ class BaseTrainer:
         path = self.work_dir / name
         tmp = path.with_suffix(".tmp")
         torch.save(self.checkpoint_state(), tmp)
-        tmp.replace(path)
+        # the GUI, a queued job or a download may be reading the last best.pt; that must not end the training
+        replace_file(tmp, path, timeout=60)
         return path
 
     def load_checkpoint(self, path: str | Path) -> None:

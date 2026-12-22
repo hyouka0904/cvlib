@@ -8,7 +8,6 @@ results on one small GPU and on a multi-GPU machine.
 
 from __future__ import annotations
 
-import json
 import random
 import time
 from pathlib import Path
@@ -208,13 +207,14 @@ class Trainer(BaseTrainer):
     def _save_errors(self) -> None:
         """Error breakdown of the final evaluation, as errors.json (shown on the experiment page)."""
         from cvlib.engine.errors import format_table
+        from cvlib.engine.report import write_json_atomic
 
         try:
             res = self.evaluator.errors()
         except Exception as exc:  # noqa: BLE001  (a report must not fail a finished training)
             self._print(f"error breakdown skipped: {exc}")
             return
-        (self.work_dir / "errors.json").write_text(json.dumps(res, indent=2), encoding="utf-8")
+        write_json_atomic(self.work_dir / "errors.json", res, indent=2)
         self._print(format_table(res))
 
     def _no_aug_phase(self) -> bool:

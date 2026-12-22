@@ -15,9 +15,10 @@ from __future__ import annotations
 
 import json
 import os
-import time
 from pathlib import Path
 from typing import Any
+
+from cvlib.core.files import replace_file
 
 
 def write_json_atomic(path: str | Path, obj: Any, **dumps_kw: Any) -> None:
@@ -28,14 +29,11 @@ def write_json_atomic(path: str | Path, obj: Any, **dumps_kw: Any) -> None:
     text = json.dumps(obj, **dumps_kw)
     tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
     tmp.write_text(text, encoding="utf-8")
-    for attempt in range(5):
-        try:
-            os.replace(tmp, path)
-            return
-        except PermissionError:
-            time.sleep(0.05 * (attempt + 1))
-    tmp.unlink(missing_ok=True)
-    path.write_text(text, encoding="utf-8")
+    try:
+        replace_file(tmp, path)
+    except PermissionError:
+        tmp.unlink(missing_ok=True)
+        path.write_text(text, encoding="utf-8")
 
 
 ACC_COLS = [("AP", "AP"), ("AP50", "AP50"), ("AP75", "AP75"), ("APs", "APs"), ("APm", "APm"), ("APl", "APl")]
@@ -44,7 +42,7 @@ ACC_COLS = [("AP", "AP"), ("AP50", "AP50"), ("AP75", "AP75"), ("APs", "APs"), ("
 def save_record(path: str | Path, record: dict[str, Any]) -> Path:
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(record, indent=2, sort_keys=False) + "\n", encoding="utf-8")
+    write_json_atomic(path, record, indent=2)  # a queued job saves result.json, which the GUI may be reading
     return path
 
 
@@ -72,6 +70,10 @@ def _commit(rec: dict[str, Any]) -> str:
     return c[:8] if c else "-"
 
 
+def _input(size: Any) -> str:
+    return "x".join(str(v) for v in size) if isinstance(size, (list, tuple)) else str(size)
+
+
 def build_tables(records: list[dict[str, Any]]) -> str:
     by_name: dict[str, dict[str, Any]] = {}
     speed: dict[str, list[dict[str, Any]]] = {}
@@ -97,13 +99,13 @@ def build_tables(records: list[dict[str, Any]]) -> str:
         size = row.get("size") or {}
         accs = " | ".join(_fmt(m.get(k), 100) for _, k in ACC_COLS)
         params, gflops = _fmt(size.get("params"), 1e-6, 2), _fmt(size.get("gflops"), 1, 2)
-        lines.append(f"| {name} | {row.get('dataset', '-')} | {accs} | {size.get('input', '-')} | "
+        lines.append(f"| {name} | {row.get('dataset', '-')} | {accs} | {_input(size.get('input', '-'))} | "
                      f"{params} | {gflops} | {row.get('commit', '-')} |")
     for dev in sorted(speed):
         lines += ["", f"## Speed: {dev}", "",
                   "| Model | Input | Latency (ms) | p50 | p90 | Network only (ms) | FPS |", "|---" * 7 + "|"]
         for s in sorted(speed[dev], key=lambda r: r["latency_ms"]):
-            lines.append(f"| {s['name']} | {s['size']} | {s['latency_ms']:.2f} | {s['latency_p50_ms']:.2f} | "
+            lines.append(f"| {s['name']} | {_input(s['size'])} | {s['latency_ms']:.2f} | {s['latency_p50_ms']:.2f} | "
                          f"{s['latency_p90_ms']:.2f} | {s['model_ms']:.2f} | {s['fps']:.1f} |")
     lines += ["", "Latency covers the network and the postprocess (NMS included), batch 1."]
     return "\n".join(lines) + "\n"

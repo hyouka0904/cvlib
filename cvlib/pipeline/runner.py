@@ -31,6 +31,7 @@ def run_pipeline(spec: PipelineSpec, out_dir: str | Path, device: str | None = N
     import cvlib.pipeline.nodes  # noqa: F401
     from cvlib.core.registry import PIPELINE_NODES
     from cvlib.engine.provenance import environment_info, file_hash
+    from cvlib.engine.report import write_json_atomic
     from cvlib.pipeline.nodes import RunContext
 
     issues = validate(spec, deep=True)
@@ -180,6 +181,6 @@ def run_pipeline(spec: PipelineSpec, out_dir: str | Path, device: str | None = N
     }
     for nid in order:
         nodes[nid].finish(result, final)
-    (out_dir / "result.json").write_text(json.dumps(result, indent=1, default=str), encoding="utf-8")
+    write_json_atomic(out_dir / "result.json", result, indent=1, default=str)  # the GUI may ask for it right now
     log(f"done: {done} {unit}s in {wall:.1f} s ({result['fps']} fps end to end)")
     return result

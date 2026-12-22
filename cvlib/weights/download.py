@@ -314,7 +314,11 @@ def fetch(name: str, cache_dir: Path | None = None) -> Path:
         digest = sha256sum(Path(tmp))
         if not _hash_ok(digest, src.sha256):
             raise RuntimeError(f"checksum mismatch for {name}: expected {src.sha256}, got {digest}")
-        os.replace(tmp, dest)
+        try:
+            os.replace(tmp, dest)
+        except PermissionError:  # Windows: another process fetched the same weights and is reading them
+            if not (dest.exists() and _hash_ok(sha256sum(dest), src.sha256)):
+                raise
     finally:
         if os.path.exists(tmp):
             os.remove(tmp)
