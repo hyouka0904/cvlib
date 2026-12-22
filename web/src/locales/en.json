@@ -445,7 +445,8 @@
     "snapshot_skipped": "Left out of this snapshot: {{list}}",
     "train_val": "train / val images",
     "prelabel_hint_classify": "A trained classifier suggests a class for each image without one. Suggestions stay pending until you accept, reject or change them; images with an accepted class are never touched.",
-    "class_map_hint": "A checkpoint from training a classifier on this project. Its classes must match the project's."
+    "class_map_hint": "A checkpoint from training a classifier on this project. Its classes must match the project's.",
+    "format_hint_classes": "Image classes as a COCO-style classification file: images matched by file name, one category per image (no boxes)."
   },
   "palette": {
     "placeholder": "Search or type a command…",

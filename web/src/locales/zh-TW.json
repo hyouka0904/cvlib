@@ -439,7 +439,8 @@
     "snapshot_skipped": "此快照未納入：{{list}}",
     "train_val": "訓練／驗證影像數",
     "prelabel_hint_classify": "以訓練好的分類器替沒有類別的影像建議類別。建議會保持待審，直到你接受、拒絕或改成其他類別；已有接受類別的影像不會被更動。",
-    "class_map_hint": "使用在此專案上訓練的分類器 checkpoint；它的類別必須與專案相符。"
+    "class_map_hint": "使用在此專案上訓練的分類器 checkpoint；它的類別必須與專案相符。",
+    "format_hint_classes": "以 COCO 格式的分類檔交換影像類別：依檔名對應圖片，每張圖一個類別（不含框）。"
   },
   "palette": {
     "placeholder": "搜尋或輸入指令…",

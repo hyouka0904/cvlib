@@ -153,8 +153,8 @@ export function Dataset() {
       </div>
 
       <AddImagesDialog open={dialog === "add"} onClose={() => { setDialog(null); refresh(); }} id={id} />
-      <ImportDialog open={dialog === "import"} onClose={() => { setDialog(null); refresh(); }} id={id} />
-      <ExportDialog open={dialog === "export"} onClose={() => setDialog(null)} id={id} />
+      <ImportDialog open={dialog === "import"} onClose={() => { setDialog(null); refresh(); }} id={id} classify={d.project.task === "classify"} />
+      <ExportDialog open={dialog === "export"} onClose={() => setDialog(null)} id={id} classify={d.project.task === "classify"} />
       <PrelabelDialog open={dialog === "prelabel"} onClose={() => setDialog(null)} d={d} />
       <TrainDialog open={dialog === "train"} onClose={() => { setDialog(null); setSnapshot(null); refresh(); }} d={d} snapshot={snapshot} />
       <LabelsDialog open={dialog === "labels"} onClose={() => { setDialog(null); refresh(); }} d={d} />
@@ -366,28 +366,29 @@ function AddImagesDialog({ open, onClose, id }: { open: boolean; onClose: () => 
 }
 
 const FORMATS = ["coco", "yolo", "voc", "mot"] as const;
-const EXPORT_FORMATS = FORMATS;
+/** Formats a project can exchange: image classes travel only in COCO-style classification files. */
+const formatsFor = (classify: boolean) => (classify ? (["coco"] as const) : FORMATS);
 
-function ImportDialog({ open, onClose, id }: { open: boolean; onClose: () => void; id: number }) {
+function ImportDialog({ open, onClose, id, classify }: { open: boolean; onClose: () => void; id: number; classify: boolean }) {
   const { t } = useTranslation();
   const [format, setFormat] = useState<string>("coco");
   const [mode, setMode] = useState<"replace" | "append">("replace");
   const [file, setFile] = useState<File | null>(null);
   const [polygons, setPolygons] = useState(false);
-  const run = useMutation({ mutationFn: () => ann.importFile(id, file!, format, mode, format === "coco" && polygons) });
+  const run = useMutation({ mutationFn: () => ann.importFile(id, file!, format, mode, format === "coco" && polygons && !classify) });
   return (
     <Modal open={open} onOpenChange={(o) => { if (!o) { run.reset(); onClose(); } }} title={t("data.import")}>
       <form className="flex flex-col gap-4" onSubmit={(e) => { e.preventDefault(); if (file) run.mutate(); }}>
-        <Field label={t("data.format")} htmlFor="im-format" hint={t(`data.format_hint_${format}`)}>
+        <Field label={t("data.format")} htmlFor="im-format" hint={t(classify ? "data.format_hint_classes" : `data.format_hint_${format}`)}>
           <select id="im-format" value={format} onChange={(e) => setFormat(e.target.value)} className={inputCls}>
-            {FORMATS.map((f) => <option key={f} value={f}>{t(`data.fmt_${f}`)}</option>)}
+            {formatsFor(classify).map((f) => <option key={f} value={f}>{t(`data.fmt_${f}`)}</option>)}
           </select>
         </Field>
         <Field label={t("data.file")} htmlFor="im-file">
           <input id="im-file" type="file" accept=".json,.zip,.txt,.xml" onChange={(e) => setFile(e.target.files?.[0] ?? null)} className="text-sm" />
         </Field>
         <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={mode === "append"} onChange={(e) => setMode(e.target.checked ? "append" : "replace")} />{t("data.append")}</label>
-        {format === "coco" && <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={polygons} onChange={(e) => setPolygons(e.target.checked)} />{t("data.keep_polygons")}</label>}
+        {format === "coco" && !classify && <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={polygons} onChange={(e) => setPolygons(e.target.checked)} />{t("data.keep_polygons")}</label>}
         {run.data && (
           <p role="status" className="m-0 text-sm text-accent">
             {t("data.imported", { items: run.data.items, boxes: run.data.annotations })}
@@ -401,7 +402,7 @@ function ImportDialog({ open, onClose, id }: { open: boolean; onClose: () => voi
   );
 }
 
-function ExportDialog({ open, onClose, id }: { open: boolean; onClose: () => void; id: number }) {
+function ExportDialog({ open, onClose, id, classify }: { open: boolean; onClose: () => void; id: number; classify: boolean }) {
   const { t } = useTranslation();
   const [format, setFormat] = useState<string>("coco");
   const [allItems, setAll] = useState(false);
@@ -411,11 +412,11 @@ function ExportDialog({ open, onClose, id }: { open: boolean; onClose: () => voi
       <div className="flex flex-col gap-4">
         <Field label={t("data.format")} htmlFor="ex-format">
           <select id="ex-format" value={format} onChange={(e) => setFormat(e.target.value)} className={inputCls}>
-            {EXPORT_FORMATS.map((f) => <option key={f} value={f}>{t(`data.fmt_${f}`)}</option>)}
+            {formatsFor(classify).map((f) => <option key={f} value={f}>{t(`data.fmt_${f}`)}</option>)}
           </select>
         </Field>
         <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={allItems} onChange={(e) => setAll(e.target.checked)} />{t("data.export_all")}</label>
-        <FrameStep id="ex-step" value={step} onChange={setStep} />
+        {classify ? <p className="m-0 text-[13px] text-muted">{t("data.format_hint_classes")}</p> : <FrameStep id="ex-step" value={step} onChange={setStep} />}
         <div className="flex justify-end">
           <a href={ann.exportUrl(id, format, allItems, step)} download className="inline-flex h-10 items-center rounded-[10px] bg-accent px-4 text-sm font-bold text-accent-ink no-underline hover:bg-accent-hi">{t("data.download")}</a>
         </div>
