@@ -19,6 +19,7 @@ class _Loaded:
         self.lock = threading.Lock()
         self.num_classes: int | None = None
         self.classifier: Any = None  # a ClassifierPredictor when the recipe is an image classifier
+        self.segmenter: Any = None  # a SegmentationPredictor when the recipe is a semantic segmenter
 
 
 class InferenceService:
@@ -48,6 +49,19 @@ class InferenceService:
         from cvlib.tasks import recipe_task
 
         recipe = load_recipe(recipe_path, overrides)
+        if recipe_task(recipe).name == "semantic_seg":
+            from cvlib.engine.predictor import SegmentationPredictor
+
+            if not weights:
+                raise ValueError("a segmenter needs weights: its classes come from the checkpoint")
+            seg = SegmentationPredictor(recipe_path, weights, overrides, str(self._device()))
+            loaded = _Loaded(seg.det, seg.size, seg.names, seg.device, seg.report.summary())
+            loaded.num_classes, loaded.segmenter = seg.num_classes, seg
+            with self._lock:
+                self._cache[key] = loaded
+                while len(self._cache) > self.cache_size:
+                    self._cache.popitem(last=False)
+            return loaded
         if recipe_task(recipe).name == "classify":
             from cvlib.engine.predictor import ClassifierPredictor
 
@@ -84,6 +98,22 @@ class InferenceService:
 
         m = self.load(recipe_path, weights, overrides)
         t0 = time.perf_counter()
+        if m.segmenter is not None:
+            import base64
+
+            import cv2
+
+            from cvlib.data.segmentation import colorize
+
+            with m.lock:
+                idx, _ = m.segmenter.segment(image)
+                ids = m.segmenter.to_ids(idx)
+            ok, png = cv2.imencode(".png", colorize(ids, m.segmenter.classes))
+            return {"width": int(image.shape[1]), "height": int(image.shape[0]), "detections": [],
+                    "segmentation": {**m.segmenter.describe(ids),
+                                     "color_png": base64.b64encode(png.tobytes()).decode("ascii")},
+                    "time_ms": round((time.perf_counter() - t0) * 1000, 1), "device": str(m.device),
+                    "weights": m.weights, "class_names": m.names, "task": "semantic_seg"}
         if m.classifier is not None:
             with m.lock:
                 res = m.classifier.describe(m.classifier.classify([image])[0], 5)

@@ -18,7 +18,7 @@ from typing import Annotated, Any
 import numpy as np
 from fastapi import APIRouter, Depends, FastAPI, File, Form, HTTPException, Query, Request, UploadFile, WebSocket
 from fastapi.concurrency import run_in_threadpool
-from fastapi.responses import FileResponse, PlainTextResponse
+from fastapi.responses import FileResponse, PlainTextResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.exceptions import HTTPException as StarletteHTTPException
@@ -274,8 +274,8 @@ def create_app(cfg: ServerConfig | None = None) -> FastAPI:
     job_tasks: dict[int, str | None] = {}
 
     def _job_task(j: Any) -> str | None:
-        """The model task of a train / eval job (``detect``, ``instance_seg``, ``classify``), so the experiment
-        page asks only for the reports that job writes; ``None`` when the recipe cannot be read."""
+        """The model task of a train / eval job (``detect``, ``instance_seg``, ``classify``, ``semantic_seg``), so the
+        experiment page asks only for the reports that job writes; ``None`` when the recipe cannot be read."""
         if j.kind not in ("train", "eval", "bench", "predict", "export", "prelabel"):
             return None
         if j.id not in job_tasks:
@@ -360,6 +360,38 @@ def create_app(cfg: ServerConfig | None = None) -> FastAPI:
         if not img.is_file():
             raise HTTPException(404, f"image {img.name} is gone")
         return FileResponse(img)
+
+    @api.get("/jobs/{job_id}/segmentation")
+    def job_segmentation(job_id: int, include_samples: bool = True) -> Any:
+        """The semantic segmentation report of a training or evaluation job (mIoU, per-class IoU, confusion,
+        every validation image's scores)."""
+        path = Path(_get_job(job_id).work_dir) / "segmentation.json"
+        if not path.exists():
+            raise HTTPException(404, "no segmentation report (not a semantic segmentation job, or no evaluation yet)")
+        report = json.loads(path.read_text(encoding="utf-8"))
+        if not include_samples:
+            report.pop("samples", None)
+        return report
+
+    @api.get("/jobs/{job_id}/segmentation/samples/{index}/{kind}")
+    def job_segmentation_sample(job_id: int, index: int, kind: str) -> Response:
+        """Validation sample ``index`` as a PNG: image, gt, pred, error or overlay (see render_sample)."""
+        import cv2
+
+        from cvlib.engine.segment import render_sample
+
+        wd = Path(_get_job(job_id).work_dir)
+        path = wd / "segmentation.json"
+        if not path.exists():
+            raise HTTPException(404, "no segmentation report")
+        try:
+            img = render_sample(wd, json.loads(path.read_text(encoding="utf-8")), index, kind)
+        except KeyError as e:
+            raise HTTPException(404, str(e).strip("'\"")) from None
+        except (ValueError, FileNotFoundError) as e:
+            raise HTTPException(404 if isinstance(e, FileNotFoundError) else 422, str(e)) from None
+        ok, png = cv2.imencode(".png", img)
+        return Response(png.tobytes(), media_type="image/png")
 
     @api.get("/jobs/{job_id}/files/{name:path}")
     def job_file(job_id: int, name: str) -> FileResponse:

@@ -245,3 +245,51 @@ class SegmentationTrainer(ClassificationTrainer):
         report["val_scan"] = self.val_set.scan.to_dict() if self.val_set else None
         report["train_scan"] = self.train_set.scan.to_dict()
         (self.work_dir / self.REPORT).write_text(json.dumps(report), encoding="utf-8")
+
+
+# ---------------------------------------------------------------------------- sample views
+
+SAMPLE_KINDS = ("image", "gt", "pred", "error", "overlay")
+
+
+def render_sample(work_dir: str | Path, report: dict[str, Any], index: int, kind: str) -> np.ndarray:
+    """One validation sample of a report as a BGR image: the ``image``, the ``gt`` / ``pred`` class masks in the
+    palette (unlabelled pixels black), the ``error`` view (wrong pixels red, correct ones dimmed, unlabelled
+    pixels grey) or the prediction ``overlay``. Only files the report lists are read."""
+    import cv2
+
+    from cvlib.data.segmentation import IGNORE_VALUE, colorize, overlay, read_mask
+
+    if kind not in SAMPLE_KINDS:
+        raise ValueError(f"kind must be one of {', '.join(SAMPLE_KINDS)}")
+    samples = report.get("samples") or []
+    if not 0 <= index < len(samples):
+        raise KeyError(f"no sample {index}")
+    s = samples[index]
+    classes = report["classes"]
+    image = cv2.imread(str(s.get("file") or ""))
+    if image is None:
+        raise FileNotFoundError(f"image {Path(str(s.get('file'))).name} is gone")
+    if kind == "image":
+        return image
+    size = image.shape[:2]
+    if kind == "gt" or kind == "error":
+        gt = read_mask(s["mask_file"], size)
+        lut = np.zeros(256, bool)
+        lut[[int(c["id"]) for c in classes]] = True
+        gt = np.where(lut[gt], gt, IGNORE_VALUE).astype(np.uint8)  # values that are not classes: unlabelled
+        if kind == "gt":
+            return colorize(gt, classes)
+    if not s.get("pred_file"):
+        raise FileNotFoundError("this sample's prediction was not saved (train.seg_samples)")
+    pred = read_mask(Path(work_dir) / s["pred_file"], size)
+    if kind == "pred":
+        return colorize(pred, classes)
+    if kind == "overlay":
+        return overlay(image, pred, classes, 0.5)
+    out = (image.astype(np.float32) * 0.35).astype(np.uint8)
+    ignored = gt == IGNORE_VALUE
+    wrong = ~ignored & (pred != gt)
+    out[ignored] = (out[ignored] * 0.5 + 64).astype(np.uint8)
+    out[wrong] = (0, 0, 255)
+    return out

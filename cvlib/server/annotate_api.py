@@ -9,7 +9,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Annotated, Any
 
-from fastapi import APIRouter, File, Form, HTTPException, Query, UploadFile
+from fastapi import APIRouter, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, Field
 
@@ -26,7 +26,9 @@ class ProjectIn(BaseModel):
     name: str
     labels: list[dict[str, Any] | str] = Field(default_factory=list)
     tags: list[dict[str, Any] | str] = Field(default_factory=list)
-    task: str = "detect"  # "detect" (boxes, polygons, tracks) or "classify" (one class per image; classes = tags)
+    # "detect" (boxes, polygons, tracks), "classify" (one class per image; classes = tags) or "semantic_seg"
+    # (a class mask per image; classes = labels)
+    task: str = "detect"
     dataset: str | None = "default"  # create a first dataset with this name
 
 
@@ -63,6 +65,7 @@ class PendingIn(BaseModel):
     accept: bool
     min_confidence: float = 0.0
     label_ids: list[int] | None = None
+    item_ids: list[int] | None = None  # semantic segmentation: only these images
 
 
 class SnapshotIn(BaseModel):
@@ -70,6 +73,7 @@ class SnapshotIn(BaseModel):
     val_fraction: float = Field(0.2, ge=0.0, lt=1.0)
     seed: int = 0
     frame_step: int = Field(5, ge=1, le=10000)  # videos: every n-th frame a track covers
+    include_partial: bool = False  # semantic segmentation: also images not done that have labelled pixels
 
 
 class TrainIn(BaseModel):
@@ -108,6 +112,23 @@ def _check_prelabel_model(project: dict[str, Any], recipe: Path, overrides: list
         task = recipe_task(rec)
     except Exception as e:  # noqa: BLE001  (the job would fail the same way: say it now)
         raise HTTPException(422, f"cannot read recipe {recipe}: {e}") from None
+    if project.get("task") == "semantic_seg" or task.name == "semantic_seg":
+        if project.get("task") != "semantic_seg":
+            raise HTTPException(422, f"'{recipe.stem}' is a semantic segmentation model; this project labels "
+                                     f"{'image classes' if project.get('task') == 'classify' else 'boxes'}")
+        if task.name != "semantic_seg":
+            raise HTTPException(422, f"'{recipe.stem}' is a {task.label.lower()} model; a semantic segmentation "
+                                     "project is pre-labelled with a semantic segmentation model")
+        if not weights:
+            raise HTTPException(422, "pre-labelling needs trained segmenter weights (choose a training job)")
+        try:
+            classes = resolve_classes(rec, weights)
+            if not classes:
+                raise ValueError("the checkpoint has no class map; use a checkpoint from cvlib training")
+            classifier_mapping(classes, [c["name"] for c in classes], project["labels"], what="segmenter")
+        except (ClassMapError, ValueError) as e:
+            raise HTTPException(422, str(e)) from None
+        return
     classify = project.get("task") == "classify"
     if classify and task.name != "classify":
         raise HTTPException(422, f"'{recipe.stem}' is a {task.label.lower()} model; a classification project is "
@@ -230,12 +251,15 @@ def annotate_router(store: AnnotationStore, scheduler: Any, recipe_path: Callabl
 
     @r.post("/datasets/{dataset_id}/pending")
     def pending(dataset_id: int, body: PendingIn) -> dict[str, Any]:
+        if guard(lambda: store.get_dataset(dataset_id))["project"].get("task") == "semantic_seg":
+            return {"changed": guard(lambda: store.resolve_mask_pending(dataset_id, body.accept, body.item_ids))}
         n = guard(lambda: store.resolve_pending(dataset_id, body.accept, body.min_confidence, body.label_ids))
         return {"changed": n}
 
     @r.post("/datasets/{dataset_id}/snapshots", status_code=201)
     def snapshot(dataset_id: int, body: SnapshotIn) -> dict[str, Any]:
-        return guard(lambda: store.snapshot(dataset_id, body.name, body.val_fraction, body.seed, body.frame_step))
+        return guard(lambda: store.snapshot(dataset_id, body.name, body.val_fraction, body.seed, body.frame_step,
+                                            body.include_partial))
 
     @r.post("/snapshots/{snapshot_id}/train", status_code=201)
     def train(snapshot_id: int, body: TrainIn) -> dict[str, Any]:
@@ -253,6 +277,9 @@ def annotate_router(store: AnnotationStore, scheduler: Any, recipe_path: Callabl
         if body.mode not in MODES:
             raise HTTPException(422, f"mode must be one of {', '.join(MODES)}")
         ds = guard(lambda: store.get_dataset(dataset_id))
+        if ds["project"].get("task") == "semantic_seg" and body.mode == "analyze":
+            raise HTTPException(422, "error analysis compares boxes; a semantic segmentation dataset is checked with "
+                                     "the experiment's per-class IoU and error pixels")
         if ds["project"].get("task") == "classify" and body.mode == "analyze":
             raise HTTPException(422, "error analysis compares boxes; a classification dataset is checked with the "
                                      "experiment's confusion matrix and misclassified images")
@@ -289,6 +316,61 @@ def annotate_router(store: AnnotationStore, scheduler: Any, recipe_path: Callabl
     @r.put("/items/{item_id}/annotations")
     def save(item_id: int, body: SaveIn) -> dict[str, Any]:
         return guard(lambda: store.save_annotations(item_id, body.annotations, body.status))
+
+    # ------------------------------------------------------------------ class masks (semantic segmentation)
+    @r.get("/items/{item_id}/mask")
+    def get_mask(item_id: int, layer: str = "label") -> Response:
+        """The mask as zlib-compressed raw bytes (``uint8``, row-major, the image's size); headers give the size
+        and whether a mask exists (an image without one gets zeros: nothing labelled)."""
+        import zlib
+
+        import numpy as np
+
+        it = guard(lambda: store.get_item(item_id))
+        m = guard(lambda: store.read_item_mask(item_id, layer))
+        exists = m is not None
+        if m is None:
+            m = np.zeros((it["height"], it["width"]), np.uint8)
+        return Response(zlib.compress(np.ascontiguousarray(m).tobytes(), 6), media_type="application/octet-stream",
+                        headers={"X-Width": str(m.shape[1]), "X-Height": str(m.shape[0]),
+                                 "X-Exists": "1" if exists else "0", "Cache-Control": "no-store"})
+
+    @r.put("/items/{item_id}/mask")
+    async def put_mask(item_id: int, request: Request, layer: str = "label",
+                       status: str | None = None) -> dict[str, Any]:
+        """Store a mask sent like :func:`get_mask` returns it (zlib-compressed ``uint8`` of the image's size)."""
+        import zlib
+
+        import numpy as np
+
+        it = guard(lambda: store.get_item(item_id))
+        body = await request.body()
+        try:
+            raw = zlib.decompressobj().decompress(body, it["width"] * it["height"] + 1)
+        except zlib.error as e:
+            raise HTTPException(422, f"the mask is not zlib-compressed data: {e}") from None
+        if len(raw) != it["width"] * it["height"]:
+            raise HTTPException(422, f"the mask has {len(raw)} pixels but the image {it['width']}x{it['height']} has "
+                                     f"{it['width'] * it['height']}")
+        m = np.frombuffer(raw, np.uint8).reshape(it["height"], it["width"])
+        return guard(lambda: store.save_item_mask(item_id, m.copy(), layer, status or None))
+
+    @r.get("/items/{item_id}/mask.png")
+    def mask_png(item_id: int, layer: str = "label", color: bool = False) -> Response:
+        """The mask as a PNG: class ids (default) or the colour preview."""
+        import cv2
+        import numpy as np
+
+        from cvlib.data.segmentation import colorize
+
+        it = guard(lambda: store.get_item(item_id))
+        m = guard(lambda: store.read_item_mask(item_id, layer))
+        if m is None:
+            m = np.zeros((it["height"], it["width"]), np.uint8)
+        if color:
+            m = colorize(m, store.get_dataset(it["dataset_id"])["project"]["labels"])
+        ok, png = cv2.imencode(".png", m)
+        return Response(png.tobytes(), media_type="image/png", headers={"Cache-Control": "no-store"})
 
     @r.post("/items/status")
     def set_status(body: StatusIn) -> dict[str, Any]:
