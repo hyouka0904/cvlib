@@ -128,6 +128,13 @@ per-class IoU with each image's error pixels, pre-label and fix only the pixels 
 export at the original resolution with their class map; the `segment-images` pipeline writes class masks and
 colour overlays. See [Semantic segmentation](docs/USAGE.md#semantic-segmentation).
 
+**Keypoint estimation.** Top-down 2D keypoints with ResNet-18 and a heatmap head (`resnet18_kpt`). Build a
+skeleton from a template or your own (names in order, edges, left / right pairs), then label boxes and points
+with per-point visibility. Train, then read PCK per keypoint and each image's ground truth, prediction and error
+lines. Pre-label, then accept, reject or drag the predicted points one by one. The `detect-keypoints` pipeline
+runs a detector and a keypoint model and writes skeleton overlays and JSON in original pixels. See
+[Keypoint estimation](docs/USAGE.md#keypoint-estimation).
+
 **Tracking.** Measured on synthetic videos with trained YOLOX-Tiny weights (CPU, not an official benchmark):
 ByteTrack HOTA 79.4 / IDF1 89.4, SORT 68.6 / 68.7. See
 [`benchmarks/tracking_synthetic.md`](benchmarks/tracking_synthetic.md) and

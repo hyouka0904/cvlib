@@ -11,6 +11,9 @@ annotation shortcuts and the ONNX outputs.
 - [Annotation](#annotation)
 - [Component editor](#component-editor)
 - [Instance segmentation](#instance-segmentation)
+- [Image classification](#image-classification)
+- [Semantic segmentation](#semantic-segmentation)
+- [Keypoint estimation](#keypoint-estimation)
 - [Multi-object tracking and pipelines](#multi-object-tracking-and-pipelines)
 - [ONNX export](#onnx-export)
 
@@ -305,6 +308,50 @@ cvlib annotate export 1 out.zip --format masks
 - **Pipelines.** Template `segment-images` (images → segmenter → mask output): class masks, colour overlays and
   `classes.json` at the original size.
 - **Not supported yet:** panoptic, video, multi-label pixels, ONNX export of segmenters.
+
+## Keypoint estimation
+
+Top-down 2D keypoints: each instance is a box plus the points of the project's skeleton, in a fixed order. The
+baseline is ResNet-18 with a heatmap head (`resnet18_kpt`). The smoke recipe trains from scratch on a synthetic
+kite set (5 points, left / right told apart by colour) in about 30 s on CPU.
+
+```bash
+python scripts/make_synthetic_kpt.py $CVLIB_HOME/datasets/synthetic_kpt   # 120 train / 30 val kites
+cvlib train configs/recipes/resnet18_kpt_synthetic_smoke.yaml --set schedule.epochs=15
+cvlib eval runs/<run>/recipe.yaml --weights runs/<run>/best.pt --save                    # PCK on ground-truth boxes
+cvlib eval runs/<run>/recipe.yaml --weights runs/<run>/best.pt --det-boxes dets.json     # PCK on detector boxes
+cvlib predict runs/<run>/recipe.yaml img.png --weights runs/<run>/best.pt --boxes boxes.json
+cvlib predict runs/<run>/recipe.yaml img.png --weights runs/<run>/best.pt --det-recipe det.yaml --det-weights det.pt
+cvlib annotate new kites --task keypoint --labels kite --skeleton kite5   # or coco_person, or a JSON file
+cvlib annotate import 1 person_keypoints.json --format coco
+cvlib prelabel runs/<run>/recipe.yaml --dataset 1 --weights runs/<run>/best.pt --conf 0.2
+```
+
+- **Skeleton.** Keypoint names in order, display edges, left / right flip pairs (swapped by horizontal flip
+  augmentation) and optional OKS sigmas. The order is the label format. It is stored in the snapshot,
+  checkpoint, report and pipeline output, and each of them is checked. A mismatch names the difference (a
+  missing point, another order, other flip pairs).
+- **Labels.** Points are image pixels; `(0, 0)` is the top-left corner. Visibility follows COCO:
+  - `2`: visible;
+  - `1`: occluded with a known position (trained and evaluated unless `keypoints.use_occluded: false`);
+  - `0`: not labelled (ignored).
+- **Metrics.** PCK@0.1 (also 0.05 and 0.2): a point is correct within 0.1 × the longer side of the ground-truth
+  box. Reported overall, per keypoint and for visible points only, with mean pixel error and NME. OKS AP is
+  reported only when the skeleton has sigmas. **best.pt** follows PCK.
+- **GUI.**
+  - Data → *New project* → *Keypoint estimation*: pick a template or write the skeleton.
+  - The keypoint editor draws a box per instance (B), places the points in order with clicks (P) and drags
+    them; V toggles visible / occluded, Delete removes a point.
+  - The Dataset page lists the instances a snapshot uses and those left out, by reason.
+  - The Experiment page shows PCK per keypoint and, per image, ground truth, prediction and error lines.
+- **Pre-labelling** fills the boxes you drew with pending points (dashed, with confidence). Accept (A), reject
+  (X) or drag each one. A rerun keeps every point you confirmed, corrected or rejected.
+- **Pipelines.** Template `detect-keypoints` (images → detector → crop → keypoints → overlay + JSON) takes the
+  detector and the keypoint model separately. Train both from a keypoint project: a keypoint recipe, and a
+  detection recipe on the same boxes. Every detection keeps its index, box, class, score and skeleton, with its
+  points in original pixels.
+- **Not supported yet:** 3D pose, skeleton tracking in video, action recognition, bottom-up models, several
+  skeletons in one project, ONNX export of keypoint models.
 
 ## Multi-object tracking and pipelines
 

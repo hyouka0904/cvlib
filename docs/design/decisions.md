@@ -165,3 +165,35 @@ Add a new record at the end when a choice is made or changed; keep superseded re
   class, its mIoU is not comparable to one that has it, which is why the per-class table and `present` flags are
   shown next to it.
 
+
+## D16. Keypoints are top-down, in continuous pixel coordinates, with the skeleton order as the label format
+
+- **Decision**: every instance is a box plus a fixed, ordered list of `[x, y, v]`; the model crops each box
+  (padding 1.25, widened to the input aspect, never squashed) with one affine matrix and predicts heatmaps that
+  are decoded and mapped back through the inverse. Coordinates are continuous (`(0, 0)` = top-left corner of the
+  image, pixel centres at `+0.5`), and heatmap cell `u` is centred at `(u + 0.5) · stride`, so image → crop →
+  heatmap → image is exact. A project has one skeleton (names, edges, flip pairs, optional sigmas); after
+  instances exist only renames, appended points and edge / flip / sigma changes are allowed, and every stage
+  (dataset, recipe, checkpoint, pre-labelling model, pipeline) is compared with `compare_skeletons`. Occluded
+  points (`v = 1`) are used by default (`keypoints.use_occluded`), `v = 0` never. Prediction confidence is
+  stored apart from visibility, and each point has a review state so pre-labelling reruns keep reviewed points.
+  See [Keypoint estimation](../features/keypoint-estimation.md).
+- **Alternatives**: bottom-up models (no boxes, but grouping heads that the component editor cannot express
+  well); integer pixel coordinates or the `(W − 1)` flip convention (a half-pixel drift that shows on small
+  crops); matching keypoints by name at load time (silently tolerates reordered labels).
+- **Trade-offs**: top-down needs boxes at inference, hence the detect → crop → keypoints pipeline; refusing
+  reorders means a wrong order must be fixed by re-importing, not by editing the skeleton.
+
+## D17. PCK normalises by the ground-truth box; OKS AP only with explicit sigmas; best.pt follows PCK
+
+- **Decision**: PCK@t counts a point correct when its error is at most `t × max(w, h)` of the ground-truth box
+  (default `t = 0.1`, also 0.05 and 0.2), over `v = 2` points plus `v = 1` when occluded points are used; with
+  detector boxes, a ground truth without a matched detection counts all its points as wrong. OKS AP is reported
+  only when the skeleton sets sigmas, and the report stores them with their keypoint order. `best.pt` is the
+  epoch with the highest PCK at the configured threshold (ties: lower validation loss). The report states the
+  box source (`gt` or `detections`).
+- **Alternatives**: head-size (PCKh) or torso normalisation (need specific keypoints, so they do not fit custom
+  skeletons); OKS with default COCO sigmas for any skeleton (meaningless for non-human points); OKS AP as the
+  selection metric (needs sigmas).
+- **Trade-offs**: box-normalised PCK works for every skeleton but is not comparable with PCKh numbers in papers;
+  the per-keypoint table and the per-image viewer are shown next to it.

@@ -120,6 +120,11 @@
 只修正需要的像素。遮罩以原始解析度連同類別對照表匯入匯出；`segment-images` Pipeline 輸出類別遮罩與
 彩色疊圖。說明見 [Semantic segmentation](docs/USAGE.md#semantic-segmentation)。
 
+**關鍵點估計。** Top-down 2D 關鍵點，以 ResNet-18 加熱圖頭（`resnet18_kpt`）實作。先從範本或自訂建立骨架
+（依序的點名稱、連線、左右對），再標註框與點，並逐點設定可見度。訓練後可查看逐關鍵點 PCK，以及每張圖的
+真值、預測與誤差線。預標註後可逐點接受、拒絕或拖曳修正。`detect-keypoints` Pipeline 串接偵測器與關鍵點
+模型，以原圖像素輸出骨架疊圖與 JSON。說明見 [Keypoint estimation](docs/USAGE.md#keypoint-estimation)。
+
 **追蹤。** 在合成影片上以訓練好的 YOLOX-Tiny 權重實測（CPU，非官方基準）：
 ByteTrack HOTA 79.4 / IDF1 89.4，SORT 68.6 / 68.7。見
 [`benchmarks/tracking_synthetic.md`](benchmarks/tracking_synthetic.md) 與

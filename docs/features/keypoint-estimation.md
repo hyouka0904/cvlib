@@ -1,0 +1,331 @@
+# Keypoint estimation
+
+2D keypoint estimation, top-down. An instance is a box plus a fixed, ordered set of named points (a skeleton).
+The model crops each instance at its box and predicts one heatmap per point. Points are mapped back to the
+original image exactly, through the crop's inverse transform.
+
+Keypoints use the same model graph, recipe, trainer, scheduler, annotation tool and pipelines as the other tasks.
+On top of these they add:
+- skeletons that every stage checks;
+- per-point visibility and per-point review of predictions;
+- a PCK / OKS report with a per-image error viewer;
+- a detect → crop → keypoints pipeline.
+
+## Purpose and scope
+
+- **Skeletons.** Define one skeleton per project, starting from a template (human COCO-17, a simple 5-point
+  one) or from scratch. A skeleton has names in a fixed order, display edges, left / right flip pairs and
+  optional OKS sigmas.
+- **Annotation.** In the GUI, label several instances per image. For each instance:
+  - draw its box;
+  - place and drag its points;
+  - mark each point visible, occluded or unlabelled.
+- **Exchange.** Import and export COCO keypoints. The point count, order and skeleton are checked on import.
+- **Training.** Train a light CPU baseline (ResNet-18 + heatmap head). Horizontal flip swaps the left / right
+  points.
+- **Evaluation.** Evaluate PCK with an explicit normaliser and thresholds, overall and per keypoint, on
+  ground-truth or detected boxes. OKS AP is reported only when the skeleton sets sigmas.
+- **Pre-labelling.** Fill the boxes you drew with *pending* points, then accept, reject or correct them point by
+  point. A rerun keeps everything you reviewed.
+- **Pipeline.** The `detect-keypoints` template takes a detector and a keypoint model with separate weights. It
+  writes skeleton overlays and JSON, with every detection kept and its points in original pixels.
+- **Status.** Still images only, one skeleton (one category) per project. **Not implemented:**
+  - 3D pose;
+  - skeleton tracking in video;
+  - action recognition;
+  - bottom-up (multi-person, box-free) models;
+  - several categories with different skeletons in one project;
+  - ONNX export of keypoint models.
+
+  These are on the roadmap in [PLAN.md](../PLAN.md).
+
+## Source
+
+| File | Role |
+|---|---|
+| [`cvlib/data/keypoints.py`](../../cvlib/data/keypoints.py) | `Skeleton` and templates, `compare_skeletons`, crop geometry (`crop_region`, `crop_matrix`, `invert_affine`, `warp_crop`), heatmap targets and decoding, `KeypointDataset`, `KptTransform`, PCK / OKS metrics |
+| [`cvlib/modules/keypoint.py`](../../cvlib/modules/keypoint.py) | `KeypointHead`: FPN to stride 4 (optional extra upsampling), one heatmap per keypoint |
+| [`cvlib/detectors/keypoint.py`](../../cvlib/detectors/keypoint.py) | `KeypointCriterion` (MSE weighted per point), `KeypointPostprocess` |
+| [`cvlib/engine/keypoint.py`](../../cvlib/engine/keypoint.py) | `KeypointTrainer`, `evaluate_keypoints`, `keypoint_report` (`keypoints.json`), `match_detections` |
+| [`cvlib/engine/predictor.py`](../../cvlib/engine/predictor.py) | `KeypointPredictor`: boxes in, points in original pixels out; skeleton and crop settings from the checkpoint |
+| [`cvlib/annotate/keypoints.py`](../../cvlib/annotate/keypoints.py) | `KeypointStore`: instance validation, readiness, COCO keypoints export / import, snapshots, per-point pending review |
+| [`cvlib/annotate/prelabel.py`](../../cvlib/annotate/prelabel.py) | `prelabel_keypoints` |
+| [`cvlib/pipeline/kpt_nodes.py`](../../cvlib/pipeline/kpt_nodes.py), [`types.py`](../../cvlib/pipeline/types.py) | Node `keypoint_model`, value `KeypointResult` |
+| [`configs/models/resnet18_kpt.yaml`](../../configs/models/resnet18_kpt.yaml) | Baseline graph |
+| [`configs/recipes/resnet18_kpt.yaml`](../../configs/recipes/resnet18_kpt.yaml), [`resnet18_kpt_synthetic_smoke.yaml`](../../configs/recipes/resnet18_kpt_synthetic_smoke.yaml) | ImageNet-initialised recipe (256×192) and the CPU smoke recipe (64×64) |
+| [`scripts/make_synthetic_kpt.py`](../../scripts/make_synthetic_kpt.py) | Reproducible dataset (kite5 skeleton): 1–3 instances per image, asymmetric left / right colours, occluders, points outside the image, non-square images |
+| [`web/src/pages/KeypointAnnotate.tsx`](../../web/src/pages/KeypointAnnotate.tsx), [`web/src/lib/keypoints.ts`](../../web/src/lib/keypoints.ts) | Keypoint editor; per-point editing and review rules |
+| [`web/src/components/SkeletonEditor.tsx`](../../web/src/components/SkeletonEditor.tsx) | Skeleton editor (templates, order, edges, flip pairs, sigmas) |
+| [`web/src/components/KeypointReport.tsx`](../../web/src/components/KeypointReport.tsx), [`KeypointOverlay.tsx`](../../web/src/components/KeypointOverlay.tsx) | Experiment report and error viewer; skeleton overlay for inference |
+
+## Skeleton and label format
+
+A skeleton is stored in two places: on the project (the single label's `skeleton`) and as the COCO category of
+every snapshot and export. The keypoint **order is the label format**: point `#k` is the `k`-th `[x, y, v]` of
+every instance.
+
+```json
+{"id": 1, "name": "kite", "keypoints": ["top", "left", "right", "bottom", "centre"],
+ "skeleton": [[1, 2], [1, 3], [2, 4], [3, 4], [1, 5], [5, 4]],
+ "flip_pairs": [[2, 3]], "sigmas": null}
+```
+
+- `skeleton` (edges) and `flip_pairs` are 1-based in files, as COCO does. In memory and in the project they are
+  0-based.
+- `flip_pairs` is cvlib's addition. Without it, the flip pairs are found by name (`left_*` / `right_*`, `l_` /
+  `r_`, `*_left` / `*_right`).
+- `sigmas` are the OKS constants per keypoint, in skeleton order. They are optional. Without them no OKS AP is
+  reported; nothing guesses them.
+
+**Coordinates.** All boxes and points are in continuous pixel coordinates of the original image:
+- `(0, 0)` is the top-left corner of the top-left pixel, so the centre of pixel `(i, j)` is `(i + 0.5, j + 0.5)`;
+- a box `[x, y, w, h]` covers `x ≤ X < x + w`.
+
+Points may lie outside the image (they keep their coordinates).
+
+**Visibility** (COCO `v`):
+
+| v | Meaning | Training and metrics |
+|---|---|---|
+| 0 | not labelled (no coordinates, stored as `0, 0, 0`) | ignored |
+| 1 | labelled, occluded: the position is known or estimated | used like `2` by default; with `keypoints.use_occluded: false` ignored everywhere (loss, PCK, OKS) |
+| 2 | labelled, visible | used |
+
+The report also gives `PCK_visible` (visible points only).
+
+**Annotation instances.** In the annotation database an instance is `shape_type: "keypoints"` with the box as
+its geometry and these attributes:
+- `keypoints`: a flat list `[x, y, v] × K`;
+- `kp_state`: one state per point;
+- `kp_conf`: the model's confidence per point (`null` for points a person placed).
+
+The point states:
+
+| `kp_state` | Meaning | Counts for training | Pre-labelling rerun |
+|---|---|---|---|
+| `""` | confirmed (drawn, imported or accepted) | yes | kept |
+| `"manual"` | a prediction a person moved or changed | yes | kept |
+| `"pending"` | a prediction to review | no | replaced |
+| `"rejected"` | a rejected prediction (no coordinates) | no | left empty |
+
+Confidence never changes visibility: a predicted point is `v = 2` with its confidence stored apart.
+
+**Skeleton edits.** Before a project has instances, any edit is allowed. Afterwards these are allowed:
+- renaming points in place;
+- appending points (stored instances get `v = 0` for them);
+- changing edges, flip pairs and sigmas.
+
+Moving or removing a point would scramble the stored labels. The server refuses it and names the change, for
+example `'left' would move from #1 to #2`.
+
+**Compatibility.** `compare_skeletons` checks a dataset, recipe, checkpoint or pre-labelling model against
+the expected skeleton. These are errors that stop the run:
+- a different number of points;
+- a missing name (`lacks 'centre'`);
+- another order (`another order (left is #1 vs #2)`);
+- different flip pairs.
+
+Different edges are only a warning. The same check runs:
+- when training starts;
+- when a checkpoint is loaded for `eval`, `predict` or pre-labelling;
+- in the pipeline check.
+
+## Baseline model
+
+`resnet18_kpt` is a ResNet-18 backbone plus `KeypointHead`. The head:
+- runs an FPN over C3–C5;
+- outputs a stride-4 map with one channel per keypoint;
+- can add extra 2× upsampling (`upsample`).
+
+The loss is the per-point MSE against Gaussian heatmaps, weighted by the point's visibility weight and multiplied
+by `loss_weight` (1000).
+
+| Recipe | Input (W×H) | Init | Epochs | Use |
+|---|---|---|---|---|
+| `resnet18_kpt` | 192×256 | ImageNet (`resnet18_imagenet_tv`) | 140 | real data (human poses) |
+| `resnet18_kpt_synthetic_smoke` | 64×64 | scratch | 10 | CPU smoke test on the synthetic kites |
+
+In the Model Editor the graph declares `task: keypoint`. `num_keypoints` is set from the dataset's skeleton,
+and a graph whose head is not a `KeypointHead` is refused for this task.
+
+## Crops, augmentation and decoding
+
+- **Crop.** The instance box is enlarged by `keypoints.padding` (1.25) around its centre and widened or heightened
+  to the input's aspect ratio (never squashed). One affine matrix `M` maps image → input. It includes the
+  training rotation, scale, shift and horizontal flip (`x → W − x`). Parts outside the image (boxes at or past
+  the border, padding) are filled with the mean colour.
+- **Flip.** A horizontal flip also swaps the coordinates and targets of every flip pair, so `left_*` stays on
+  the image's left after flipping.
+- **Targets.** Heatmap cell `u` has its centre at `(u + 0.5) · stride` in input pixels. Each labelled point gets a
+  Gaussian of `keypoints.sigma` cells. Points that fall outside the crop get weight 0.
+- **Decoding.** The decoder takes the argmax, moves a quarter cell towards the higher neighbour and maps the
+  point through `M⁻¹` to the original image. The confidence is the peak value clipped to [0, 1].
+- **Settings travel with the model.** The checkpoint holds `skeleton` and `keypoint_config` (input size,
+  padding, sigma, `use_occluded`, heatmap stride). Predictors, pre-labelling and pipelines use those, never a
+  guess.
+
+Augmentation keys (`augment.pipeline: keypoint`):
+
+| Key | Meaning |
+|---|---|
+| `scale` | `[min, max]` random scale of the crop region |
+| `rot` | maximum rotation in degrees |
+| `rot_prob` | probability of rotating |
+| `shift` | maximum shift of the centre, as a fraction of the region size |
+| `hflip` | probability of a horizontal flip (with left / right swap) |
+| `hsv` | colour jitter (`true` / `false`) |
+
+## Training, metrics and best.pt
+
+`cvlib train <recipe>` (or Train on it in the GUI) uses `KeypointTrainer`. It has the same loop as the
+classifier (AMP, EMA, accumulation, resume, DDP), with crop targets in place of labels.
+
+**Metrics** (in `keypoints.json` and `metrics.jsonl`):
+
+| Metric | Definition |
+|---|---|
+| `PCK` / `PCK@t` | share of counted points whose error ≤ `t × max(w, h)` of the **ground-truth** box; `t = eval.pck_thr` (default 0.1), also 0.05 and 0.2 |
+| `PCK_visible` | PCK over `v = 2` points only |
+| `mean_error_px`, `NME` | mean pixel error; mean error divided by the normaliser |
+| `OKS_AP`, `OKS_AP50`, `OKS_AP75` | COCO OKS AP (pycocotools) with the skeleton's sigmas and the ground-truth box area; **only when sigmas are set** |
+| `val_loss` | validation heatmap loss |
+
+- **Counted points.** Points with `v = 2`, plus `v = 1` when `use_occluded` is true. `v = 0` points are never
+  counted.
+- **Per-keypoint values.** The report gives PCK and mean error per keypoint, with the number of points counted.
+- **Misses.** When boxes come from a detector, a ground truth with no matched detection counts all its points
+  as wrong.
+- **`best.pt`.** The epoch with the highest PCK at `eval.pck_thr`; ties go to the lower `val_loss`.
+- **Box source.** `box_source` in the report is `"gt"` (the keypoint model alone) or `"detections"`. For the
+  latter, `cvlib eval --det-boxes results.json --iou 0.5` matches each ground truth to the highest-scoring unused
+  detection with IoU ≥ 0.5, and records the file, IoU and match count under `detections`.
+- **OKS provenance.** The report's `oks` block stores the sigmas *with* their keypoint order.
+- **Hand-checked tests.** The metric tests check hand-computed answers: PCK with occluded points counted and
+  ignored, misses, an exact OKS value and OKS AP on hand-made cases.
+
+The experiment page shows:
+- the metric tiles;
+- the rule in words (threshold, normaliser, counted points, box source, how misses count, the best.pt rule, OKS
+  or why not);
+- PCK and error per keypoint;
+- the validation images, worst first.
+
+Opening an image draws the ground truth (hollow, dashed when occluded) and the prediction (filled), with a line
+from each ground-truth point to its prediction: red beyond the tolerance, white within it. A table gives each
+point's error, confidence and whether it was counted.
+
+## Annotation
+
+**Create a project.** Choose *Keypoint estimation* in New project, name the category (one per project) and
+build the skeleton in the skeleton editor:
+- start from a template;
+- list names one per line, in order;
+- add edges and flip pairs by name or number (*Find by name* fills the left / right pairs);
+- add optional sigmas.
+
+From the CLI: `cvlib annotate new kites --task keypoint --labels kite --skeleton kite5` (or a skeleton JSON file).
+
+**The editor.**
+- *Box* mode (B): drag to draw an instance box; drag the box or its corners to fix it.
+- *Points* mode (P): each click places the highlighted point and moves on to the next free one.
+  - Points can be dragged.
+  - The side panel lists every point with its visibility (*vis* / *occ* / —), its state and its confidence.
+  - Keys: V toggles visible / occluded, Delete removes a point, ↑/↓ change the active point, Tab moves to the
+    next instance.
+- Pending points are drawn dashed with their confidence.
+  - ✓ or A accepts a point; ✗ or X rejects it.
+  - Moving or toggling a pending point makes it `manual`.
+  - Accept all / Reject all act on the whole image.
+- Edits autosave. The image is marked *in progress* on its first instance and *done* with Enter.
+
+**Readiness** (dataset page, also shown before scheduling). It lists:
+- how many instances go into a snapshot;
+- every instance left out, by reason, with an example to open: without a box, box only (no confirmed point),
+  only pending points, wrong point count, a removed category;
+- images not marked done, and videos;
+- pending points still waiting;
+- points per keypoint (visible / occluded / unlabelled), with keypoints never labelled named.
+
+**Snapshots and import / export.**
+- A snapshot writes COCO keypoints (`train.json`, `val.json`) with the skeleton category. Only confirmed points
+  go in (`manual` included).
+- Export (COCO) writes `person_keypoints.json`.
+- Import (COCO keypoints) refuses a file whose category does not match the project's skeleton, with the exact
+  difference. Imported points are confirmed, and the images are marked done.
+- YOLO, VOC and MOT formats are refused for keypoint projects.
+
+**Pre-labelling.** Pre-label → a trained keypoint job.
+- The model's skeleton must match the project's.
+- For each instance box already drawn, the model predicts points. These become `pending` (`v = 2`, confidence in
+  `kp_conf`).
+- Points under the confidence threshold stay unlabelled.
+- Only points that are free (unlabelled and not rejected) or still pending are written. Confirmed, manual and
+  rejected points are kept, so a rerun never undoes a review.
+- Modes: `unlabeled` and `all` (also in-progress images). Error analysis is not available.
+
+## Inference and pipelines
+
+- **CLI.** `cvlib predict <recipe> --weights best.pt image.jpg` estimates points:
+  - in `--boxes` (a COCO file, a results list or `{file: [[x, y, w, h], ...]}`);
+  - or in boxes found by a detector (`--det-recipe`, `--det-weights`).
+
+  `--kpt-conf` hides low-confidence points in the drawing. Videos are refused.
+- **GUI Inference page.** It takes optional instance boxes as JSON. Without boxes the whole image is one
+  instance, and the result says so. It shows the skeleton overlay and every point in original pixels with its
+  confidence.
+- **Pipeline template `detect-keypoints`:**
+
+  ```text
+  images → detector → crop → keypoints → visualization → image output
+                                       └→ JSON output (keypoints.jsonl)
+  ```
+
+  The detector and the keypoint model each take their own recipe and weights, or a training job.
+
+  `keypoint_model` estimates points in each detection's **unclipped** box, so boxes partly outside the image map
+  back correctly. The JSON writes one record per frame with `width`, `height`, `skeleton` (names),
+  `skeleton_edges` and `keypoints`: **every** detection, in detector order, with:
+  - `index`, `det_box` (`[x1, y1, x2, y2]`), `det_label`, `det_name`, `det_score`;
+  - `box` (`[x, y, w, h]` used for the crop);
+  - `keypoints` (`[{name, x, y, score}]`, original pixels);
+  - `score` (mean point confidence);
+  - or `skip_reason` for a detection without a valid crop.
+
+  A frame with no detection writes an empty list. The run's provenance records both models, the skeleton and
+  the crop settings. The Pipeline results page lists the detections per image with their points, and links
+  each row to its box on the overlay.
+
+  From the CLI:
+
+  ```bash
+  cvlib pipeline template detect-keypoints --images DIR --recipe DET.yaml --weights det.pt \
+      --keypoint-recipe KPT.yaml --keypoint-weights kpt.pt -o kites.yaml
+  ```
+
+## Usage
+
+```bash
+python scripts/make_synthetic_kpt.py $CVLIB_HOME/datasets/synthetic_kpt
+cvlib train configs/recipes/resnet18_kpt_synthetic_smoke.yaml --set schedule.epochs=15
+cvlib eval configs/recipes/resnet18_kpt_synthetic_smoke.yaml --weights runs/<run>/best.pt
+cvlib eval configs/recipes/resnet18_kpt_synthetic_smoke.yaml --weights runs/<run>/best.pt --det-boxes dets.json
+cvlib predict configs/recipes/resnet18_kpt_synthetic_smoke.yaml --weights runs/<run>/best.pt img.png --boxes boxes.json
+```
+
+On the synthetic set (120 training images), 15 CPU epochs take about 30 s and reach PCK@0.1 ≈ 0.92.
+
+## Tests
+
+| File | Covers |
+|---|---|
+| `tests/test_keypoint.py` | skeleton validation and differences; crop / inverse round trip (non-square, outside the image, padded); flip with left / right swap; heatmap encode / decode; visibility rules; hand-computed PCK, OKS and OKS AP; detection matching; training, eval and predict on the synthetic set |
+| `tests/test_keypoint_annotate.py` | keypoint projects, skeleton edits, COCO keypoints import / export, readiness, snapshots, pre-labelling reruns keeping reviewed points |
+| `tests/test_pipeline_keypoint.py` | `keypoint_model` node: several boxes, skipped and outside boxes, frames without detections, JSON records |
+| `tests/test_keypoint_api.py` | server end to end: project, labels, snapshot, training job, report, sample image |
+| `web/src/lib/keypoints.test.ts`, `web/src/components/KeypointReport.test.tsx` | editing and review rules, skeleton checks; report, viewer, pipeline JSON |
+
+## Related
+
+- [annotation.md](annotation.md), [pipelines.md](pipelines.md), [model-graph.md](model-graph.md),
+  [server-and-gui.md](server-and-gui.md)
+- [../design/decisions.md](../design/decisions.md): why top-down, the coordinate convention, and PCK's normaliser

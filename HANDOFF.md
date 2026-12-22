@@ -127,6 +127,29 @@ Per-pixel classes for still images, wired into annotation, training, the GUI and
   once (no queue); two simultaneous saves of one mask share a temp file name.
 - Commits: `git log --oneline b506f09..feat/semantic-segmentation`.
 
+## Keypoint estimation (branch `feat/keypoint-estimation`, base `feat/semantic-segmentation`, waiting for the user to merge)
+Top-down 2D keypoints for still images, wired into annotation, training, the GUI and pipelines. Design:
+[docs/features/keypoint-estimation.md](docs/features/keypoint-estimation.md); decisions D16 (top-down, continuous
+pixel coordinates, skeleton order as label format) and D17 (PCK normaliser, OKS only with sigmas, `best.pt` = PCK).
+
+- Core: `keypoint` task, `Skeleton` (names, edges, flip pairs, sigmas; templates `coco_person`, `kite5`) and
+  `compare_skeletons`, crop affine + inverse, heatmap encode / decode, `KeypointHead`, `KeypointCriterion`,
+  `KeypointTrainer` (PCK, per-keypoint error, OKS AP with sigmas, `keypoints.json`), `KeypointPredictor`,
+  `resnet18_kpt` graph and recipes, `scripts/make_synthetic_kpt.py`; CLI eval `--det-boxes`, predict `--boxes` /
+  `--det-recipe`.
+- Annotation: `keypoint` projects with one skeleton; instances as `shape_type: keypoints` (box + `[x, y, v]`,
+  `kp_state`, `kp_conf`); skeleton edits refuse reorder / removal once instances exist; COCO keypoints import /
+  export with checks; readiness; snapshots (also give `num_classes`, so a detector trains on the same snapshot);
+  `prelabel_keypoints` keeps confirmed / corrected / rejected points.
+- Server / pipeline: `/jobs/{id}/keypoints`, sample images, skeleton templates, `/predict` with boxes; node
+  `keypoint_model`, template `detect-keypoints`, JSON records with skeleton, edges, `det_box`, per-point scores.
+- GUI: skeleton editor (templates, order, edges, flip pairs, sigmas), keypoint editor (boxes, points, drag,
+  visibility, pending review, undo, autosave), readiness card, Edit skeleton dialog, training dialog (keypoint and
+  detection recipes for keypoint projects), experiment report with GT / prediction / error viewer, inference
+  overlay, pipeline keypoint table.
+- Bug found by the GUI flow: detectors trained on a keypoint snapshot lacked `num_classes`, so the pipeline check
+  failed with a head shape mismatch; fixed in `snapshot_overrides`.
+
 ## Developer documentation (branch `docs/development-docs`)
 - Added `AGENTS.md` (documentation rules, responsibilities, definition of done) and `@AGENTS.md` in `CLAUDE.md`.
 - Added `docs/DEVELOPMENT.md` (entry point), `docs/architecture.md`, `docs/design/decisions.md`,
@@ -136,6 +159,10 @@ Per-pixel classes for still images, wired into annotation, training, the GUI and
   paths are checked with a script. No code changed.
 
 ## Unfinished / unverified
+- **Keypoint estimation:** verified on the synthetic kite set only (CPU). Not done: COCO keypoints (host blocked;
+  the ImageNet-initialised `resnet18_kpt` recipe needs download.pytorch.org); 3D pose, video skeleton tracking,
+  action recognition, bottom-up models, several skeletons per project, ONNX export of keypoint models; GPU timings.
+  The Playwright flows are scripts against a local server, not part of CI.
 - **Semantic segmentation:** verified on the synthetic shapes set only (CPU). Not done: VOC / Cityscapes or another
   public benchmark (the ImageNet-initialised `resnet18_seg` recipe needs download.pytorch.org, blocked here);
   panoptic, video, multi-label pixels, ONNX export of segmenters (refused); brush / SAM tools in the mask editor
@@ -188,6 +215,9 @@ product decisions: [docs/PLAN.md](docs/PLAN.md).
 | Classification GUI flow 2 (Playwright) | `detect-classify` template → detector recipe + weights, classifier = training job #2 → Check (no issues) → saved → reopened (both weight choices kept) → queued → 40 overlays + `objects.jsonl`; table rows map to the numbered boxes; with this small GUI-trained classifier colour correct 65 / 91 (the 240-image classifier above: 91 / 91). `classify-images` template also run from the GUI |
 | ResNet-18 segmenter, GUI-trained (24 train images of 4 sizes, 5 val, 96 px, width-64 head, 40 epochs, CPU, about 40 s) | mIoU 0.890, pixel acc 0.971, per-class IoU background 0.967 / square 0.851 / disc 0.851; `segment-images` pipeline on 6 val images: pixel accuracy vs ground truth 0.925–0.984 |
 | Semantic segmentation GUI flow (Playwright) | project (background prefilled) → 30 images registered → 22 masks imported (ids 1, 2, 5 mapped to 1, 2, 3) → 2 images painted with polygons (overlap preview keep 0 / replace 400 px, erase strip back to unlabelled, saved, reloaded: 96×64, square 784 = GT) → readiness 24 valid / 6 unlabelled → `resnet18_seg` edited (head width 64) → saved → recipe derived → training queued from the Dataset page → report (mIoU, per-class table, rule) → sample viewer image / GT / prediction / error → no request for reports the job did not write, no failed API call → pre-label (conf 0.5) → accept left half, reject top-right quarter, paint a corner, save, reload → rerun on all at conf 0.95 keeps every confirmed pixel, 3 513 low-confidence pixels stay unlabelled → export: 25 masks at the original size, values within {0, 1, 2, 3}, imported masks round-trip → `segment-images` from the Pipeline Editor (saved, reopened, run): masks the image size, overlay = 0.5 blend aligned with the mask (residual 2.6 vs 3.6 when shifted 3 px) |
+| ResNet-18 keypoints, GUI-trained (kites: 230 imported + 5 hand-labelled instances, 15 epochs, CPU) | GT boxes: PCK@0.1 0.912, PCK@0.05 0.860, PCK@0.2 0.938, PCK_visible 0.961, 2.24 px; detector boxes (GUI-trained YOLOX smoke, AP 0.46 / AP50 0.80, 46 / 52 matched): PCK@0.1 0.850 |
+| Keypoint GUI flow (a) (Playwright) | kite5 template → project → 2 images hand-labelled (one occluded point) → reopen keeps them → COCO import 230 instances → reorder refused naming both points → rename + edge saved → readiness 235 usable → training queued → report and viewer → boxes only on 2 images → pre-label 5 pending → accept / reject / drag → rerun keeps reviews → accept all, done |
+| Keypoint GUI flow (b) (Playwright) | `detect-keypoints` → detector job + keypoint job → Check (no problems) → saved → reopened (both kept) → run on 4 images (multi-instance, 120×160, 200×100, blank): 9 detections each with index, box, skeleton, 5 points in original pixels and scores; blank image listed with 0 detections; boxes beyond the image edge handled |
 | GUI walkthrough (Playwright, synthetic data) | polygon drawn → `yolox_seg` template → edited (16 prototypes) → saved → recipe derived → snapshot training queued (30 epochs: mask AP 0.285, box AP 0.212) → charts labelled Mask AP / Box AP → pre-label job → 7 pending polygons → one accepted with a vertex moved, one rejected; no page errors |
 
 ## Gotchas
@@ -200,15 +230,16 @@ product decisions: [docs/PLAN.md](docs/PLAN.md).
 
 ## Test commands and results
 - `uvx ruff check .` — passes.
-- `uv run --no-sync pytest -n auto` — 437 passed (semantic segmentation branch after the bug hunt, about 2 min on 4 cores; 427 before the hunt; before the branch: 399) (about 2.5 min on 4 cores, CPU; export tests skip without onnxruntime). Semantic segmentation: `tests/test_semantic_seg.py`, `tests/test_semseg_annotate.py`, `tests/test_semseg_api.py`, `tests/test_pipeline_semseg.py`. Classification: `tests/test_classification.py`, `tests/test_classification_annotate.py`, `tests/test_pipeline_classify.py`, one flow in `tests/test_annotate_api.py`.
-- `cd web && npm run typecheck && npm test && npm run build` — 136 passed (131 before the bug hunt; before semantic segmentation: 106).
+- `uv run --no-sync pytest -n auto` — 483 passed on `feat/keypoint-estimation` (keypoints: `tests/test_keypoint.py`, `tests/test_keypoint_annotate.py`, `tests/test_keypoint_api.py`, `tests/test_pipeline_keypoint.py`); 437 passed (semantic segmentation branch after the bug hunt, about 2 min on 4 cores; 427 before the hunt; before the branch: 399) (about 2.5 min on 4 cores, CPU; export tests skip without onnxruntime). Semantic segmentation: `tests/test_semantic_seg.py`, `tests/test_semseg_annotate.py`, `tests/test_semseg_api.py`, `tests/test_pipeline_semseg.py`. Classification: `tests/test_classification.py`, `tests/test_classification_annotate.py`, `tests/test_pipeline_classify.py`, one flow in `tests/test_annotate_api.py`.
+- `cd web && npm run typecheck && npm test && npm run build` — 151 passed on `feat/keypoint-estimation`; 136 passed (131 before the bug hunt; before semantic segmentation: 106).
 - TrackEval cross-check (separate Python 3.10 venv with numpy < 1.24): `python scripts/check_trackeval.py --trackeval <TrackEval> --python <venv>/bin/python [--files name=gt,pred ...]` — matches.
 
 ## Next steps
 - Tracking: with MOT17 / MOT20 / DanceTrack reachable, evaluate SORT and ByteTrack on real data; GPU timings.
 - Image classification: with download.pytorch.org reachable, fetch `resnet18_imagenet_tv`, record its full SHA-256 and
   fine-tune `resnet18_cls` on a public set; then multi-label (sigmoid head, per-class thresholds) and video classification.
-- Merge PR hyouka0904/cvlib#7 into `claude` when the user confirms; merge `claude` into `main` when the user asks.
+- Keypoints: with COCO / download.pytorch.org reachable, train the ImageNet-initialised `resnet18_kpt` on COCO person keypoints and record OKS AP; then video skeleton tracking.
+- Merge PR hyouka0904/cvlib#7 into `claude` and the keypoint PR into its base when the user confirms; merge `claude` into `main` when the user asks.
 - Semantic segmentation: with download.pytorch.org reachable, train the ImageNet-initialised `resnet18_seg` on VOC and
   record mIoU; then a brush tool / SAM-assisted masks, ONNX export of segmenters.
 - Instance segmentation: with COCO reachable, train `yolox_s_seg_coco` and record box / mask AP.

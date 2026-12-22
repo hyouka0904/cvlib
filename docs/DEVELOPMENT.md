@@ -8,7 +8,8 @@ code works and how to change it.
 cvlib reproduces computer-vision papers in pure PyTorch and compares them with the published numbers. Its
 web GUI runs the whole loop in one place: edit a model graph, queue training, benchmark, annotate,
 pre-label, analyse errors and retrain. Supported tasks are object detection, instance segmentation,
-single-label image classification and semantic segmentation, with multi-object tracking on top of detectors.
+single-label image classification, semantic segmentation and top-down 2D keypoint estimation, with
+multi-object tracking on top of detectors.
 
 - Models are YAML graphs of named components plus a recipe for data, loss, optimiser and schedule.
 - Every run records its provenance; benchmarks never mix hardware.
@@ -45,6 +46,7 @@ Details: [architecture.md](architecture.md).
 | Inference pipelines | `cvlib/pipeline` | [features/pipelines.md](features/pipelines.md) |
 | Image classification (task, trainer, class map, crop / classify nodes) | `cvlib/engine/classify.py`, `cvlib/data/classification.py`, `cvlib/pipeline/classify_nodes.py` | [features/classification.md](features/classification.md) |
 | Semantic segmentation (mask encoding, segmenter, mIoU report, mask editor, mask nodes) | `cvlib/data/segmentation.py`, `cvlib/engine/segment.py`, `cvlib/annotate/semseg.py`, `cvlib/pipeline/seg_nodes.py` | [features/semantic-segmentation.md](features/semantic-segmentation.md) |
+| Keypoint estimation (skeletons, crop geometry, PCK / OKS report, keypoint editor, keypoint node) | `cvlib/data/keypoints.py`, `cvlib/engine/keypoint.py`, `cvlib/annotate/keypoints.py`, `cvlib/pipeline/kpt_nodes.py` | [features/keypoint-estimation.md](features/keypoint-estimation.md) |
 
 ## Directory structure
 

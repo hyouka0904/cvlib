@@ -52,12 +52,13 @@ Inputs reference `<node>.<port>`. `position` (editor layout) is optional. `--set
 | `detection_model`, `instance_seg_model` | model | `image` → `detections` (Detections / InstanceMasks) |
 | `classification_model` | model | `image` or `crops` (one of them) → `classifications` |
 | `segmentation_model` | model | `image` → `mask` (class ids at the original size) |
+| `keypoint_model` | model | `image`, `crops` → `keypoints` (per detection, original pixels) |
 | `mask_output` | output | `mask`, `image`? → `masks/*.png`, `overlay/*.jpg`, `classes.json` |
 | `crop` | transform | `image`, `detections` → `crops` (boxes clipped, each linked to its detection) |
 | `sort`, `bytetrack` | tracker | `detections` → `tracks` |
-| `visualization` | visualization | `image`, `detections`?, `tracks`?, `classifications`? → `rendered` |
+| `visualization` | visualization | `image`, `detections`?, `tracks`?, `classifications`?, `keypoints`? → `rendered` |
 | `video_output` | output | `frames` → `tracked.mp4` |
-| `json_output` | output | `detections`?, `tracks`?, `classifications`? → JSON lines |
+| `json_output` | output | `detections`?, `tracks`?, `classifications`?, `keypoints`? → JSON lines |
 | `image_output` | output | `frames` → one image per input image (still-image pipelines) |
 | `mot_output` | output | `tracks` → MOTChallenge `.txt` per sequence |
 
@@ -65,7 +66,8 @@ Inputs reference `<node>.<port>`. `position` (editor layout) is optional. `--set
 takes `recipe` and `weights`, or `job` (a finished training job's recipe and `best.pt`). Crop and
 classification nodes, the `classify-images` and `detect-classify` templates and the box ↔ class JSON are
 described in [Image classification](classification.md); the segmentation nodes and the `segment-images`
-template in [Semantic segmentation](semantic-segmentation.md).
+template in [Semantic segmentation](semantic-segmentation.md); the keypoint node and the `detect-keypoints`
+template in [Keypoint estimation](keypoint-estimation.md).
 
 ## Validation
 

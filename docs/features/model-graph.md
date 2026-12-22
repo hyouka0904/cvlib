@@ -105,6 +105,7 @@ class Conv(nn.Module):
 | `instance_seg` | `bbox`, `segm` | `mask_AP` | `YOLOXSegCriterion`, `YOLOXSegPostprocess`, augment pipeline `seg`, head `YOLOXSegHead` |
 | `classify` | none (image-level) | `top1` | `ClassificationCriterion`, `ClassificationPostprocess`, augment pipeline `classify`, head `ClassifierHead`; no ONNX export ([details](classification.md)) |
 | `semantic_seg` | none (pixel-level) | `mIoU` | `SegmentationCriterion`, `SegmentationPostprocess`, augment pipeline `semseg`, head `SegHead`; no ONNX export ([details](semantic-segmentation.md)) |
+| `keypoint` | none (top-down, per instance) | `PCK` | `KeypointCriterion`, `KeypointPostprocess`, augment pipeline `keypoint`, head `KeypointHead` (`num_keypoints` from the skeleton); no multi-scale training, no ONNX export ([details](keypoint-estimation.md)) |
 
 - `check_graph(spec)` checks the graph's output node against its task.
 - `check_compatibility(task, recipe)` checks criterion, postprocess and augmentation.

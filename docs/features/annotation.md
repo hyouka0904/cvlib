@@ -14,10 +14,12 @@ keyframes, import and export, model pre-labelling, error analysis and snapshots 
   classes are the project's image tags). Classification projects are described in
   [Image classification](classification.md). A third task, `semantic_seg`, stores one class-id mask per image
   (plus a pending mask of model predictions) and has its own mask editor; see
-  [Semantic segmentation](semantic-segmentation.md).
-- Status: the editor draws **boxes and polygons** and picks **whole-image classes**. The database also accepts
-  `mask`, `keypoints`, `rotated_box` and `polyline` shapes and a `sam` source, but **there are no editor tools
-  for them and no SAM integration yet**.
+  [Semantic segmentation](semantic-segmentation.md). A fourth task, `keypoint`, has one skeleton per project
+  and stores each instance as a box with its points (`shape_type: "keypoints"`, per-point visibility, review
+  state and confidence), edited in the keypoint editor; see [Keypoint estimation](keypoint-estimation.md).
+- Status: the editors draw **boxes, polygons, class masks and keypoint instances** and pick **whole-image
+  classes**. The database also accepts `mask`, `rotated_box` and `polyline` shapes and a `sam` source, but
+  **there are no editor tools for them and no SAM integration yet**.
 
 ## Source
 
@@ -71,7 +73,8 @@ A video stores only keyframes: annotations with a `track_id` and the `frame` the
 Classification projects exchange image classes only as COCO-style classification files (see
 [Image classification](classification.md)). Semantic segmentation projects use only the `masks` format
 (`classes.json` + `masks/<image name>.png` at the original size; see
-[Semantic segmentation](semantic-segmentation.md)). Imports match files to existing items by file name; `mode` replaces
+[Semantic segmentation](semantic-segmentation.md)). Keypoint projects use only COCO keypoints, checked against
+the project's skeleton (see [Keypoint estimation](keypoint-estimation.md)). Imports match files to existing items by file name; `mode` replaces
 or appends. A malformed file raises
 `ValueError` (HTTP 422).
 
@@ -89,6 +92,9 @@ or appends. A malformed file raises
   an accepted class are kept; `analyze` is refused. Classes map by id and name, then by name.
 - Semantic segmentation projects (`prelabel_segment`): an original-size pending mask on unlabelled pixels only;
   pixels under `conf` stay unlabelled and confirmed pixels never change; `analyze` is refused.
+- Keypoint projects (`prelabel_keypoints`): pending points inside the instance boxes already drawn; only free
+  or still-pending points are written, so confirmed, corrected and rejected points survive reruns; `analyze` is
+  refused.
 - From the GUI it runs as a `prelabel` job in the [scheduler](scheduler.md); the job can use a finished
   training job's `best.pt`.
 
@@ -98,7 +104,9 @@ or appends. A malformed file raises
 `val.json` with absolute image paths. Frames of one video stay in the same split. Classification snapshots
 take finished still images with exactly one accepted class, split per class, and record what they left out.
 Semantic segmentation snapshots write a mask per image and take finished images with labelled pixels (and, with
-`include_partial`, unfinished ones, trained only on their labelled pixels). `snapshot_overrides` gives the
+`include_partial`, unfinished ones, trained only on their labelled pixels). Keypoint snapshots write COCO
+keypoints with the skeleton category and take finished images' instances that have a box and a confirmed
+point. `snapshot_overrides` gives the
 `--set` entries that point a recipe at the snapshot; `POST /api/annotate/snapshots/{id}/train` queues that
 training job.
 
