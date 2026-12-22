@@ -337,4 +337,3 @@ def test_accept_drops_pending_pixels_of_deleted_classes(seg_project):
     got = store.read_item_mask(it["id"])
     assert (got[:2] == 0).all() and (got[2:4] == 2).all() and (got[4:] == 0).all()
     assert store.read_item_mask(it["id"], "pending") is None and store.get_item(it["id"])["n_pending"] == 0
-
