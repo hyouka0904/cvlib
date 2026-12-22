@@ -846,6 +846,7 @@ class JSONOutput(Node):
         if kp is not None:  # every detection with its skeleton (original pixels), or why it has none
             rec["height"], rec["width"] = frame.image.shape[:2]
             rec["skeleton"] = kp.skeleton.get("keypoints")
+            rec["skeleton_edges"] = kp.skeleton.get("edges") or []
             rec["keypoints"] = kp.objects()
         self._f.write(json.dumps(rec, separators=(",", ":")) + "\n")
         self.lines += 1

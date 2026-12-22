@@ -10,6 +10,7 @@ import pytest
 from pydantic import Field
 
 from cvlib.core.schema import Args
+from cvlib.data.keypoints import TEMPLATES
 from cvlib.pipeline.nodes import Node, Port, register
 from cvlib.pipeline.spec import PipelineSpec, validate
 from cvlib.pipeline.templates import template
@@ -87,6 +88,7 @@ def test_run_maps_every_detection_back_to_the_image(kpt_trained, synthetic_kpt, 
     for line in lines:
         name = Path(line["source"]).name
         assert line["skeleton"] == ["top", "left", "right", "bottom", "centre"]
+        assert line["skeleton_edges"] == TEMPLATES["kite5"]["edges"]  # 0-based, for drawing
         rows = boxes.get(name, [])
         objs = line["keypoints"]
         assert [o["index"] for o in objs] == list(range(len(rows)))
