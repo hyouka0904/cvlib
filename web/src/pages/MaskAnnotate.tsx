@@ -157,13 +157,13 @@ export function MaskAnnotate({ id, status, dataset }: { id: number; status?: str
     if (!region || !layers) return;
     if (tool === "fill" && current != null) edit({ ...layers, label: fillRegion(layers.label, region, current, rule) }, { label: true });
     else if (tool === "erase") edit({ ...layers, label: fillRegion(layers.label, region, UNLABELLED, "overwrite") }, { label: true });
-    else if (tool === "accept") edit(acceptPending(layers.label, layers.pending, region), { label: true, pending: true });
+    else if (tool === "accept") edit(acceptPending(layers.label, layers.pending, region, classes.map((c) => c.id)), { label: true, pending: true });
     else if (tool === "reject") edit({ ...layers, pending: rejectPending(layers.pending, region) }, { pending: true });
     setPoints([]); setClosed(false);
-  }, [region, layers, tool, current, rule, edit]);
+  }, [region, layers, tool, current, rule, edit, classes]);
   const cancel = () => { setPoints([]); setClosed(false); };
 
-  const acceptAll = () => layers && edit(acceptPending(layers.label, layers.pending), { label: true, pending: true });
+  const acceptAll = () => layers && edit(acceptPending(layers.label, layers.pending, null, classes.map((c) => c.id)), { label: true, pending: true });
   const rejectAll = () => layers && edit({ ...layers, pending: rejectPending(layers.pending) }, { pending: true });
   const fillRest = () => {
     if (!layers || current == null) return;

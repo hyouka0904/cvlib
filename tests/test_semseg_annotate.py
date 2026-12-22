@@ -322,3 +322,19 @@ def test_a_new_class_never_takes_the_pixels_of_a_deleted_one(seg_project):
     assert car == 4  # not 3: the old disc pixels must not turn into cars
     hist = store.segmentation_stats(ds["id"])
     assert hist["counts"]["invalid"] >= 1
+
+
+def test_accept_drops_pending_pixels_of_deleted_classes(seg_project):
+    store, p, ds = seg_project
+    it = store.list_items(ds["id"])["items"][0]
+    h, w = it["height"], it["width"]
+    pend = np.zeros((h, w), np.uint8)
+    pend[:2] = 3  # disc, deleted below
+    pend[2:4] = 2
+    store.save_item_mask(it["id"], pend, layer="pending")
+    store.update_project(p["id"], labels=[lb for lb in p["labels"] if lb["name"] != "disc"])
+    assert store.resolve_mask_pending(ds["id"], accept=True) == 1
+    got = store.read_item_mask(it["id"])
+    assert (got[:2] == 0).all() and (got[2:4] == 2).all() and (got[4:] == 0).all()
+    assert store.read_item_mask(it["id"], "pending") is None and store.get_item(it["id"])["n_pending"] == 0
+

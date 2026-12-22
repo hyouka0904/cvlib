@@ -57,12 +57,15 @@ export function fillRegion(label: Uint8Array, region: Uint8Array, value: number,
 }
 
 /** Accept the model's pending classes (inside ``region``, or everywhere): they become labels where nothing is
- * labelled yet; the accepted pending pixels are cleared. */
-export function acceptPending(label: Uint8Array, pending: Uint8Array, region: Uint8Array | null = null): { label: Uint8Array; pending: Uint8Array } {
+ * labelled yet; the accepted pending pixels are cleared. With ``classes``, pending pixels of other values (a class
+ * deleted since pre-labelling) are dropped instead of copied, so the label layer only holds project classes. */
+export function acceptPending(label: Uint8Array, pending: Uint8Array, region: Uint8Array | null = null, classes: readonly number[] | null = null): { label: Uint8Array; pending: Uint8Array } {
   const l = label.slice(), p = pending.slice();
+  const known = classes ? new Uint8Array(256) : null;
+  if (known && classes) for (const c of classes) known[c] = 1;
   for (let i = 0; i < l.length; i++) {
     if (p[i] && (!region || region[i])) {
-      if (l[i] === UNLABELLED) l[i] = p[i];
+      if (l[i] === UNLABELLED && (!known || known[p[i]])) l[i] = p[i];
       p[i] = UNLABELLED;
     }
   }

@@ -62,6 +62,12 @@ describe("pending", () => {
     expect(histogram(rejectPending(pending, region))[2]).toBe(4);
     expect(histogram(rejectPending(pending))[2]).toBe(0);
   });
+  it("accept drops pending pixels of classes the project no longer has", () => {
+    const p = grid(["230000", "000000", "000000", "000000"]);
+    const r = acceptPending(grid(["000000", "000000", "000000", "000000"]), p, null, [1, 2]);
+    expect(Array.from(r.label.slice(0, 3))).toEqual([2, 0, 0]);
+    expect(histogram(r.pending)[0]).toBe(W * H);
+  });
   it("labels hide pending pixels", () => {
     expect(visiblePending(label, pending)[0]).toBe(0);
   });

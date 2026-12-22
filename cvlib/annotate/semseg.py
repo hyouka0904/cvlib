@@ -156,6 +156,8 @@ class SegmentationStore:
     def resolve_mask_pending(self, dataset_id: int, accept: bool, item_ids: list[int] | None = None) -> int:
         """Accept (copy into unlabelled pixels) or reject the pending masks of a dataset; returns the images."""
         n = 0
+        known = np.zeros(256, bool)  # pending pixels of a class deleted since pre-labelling are dropped
+        known[sorted(_class_ids(self.get_dataset(dataset_id)["project"]))] = True  # type: ignore[attr-defined]
         for it, _ in list(self.iter_annotations(dataset_id)):  # type: ignore[attr-defined]
             if (item_ids is not None and it["id"] not in item_ids) or not it["n_pending"]:
                 continue
@@ -165,7 +167,9 @@ class SegmentationStore:
             if accept:
                 label = self.read_item_mask(it["id"]) if self.mask_path(it["id"]).is_file() else None
                 label = np.zeros_like(pending) if label is None else label
-                merged = np.where(label == IGNORE_VALUE, pending, label).astype(np.uint8)
+                take = (label == IGNORE_VALUE) & known[pending]
+                merged = np.where(take, pending, label).astype(np.uint8)
+                self.mask_path(it["id"], "pending").unlink(missing_ok=True)  # all taken, or of deleted classes
                 self.save_item_mask(it["id"], merged)
             else:
                 self.mask_path(it["id"], "pending").unlink(missing_ok=True)
