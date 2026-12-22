@@ -304,3 +304,13 @@ def test_cli_eval_and_predict_give_original_sizes(seg_trained, synthetic_seg, tm
     torch.save({"model": {"nodes.head.cls.weight": torch.zeros(1)}}, bad)
     assert main(["predict", str(SEG_SMOKE), str(src), "--weights", str(bad), "--set", *sets]) == 2
     assert main(["eval", str(SEG_SMOKE), "--weights", str(bad), "--set", *sets]) == 2
+
+
+def test_palette_reads_short_hex_and_survives_bad_colours():
+    from cvlib.data.segmentation import colorize, palette
+
+    pal = palette([{"id": 1, "color": "#ff8000"}, {"id": 2, "color": "#0f0"}, {"id": 3, "color": "red"},
+                   {"id": 4, "color": "#12345"}, {"id": 5}])
+    assert tuple(pal[1]) == (0, 128, 255) and tuple(pal[2]) == (0, 255, 0)  # BGR
+    assert pal[3].any() and pal[4].any() and not pal[5].any() and not pal[0].any()
+    assert colorize(np.array([[3, 0]], np.uint8), [{"id": 3, "color": "nonsense"}]).shape == (1, 2, 3)

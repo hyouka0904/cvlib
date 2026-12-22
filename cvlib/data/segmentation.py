@@ -93,10 +93,29 @@ def palette(classes: list[dict[str, Any]]) -> np.ndarray:
     """``uint8 [256, 3]`` BGR colour per raw id (black for 0 and unknown ids)."""
     pal = np.zeros((256, 3), np.uint8)
     for c in classes:
-        h = str(c.get("color") or "#000000").lstrip("#")
-        r, g, b = (int(h[k:k + 2], 16) for k in (0, 2, 4))
-        pal[int(c["id"])] = (b, g, r)
+        pal[int(c["id"])] = _bgr(c.get("color"), int(c["id"]))
     return pal
+
+
+_GREY = (128, 128, 128)
+
+
+def _bgr(color: Any, class_id: int) -> tuple[int, int, int]:
+    """``#rrggbb`` or ``#rgb`` as BGR; anything else (a colour name, a typo) gets a stable grey-ish fallback rather
+    than failing a whole export or report."""
+    h = str(color or "").strip().lstrip("#")
+    if len(h) == 3:
+        h = "".join(ch * 2 for ch in h)
+    try:
+        if len(h) != 6:
+            raise ValueError
+        r, g, b = (int(h[k:k + 2], 16) for k in (0, 2, 4))
+    except ValueError:
+        if not color:
+            return (0, 0, 0)
+        v = (class_id * 67) % 128 + 64
+        return (v, _GREY[1], 255 - v)
+    return (b, g, r)
 
 
 def colorize(mask_ids: np.ndarray, classes: list[dict[str, Any]]) -> np.ndarray:
