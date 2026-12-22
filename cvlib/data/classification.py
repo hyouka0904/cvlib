@@ -132,12 +132,13 @@ class ClassificationDataset:
             self.paths.append(img_dir / im["file_name"])
 
     def _from_folder(self, root: Path) -> None:
-        names = sorted(d.name for d in root.iterdir() if d.is_dir())
+        # hidden folders (.ipynb_checkpoints, .git, __MACOSX-like tool output) are not classes
+        names = sorted(d.name for d in root.iterdir() if d.is_dir() and not d.name.startswith((".", "__")))
         self.classes = [{"id": i + 1, "name": n} for i, n in enumerate(names)]
         self.images, self.labels, self.paths = [], [], []
         for i, n in enumerate(names):
             for f in sorted((root / n).rglob("*")):
-                if f.suffix.lower() in IMAGE_SUFFIXES:
+                if f.suffix.lower() in IMAGE_SUFFIXES and not any(p.startswith(".") for p in f.relative_to(root).parts):
                     self.images.append({"id": len(self.images) + 1, "file_name": f.relative_to(root).as_posix()})
                     self.labels.append(i)
                     self.paths.append(f)

@@ -119,6 +119,9 @@ def test_image_folder_dataset(tmp_path):
     for c in ("dog", "cat"):
         (tmp_path / c).mkdir()
         cv2.imwrite(str(tmp_path / c / "x.jpg"), np.zeros((8, 8, 3), np.uint8))
+    for hidden in (".ipynb_checkpoints", "dog/.thumbs"):  # tool folders are neither classes nor images
+        (tmp_path / hidden).mkdir()
+        cv2.imwrite(str(tmp_path / hidden / "y.jpg"), np.zeros((8, 8, 3), np.uint8))
     ds = ClassificationDataset(root=tmp_path)
     assert ds.classes == [{"id": 1, "name": "cat"}, {"id": 2, "name": "dog"}] and ds.labels == [0, 1]
 
