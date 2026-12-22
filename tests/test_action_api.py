@@ -129,7 +129,7 @@ def test_pose_jobs_lists_the_runs_that_can_be_labelled(client, tmp_path):
     jid, seqs = add_job(client, tmp_path, [300, 301])
     assert client.get("/api/pose-jobs").json() == [
         {"id": jid, "name": client.get(f"/api/jobs/{jid}").json()["name"], "node": "json", "tracker": "tracker",
-         "skeleton": "kite", "sequences": [{"name": q.name, "frames": q.frames, "fps": q.fps} for q in seqs]}]
+         "skeleton": "kite", "sequences": [{"name": q.name, "frames": q.n, "fps": q.fps} for q in seqs]}]
 
 
 def test_recordings_join_content_path_and_group():
