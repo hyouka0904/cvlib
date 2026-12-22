@@ -434,12 +434,15 @@ function PrelabelDialog({ open, onClose, d }: { open: boolean; onClose: () => vo
   const qc = useQueryClient();
   const recipes = useRecipes(open);
   const trained = useQuery({ queryKey: ["jobs", "trained"], queryFn: () => api.jobs({ status: ["done"], limit: 100 }), enabled: open });
-  const trainJobs = (trained.data?.jobs ?? []).filter((j) => j.kind === "train");
   const [source, setSource] = useState<"job" | "recipe">("job");
   const [jobId, setJobId] = useState<number | null>(null);
   const [recipe, setRecipe] = useState("builtin/recipes/yolox_s_coco.yaml");
   const [weights, setWeights] = useState("yolox_s");
   const classify = d.project.task === "classify";
+  // classifiers for a classification project, box models otherwise (a job whose recipe is unknown stays listed)
+  const taskOf = new Map((recipes.data ?? []).map((r) => [r.id, r.task ?? "detect"]));
+  const trainJobs = (trained.data?.jobs ?? []).filter((j) => j.kind === "train"
+    && (!j.recipe_id || !taskOf.has(j.recipe_id) || (taskOf.get(j.recipe_id) === "classify") === classify));
   const [conf, setConf] = useState(classify ? 0 : 0.3);
   const [videoStep, setVideoStep] = useState(5);
   const [mode, setMode] = useState("unlabeled");
