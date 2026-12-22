@@ -111,6 +111,20 @@ Per-pixel classes for still images, wired into annotation, training, the GUI and
   the Experiment page requested `errors.json` / reports a job never wrote (now follows `artifacts`); the Model
   Editor saved segmentation graphs as detection; editor shortcuts died after clicking a radio or slider; the
   CLI could not create `semantic_seg` projects or move masks.
+- Bug hunt after the PR (each fix has a test that failed before it):
+  - masks: palette (mode P, VOC), grey+alpha and 16-bit PNGs read as class ids (`decode_mask`); VOC void 255 is
+    no longer counted invalid by the mask scan; `#rgb` / bad class colours no longer crash palettes;
+  - import: every mask is checked before anything is written; class id 255 refused; a mask for a video item refused;
+  - classes: a new class never reuses a deleted class's id while masks still hold it (its pixels would have
+    become the new class); accept drops pending pixels of deleted classes (server and editor) instead of failing;
+  - pre-label skips images whose file changed size (`size_changed`) instead of stopping; saving a mask for an
+    unreadable (0×0) image is refused instead of a 500;
+  - mask editor: an edit made during a save is no longer marked saved; saves are queued in order; browser
+    back / forward saves the image it leaves; closing the tab with unsaved edits asks first;
+  - CLI `predict`: images sharing a stem (`a.jpg`, `a.png`) no longer overwrite each other's mask (`a-2.png`).
+- Seen but left (older than this branch, project-wide): `cv2.imread` / `cv2.imwrite` fail on non-ASCII paths on
+  Windows (images and the annotation folder under a non-ASCII user name); the shape editor can send two saves at
+  once (no queue); two simultaneous saves of one mask share a temp file name.
 - Commits: `git log --oneline b506f09..feat/semantic-segmentation`.
 
 ## Developer documentation (branch `docs/development-docs`)
@@ -186,8 +200,8 @@ product decisions: [docs/PLAN.md](docs/PLAN.md).
 
 ## Test commands and results
 - `uvx ruff check .` — passes.
-- `uv run --no-sync pytest -n auto` — 427 passed (semantic segmentation branch, 96 s on 4 cores; before it: 399 passed) (about 2.5 min on 4 cores, CPU; export tests skip without onnxruntime). Semantic segmentation: `tests/test_semantic_seg.py`, `tests/test_semseg_annotate.py`, `tests/test_semseg_api.py`, `tests/test_pipeline_semseg.py`. Classification: `tests/test_classification.py`, `tests/test_classification_annotate.py`, `tests/test_pipeline_classify.py`, one flow in `tests/test_annotate_api.py`.
-- `cd web && npm run typecheck && npm test && npm run build` — 131 passed (before semantic segmentation: 106).
+- `uv run --no-sync pytest -n auto` — 437 passed (semantic segmentation branch after the bug hunt, about 2 min on 4 cores; 427 before the hunt; before the branch: 399) (about 2.5 min on 4 cores, CPU; export tests skip without onnxruntime). Semantic segmentation: `tests/test_semantic_seg.py`, `tests/test_semseg_annotate.py`, `tests/test_semseg_api.py`, `tests/test_pipeline_semseg.py`. Classification: `tests/test_classification.py`, `tests/test_classification_annotate.py`, `tests/test_pipeline_classify.py`, one flow in `tests/test_annotate_api.py`.
+- `cd web && npm run typecheck && npm test && npm run build` — 136 passed (131 before the bug hunt; before semantic segmentation: 106).
 - TrackEval cross-check (separate Python 3.10 venv with numpy < 1.24): `python scripts/check_trackeval.py --trackeval <TrackEval> --python <venv>/bin/python [--files name=gt,pred ...]` — matches.
 
 ## Next steps
