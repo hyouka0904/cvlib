@@ -10,7 +10,8 @@ keypoint checkpoint can be combined.
 
 - **Use cases.**
   - Follow each animal, person or object and its pose through a clip.
-  - Export per-ID keypoint sequences for a downstream model (gait, action, behaviour).
+  - Export per-ID keypoint sequences for a downstream model (gait, behaviour), or
+    for cvlib's own [action recognition](action-recognition.md).
   - Check a keypoint model on video, and see where tracking breaks.
 - **Version 1:** inference, viewing and export:
   - the `track-keypoints` template;
@@ -22,8 +23,7 @@ keypoint checkpoint can be combined.
   - keypoint editing in video;
   - temporal smoothing or filling of keypoints;
   - association helped by the skeleton (tracks are matched on boxes only);
-  - 3D pose;
-  - action recognition.
+  - 3D pose.
 
 ## Source
 

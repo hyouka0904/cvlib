@@ -15,6 +15,8 @@ annotation shortcuts and the ONNX outputs.
 - [Semantic segmentation](#semantic-segmentation)
 - [Keypoint estimation](#keypoint-estimation)
 - [Multi-object tracking and pipelines](#multi-object-tracking-and-pipelines)
+- [Video pose tracking](#video-pose-tracking)
+- [Skeleton action recognition](#skeleton-action-recognition)
 - [ONNX export](#onnx-export)
 
 ## Data and weights
@@ -353,7 +355,7 @@ cvlib prelabel runs/<run>/recipe.yaml --dataset 1 --weights runs/<run>/best.pt -
   points in original pixels.
 - **Video:** template `track-keypoints` follows each object with a tracker and estimates its keypoints on every
   frame it is detected; see [Video pose tracking](#video-pose-tracking).
-- **Not supported yet:** 3D pose, action recognition, bottom-up models, several skeletons in one project, ONNX
+- **Not supported yet:** 3D pose, bottom-up models, several skeletons in one project, ONNX
   export of keypoint models.
 
 ## Multi-object tracking and pipelines
@@ -512,6 +514,35 @@ cvlib pipeline run poses.yaml --out runs/poses
   gives a NaN-padded `[T, K, 3]` array.
 
 Details, conventions and ID rules: [docs/features/video-pose-tracking.md](features/video-pose-tracking.md).
+
+## Skeleton action recognition
+
+Classifies what each track of a pose-tracking run does, over time. Only the keypoints are used; every track is judged
+on its own.
+
+```bash
+python scripts/make_synthetic_action.py $CVLIB_HOME/datasets/synthetic_action     # synthetic tracks, split by video
+cvlib train configs/recipes/pose_tcn_action_synthetic_smoke.yaml --work-dir runs/action
+cvlib eval configs/recipes/pose_tcn_action_synthetic_smoke.yaml --weights runs/action/best.pt
+cvlib pipeline template recognize-actions -o actions.yaml --poses runs/poses/outputs/poses.jsonl \
+    --action-recipe runs/action/recipe.yaml --action-weights runs/action/best.pt    # or --pose-job <id>
+cvlib pipeline run actions.yaml --out runs/actions
+# outputs/: actions.jsonl (segments and windows per track), actions.csv (one row per segment), actions.meta.json
+```
+
+- **GUI.**
+  - Data → *New project* → *Action recognition*, then open a video of a finished pose job from the dataset page.
+  - Select a track, set the start and end frame (both included) and the class, and add the segment.
+  - *Snapshot & train* splits by source video and queues the training. The experiment page links every misclassified
+    window to its video, track and frames.
+  - On the tracking page of another video, *Recognise actions* runs the trained model. Select a track to see its action
+    and time range on the current frame; download CSV or JSON Lines.
+- **Unknown.** Too little data or a score below the threshold gives an unknown segment with the reason.
+- **Copies of a video** that were re-encoded or cut need the same *Group* text on the dataset page, so that they stay on
+  one side of the split.
+- **Not supported yet:** RGB action models, interactions between people, live inference, ONNX export.
+
+Preprocessing, rules and file formats: [docs/features/action-recognition.md](features/action-recognition.md).
 
 ## ONNX export
 

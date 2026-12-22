@@ -129,6 +129,11 @@
 關鍵點。輸出帶 Track ID 的骨架影片，以及每幀一行的 JSON，可依 ID 讀回成關鍵點時間序列（CSV、JSON 或
 NumPy）。遺失的幀維持空白，不會補值。說明見 [Video pose tracking](docs/USAGE.md#video-pose-tracking)。
 
+**骨架式動作辨識。** 在追蹤結果頁標註軌跡的動作時間區段，以依來源影片切分的資料在 CPU 上訓練輕量的時間卷積網路，
+並可從每個錯分視窗跳回來源影片。`recognize-actions` Pipeline 再替另一份骨架追蹤結果的每條軌跡標出動作、時間範圍
+與分數，可在影片上查看並下載 CSV 或 JSON Lines。目前僅以合成影片驗證。說明見
+[Skeleton action recognition](docs/USAGE.md#skeleton-action-recognition)。
+
 **追蹤。** 在合成影片上以訓練好的 YOLOX-Tiny 權重實測（CPU，非官方基準）：
 ByteTrack HOTA 79.4 / IDF1 89.4，SORT 68.6 / 68.7。見
 [`benchmarks/tracking_synthetic.md`](benchmarks/tracking_synthetic.md) 與

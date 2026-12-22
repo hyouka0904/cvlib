@@ -32,7 +32,6 @@ On top of these they add:
 - **Status.** Still images only, one skeleton (one category) per project. **Not implemented:**
   - 3D pose;
   - skeleton tracking in video;
-  - action recognition;
   - bottom-up (multi-person, box-free) models;
   - several categories with different skeletons in one project;
   - ONNX export of keypoint models.

@@ -17,6 +17,8 @@ keyframes, import and export, model pre-labelling, error analysis and snapshots 
   [Semantic segmentation](semantic-segmentation.md). A fourth task, `keypoint`, has one skeleton per project
   and stores each instance as a box with its points (`shape_type: "keypoints"`, per-point visibility, review
   state and confidence), edited in the keypoint editor; see [Keypoint estimation](keypoint-estimation.md).
+  A fifth task, `action`, has no media items: it stores time segments of the tracks of finished pose jobs, labelled on
+  the tracking page; see [Skeleton action recognition](action-recognition.md).
 - Status: the editors draw **boxes, polygons, class masks and keypoint instances** and pick **whole-image
   classes**. The database also accepts `mask`, `rotated_box` and `polyline` shapes and a `sam` source, but
   **there are no editor tools for them and no SAM integration yet**.
@@ -109,7 +111,8 @@ take finished still images with exactly one accepted class, split per class, and
 Semantic segmentation snapshots write a mask per image and take finished images with labelled pixels (and, with
 `include_partial`, unfinished ones, trained only on their labelled pixels). Keypoint snapshots write COCO
 keypoints with the skeleton category and take finished images' instances that have a box and a confirmed
-point. `snapshot_overrides` gives the
+point. Action snapshots copy the labelled tracks and split them by source video
+([details](action-recognition.md#snapshots-and-the-split)). `snapshot_overrides` gives the
 `--set` entries that point a recipe at the snapshot; `POST /api/annotate/snapshots/{id}/train` queues that
 training job.
 

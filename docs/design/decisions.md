@@ -197,3 +197,34 @@ Add a new record at the end when a choice is made or changed; keep superseded re
   selection metric (needs sigmas).
 - **Trade-offs**: box-normalised PCK works for every skeleton but is not comparable with PCKh numbers in papers;
   the per-keypoint table and the per-image viewer are shown next to it.
+
+## D18. Action recognition reads finished pose tracks, one window of one track at a time
+
+- **Decision**: the action model works on the `poses.jsonl` of a finished pose job. A pipeline with a `pose_input`
+  streams tracks instead of frames. One function cuts the windows for training and inference, and its settings (the
+  recipe's `sequence` section) are stored in the checkpoint. Missing points are masked, never filled in, and the mask is
+  an input channel. `best.pt` follows macro F1 over validation windows; the report adds one score per labelled segment.
+- **Reasons**: labels, training and inference all refer to the same track IDs and frames; trying another model or
+  threshold takes seconds because nothing is tracked again; preprocessing that differs between training and use is the
+  usual silent failure of sequence models. Class counts of windows are uneven (long actions give more), so macro F1
+  selects the model rather than top-1.
+- **Alternatives**: an action node inside `track-keypoints` (runs with the video, but every change of the model repeats
+  detection and tracking, and labelling needs the finished tracks anyway); graph convolutions such as ST-GCN (tied to
+  one skeleton's graph; the temporal CNN takes any skeleton and trains on a CPU); interpolating gaps (hides missing
+  data from the model).
+- **Trade-offs**: offline only. A window has one label, so the ends of a segment are only as sharp as the averaged
+  windows allow.
+
+## D19. Action snapshots split by recording and copy the tracks
+
+- **Decision**: the unit of the training / validation split is the source video. Videos with the same content hash, the
+  same path or the same group text count as one recording. A snapshot stores the labelled tracks themselves. Labels are
+  tied to the hash of the pose file they were made on.
+- **Reasons**: windows of one track, tracks of one video and repeated runs on one video look alike, and splitting them
+  gives validation scores that do not hold on a new video. A pose job can be repeated or deleted; its track IDs are
+  only valid for that exact result.
+- **Alternatives**: a random split of windows or tracks (leaks); references to the pose file instead of a copy (the same
+  training could read other data later); perceptual hashes to find re-encoded copies (false matches would silently move
+  videos; the page warns on equal names and the group text is explicit).
+- **Trade-offs**: at least two labelled videos are needed, the validation share is only approximate, and a copy with
+  another content and another name has to be grouped by hand.

@@ -61,6 +61,9 @@ Inputs reference `<node>.<port>`. `position` (editor layout) is optional. `--set
 | `json_output` | output | `detections`?, `tracks`?, `classifications`?, `keypoints`? → JSON lines |
 | `image_output` | output | `frames` → one image per input image (still-image pipelines) |
 | `mot_output` | output | `tracks` → MOTChallenge `.txt` per sequence |
+| `pose_input` | input | → `poses` (one item per track of a finished pose run) |
+| `action_model` | model | `poses` → `actions` (windows and time segments of the track) |
+| `action_output` | output | `actions` → `actions.jsonl`, `.csv`, `.meta.json` |
 
 `?` marks optional inputs. `cvlib pipeline nodes` prints every type with its ports and parameters. A model node
 takes `recipe` and `weights`, or `job` (a finished training job's recipe and `best.pt`). Crop and
@@ -68,7 +71,11 @@ classification nodes, the `classify-images` and `detect-classify` templates and 
 described in [Image classification](classification.md); the segmentation nodes and the `segment-images`
 template in [Semantic segmentation](semantic-segmentation.md); the keypoint node and the `detect-keypoints`
 template in [Keypoint estimation](keypoint-estimation.md); keypoints per track and the `track-keypoints` template in
-[Video pose tracking](video-pose-tracking.md).
+[Video pose tracking](video-pose-tracking.md); the `recognize-actions` template and its three nodes in
+[Skeleton action recognition](action-recognition.md).
+
+A node class sets `unit`: `frame` (default) or `track`. A `pose_input` streams tracks, so the run counts and reports
+tracks (`tracks` in `result.json`) and no video is decoded; `frames` stays the number of video frames.
 
 A node may define `finish(result, outputs)`: the runner calls it after the last frame, before it writes
 `result.json`, so an output can write a sidecar file with the run's provenance (`json_output` writes

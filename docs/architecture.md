@@ -57,13 +57,13 @@ lower layer never loads FastAPI.
 | `core` | Registries (`MODULES`, `CRITERIA`, `POSTPROCESS`, `TRANSFORMS`, `DATASETS`, `TRACKERS`, `PIPELINE_NODES`), recipe loading and overrides, `Args` schemas | [Model graphs](features/model-graph.md) |
 | `graph`, `modules`, `tasks` | Graph YAML → validated, shape-inferred `GraphModel`; components; task table | [Model graphs](features/model-graph.md) |
 | `detectors`, `ops` | Criterion + postprocess per family; box and mask operations | [Detectors](features/detectors.md) |
-| `data` | COCO datasets, augmentation pipelines, loaders; class-id masks; skeletons and keypoint crops | [Training](features/data-and-training.md), [Semantic segmentation](features/semantic-segmentation.md), [Keypoints](features/keypoint-estimation.md) |
-| `engine` | Trainer, evaluator, error breakdown, bench, provenance, predictor; classification, segmentation and keypoint trainers and reports | [Training](features/data-and-training.md), [Evaluation](features/evaluation-and-benchmarks.md), [Classification](features/classification.md), [Semantic segmentation](features/semantic-segmentation.md), [Keypoints](features/keypoint-estimation.md) |
+| `data` | COCO datasets, augmentation pipelines, loaders; class-id masks; skeletons and keypoint crops; windows of pose tracks | [Training](features/data-and-training.md), [Semantic segmentation](features/semantic-segmentation.md), [Keypoints](features/keypoint-estimation.md), [Actions](features/action-recognition.md) |
+| `engine` | Trainer, evaluator, error breakdown, bench, provenance, predictor; classification, segmentation, keypoint and action trainers and reports | [Training](features/data-and-training.md), [Evaluation](features/evaluation-and-benchmarks.md), [Classification](features/classification.md), [Semantic segmentation](features/semantic-segmentation.md), [Keypoints](features/keypoint-estimation.md), [Actions](features/action-recognition.md) |
 | `weights`, `export`, `api` | Official checkpoints and converters, ONNX, recipe → detector | [Inference and export](features/inference-export-weights.md) |
 | `scheduler` | SQLite job queue, worker processes, GPUs | [Scheduler](features/scheduler.md) |
-| `annotate` | Annotation store, formats, pre-labelling, video tracks, pixel masks, keypoint instances | [Annotation](features/annotation.md) |
+| `annotate` | Annotation store, formats, pre-labelling, video tracks, pixel masks, keypoint instances, action segments of tracks | [Annotation](features/annotation.md), [Actions](features/action-recognition.md) |
 | `tracking` | Trackers, MOT files, metrics, synthetic videos | [Tracking](features/tracking.md) |
-| `pipeline` | Node graphs for video inference and tracking; crop, classification, segmentation and keypoint nodes | [Pipelines](features/pipelines.md), [Classification](features/classification.md), [Semantic segmentation](features/semantic-segmentation.md), [Keypoints](features/keypoint-estimation.md) |
+| `pipeline` | Node graphs for video inference and tracking; crop, classification, segmentation and keypoint nodes; action nodes on finished pose tracks | [Pipelines](features/pipelines.md), [Classification](features/classification.md), [Semantic segmentation](features/semantic-segmentation.md), [Keypoints](features/keypoint-estimation.md), [Actions](features/action-recognition.md) |
 | `server`, `web/` | REST API, WebSocket, React GUI | [Server and GUI](features/server-and-gui.md) |
 | `cli` | `cvlib` command (`cvlib/cli/main.py`) | [USAGE.md](USAGE.md) |
 

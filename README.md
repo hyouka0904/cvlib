@@ -140,6 +140,12 @@ keypoints on every frame it is detected. It writes a skeleton video with track I
 which can be read back as one keypoint series per ID (CSV, JSON or NumPy). Lost frames stay empty and are never
 filled in. See [Video pose tracking](docs/USAGE.md#video-pose-tracking).
 
+**Skeleton action recognition.** Label time segments of tracks on the tracking page, train a light temporal CNN on a
+CPU with a split by source video, and open each misclassified window in its video. The `recognize-actions` pipeline
+then gives every track of another pose-tracking run its actions with time ranges and scores, on the video and as CSV
+or JSON Lines. Checked on synthetic videos only. See
+[Skeleton action recognition](docs/USAGE.md#skeleton-action-recognition).
+
 **Tracking.** Measured on synthetic videos with trained YOLOX-Tiny weights (CPU, not an official benchmark):
 ByteTrack HOTA 79.4 / IDF1 89.4, SORT 68.6 / 68.7. See
 [`benchmarks/tracking_synthetic.md`](benchmarks/tracking_synthetic.md) and
