@@ -266,3 +266,11 @@ def test_a_broken_user_recipe_does_not_hide_the_others(client, tmp_path):
     recipes = {r["id"]: r for r in client.get("/api/recipes").json()}
     assert "error" in recipes["user/recipes/list.yaml"]
     assert "builtin/recipes/yolox_s_coco.yaml" in recipes
+
+
+def test_impossible_numbers_and_names_are_refused(client):
+    """They ended in a 500: SQLite has 64-bit integers, and no path holds a NUL."""
+    assert client.get(f"/api/jobs/{10**30}").status_code == 422
+    assert client.get(f"/api/annotate/items/{10**30}").status_code == 422
+    assert client.get("/api/jobs/1/files/%00").status_code == 422
+    assert client.get("/api/jobs", params={"x": "\0"}).status_code == 422

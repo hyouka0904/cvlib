@@ -484,6 +484,8 @@ def annotate_router(store: AnnotationStore, scheduler: Any, recipe_path: Callabl
         it = guard(lambda: store.get_item(item_id))
         m = guard(lambda: store.read_item_mask(item_id, layer))
         if m is None:
+            if not it["width"] or not it["height"]:
+                raise HTTPException(422, f"the size of {it['name']} is unknown, so it has no mask")
             m = np.zeros((it["height"], it["width"]), np.uint8)
         if color:
             m = colorize(m, store.get_dataset(it["dataset_id"])["project"]["labels"])

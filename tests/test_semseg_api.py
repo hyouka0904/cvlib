@@ -175,3 +175,15 @@ def test_label_train_report_prelabel_export(client, synthetic_seg):
     it2 = {it["name"]: it for it in client.get(f"/api/annotate/datasets/{ds2}/items",
                                                params={"limit": 500}).json()["items"]}
     assert np.array_equal(get_mask(client, it2["train_0000.jpg"]["id"]), get_mask(client, first["id"]))
+
+
+def test_mask_png_of_an_unreadable_image(client, tmp_path):
+    """Its size is unknown, so there is no empty mask to draw: this ended in a 500."""
+    (tmp_path / "bad").mkdir()
+    (tmp_path / "bad" / "x.png").write_bytes(b"not an image")
+    p = client.post("/api/annotate/projects", json={"name": "m", "labels": ["a", "b"], "task": "semantic_seg"}).json()
+    ds = p["datasets"][0]["id"]
+    client.post(f"/api/annotate/datasets/{ds}/folder", json={"path": str(tmp_path / "bad")})
+    item = client.get(f"/api/annotate/datasets/{ds}/items").json()["items"][0]
+    r = client.get(f"/api/annotate/items/{item['id']}/mask.png")
+    assert r.status_code == 422 and "x.png" in r.text

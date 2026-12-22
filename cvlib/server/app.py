@@ -18,7 +18,7 @@ from typing import Annotated, Any
 import numpy as np
 from fastapi import APIRouter, Depends, FastAPI, File, Form, HTTPException, Query, Request, UploadFile, WebSocket
 from fastapi.concurrency import run_in_threadpool
-from fastapi.responses import FileResponse, PlainTextResponse, Response
+from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.exceptions import HTTPException as StarletteHTTPException
@@ -139,8 +139,15 @@ def create_app(cfg: ServerConfig | None = None) -> FastAPI:
     app = FastAPI(title="cvlib", version=__import__("cvlib").__version__, lifespan=lifespan)
     app.state.scheduler, app.state.inference, app.state.config = sch, infer, cfg
 
+    @app.exception_handler(OverflowError)
+    async def too_large(request: Request, exc: OverflowError) -> JSONResponse:
+        # an id or a frame beyond 64 bits: SQLite cannot even look for it
+        return JSONResponse({"detail": "a number in the request is too large"}, 422)
+
     @app.middleware("http")
     async def auth(request: Request, call_next):
+        if "\0" in request.scope["path"] or "%00" in request.url.query:  # no file, id or name holds one
+            return JSONResponse({"detail": "the address holds a NUL character"}, 422)
         request.state.user_id = 1  # always-pass authentication hook
         return await call_next(request)
 
