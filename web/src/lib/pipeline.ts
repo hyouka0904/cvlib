@@ -17,16 +17,17 @@ export interface NodeType {
   inputs: Record<string, PortInfo>;
   outputs: Record<string, string>;
   one_of_inputs: string[];
+  exclusive_inputs?: string[]; // at most one of these may be connected
   needs_video: boolean;
   is_video: boolean;
 }
 export interface NodeCatalog { nodes: NodeType[]; default_tracker: string; trackers: string[]; port_types: Record<string, string>; accepts: Record<string, string[]> }
 export interface PIssue { level: "error" | "warning"; message: string; node: string | null; field: string | null }
 
-export const CATEGORIES = ["input", "model", "tracker", "visualization", "output"];
+export const CATEGORIES = ["input", "model", "transform", "tracker", "visualization", "output"];
 export const PORT_COLOR: Record<string, string> = {
   Image: "var(--blue)", VideoFrame: "var(--blue)", Detections: "var(--gold)", InstanceMasks: "#c084fc",
-  Tracks: "var(--accent)", RenderedFrame: "#f472b6",
+  Tracks: "var(--accent)", RenderedFrame: "#f472b6", Crops: "#60a5fa", Classifications: "#a3e635",
 };
 
 export const emptySpec = (name = "pipeline"): PSpec => ({ version: 1, name, nodes: {} });
@@ -51,8 +52,8 @@ export function freeId(spec: PSpec, base: string): string {
 }
 
 export function addNode(spec: PSpec, type: NodeType, position: [number, number], id?: string): [PSpec, string] {
-  const base = { input: type.is_video ? "video" : "images", model: type.type === "instance_seg_model" ? "segmenter" : "detector",
-    tracker: "tracker", visualization: "viz" }[type.category] ?? type.type;
+  const model = { instance_seg_model: "segmenter", classification_model: "classifier" }[type.type] ?? "detector";
+  const base = { input: type.is_video ? "video" : "images", model, tracker: "tracker", visualization: "viz" }[type.category] ?? type.type;
   const nid = id ?? freeId(spec, base);
   if (nid in spec.nodes) throw new Error(`a node '${nid}' exists`);
   return [{ ...spec, nodes: { ...spec.nodes, [nid]: { type: type.type, position } } }, nid];
@@ -115,10 +116,14 @@ export function connectionError(spec: PSpec, types: Map<string, NodeType>, accep
   return null;
 }
 
-/** Connect (replacing whatever fed that input before). */
-export function connect(spec: PSpec, src: string, srcPort: string, dst: string, dstPort: string): PSpec {
+/** Connect (replacing whatever fed that input before). With ``exclusive`` (the node's exclusive inputs),
+ *  connecting one of them drops the others: a classifier reads whole images or crops, never both. */
+export function connect(spec: PSpec, src: string, srcPort: string, dst: string, dstPort: string, exclusive: string[] = []): PSpec {
   const n = spec.nodes[dst];
-  return { ...spec, nodes: { ...spec.nodes, [dst]: { ...n, inputs: { ...n.inputs, [dstPort]: `${src}.${srcPort}` } } } };
+  const kept = exclusive.includes(dstPort)
+    ? Object.fromEntries(Object.entries(n.inputs ?? {}).filter(([k]) => k === dstPort || !exclusive.includes(k)))
+    : n.inputs;
+  return { ...spec, nodes: { ...spec.nodes, [dst]: { ...n, inputs: { ...kept, [dstPort]: `${src}.${srcPort}` } } } };
 }
 
 export function disconnect(spec: PSpec, dst: string, dstPort: string): PSpec {

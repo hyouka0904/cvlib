@@ -167,7 +167,36 @@
     "err_bkg_hint": "框住的地方沒有物件（和所有物件的 IoU < 0.1）",
     "err_miss_hint": "沒有任何框找到的物件",
     "errors_special": "移除所有誤報：+{{fp}} · 找到所有漏檢物件：+{{fn}}",
-    "open_tracking": "查看追蹤結果"
+    "open_tracking": "查看追蹤結果",
+    "accuracy": "Top-1／macro F1",
+    "cls_title": "分類結果",
+    "cls_best": "best.pt：第 {{epoch}} 個 epoch",
+    "cls_best_rule": "最近一次在 {{n}} 張驗證影像上的評估。best.pt 取 Top-1 最高的 epoch（同分時取 val loss 較低者）。",
+    "m_top1": "Top-1",
+    "m_macro_f1": "Macro F1",
+    "m_top5": "Top-5",
+    "m_val_loss": "Val loss",
+    "confusion": "混淆矩陣",
+    "confusion_hint": "列：真實類別，欄：預測類別。點選格子可查看對應影像。",
+    "true_pred": "真實 ↓／預測 →",
+    "cell_label": "{{n}} 張 {{true}} 被預測為 {{pred}}",
+    "per_class": "各類別",
+    "class": "類別",
+    "n_train": "訓練",
+    "n_val": "驗證",
+    "precision": "Precision",
+    "recall": "Recall",
+    "misclassified": "分類錯誤（{{count}}）",
+    "samples_cell": "真實 {{true}}、預測 {{pred}}",
+    "show_misclassified": "顯示所有分類錯誤",
+    "no_misclassified": "這裡沒有影像。",
+    "samples": "樣本",
+    "sample": "樣本",
+    "truth": "真實",
+    "pred": "預測",
+    "top_classes": "前幾名類別",
+    "file": "檔案",
+    "more_samples": "還有 {{count}} 張未顯示"
   },
   "cmp": {
     "title": "比較",
@@ -208,7 +237,8 @@
     "download_json": "偵測結果（JSON）",
     "codec_hint": "如果瀏覽器無法播放，請下載檔案；OpenCV 可能以 MPEG-4 Part 2 而非 H.264 編碼。",
     "drop_video": "拖放影片或點擊選擇",
-    "masks": "遮罩以每個實例的輪廓繪製（只取最大的一塊，孔洞會被填滿）。"
+    "masks": "遮罩以每個實例的輪廓繪製（只取最大的一塊，孔洞會被填滿）。",
+    "classification": "影像類別"
   },
   "models": {
     "title": "模型",
@@ -377,7 +407,38 @@
     "frame_step_hint": "僅影片：取關鍵影格，以及軌跡涵蓋範圍內每 N 格一張。",
     "keep_polygons": "保留多邊形分割標註（否則只取外框）",
     "video_step_hint": "僅影片：每 N 格跑一次模型，並把框串成軌跡。",
-    "fmt_mot": "MOT（影片軌跡）"
+    "fmt_mot": "MOT（影片軌跡）",
+    "task": "任務",
+    "task_detect": "偵測／分割",
+    "task_detect_hint": "每個物件畫框或多邊形；也用於追蹤。",
+    "task_classify": "影像分類",
+    "task_classify_hint": "每張影像一個類別（單標籤）。",
+    "classes": "類別",
+    "classes_hint": "每行一個或以逗號分隔。每張影像只會有其中一個。",
+    "no_classes": "尚未定義類別",
+    "edit_classes": "編輯類別",
+    "classes_edit_hint": "每張影像只會有其中一個類別。改名不會影響已標的影像；類別的 ID（在已訓練模型中的位置）不會改變。",
+    "class_name": "類別名稱",
+    "add_class": "新增類別",
+    "readiness": "訓練就緒狀態",
+    "ready_used": "張影像會用於訓練（共 {{total}} 張；已完成且只有一個已接受類別）。",
+    "ready_unlabeled": "沒有已接受的類別：不使用",
+    "ready_pending": "其中只有模型預測：接受後才會使用",
+    "ready_not_done": "有類別但尚未標記完成：不使用",
+    "ready_multiple": "有多個類別（單標籤）：不使用",
+    "ready_videos": "是影片（分類只用靜態影像）：不使用",
+    "ready_short_unlabeled": "無類別",
+    "ready_short_pending": "僅待審",
+    "ready_short_not_done": "未完成",
+    "ready_short_multiple": "多個類別",
+    "ready_short_videos": "影片",
+    "ready_rule": "待審的預測要接受後才會計入。",
+    "empty_classes": "以下類別還沒有訓練影像：{{names}}",
+    "snapshot_hint_classify": "快照會凍結已就緒的影像，並依類別分層切成訓練／驗證集。",
+    "snapshot_skipped": "此快照未納入：{{list}}",
+    "train_val": "訓練／驗證影像數",
+    "prelabel_hint_classify": "以訓練好的分類器替沒有類別的影像建議類別。建議會保持待審，直到你接受、拒絕或改成其他類別；已有接受類別的影像不會被更動。",
+    "class_map_hint": "使用在此專案上訓練的分類器 checkpoint；它的類別必須與專案相符。"
   },
   "palette": {
     "placeholder": "搜尋或輸入指令…",
@@ -481,7 +542,13 @@
     "swap_from_here": "從此處互換 ID",
     "swap_hint": "修正 ID switch：從這一格起兩條軌跡互換 ID",
     "track_span_other": "第 {{start}}–{{end}} 格 · 共 {{count}} 格",
-    "track_pending": "待審核"
+    "track_pending": "待審核",
+    "image_class": "影像類別",
+    "no_classes": "專案還沒有類別。",
+    "model_suggests": "模型建議（待審）",
+    "change_hint": "或在下方選擇其他類別來修改。",
+    "multiple_classes": "這張影像有 {{count}} 個類別，單標籤資料集不會使用它。請只選一個。",
+    "suggested": "建議"
   },
   "editor": {
     "open": "在編輯器中開啟",
@@ -580,7 +647,8 @@
   "task": {
     "all": "全部任務",
     "detect": "物件偵測",
-    "instance_seg": "實例分割"
+    "instance_seg": "實例分割",
+    "classify": "影像分類"
   },
   "pipe": {
     "title": "Pipeline",
@@ -638,7 +706,8 @@
     "tracker": "追蹤器",
     "visualization": "視覺化",
     "output": "輸出",
-    "unknown": "未知"
+    "unknown": "未知",
+    "transform": "轉換"
   },
   "pnode": {
     "video_input": "影片輸入",
@@ -650,7 +719,10 @@
     "visualization": "視覺化",
     "video_output": "影片輸出",
     "json_output": "JSON 輸出",
-    "mot_output": "MOT 輸出"
+    "mot_output": "MOT 輸出",
+    "crop": "裁切偵測框",
+    "classification_model": "分類模型",
+    "image_output": "圖片輸出"
   },
   "trk": {
     "subtitle": "Pipeline 執行",
@@ -724,5 +796,23 @@
     "sent": "已送出 {{tracks}} 條軌跡（{{keys}} 個關鍵幀），等待審核。",
     "id_offset": "軌跡 ID 已位移 {{n}}，避免與現有軌跡衝突。",
     "open_annotation": "在標註編輯器開啟"
+  },
+  "pres": {
+    "nothing": "這次執行沒有存下影像結果。",
+    "images": "影像（{{count}}）",
+    "no_image": "沒有疊圖：加入「圖片輸出」節點即可存下疊圖。",
+    "objects": "偵測框與其分類（{{count}}）",
+    "no_detections": "這張影像沒有偵測結果。",
+    "det_class": "偵測類別",
+    "det_score": "偵測分數",
+    "cls_class": "分類結果",
+    "cls_score": "分類信心",
+    "box": "框（原圖座標）",
+    "coords_hint": "框為原圖像素座標；圖上的編號對應 # 欄。滑鼠移到列上可標示對應的框。",
+    "skip_invalid": "未分類：框無效",
+    "skip_outside": "未分類：框在影像外",
+    "skip_empty": "未分類：裁切面積為零",
+    "skip_small": "未分類：裁切小於最小尺寸",
+    "skip_limit": "未分類：超過裁切上限"
   }
 }

@@ -167,7 +167,36 @@
     "err_bkg_hint": "Box on nothing (IoU < 0.1 with every object)",
     "err_miss_hint": "Object no box found",
     "errors_special": "Removing every false positive: +{{fp}} · finding every missed object: +{{fn}}",
-    "open_tracking": "View tracking results"
+    "open_tracking": "View tracking results",
+    "accuracy": "Top-1 / macro F1",
+    "cls_title": "Classification",
+    "cls_best": "best.pt: epoch {{epoch}}",
+    "cls_best_rule": "Last evaluation on {{n}} validation images. best.pt is the epoch with the highest Top-1 (a tie goes to the lower val loss).",
+    "m_top1": "Top-1",
+    "m_macro_f1": "Macro F1",
+    "m_top5": "Top-5",
+    "m_val_loss": "Val loss",
+    "confusion": "Confusion matrix",
+    "confusion_hint": "Rows: true class, columns: predicted class. Click a cell to see its images.",
+    "true_pred": "true ↓ / predicted →",
+    "cell_label": "{{n}} images of {{true}} predicted as {{pred}}",
+    "per_class": "Per class",
+    "class": "Class",
+    "n_train": "Train",
+    "n_val": "Val",
+    "precision": "Precision",
+    "recall": "Recall",
+    "misclassified": "Misclassified ({{count}})",
+    "samples_cell": "True {{true}}, predicted {{pred}}",
+    "show_misclassified": "Show all misclassified",
+    "no_misclassified": "No images here.",
+    "samples": "Samples",
+    "sample": "Sample",
+    "truth": "True",
+    "pred": "Predicted",
+    "top_classes": "Top classes",
+    "file": "File",
+    "more_samples": "{{count}} more not shown"
   },
   "cmp": {
     "title": "Compare",
@@ -208,7 +237,8 @@
     "download_json": "Detections (JSON)",
     "codec_hint": "If the browser cannot play it, download the file; OpenCV may have written MPEG-4 Part 2 instead of H.264.",
     "drop_video": "Drop a video or click to choose",
-    "masks": "Masks are drawn from each instance's outline (largest part, holes filled)."
+    "masks": "Masks are drawn from each instance's outline (largest part, holes filled).",
+    "classification": "Image class"
   },
   "models": {
     "title": "Models",
@@ -383,7 +413,38 @@
     "frame_step_hint": "Videos only: use keyframes plus every Nth frame a track covers.",
     "keep_polygons": "Keep polygon segmentations as polygons (otherwise their boxes)",
     "video_step_hint": "Videos only: run the model every Nth frame and link the boxes into tracks.",
-    "fmt_mot": "MOT (video tracks)"
+    "fmt_mot": "MOT (video tracks)",
+    "task": "Task",
+    "task_detect": "Detection / segmentation",
+    "task_detect_hint": "Boxes and polygons per object; also tracking.",
+    "task_classify": "Image classification",
+    "task_classify_hint": "One class per image (single-label).",
+    "classes": "Classes",
+    "classes_hint": "One per line or comma-separated. Each image gets exactly one of them.",
+    "no_classes": "No classes yet",
+    "edit_classes": "Edit classes",
+    "classes_edit_hint": "Each image gets exactly one of these classes. Renaming keeps the images labelled; a class's id (its place in trained models) never changes.",
+    "class_name": "Class name",
+    "add_class": "Add class",
+    "readiness": "Training readiness",
+    "ready_used": "of {{total}} images will be used for training (finished, exactly one accepted class).",
+    "ready_unlabeled": "have no accepted class: left out",
+    "ready_pending": "of those only have a model prediction: accept it to use them",
+    "ready_not_done": "have a class but are not marked done: left out",
+    "ready_multiple": "have more than one class (single-label): left out",
+    "ready_videos": "are videos (classification uses still images): left out",
+    "ready_short_unlabeled": "no class",
+    "ready_short_pending": "pending only",
+    "ready_short_not_done": "not done",
+    "ready_short_multiple": "several classes",
+    "ready_short_videos": "videos",
+    "ready_rule": "Pending predictions count only after you accept them.",
+    "empty_classes": "No training image yet for: {{names}}",
+    "snapshot_hint_classify": "A snapshot freezes the ready images, split per class into train and validation.",
+    "snapshot_skipped": "Left out of this snapshot: {{list}}",
+    "train_val": "train / val images",
+    "prelabel_hint_classify": "A trained classifier suggests a class for each image without one. Suggestions stay pending until you accept, reject or change them; images with an accepted class are never touched.",
+    "class_map_hint": "A checkpoint from training a classifier on this project. Its classes must match the project's."
   },
   "palette": {
     "placeholder": "Search or type a command…",
@@ -496,7 +557,13 @@
     "swap_hint": "Fix an ID switch: from this frame on the two tracks trade IDs",
     "track_span_one": "Frames {{start}}–{{end}} · {{count}} frame",
     "track_span_other": "Frames {{start}}–{{end}} · {{count}} frames",
-    "track_pending": "pending review"
+    "track_pending": "pending review",
+    "image_class": "Image class",
+    "no_classes": "The project has no classes yet.",
+    "model_suggests": "Model suggests (pending)",
+    "change_hint": "Or pick another class below to change it.",
+    "multiple_classes": "This image has {{count}} classes; a single-label dataset leaves it out. Pick one.",
+    "suggested": "suggested"
   },
   "editor": {
     "open": "Open in editor",
@@ -599,7 +666,8 @@
   "task": {
     "all": "All tasks",
     "detect": "Detection",
-    "instance_seg": "Instance segmentation"
+    "instance_seg": "Instance segmentation",
+    "classify": "Image classification"
   },
   "pipe": {
     "title": "Pipelines",
@@ -659,7 +727,8 @@
     "tracker": "Tracker",
     "visualization": "Visualization",
     "output": "Output",
-    "unknown": "Unknown"
+    "unknown": "Unknown",
+    "transform": "Transform"
   },
   "pnode": {
     "video_input": "Video Input",
@@ -671,7 +740,10 @@
     "visualization": "Visualization",
     "video_output": "Video Output",
     "json_output": "JSON Output",
-    "mot_output": "MOT Output"
+    "mot_output": "MOT Output",
+    "crop": "Crop Detections",
+    "classification_model": "Classification Model",
+    "image_output": "Image Output"
   },
   "trk": {
     "subtitle": "Pipeline run",
@@ -747,5 +819,23 @@
     "sent": "{{tracks}} tracks sent as {{keys}} keyframes, waiting for review.",
     "id_offset": "Track ids were moved by {{n}} so they do not clash with existing tracks.",
     "open_annotation": "Open in the annotation editor"
+  },
+  "pres": {
+    "nothing": "This run saved no image results.",
+    "images": "Images ({{count}})",
+    "no_image": "No rendered image: add an Image Output node to save overlays.",
+    "objects": "Detections and their classes ({{count}})",
+    "no_detections": "No detections in this image.",
+    "det_class": "Detection",
+    "det_score": "Det. score",
+    "cls_class": "Class",
+    "cls_score": "Class score",
+    "box": "Box (original px)",
+    "coords_hint": "Boxes are in original image pixels; the number on the image matches the # column. Hover a row to highlight its box.",
+    "skip_invalid": "Not classified: invalid box",
+    "skip_outside": "Not classified: box outside the image",
+    "skip_empty": "Not classified: zero-area crop",
+    "skip_small": "Not classified: crop below the minimum size",
+    "skip_limit": "Not classified: over the crop limit"
   }
 }

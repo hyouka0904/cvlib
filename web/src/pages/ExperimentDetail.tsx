@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import { Link, useParams } from "react-router-dom";
 
 import { LineChartView } from "../components/Chart";
+import { ClassificationReportView } from "../components/ClassificationReport";
 import { Bar, Button, Card, Empty, ErrorBox, Loading, PageHeader, StatusBadge } from "../components/ui";
 import { api, ACTIVE, type Job } from "../lib/api";
 import { eta, fmtDuration, fmtTime } from "../lib/format";
@@ -57,19 +58,22 @@ function LogView({ job }: { job: Job }) {
 // AP / AP50 / AP75 share one chart; COCO's size- and recall-breakdowns stay behind "all metrics".
 // Instance segmentation logs box metrics (AP, ...) and mask metrics (mask_AP, ...): two labelled charts.
 const AP_MAIN = ["AP", "AP50", "AP75"];
+const CLS_MAIN = ["top1", "macro_f1", "top5"]; // classification: accuracy metrics share one chart
 const MASK_MAIN = ["mask_AP", "mask_AP50", "mask_AP75"];
 const SECONDARY = /^(mask_)?(AP[sml]|AR\w*)$/;
 
 /** Charts for a run's metric names: box AP (and mask AP for instance segmentation) first, then losses, others, lr. */
 export function metricCharts(names: string[], all: boolean, t: (k: string) => string): { title: string; names: string[] }[] {
   const rank = (n: string) => (n.includes("loss") || n === "total" ? 1 : n === "lr" ? 3 : 2);
-  const rest = names.filter((n) => !AP_MAIN.includes(n) && !MASK_MAIN.includes(n) && (all || !SECONDARY.test(n)));
+  const rest = names.filter((n) => !AP_MAIN.includes(n) && !MASK_MAIN.includes(n) && !CLS_MAIN.includes(n) && (all || !SECONDARY.test(n)));
   rest.sort((a, b) => rank(a) - rank(b) || a.localeCompare(b));
   const out: { title: string; names: string[] }[] = [];
   const ap = AP_MAIN.filter((n) => names.includes(n));
   const mask = MASK_MAIN.filter((n) => names.includes(n));
   if (mask.length) out.push({ title: t("exp.mask_ap"), names: mask });
   if (ap.length) out.push({ title: mask.length ? t("exp.box_ap") : "AP", names: ap });
+  const cls = CLS_MAIN.filter((n) => names.includes(n));
+  if (cls.length) out.push({ title: t("exp.accuracy"), names: cls });
   return out.concat(rest.map((n) => ({ title: n, names: [n] })));
 }
 
@@ -198,11 +202,22 @@ function ErrorsView({ job }: { job: Job }) {
   return res.data ? <ErrorsCard errors={res.data} /> : null;
 }
 
+function ClassificationView({ job }: { job: Job }) {
+  const res = useQuery({
+    queryKey: ["classification", job.id, job.status],
+    queryFn: () => api.classification(job.id),
+    enabled: (job.kind === "train" || job.kind === "eval") && job.status !== "queued",
+    retry: false,
+    refetchInterval: ACTIVE.includes(job.status) ? 30_000 : false,
+  });
+  return res.data ? <ClassificationReportView jobId={job.id} report={res.data} /> : null;
+}
+
 function ResultView({ job }: { job: Job }) {
   const { t } = useTranslation();
   const res = useQuery({ queryKey: ["result", job.id], queryFn: () => api.result(job.id), enabled: job.status === "done" && (job.kind === "eval" || job.kind === "bench"), retry: false });
   if (!res.data) return null;
-  const { provenance: _p, errors: _e, ...rest } = res.data as Record<string, unknown>;
+  const { provenance: _p, errors: _e, classification: _c, ...rest } = res.data as Record<string, unknown>;
   return (
     <Card title={t("exp.result")}>
       <pre className="m-0 max-h-80 overflow-auto rounded-[10px] bg-inner p-3 font-mono text-xs">{JSON.stringify(rest, null, 2)}</pre>
@@ -233,6 +248,7 @@ export function ExperimentDetail() {
       {p != null && <Bar value={p} />}
       {j.error && <ErrorBox error={j.error} />}
       <MetricsView job={j} />
+      <ClassificationView job={j} />
       <ErrorsView job={j} />
       <ResultView job={j} />
       {j.kind === "predict" && <PredictOutput job={j} />}

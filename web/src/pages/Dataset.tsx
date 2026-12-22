@@ -9,7 +9,7 @@ import { Modal } from "../components/Modal";
 import { VirtualGrid } from "../components/VirtualGrid";
 import { Bar, Button, Card, Empty, ErrorBox, Field, Loading, PageHeader, StatusBadge, Tag, WarningList, compactCls, inputCls } from "../components/ui";
 import { api, type Job } from "../lib/api";
-import { ann, ITEM_STATUSES, parseNames, STATUS_TONE, type AttrDef, type DatasetInfo, type Item, type ItemOrder, type Label, type Snapshot } from "../lib/annotate";
+import { ann, ITEM_STATUSES, parseNames, STATUS_TONE, type AttrDef, type ClassificationStats, type DatasetInfo, type Item, type ItemOrder, type Label, type Snapshot } from "../lib/annotate";
 import { useLive } from "../lib/live";
 
 type Filter = "all" | ItemOrder | (typeof ITEM_STATUSES)[number];
@@ -96,7 +96,7 @@ export function Dataset() {
       </PageHeader>
       <div className="flex flex-wrap gap-x-4 gap-y-1 text-[13px]">
         {(["import", "export", "labels"] as const).map((k) => (
-          <button key={k} type="button" className="text-accent hover:underline" onClick={() => setDialog(k)}>{t(k === "labels" ? "data.edit_labels" : `data.${k}`)}</button>
+          <button key={k} type="button" className="text-accent hover:underline" onClick={() => setDialog(k)}>{t(k === "labels" ? (d.project.task === "classify" ? "data.edit_classes" : "data.edit_labels") : `data.${k}`)}</button>
         ))}
         <span className="text-muted">{t("data.more_in_palette")}</span>
       </div>
@@ -134,7 +134,7 @@ export function Dataset() {
         <div className="flex flex-col gap-5">
           <ProgressCard d={d} />
           {mine.length > 0 && <JobsCard jobs={mine} />}
-          <StatsCard id={id} items={d.items} />
+          {d.project.task === "classify" ? <ClassReadinessCard id={id} d={d} /> : <StatsCard id={id} items={d.items} />}
           <ChecksCard id={id} />
           {d.snapshots.length > 0 && (
             <Card title={t("data.snapshots")}>
@@ -142,7 +142,7 @@ export function Dataset() {
                 {d.snapshots.slice(0, 5).map((s) => (
                   <li key={s.id} className="flex items-center gap-2">
                     <span className="truncate">{s.name}</span>
-                    <span className="text-xs text-muted">{s.counts.train?.images ?? 0}/{s.counts.val?.images ?? 0}</span>
+                    <span className="text-xs text-muted" title={t("data.train_val")}>{s.counts.train?.images ?? 0}/{s.counts.val?.images ?? 0}</span>
                     <button type="button" className="ml-auto text-[13px] text-accent hover:underline" onClick={() => { setSnapshot(s); setDialog("train"); }}>{t("data.train")}</button>
                   </li>
                 ))}
@@ -246,6 +246,58 @@ function StatsCard({ id, items }: { id: number; items: number }) {
       {s.tags.length > 0 && (
         <div className="mt-2 flex flex-wrap gap-1.5">{s.tags.map((tg) => <Tag key={tg.label_id}>{tg.name} {tg.count}</Tag>)}</div>
       )}
+    </Card>
+  );
+}
+
+export const READINESS_KEYS = ["unlabeled", "pending", "not_done", "multiple", "videos"] as const;
+
+/** Classification readiness: how many images a snapshot will use, which are left out and why. */
+export function ClassReadiness({ c, compact = false }: { c: ClassificationStats; compact?: boolean }) {
+  const { t } = useTranslation();
+  const max = Math.max(1, ...c.per_class.map((x) => x.count));
+  return (
+    <div className="flex flex-col gap-3" data-testid="class-readiness">
+      <p className="m-0 text-sm">
+        <span className="num text-lg font-bold text-accent">{c.counts.labeled}</span>{" "}
+        {t("data.ready_used", { total: c.counts.total })}
+      </p>
+      <ul className="m-0 flex list-none flex-col gap-1 p-0 text-[13px]">
+        {READINESS_KEYS.filter((k) => c.counts[k] > 0).map((k) => (
+          <li key={k} className="flex gap-2" data-testid={`ready-${k}`}>
+            <span className="num w-8 shrink-0 text-right font-semibold text-gold">{c.counts[k]}</span>
+            <span className="text-muted">{t(`data.ready_${k}`)}</span>
+            {!compact && c.examples[k]?.[0] != null && (
+              <Link to={`/annotate/${c.examples[k][0]}`} className="ml-auto shrink-0 no-underline">{t("data.open")} →</Link>
+            )}
+          </li>
+        ))}
+      </ul>
+      {!compact && (
+        <ul className="m-0 flex list-none flex-col gap-2 p-0 text-sm">
+          {c.per_class.map((x) => (
+            <li key={x.label_id}>
+              <div className="mb-1 flex"><span>{x.name}</span><span className="num ml-auto text-muted">{x.count}</span></div>
+              <Bar value={x.count / max} height={6} />
+            </li>
+          ))}
+        </ul>
+      )}
+      {c.empty_classes.length > 0 && (
+        <p role="status" className="m-0 rounded-lg bg-gold-soft px-3 py-2 text-[13px] text-gold">{t("data.empty_classes", { names: c.empty_classes.join(", ") })}</p>
+      )}
+    </div>
+  );
+}
+
+function ClassReadinessCard({ id, d }: { id: number; d: DatasetInfo }) {
+  const { t } = useTranslation();
+  const stats = useQuery({ queryKey: ["ann", "stats", id, d.items, d.pending, d.status_counts], queryFn: () => ann.stats(id) });
+  const c = stats.data?.classification;
+  return (
+    <Card title={t("data.readiness")}>
+      {!c ? <Loading /> : <ClassReadiness c={c} />}
+      <p className="mt-3 mb-0 text-xs text-muted">{t("data.ready_rule")}</p>
     </Card>
   );
 }
@@ -377,10 +429,15 @@ function PrelabelDialog({ open, onClose, d }: { open: boolean; onClose: () => vo
   const [jobId, setJobId] = useState<number | null>(null);
   const [recipe, setRecipe] = useState("builtin/recipes/yolox_s_coco.yaml");
   const [weights, setWeights] = useState("yolox_s");
-  const [conf, setConf] = useState(0.3);
+  const classify = d.project.task === "classify";
+  const [conf, setConf] = useState(classify ? 0 : 0.3);
   const [videoStep, setVideoStep] = useState(5);
   const [mode, setMode] = useState("unlabeled");
   const useJob = source === "job" && trainJobs.length > 0;
+  const fitting = (recipes.data ?? []).filter((r) => (classify ? r.task === "classify" : r.task !== "classify"));
+  useEffect(() => {
+    if (open && classify && fitting.length && !fitting.some((r) => r.id === recipe)) { setRecipe(fitting[0].id); setWeights(""); }
+  }, [open, classify, fitting, recipe]);
   const run = useMutation({
     mutationFn: () => ann.prelabel(d.id, useJob ? { job_id: jobId ?? trainJobs[0].id, conf, mode, video_step: videoStep } : { recipe, weights: weights || undefined, conf, mode, video_step: videoStep }),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["jobs"] }),
@@ -388,7 +445,7 @@ function PrelabelDialog({ open, onClose, d }: { open: boolean; onClose: () => vo
   return (
     <Modal open={open} onOpenChange={(o) => { if (!o) { run.reset(); onClose(); } }} title={t("data.prelabel")}>
       <form className="flex flex-col gap-4" onSubmit={(e) => { e.preventDefault(); run.mutate(); }}>
-        <p className="m-0 text-[13px] text-muted">{t("data.prelabel_hint")}</p>
+        <p className="m-0 text-[13px] text-muted">{t(classify ? "data.prelabel_hint_classify" : "data.prelabel_hint")}</p>
         <div role="radiogroup" className="flex gap-1 rounded-[10px] bg-inner p-1">
           {(["job", "recipe"] as const).map((m) => (
             <button key={m} type="button" role="radio" aria-checked={source === m} onClick={() => setSource(m)}
@@ -407,10 +464,10 @@ function PrelabelDialog({ open, onClose, d }: { open: boolean; onClose: () => vo
           <>
             <Field label={t("inf.recipe")} htmlFor="pl-recipe">
               <select id="pl-recipe" value={recipe} onChange={(e) => setRecipe(e.target.value)} className={inputCls}>
-                {(recipes.data ?? []).map((r) => <option key={r.id} value={r.id}>{r.name}{r.task && r.task !== "detect" ? ` · ${t(`task.${r.task}`)}` : ""}</option>)}
+                {fitting.map((r) => <option key={r.id} value={r.id}>{r.name}{r.task && r.task !== "detect" ? ` · ${t(`task.${r.task}`)}` : ""}</option>)}
               </select>
             </Field>
-            <Field label={t("inf.weights")} htmlFor="pl-weights" hint={t("data.class_match_hint")}>
+            <Field label={t("inf.weights")} htmlFor="pl-weights" hint={t(classify ? "data.class_map_hint" : "data.class_match_hint")}>
               <input id="pl-weights" value={weights} onChange={(e) => setWeights(e.target.value)} className={inputCls} />
             </Field>
           </>
@@ -420,10 +477,10 @@ function PrelabelDialog({ open, onClose, d }: { open: boolean; onClose: () => vo
         </Field>
         <Field label={t("data.mode")} htmlFor="pl-mode" hint={t(`data.mode_hint_${mode}`)}>
           <select id="pl-mode" value={mode} onChange={(e) => setMode(e.target.value)} className={inputCls}>
-            {["unlabeled", "all", "analyze"].map((m) => <option key={m} value={m}>{t(`data.mode_${m}`)}</option>)}
+            {(classify ? ["unlabeled", "all"] : ["unlabeled", "all", "analyze"]).map((m) => <option key={m} value={m}>{t(`data.mode_${m}`)}</option>)}
           </select>
         </Field>
-        {mode !== "analyze" && <FrameStep id="pl-step" value={videoStep} onChange={setVideoStep} hint={t("data.video_step_hint")} />}
+        {mode !== "analyze" && !classify && <FrameStep id="pl-step" value={videoStep} onChange={setVideoStep} hint={t("data.video_step_hint")} />}
         {run.data && <p role="status" className="m-0 text-sm text-accent">{t("data.queued")} <Link to={`/experiments/${run.data.id}`}>#{run.data.id}</Link></p>}
         {run.error && <ErrorBox error={run.error} />}
         <div className="flex justify-end"><Button type="submit" variant="primary" disabled={run.isPending || (source === "job" && !trainJobs.length)}>{t("data.queue")}</Button></div>
@@ -441,6 +498,13 @@ function TrainDialog({ open, onClose, d, snapshot }: { open: boolean; onClose: (
   const [recipe, setRecipe] = useState("builtin/recipes/yolox_s_voc.yaml");
   const [weights, setWeights] = useState("");
   const [epochs, setEpochs] = useState("");
+  const classify = d.project.task === "classify";
+  const fitting = (recipes.data ?? []).filter((r) => (classify ? r.task === "classify" : r.task !== "classify"));
+  useEffect(() => {
+    if (open && classify && fitting.length && !fitting.some((r) => r.id === recipe)) setRecipe(fitting[0].id);
+  }, [open, classify, fitting, recipe]);
+  const stats = useQuery({ queryKey: ["ann", "stats", d.id, "train", open], queryFn: () => ann.stats(d.id), enabled: open && classify && !snapshot });
+  const readiness = stats.data?.classification;
   const run = useMutation({
     mutationFn: async () => {
       const snap = snapshot ?? (await ann.snapshot(d.id, { val_fraction: val, frame_step: step }));
@@ -452,28 +516,34 @@ function TrainDialog({ open, onClose, d, snapshot }: { open: boolean; onClose: (
   return (
     <Modal open={open} onOpenChange={(o) => { if (!o) { run.reset(); onClose(); } }} title={t("data.snapshot_train")}>
       <form className="flex flex-col gap-4" onSubmit={(e) => { e.preventDefault(); run.mutate(); }}>
-        <p className="m-0 text-[13px] text-muted">{snapshot ? t("data.train_existing", { name: snapshot.name }) : t("data.snapshot_hint", { count: done })}</p>
+        <p className="m-0 text-[13px] text-muted">{snapshot ? t("data.train_existing", { name: snapshot.name }) : classify ? t("data.snapshot_hint_classify") : t("data.snapshot_hint", { count: done })}</p>
+        {classify && !snapshot && (readiness ? <div className="rounded-lg border border-line p-3"><ClassReadiness c={readiness} compact /></div> : <Loading />)}
+        {classify && snapshot?.counts.skipped && (
+          <p className="m-0 text-[13px] text-muted">{t("data.snapshot_skipped", { list: Object.entries(snapshot.counts.skipped).filter(([, n]) => n > 0).map(([k, n]) => `${t(`data.ready_short_${k}`)} ${n}`).join(", ") || "—" })}</p>
+        )}
         {!snapshot && (
           <Field label={`${t("data.val_fraction")} ${Math.round(val * 100)}%`} htmlFor="tr-val">
             <input id="tr-val" type="range" min={0} max={0.5} step={0.05} value={val} onChange={(e) => setVal(Number(e.target.value))} />
           </Field>
         )}
-        {!snapshot && <FrameStep id="tr-step" value={step} onChange={setStep} />}
+        {!snapshot && !classify && <FrameStep id="tr-step" value={step} onChange={setStep} />}
         <Field label={t("inf.recipe")} htmlFor="tr-recipe" hint={t("data.recipe_hint")}>
           <select id="tr-recipe" value={recipe} onChange={(e) => setRecipe(e.target.value)} className={inputCls}>
-            {(recipes.data ?? []).map((r) => <option key={r.id} value={r.id}>{r.name}{r.task && r.task !== "detect" ? ` · ${t(`task.${r.task}`)}` : ""}</option>)}
+            {fitting.map((r) => <option key={r.id} value={r.id}>{r.name}{r.task && r.task !== "detect" ? ` · ${t(`task.${r.task}`)}` : ""}</option>)}
           </select>
         </Field>
-        <Field label={t("data.init_weights")} htmlFor="tr-weights" hint={t("data.init_weights_hint")}>
-          <input id="tr-weights" value={weights} onChange={(e) => setWeights(e.target.value)} placeholder="yolox_s" className={inputCls} />
-        </Field>
+        {!classify && (
+          <Field label={t("data.init_weights")} htmlFor="tr-weights" hint={t("data.init_weights_hint")}>
+            <input id="tr-weights" value={weights} onChange={(e) => setWeights(e.target.value)} placeholder="yolox_s" className={inputCls} />
+          </Field>
+        )}
         <Field label={t("data.epochs")} htmlFor="tr-epochs">
           <input id="tr-epochs" type="number" min={1} value={epochs} onChange={(e) => setEpochs(e.target.value)} placeholder={t("data.from_recipe")} className={inputCls} />
         </Field>
         {run.data && <p role="status" className="m-0 text-sm text-accent">{t("data.queued")} <Link to={`/experiments/${run.data.id}`}>#{run.data.id}</Link></p>}
         <WarningList items={run.data?.warnings} />
         {run.error && <ErrorBox error={run.error} />}
-        <div className="flex justify-end"><Button type="submit" variant="primary" disabled={run.isPending || (!snapshot && !done)}>{t("data.queue")}</Button></div>
+        <div className="flex justify-end"><Button type="submit" variant="primary" disabled={run.isPending || (!snapshot && !done) || (classify && !snapshot && !readiness?.counts.labeled)}>{t("data.queue")}</Button></div>
       </form>
     </Modal>
   );
@@ -524,6 +594,7 @@ function LabelsDialog({ open, onClose, d }: { open: boolean; onClose: () => void
     onSuccess: onClose,
   });
   const set = (i: number, patch: Partial<Label> & { attrText?: string }) => setRows((rs) => rs.map((r, j) => (j === i ? { ...r, ...patch } : r)));
+  if (d.project.task === "classify") return <ClassesDialog open={open} onClose={onClose} d={d} />;
   return (
     <Modal open={open} onOpenChange={(o) => !o && onClose()} title={t("data.edit_labels")} wide>
       <form className="flex flex-col gap-3" onSubmit={(e) => { e.preventDefault(); save.mutate(); }}>
@@ -541,6 +612,35 @@ function LabelsDialog({ open, onClose, d }: { open: boolean; onClose: () => void
         <Field label={t("data.tags")} hint={t("data.tags_hint")} htmlFor="lb-tags">
           <input id="lb-tags" value={tags} onChange={(e) => setTags(e.target.value)} className={inputCls} />
         </Field>
+        {save.error && <ErrorBox error={save.error} />}
+        <div className="flex justify-end"><Button type="submit" variant="primary" disabled={save.isPending}>{t("common.save")}</Button></div>
+      </form>
+    </Modal>
+  );
+}
+
+function ClassesDialog({ open, onClose, d }: { open: boolean; onClose: () => void; d: DatasetInfo }) {
+  const { t } = useTranslation();
+  const [rows, setRows] = useState<{ id?: number; name: string; color?: string }[]>([]);
+  useEffect(() => { if (open) setRows(d.project.tags.map((x) => ({ ...x }))); }, [open, d.project]);
+  const save = useMutation({
+    mutationFn: () => ann.patchProject(d.project.id, { tags: rows.filter((r) => r.name.trim()).map((r) => ({ ...r, name: r.name.trim() })) }),
+    onSuccess: onClose,
+  });
+  const set = (i: number, patch: { name?: string; color?: string }) => setRows((rs) => rs.map((r, j) => (j === i ? { ...r, ...patch } : r)));
+  return (
+    <Modal open={open} onOpenChange={(o) => !o && onClose()} title={t("data.edit_classes")}>
+      <form className="flex flex-col gap-3" onSubmit={(e) => { e.preventDefault(); save.mutate(); }}>
+        <p className="m-0 text-[13px] text-muted">{t("data.classes_edit_hint")}</p>
+        {rows.map((r, i) => (
+          <div key={r.id ?? `new-${i}`} className="flex items-center gap-2">
+            <span className="num w-5 text-right text-xs text-muted">{i < 9 ? i + 1 : ""}</span>
+            <input type="color" value={r.color ?? "#4fd1c5"} onChange={(e) => set(i, { color: e.target.value })} aria-label={t("data.color")} className="h-9 w-10 shrink-0 rounded border border-line2 bg-inner" />
+            <input value={r.name} onChange={(e) => set(i, { name: e.target.value })} aria-label={t("data.class_name")} className={clsx(compactCls, "flex-1")} />
+            <button type="button" onClick={() => setRows((rs) => rs.filter((_, j) => j !== i))} aria-label={t("common.delete")} className="h-9 w-9 rounded-lg text-muted hover:bg-hover">×</button>
+          </div>
+        ))}
+        <div><Button onClick={() => setRows((rs) => [...rs, { name: "" }])}>{t("data.add_class")}</Button></div>
         {save.error && <ErrorBox error={save.error} />}
         <div className="flex justify-end"><Button type="submit" variant="primary" disabled={save.isPending}>{t("common.save")}</Button></div>
       </form>

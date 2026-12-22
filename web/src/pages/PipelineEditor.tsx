@@ -24,7 +24,7 @@ import {
 import { useTheme } from "../lib/theme";
 
 const NAME = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/;
-const CAT_COLOR: Record<string, string> = { input: "var(--blue)", model: "var(--gold)", tracker: "var(--accent)", visualization: "#f472b6", output: "var(--muted)" };
+const CAT_COLOR: Record<string, string> = { input: "var(--blue)", model: "var(--gold)", transform: "#60a5fa", tracker: "var(--accent)", visualization: "#f472b6", output: "var(--muted)" };
 const DRAG_TYPE = "application/x-cvlib-pipeline-node";
 
 interface PData extends Record<string, unknown> { id: string; type?: NodeType; params: Record<string, unknown>; issues: PIssue[]; connected: Set<string> }
@@ -192,8 +192,9 @@ function Inner() {
   }, [spec, types, accepts]);
   const onConnect = useCallback((c: Connection) => {
     if (why(c)) return;
-    edit((s) => connect(s, c.source, (c.sourceHandle ?? "").replace(/^out:/, ""), c.target, (c.targetHandle ?? "").replace(/^in:/, "")));
-  }, [edit, why]);
+    edit((s) => connect(s, c.source, (c.sourceHandle ?? "").replace(/^out:/, ""), c.target, (c.targetHandle ?? "").replace(/^in:/, ""),
+      types.get(s.nodes[c.target]?.type ?? "")?.exclusive_inputs));
+  }, [edit, why, types]);
 
   const add = useCallback((type: string, screen?: { x: number; y: number }) => {
     const ty = types.get(type);
@@ -397,7 +398,7 @@ function ParamPicker({ field, id, node, category, value, onChange }: { field: st
   const jobs = useQuery({ queryKey: ["jobs", "train-done"], queryFn: () => api.jobs({ status: ["done"], limit: 200 }), enabled: category === "model" && field === "job" });
   const upload = useMutation({ mutationFn: (f: File) => api.upload(f, f.name), onSuccess: (r) => onChange(r.path) });
   const file = useRef<HTMLInputElement>(null);
-  const task = node === "instance_seg_model" ? "instance_seg" : "detect";
+  const task = node === "instance_seg_model" ? "instance_seg" : node === "classification_model" ? "classify" : "detect";
   if (category === "model" && field === "recipe") {
     const list = (recipes.data ?? []).filter((r) => (r.task ?? "detect") === task);
     return (

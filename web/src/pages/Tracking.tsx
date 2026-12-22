@@ -7,8 +7,9 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 
+import { ImageResults } from "../components/ImageResults";
 import { Modal } from "../components/Modal";
-import { Bar, Button, Card, Empty, ErrorBox, Field, Loading, PageHeader, StatusBadge, Tag, compactCls, inputCls } from "../components/ui";
+import { Bar, Button, Card, ErrorBox, Field, Loading, PageHeader, StatusBadge, Tag, compactCls, inputCls } from "../components/ui";
 import { ann } from "../lib/annotate";
 import { ACTIVE, UNFINISHED, api, pipelines, type Job, type TrackError, type TrackingInfo } from "../lib/api";
 import { drawFrame, stepFrame, summarize, TrackIndex, trackColor, type DrawOpts } from "../lib/tracking";
@@ -110,9 +111,10 @@ function Result({ job, info }: { job: Job; info: TrackingInfo }) {
           </label>
         )}
       </div>
-      {node && seq ? <Viewer key={`${seq.name}:${node}`} job={job.id} info={info} seq={seq.name} node={node} hasGt={hasGt} /> : <Empty>{t("trk.no_tracker")}</Empty>}
+      {node && seq ? <Viewer key={`${seq.name}:${node}`} job={job.id} info={info} seq={seq.name} node={node} hasGt={hasGt} />
+        : <ImageResults job={job.id} info={info} />}
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
-        <Metrics info={info} seq={seq?.name} />
+        {node && <Metrics info={info} seq={seq?.name} />}
         <Timings info={info} />
       </div>
       <Outputs job={job.id} info={info} />
@@ -332,7 +334,8 @@ function Outputs({ job, info }: { job: number; info: TrackingInfo }) {
   const { t } = useTranslation();
   const links: [string, string][] = [];
   for (const [nid, o] of Object.entries(info.outputs)) {
-    for (const [seq, rel] of Object.entries(o.files ?? {})) links.push([`${nid} · ${seq}`, rel]);
+    if (Array.isArray(o.files)) { if (o.files.length) links.push([`${nid} (${o.files.length})`, o.files[0]]); }
+    else for (const [seq, rel] of Object.entries(o.files ?? {})) links.push([`${nid} · ${seq}`, rel]);
     if (o.file) links.push([nid, o.file]);
   }
   for (const [nid, tr] of Object.entries(info.trackers)) for (const [seq, rel] of Object.entries(tr.files)) links.push([`${nid} · ${seq} (jsonl)`, rel]);

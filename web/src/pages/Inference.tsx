@@ -114,7 +114,13 @@ export function Inference() {
               </button>
             )}
           </Card>
-          {run.data && (
+          {run.data?.classification && (
+            <Card title={t("inf.classification")}>
+              <div className="mb-2 text-lg font-bold" data-testid="inf-class">{run.data.classification.name} <span className="num text-sm font-normal text-muted">{(run.data.classification.score * 100).toFixed(1)}%</span></div>
+              <ol className="m-0 pl-5 text-sm">{run.data.classification.top.map((c) => <li key={c.label}>{c.name} <span className="num text-muted">{(c.score * 100).toFixed(1)}%</span></li>)}</ol>
+            </Card>
+          )}
+          {run.data && !run.data.classification && (
             <Card title={t("inf.detections", { n: dets.length })}>
               {dets.length === 0 ? <Empty>{t("common.none")}</Empty> : (
                 <div className="max-h-80 overflow-auto">

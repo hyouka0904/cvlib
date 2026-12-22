@@ -7,7 +7,8 @@ export type AttrType = "bool" | "select" | "text";
 
 export interface AttrDef { name: string; type: AttrType; options?: string[] }
 export interface Label { id: number; name: string; color: string; attributes: AttrDef[] }
-export interface TagDef { id: number; name: string }
+export interface TagDef { id: number; name: string; color?: string }
+export type ProjectTask = "detect" | "classify";
 
 export interface Project {
   id: number;
@@ -20,7 +21,19 @@ export interface Project {
   datasets?: DatasetRow[];
 }
 export interface DatasetRow { id: number; project_id: number; name: string; created_at: number }
-export interface Snapshot { id: number; dataset_id: number; name: string; path: string; val_fraction: number; seed: number; counts: Record<string, { images: number; boxes: number }>; created_at: number }
+export interface SnapshotSplit { images: number; boxes?: number; per_class?: Record<string, number> }
+export interface Snapshot {
+  id: number; dataset_id: number; name: string; path: string; val_fraction: number; seed: number;
+  counts: { train?: SnapshotSplit; val?: SnapshotSplit; task?: string; skipped?: Record<string, number> };
+  created_at: number;
+}
+/** Readiness of a classification dataset (store.classification_stats). */
+export interface ClassificationStats {
+  counts: { total: number; labeled: number; unlabeled: number; pending: number; multiple: number; not_done: number; videos: number };
+  examples: Record<"unlabeled" | "pending" | "multiple" | "not_done" | "videos", number[]>;
+  per_class: { label_id: number; name: string; count: number }[];
+  empty_classes: string[];
+}
 export interface DatasetInfo extends DatasetRow {
   project: Project;
   status_counts: Record<ItemStatus, number>;
@@ -67,6 +80,7 @@ export interface Stats {
   size_hist: number[];
   imbalance: { most: string; least: string; ratio: number } | null;
   status_counts: Record<ItemStatus, number>;
+  classification?: ClassificationStats;
 }
 export interface Issue { kind: string; item_id: number; item: string; annotation_id: number | null; [k: string]: unknown }
 export interface Checks { totals: Record<string, number>; issues: Issue[]; truncated: boolean }
@@ -95,7 +109,7 @@ const send = <T>(method: string, path: string, body: unknown) =>
 export const ann = {
   projects: () => req<Project[]>("/projects"),
   project: (id: number) => req<Project>(`/projects/${id}`),
-  createProject: (body: { name: string; labels: (Partial<Label> | string)[]; tags: (Partial<TagDef> | string)[]; dataset?: string }) =>
+  createProject: (body: { name: string; labels: (Partial<Label> | string)[]; tags: (Partial<TagDef> | string)[]; task?: ProjectTask; dataset?: string }) =>
     send<Project>("POST", "/projects", body),
   patchProject: (id: number, body: { name?: string; labels?: Partial<Label>[]; tags?: Partial<TagDef>[] }) => send<Project>("PATCH", `/projects/${id}`, body),
   deleteProject: (id: number) => req<void>(`/projects/${id}`, { method: "DELETE" }),
@@ -152,4 +166,27 @@ export const STATUS_TONE: Record<ItemStatus, "muted" | "blue" | "accent" | "gold
 /** "car, person\nbike" -> ["car", "person", "bike"] (unique, trimmed). */
 export function parseNames(text: string): string[] {
   return [...new Set(text.split(/[,\n]/).map((s) => s.trim()).filter(Boolean))];
+}
+
+/** The single class an image has (classification projects): accepted class, pending prediction, conflict. */
+export function imageClass(anns: Ann[]): { accepted: Ann[]; pending: Ann[] } {
+  const tags = anns.filter((a) => a.shape_type === "tag");
+  return { accepted: tags.filter((a) => a.status === "accepted"), pending: tags.filter((a) => a.status === "pending") };
+}
+
+/** Annotations after choosing class ``labelId`` for the whole image: one accepted manual class, nothing pending. */
+export function chooseClass(anns: Ann[], labelId: number): Ann[] {
+  const keep = anns.filter((a) => a.shape_type !== "tag");
+  const prev = anns.find((a) => a.shape_type === "tag" && a.label_id === labelId);
+  const fromModel = prev && prev.status === "pending";
+  return [...keep, {
+    shape_type: "tag", geometry: [], label_id: labelId, attributes: {}, flag: "",
+    // accepting the model's suggestion keeps where it came from; any other choice is a person's
+    source: fromModel ? prev.source : "manual", status: "accepted", confidence: fromModel ? prev.confidence : null,
+  }];
+}
+
+/** Annotations after rejecting the pending class prediction(s). */
+export function rejectPendingClass(anns: Ann[]): Ann[] {
+  return anns.filter((a) => !(a.shape_type === "tag" && a.status === "pending"));
 }

@@ -6,7 +6,7 @@ import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom"
 
 import { usePageCommands, type PaletteItem } from "../components/CommandPalette";
 import { ErrorBox, Loading, Tag, compactCls } from "../components/ui";
-import { ann, STATUS_TONE, type Ann, type Item, type ItemStatus, type Label } from "../lib/annotate";
+import { ann, chooseClass, imageClass, rejectPendingClass, STATUS_TONE, type Ann, type Item, type ItemStatus, type Label, type TagDef } from "../lib/annotate";
 import {
   accept, commit, fromCorners, handlePoint, HANDLES, hitTest, initHistory, insertVertex, isShape, midpoints, MIN_BOX, moveBox, movePolygon,
   newBox, newPolygon, polygonArea, redo, removeVertex, resizeBox, setVertex, shapeBox, toggleTag, undo,
@@ -51,6 +51,7 @@ export function Annotate() {
   const labels = useMemo(() => ds.data?.project.labels ?? [], [ds.data]);
   const tags = useMemo(() => ds.data?.project.tags ?? [], [ds.data]);
   const labelById = useMemo(() => new Map(labels.map((l) => [l.id, l])), [labels]);
+  const classify = ds.data?.project.task === "classify";
 
   const [hist, setHist] = useState<History>(initHistory([]));
   const [item, setItem] = useState<Item | null>(null);
@@ -215,7 +216,7 @@ export function Annotate() {
     if (!item) return;
     e.preventDefault();
     e.currentTarget.setPointerCapture?.(e.pointerId);
-    if (e.button === 1 || e.button === 2 || space.current) {
+    if (e.button === 1 || e.button === 2 || space.current || classify) { // a classification image is only looked at
       setDrag({ kind: "pan", cx: e.clientX, cy: e.clientY, ox: view.ox, oy: view.oy });
       return;
     }
@@ -387,6 +388,18 @@ export function Annotate() {
       if (mod && k.toLowerCase() === "y") { e.preventDefault(); history(redo); return; }
       if (mod && k.toLowerCase() === "s") { e.preventDefault(); void flush(); return; }
       if (mod) return;
+      if (classify) { // classification project: one class per image, no drawing
+        const pend = imageClass(anns).pending;
+        if (/^[1-9]$/.test(k) && tags[Number(k) - 1]) update((a) => chooseClass(a, tags[Number(k) - 1].id));
+        else if ((k === "a" || k === "A") && pend.length) update((a) => chooseClass(a, pend[0].label_id));
+        else if ((k === "x" || k === "X") && pend.length) update(rejectPendingClass);
+        else if (k === "h" || k === "H") setShowPending((v) => !v);
+        else if (k === "f" || k === "F") fit();
+        else if (k === "ArrowRight" || k === "PageDown") void go(next);
+        else if (k === "ArrowLeft" || k === "PageUp") void go(prev);
+        else if (k === "Enter") finish(e.shiftKey ? "reviewed" : "done");
+        return;
+      }
       if (poly) { // placing polygon points
         if (k === "Enter") { e.preventDefault(); closePolygon(poly); return; }
         if (k === "Escape") { setPoly(null); return; }
@@ -460,14 +473,14 @@ export function Annotate() {
         <Tag tone={STATUS_TONE[item.status]}>{item.status === "done" && !item.n_ann ? t("data.negative") : t(`data.s_${item.status}`)}</Tag>
         <span className={clsx("text-xs", save === "error" ? "text-red" : "text-muted")} role="status">{t(`annotate.${save}`)}</span>
         <div className="flex-1" />
-        <div role="group" aria-label={t("annotate.tool")} className="flex overflow-hidden rounded-lg border border-line2">
+        {!classify && <div role="group" aria-label={t("annotate.tool")} className="flex overflow-hidden rounded-lg border border-line2">
           {(["box", "polygon"] as const).map((v) => (
             <button key={v} type="button" onClick={() => setTool(v)} aria-pressed={tool === v} title={v === "box" ? "B" : "G"}
               className={clsx("h-9 px-3 text-sm", tool === v ? "bg-accent-soft text-accent" : "text-muted hover:bg-hover hover:text-text")}>
               {t(`annotate.tool_${v}`)}
             </button>
           ))}
-        </div>
+        </div>}
         <button type="button" onClick={() => history(undo)} disabled={!hist.past.length} title="Ctrl Z" className={clsx(compactCls, "disabled:opacity-40")}>{t("annotate.undo")}</button>
         <button type="button" onClick={() => history(redo)} disabled={!hist.future.length} title="Ctrl Shift Z" className={clsx(compactCls, "disabled:opacity-40")}>{t("annotate.redo")}</button>
         <button type="button" onClick={fit} title="F" className={compactCls}>{t("annotate.fit")}</button>
@@ -574,7 +587,8 @@ export function Annotate() {
 
         {/* side panel */}
         <aside className="flex w-72 shrink-0 flex-col overflow-y-auto border-l border-line bg-panel">
-          <section className="border-b border-line p-3">
+          {classify && <ClassPanel classes={tags} anns={anns} showPending={showPending} datasetId={item.dataset_id} onEdit={update} onDone={() => finish("done")} />}
+          {!classify && <section className="border-b border-line p-3">
             <h2 className="mt-0 mb-2 text-[13px] font-bold text-muted">{t("annotate.labels")}</h2>
             {!labels.length && <p className="m-0 text-[13px] text-gold">{t("annotate.no_labels")} <Link to={`/data/${item.dataset_id}`}>{t("data.edit_labels")}</Link></p>}
             <ul className="m-0 flex list-none flex-col gap-0.5 p-0">
@@ -590,9 +604,9 @@ export function Annotate() {
                 </li>
               ))}
             </ul>
-          </section>
+          </section>}
 
-          {tags.length > 0 && (
+          {!classify && tags.length > 0 && (
             <section className="border-b border-line p-3">
               <h2 className="mt-0 mb-2 text-[13px] font-bold text-muted">{t("annotate.image_tags")}</h2>
               <div className="flex flex-wrap gap-1.5">
@@ -912,5 +926,60 @@ function TrackList({ anns, frame, frames, labelById, selected, onPick, onReview 
         );
       })}
     </ul>
+  );
+}
+
+/** Classification projects: the image's single class. A model's pending suggestion is shown with its
+ * confidence and top classes and can be accepted (A), rejected (X) or replaced by picking a class (1-9). */
+function ClassPanel({ classes, anns, showPending, datasetId, onEdit, onDone }: {
+  classes: TagDef[]; anns: Ann[]; showPending: boolean; datasetId: number;
+  onEdit: (fn: (a: Ann[]) => Ann[]) => void; onDone: () => void;
+}) {
+  const { t } = useTranslation();
+  const { accepted, pending } = imageClass(anns);
+  const byId = new Map(classes.map((c) => [c.id, c]));
+  const chosen = new Set(accepted.map((a) => a.label_id));
+  const suggestion = showPending ? pending[0] : undefined;
+  const top = (suggestion?.attributes?._top as [number, number][] | undefined) ?? [];
+  const name = (id: number) => byId.get(id)?.name ?? `#${id}`;
+  return (
+    <section className="border-b border-line p-3" data-testid="class-panel">
+      <h2 className="mt-0 mb-2 text-[13px] font-bold text-muted">{t("annotate.image_class")}</h2>
+      {!classes.length && <p className="m-0 text-[13px] text-gold">{t("annotate.no_classes")} <Link to={`/data/${datasetId}`}>{t("data.edit_classes")}</Link></p>}
+      {suggestion && (
+        <div className="mb-3 rounded-lg border border-dashed border-blue p-2.5" data-testid="class-suggestion" role="status">
+          <div className="text-xs text-muted">{t("annotate.model_suggests")}</div>
+          <div className="mb-1 flex items-baseline gap-2">
+            <span className="text-base font-bold">{name(suggestion.label_id)}</span>
+            {suggestion.confidence != null && <span className="num text-sm text-muted">{(suggestion.confidence * 100).toFixed(1)}%</span>}
+          </div>
+          {top.length > 1 && (
+            <div className="mb-2 text-xs text-muted">{top.map(([id, p]) => `${name(id)} ${(p * 100).toFixed(0)}%`).join(" · ")}</div>
+          )}
+          <div className="flex gap-2">
+            <button type="button" onClick={() => onEdit((a) => chooseClass(a, suggestion.label_id))} title="A"
+              className="h-8 flex-1 rounded-md bg-accent text-sm font-bold text-accent-ink hover:bg-accent-hi">{t("annotate.accept")} <span className="text-xs opacity-70">A</span></button>
+            <button type="button" onClick={() => onEdit(rejectPendingClass)} title="X"
+              className="h-8 flex-1 rounded-md border border-line2 text-sm text-text hover:bg-hover">{t("annotate.reject")} <span className="text-xs text-muted">X</span></button>
+          </div>
+          <div className="mt-1.5 text-[11px] text-muted">{t("annotate.change_hint")}</div>
+        </div>
+      )}
+      {accepted.length > 1 && <p role="alert" className="mt-0 mb-2 rounded-lg bg-gold-soft px-2.5 py-1.5 text-[13px] text-gold">{t("annotate.multiple_classes", { count: accepted.length })}</p>}
+      <div role="radiogroup" aria-label={t("annotate.image_class")} className="flex flex-col gap-0.5">
+        {classes.map((c, i) => (
+          <button key={c.id} type="button" role="radio" aria-checked={chosen.has(c.id)} onClick={() => onEdit((a) => chooseClass(a, c.id))}
+            className={clsx("flex h-9 w-full items-center gap-2 rounded-md border px-2 text-left text-sm",
+              chosen.has(c.id) ? "border-accent bg-accent-soft text-text" : "border-transparent text-text hover:bg-hover")}>
+            <span className="num w-4 text-xs text-muted">{i < 9 ? i + 1 : ""}</span>
+            <span className="h-2.5 w-2.5 rounded-full" style={{ background: c.color }} />
+            <span className="truncate">{c.name}</span>
+            {suggestion?.label_id === c.id && <span className="ml-auto text-[11px] text-blue">{t("annotate.suggested")}</span>}
+          </button>
+        ))}
+      </div>
+      <button type="button" onClick={onDone} disabled={accepted.length !== 1}
+        className="mt-3 h-9 w-full rounded-md border border-line2 text-sm text-text hover:bg-hover disabled:opacity-40">{t("annotate.done_next")} <span className="text-xs text-muted">Enter</span></button>
+    </section>
   );
 }

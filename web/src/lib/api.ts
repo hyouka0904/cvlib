@@ -48,7 +48,7 @@ export interface Recipe {
   lr?: number | null;
   batch?: number | null;
   criterion?: string | null;
-  task?: string | null; // the model graph's task: "detect" | "instance_seg"
+  task?: string | null; // the model graph's task: "detect" | "instance_seg" | "classify"
   error?: string;
 }
 
@@ -125,7 +125,12 @@ export interface SystemInfo {
 export interface MetricPoint { step: number; phase: string; name: string; value: number; time?: number }
 /** ``polygon``: instance segmentation only, the mask outline as flat [x1, y1, ...] in image pixels (null: empty mask). */
 export interface Detection { box: [number, number, number, number]; score: number; label: number; name: string; polygon?: number[] | null }
-export interface PredictResult { width: number; height: number; detections: Detection[]; time_ms: number; device: string; weights: string; class_names: string[] | null; task?: string }
+export interface ClassResult { label: number; name: string; score: number; class_id?: number; top: { label: number; name: string; score: number }[] }
+export interface PredictResult {
+  width: number; height: number; detections: Detection[]; time_ms: number; device: string; weights: string;
+  class_names: string[] | null; task?: string;
+  classification?: ClassResult; // image classifiers: the whole image's class instead of detections
+}
 
 export class ApiError extends Error {
   constructor(public status: number, message: string) {
@@ -169,7 +174,7 @@ export interface TrackingInfo {
   warnings: PIssue[];
   pipeline: PSpec;
   trackers: Record<string, { type: string; files: Record<string, string>; tracks: number; class_names: string[] | null; params: Record<string, unknown> | null }>;
-  outputs: Record<string, { type: string; files?: Record<string, string>; file?: string }>;
+  outputs: Record<string, { type: string; files?: Record<string, string> | string[]; file?: string }>; // image_output: a list
   evaluation: ({ node: string; tracks_node: string; all: MetricRow; per_class: Record<string, MetricRow>; per_sequence: Record<string, MetricRow>; sequences: string[] }) | null;
   errors: Record<string, { node: string; file: string; counts: Record<string, number> }>;
 }
@@ -255,6 +260,8 @@ export const api = {
   },
   fileUrl: (id: number, name: string) => `/api/jobs/${id}/files/${name}`,
   result: (id: number) => request<Record<string, unknown>>(`/jobs/${id}/result`),
+  classification: (id: number) => request<ClassificationReport>(`/jobs/${id}/classification`),
+  sampleUrl: (id: number, index: number) => `/api/jobs/${id}/classification/samples/${index}`,
   predict: (file: Blob, recipe: string, weights: string, conf: number) => {
     const form = new FormData();
     form.append("file", file);
@@ -285,4 +292,20 @@ export function splitArgs(text: string): string[] {
   let m: RegExpExecArray | null;
   while ((m = re.exec(text))) out.push(m[1] ?? m[2] ?? m[3]);
   return out;
+}
+
+/** The classification report of a train or eval job (cvlib/engine/classify.py classification_report). */
+export interface ClassificationReport {
+  task: "classify";
+  classes: { id: number; name: string }[];
+  metrics: { top1: number; macro_f1: number; top5?: number; val_loss?: number };
+  per_class: { index: number; id: number; name: string; support: number; predicted: number; precision: number; recall: number; f1: number }[];
+  confusion: number[][];
+  num_samples: number;
+  predictions: { index: number; true: number; pred: number; score: number; true_score: number; top: [number, number][]; file?: string; image_id?: number }[];
+  best_metric: string;
+  epoch?: number;
+  best_epoch?: number | null;
+  train_counts?: number[];
+  val_counts?: number[];
 }

@@ -6,7 +6,7 @@ import { Link, useNavigate } from "react-router-dom";
 
 import { IconX } from "../components/icons";
 import { Button, Card, Empty, ErrorBox, Field, Loading, PageHeader, inputCls, textareaCls } from "../components/ui";
-import { ann, parseNames } from "../lib/annotate";
+import { ann, parseNames, type ProjectTask } from "../lib/annotate";
 
 export function Data() {
   const { t } = useTranslation();
@@ -25,14 +25,21 @@ export function Data() {
       <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
         {projects.data?.map((p) => (
           <Card key={p.id} title={p.name} extra={<span className="text-muted">{t("data.n_items", { count: p.items ?? 0 })}</span>}>
+            <div className="mb-2 text-xs text-muted" data-testid="project-task">{t(`data.task_${p.task === "classify" ? "classify" : "detect"}`)}</div>
             <div className="mb-3 flex flex-wrap gap-1.5">
-              {p.labels.slice(0, 12).map((lb) => (
+              {p.task === "classify" && p.tags.slice(0, 12).map((c) => (
+                <span key={c.id} className="inline-flex items-center gap-1.5 rounded-md bg-inner px-2 py-0.5 text-xs">
+                  <span className="h-2 w-2 rounded-full" style={{ background: c.color }} />{c.name}
+                </span>
+              ))}
+              {p.task === "classify" && !p.tags.length && <span className="text-xs text-muted">{t("data.no_classes")}</span>}
+              {p.task !== "classify" && p.labels.slice(0, 12).map((lb) => (
                 <span key={lb.id} className="inline-flex items-center gap-1.5 rounded-md bg-inner px-2 py-0.5 text-xs">
                   <span className="h-2 w-2 rounded-full" style={{ background: lb.color }} />{lb.name}
                 </span>
               ))}
-              {p.labels.length > 12 && <span className="text-xs text-muted">+{p.labels.length - 12}</span>}
-              {!p.labels.length && <span className="text-xs text-muted">{t("data.no_labels")}</span>}
+              {p.task !== "classify" && p.labels.length > 12 && <span className="text-xs text-muted">+{p.labels.length - 12}</span>}
+              {p.task !== "classify" && !p.labels.length && <span className="text-xs text-muted">{t("data.no_labels")}</span>}
             </div>
             <ul className="m-0 flex list-none flex-col gap-1 p-0">
               {p.datasets?.map((d) => (
@@ -75,12 +82,15 @@ function NewProjectDialog({ open, onOpenChange }: { open: boolean; onOpenChange:
   const [name, setName] = useState("");
   const [labels, setLabels] = useState("");
   const [tags, setTags] = useState("");
+  const [task, setTask] = useState<ProjectTask>("detect");
   const create = useMutation({
-    mutationFn: () => ann.createProject({ name: name.trim(), labels: parseNames(labels), tags: parseNames(tags), dataset: "default" }),
+    mutationFn: () => ann.createProject(task === "classify"
+      ? { name: name.trim(), labels: [], tags: parseNames(labels), task, dataset: "default" }
+      : { name: name.trim(), labels: parseNames(labels), tags: parseNames(tags), task, dataset: "default" }),
     onSuccess: (p) => {
       qc.invalidateQueries({ queryKey: ["ann", "projects"] });
       onOpenChange(false);
-      setName(""); setLabels(""); setTags("");
+      setName(""); setLabels(""); setTags(""); setTask("detect");
       if (p.datasets?.[0]) navigate(`/data/${p.datasets[0].id}`);
     },
   });
@@ -97,12 +107,23 @@ function NewProjectDialog({ open, onOpenChange }: { open: boolean; onOpenChange:
             <Field label={t("data.project_name")} htmlFor="pj-name">
               <input id="pj-name" required value={name} onChange={(e) => setName(e.target.value)} className={inputCls} />
             </Field>
-            <Field label={t("data.labels")} hint={t("data.labels_hint")} htmlFor="pj-labels">
-              <textarea id="pj-labels" value={labels} onChange={(e) => setLabels(e.target.value)} placeholder="car, person, bike" className={textareaCls} />
+            <fieldset className="m-0 flex flex-col gap-2 border-0 p-0">
+              <legend className="mb-1.5 text-sm font-semibold">{t("data.task")}</legend>
+              {(["detect", "classify"] as const).map((k) => (
+                <label key={k} className="flex cursor-pointer items-start gap-2 rounded-lg border border-line p-2.5 text-sm has-[:checked]:border-accent">
+                  <input type="radio" name="pj-task" value={k} checked={task === k} onChange={() => setTask(k)} className="mt-0.5" />
+                  <span><span className="font-semibold">{t(`data.task_${k}`)}</span><span className="block text-xs text-muted">{t(`data.task_${k}_hint`)}</span></span>
+                </label>
+              ))}
+            </fieldset>
+            <Field label={t(task === "classify" ? "data.classes" : "data.labels")} hint={t(task === "classify" ? "data.classes_hint" : "data.labels_hint")} htmlFor="pj-labels">
+              <textarea id="pj-labels" value={labels} onChange={(e) => setLabels(e.target.value)} placeholder={task === "classify" ? "cat, dog, bird" : "car, person, bike"} className={textareaCls} />
             </Field>
-            <Field label={t("data.tags")} hint={t("data.tags_hint")} htmlFor="pj-tags">
-              <input id="pj-tags" value={tags} onChange={(e) => setTags(e.target.value)} placeholder="night, rain" className={inputCls} />
-            </Field>
+            {task !== "classify" && (
+              <Field label={t("data.tags")} hint={t("data.tags_hint")} htmlFor="pj-tags">
+                <input id="pj-tags" value={tags} onChange={(e) => setTags(e.target.value)} placeholder="night, rain" className={inputCls} />
+              </Field>
+            )}
             {create.error && <ErrorBox error={create.error} />}
             <div className="flex justify-end gap-2">
               <Dialog.Close asChild><Button variant="ghost">{t("common.cancel")}</Button></Dialog.Close>
