@@ -61,6 +61,12 @@ def export(store: AnnotationStore, dataset_id: int, fmt: str, statuses: tuple[st
            include_pending: bool = False, frame_step: int = 1) -> tuple[bytes, str]:
     """Returns ``(content, file name)``. COCO is one JSON file (a zip with the frames when the dataset
     holds videos); YOLO, VOC and MOT are zips."""
+    if store.get_dataset(dataset_id)["project"].get("task") == "classify":
+        if fmt != "coco":
+            raise ValueError("a classification project exports image classes as a COCO-style classification file "
+                             "(format coco); YOLO, VOC and MOT hold boxes")
+        return json.dumps(_classes_file(store, dataset_id, statuses, include_pending), indent=1).encode(), \
+            "annotations.json"
     if fmt == "mot":
         return _mot(store, dataset_id, statuses, include_pending), "mot.zip"
     coco = store.coco(dataset_id, statuses, include_pending, absolute=False, frame_step=frame_step)
@@ -192,6 +198,43 @@ class _Matcher:
         return self.by_base_stem.get(p.name)
 
 
+def _classes_file(store: AnnotationStore, dataset_id: int, statuses: tuple[str, ...] | None,
+                  include_pending: bool) -> dict[str, Any]:
+    """A classification project's images and their classes in the layout of
+    :mod:`cvlib.data.classification` (``"task": "classify"``, one ``category_id`` per annotation, no boxes).
+    Pending predictions are included only with ``include_pending`` (with ``score`` and ``status``)."""
+    project = store.get_dataset(dataset_id)["project"]
+    known = {c["id"] for c in project["tags"]}
+    images, annotations = [], []
+    for it, anns in store.iter_annotations(dataset_id, statuses, include_pending):
+        if it["kind"] == "video":
+            continue
+        images.append({"id": it["id"], "file_name": it["name"], "width": it["width"], "height": it["height"],
+                       "status": it["status"]})
+        for a in anns:
+            if a["shape_type"] == "tag" and a["label_id"] in known:
+                rec = {"id": len(annotations) + 1, "image_id": it["id"], "category_id": a["label_id"],
+                       "source": a["source"]}
+                if a["status"] != "accepted":
+                    rec.update(status=a["status"], score=a.get("confidence"))
+                annotations.append(rec)
+    return {"task": "classify", "info": {"description": project["name"]},
+            "categories": [{"id": c["id"], "name": c["name"]} for c in project["tags"]],
+            "images": images, "annotations": annotations}
+
+
+def _tags_by_name(store: AnnotationStore, dataset_id: int, names: list[str]) -> dict[str, int]:
+    """Map class names to the project's tag ids, adding the classes it does not have yet."""
+    project = store.get_dataset(dataset_id)["project"]
+    tags = list(project["tags"])
+    have = {t["name"]: t["id"] for t in tags}
+    missing = [n for n in dict.fromkeys(names) if n not in have]
+    if missing:
+        tags = store.update_project(project["id"], tags=tags + [{"name": n} for n in missing])["tags"]
+        have = {t["name"]: t["id"] for t in tags}
+    return have
+
+
 def _labels_by_name(store: AnnotationStore, dataset_id: int, names: list[str]) -> dict[str, int]:
     """Map label names to ids, adding the ones the project does not have yet."""
     project = store.get_dataset(dataset_id)["project"]
@@ -247,7 +290,30 @@ def _import(store: AnnotationStore, dataset_id: int, fmt: str, files: dict[str, 
         else:
             per_item.setdefault(it["id"], []).extend(anns)
 
-    if fmt == "coco":
+    classify = store.get_dataset(dataset_id)["project"].get("task") == "classify"
+    if classify and fmt != "coco":
+        raise ValueError("a classification project imports image classes from a COCO-style classification file "
+                         "(format coco); YOLO, VOC and MOT hold boxes")
+    if fmt == "coco" and classify:
+        for fname, data in files.items():
+            if not fname.lower().endswith(".json"):
+                continue
+            coco = json.loads(data)
+            if any("bbox" in a for a in coco.get("annotations", [])):
+                raise ValueError(f"{fname} has boxes (a detection file); a classification project imports one "
+                                 "image-level class per image")
+            cat_names = {c["id"]: c["name"] for c in coco.get("categories", [])}
+            ids = _tags_by_name(store, dataset_id, list(cat_names.values()))
+            anns_of = {}
+            for a in coco.get("annotations", []):
+                anns_of.setdefault(a["image_id"], []).append(a)
+            for im in coco.get("images", []):
+                rows = [{"shape_type": "tag", "geometry": [], "label_id": ids[cat_names[a["category_id"]]],
+                         "source": a.get("source", "import"), "confidence": a.get("score"),
+                         "status": "pending" if a.get("status") == "pending" else "accepted"}
+                        for a in anns_of.get(im["id"], [])]
+                put(match.file(im["file_name"]), im["file_name"], rows)
+    elif fmt == "coco":
         for fname, data in files.items():
             if not fname.lower().endswith(".json"):
                 continue

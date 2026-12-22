@@ -93,8 +93,14 @@ pending prediction, have several classes, are not finished, or are videos. Snaps
 
 `prelabel` with a classifier writes one pending tag per image with its confidence and top classes. Images that
 already have an accepted class are never touched; earlier model predictions are replaced. In the annotation
-tool, 1–9 picks a class, A accepts the suggestion, X rejects it and Enter finishes the image. The `analyze`
-mode is detection-only and is refused.
+tool, 1–9 picks a class, A accepts the suggestion, X rejects it and Enter finishes the image (only with
+exactly one class). The `analyze` mode is detection-only and is refused. Tags of a class removed from the
+project count as no class everywhere.
+
+Export and import use the classification file layout above (`"task": "classify"`, one `category_id` per
+annotation, no boxes); export with `format=coco` gives a file `ClassificationDataset` reads directly. Import
+matches images by file name and classes by name (adding missing classes); pending predictions stay pending. YOLO,
+VOC and MOT are refused for classification projects, and a file with boxes is refused on import.
 
 ## Pipelines
 

@@ -66,7 +66,9 @@ A video stores only keyframes: annotations with a `track_id` and the `frame` the
 | Pascal VOC XML | yes | yes |
 | MOTChallenge | into video tracks (API and GUI; the CLI imports COCO / YOLO / VOC) | `mot.zip`: `<video>/gt/gt.txt` and `seqinfo.ini` per video |
 
-Imports match files to existing items by file name; `mode` replaces or appends. A malformed file raises
+Classification projects exchange image classes only as COCO-style classification files (see
+[Image classification](classification.md)). Imports match files to existing items by file name; `mode` replaces
+or appends. A malformed file raises
 `ValueError` (HTTP 422).
 
 ## Pre-labelling and error analysis

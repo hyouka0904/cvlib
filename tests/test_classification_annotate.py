@@ -91,6 +91,40 @@ def test_removed_class_counts_the_same_in_readiness_and_snapshot(project):
     assert st["counts"]["unlabeled"] == 5
 
 
+def test_export_and_import_keep_image_classes(project, tmp_path, synthetic_cls):
+    from cvlib.annotate.formats import export, import_annotations
+    from cvlib.data.classification import ClassificationDataset
+
+    store, did, items, ids = project
+    names = ["red", "green", "blue"]
+    for k in range(6):
+        store.save_annotations(items[f"val_{k:05d}.jpg"]["id"], [tag(ids[names[k % 3]])], status="done")
+    store.save_annotations(items["val_00006.jpg"]["id"], [tag(ids["blue"], "pending", "model", 0.7)], status="done")
+    data, name = export(store, did, "coco", include_pending=True)
+    out = json.loads(data)
+    assert name == "annotations.json" and out["task"] == "classify" and len(out["annotations"]) == 7
+    assert [c["name"] for c in out["categories"]] == names and all("bbox" not in a for a in out["annotations"])
+    (tmp_path / "cls.json").write_bytes(export(store, did, "coco")[0])  # accepted classes only: trainable as is
+    ds = ClassificationDataset(tmp_path / "cls.json", synthetic_cls / "images")
+    assert len(ds) == 6 and ds.labels == [0, 1, 2, 0, 1, 2]
+    with pytest.raises(ValueError, match="COCO-style classification"):
+        export(store, did, "yolo")
+    # into a new project: classes come by name, the pending prediction stays pending
+    p2 = store.create_project("copy", tags=["blue", "red"], task="classify")
+    d2 = store.create_dataset(p2["id"], "d")["id"]
+    store.add_files(d2, sorted((synthetic_cls / "images").glob("val_*.jpg")))
+    res = import_annotations(store, d2, "coco", {name: data})
+    assert res["annotations"] == 7 and res["unmatched_count"] == 0
+    tags2 = {t["name"]: t["id"] for t in store.get_project(p2["id"])["tags"]}
+    assert set(tags2) == {"blue", "red", "green"}  # green was added
+    st = store.classification_stats(d2)
+    assert st["counts"]["labeled"] == 6 and st["counts"]["pending"] == 1
+    with pytest.raises(ValueError, match="has boxes"):
+        import_annotations(store, d2, "coco", {"det.json": json.dumps(
+            {"images": [], "categories": [], "annotations": [{"image_id": 1, "category_id": 1,
+                                                              "bbox": [0, 0, 1, 1]}]}).encode()})
+
+
 def test_snapshot_explains_why_nothing_is_ready(project):
     store, did, items, ids = project
     store.save_annotations(items["val_00000.jpg"]["id"], [tag(ids["red"], "pending", "model", 0.8)])
