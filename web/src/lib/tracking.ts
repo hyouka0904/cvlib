@@ -1,5 +1,5 @@
 // Tracking results in the viewer: per-frame lookup, track summaries, trails and colours.
-import type { TrackFrame } from "./api";
+import type { PoseRow, TrackFrame } from "./api";
 
 export type TrackRow = TrackFrame["t"][number];
 
@@ -124,4 +124,57 @@ function label(ctx: CanvasRenderingContext2D, text: string, x: number, y: number
   ctx.fillRect(x, top, w, 15);
   ctx.fillStyle = fg;
   ctx.fillText(text, x + 3, top + 11.5);
+}
+
+export interface PoseDrawOpts { edges: [number, number][]; minScore: number; highlight: Set<number>; points: boolean }
+
+/** Skeletons of frame rows in image coordinates scaled by ``s``, each in its track's colour. Points below
+ * ``minScore`` and their edges are left out (as in the server's video); lost tracks have no keypoints. */
+export function drawPoses(ctx: CanvasRenderingContext2D, rows: PoseRow[] | undefined, s: number, o: PoseDrawOpts) {
+  if (!rows) return;
+  const focus = o.highlight.size > 0;
+  for (const [id, , kps] of rows) {
+    if (!kps) continue;
+    const n = Math.floor(kps.length / 3);
+    const ok = (j: number) => j < n && Number.isFinite(kps[3 * j]) && Number.isFinite(kps[3 * j + 1]) && kps[3 * j + 2] >= o.minScore;
+    const color = trackColor(id);
+    ctx.globalAlpha = focus && !o.highlight.has(id) ? 0.3 : 1;
+    ctx.strokeStyle = color;
+    ctx.lineWidth = o.highlight.has(id) ? 3 : 2;
+    for (const [a, b] of o.edges) {
+      if (!ok(a) || !ok(b)) continue;
+      ctx.beginPath();
+      ctx.moveTo(kps[3 * a] * s, kps[3 * a + 1] * s);
+      ctx.lineTo(kps[3 * b] * s, kps[3 * b + 1] * s);
+      ctx.stroke();
+    }
+    if (o.points) {
+      for (let j = 0; j < n; j++) {
+        if (!ok(j)) continue;
+        ctx.fillStyle = color;
+        ctx.beginPath();
+        ctx.arc(kps[3 * j] * s, kps[3 * j + 1] * s, Math.max(2.5, s * 1.6), 0, 2 * Math.PI);
+        ctx.fill();
+        ctx.strokeStyle = "#000";
+        ctx.lineWidth = 1;
+        ctx.stroke();
+        ctx.strokeStyle = color;
+      }
+    }
+    ctx.globalAlpha = 1;
+  }
+}
+
+/** The track whose box on frame ``f`` contains the point (image coordinates); the smallest box wins. */
+export function trackAt(index: TrackIndex, f: number, x: number, y: number, lost = false): number | null {
+  let best: number | null = null;
+  let area = Infinity;
+  for (const [id, x1, y1, x2, y2, , , state] of index.at(f)) {
+    if (state !== "t" && !lost) continue;
+    if (x >= x1 && x <= x2 && y >= y1 && y <= y2 && (x2 - x1) * (y2 - y1) < area) {
+      best = id;
+      area = (x2 - x1) * (y2 - y1);
+    }
+  }
+  return best;
 }

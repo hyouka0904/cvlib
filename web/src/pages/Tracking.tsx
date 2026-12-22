@@ -11,8 +11,8 @@ import { ImageResults } from "../components/ImageResults";
 import { Modal } from "../components/Modal";
 import { Bar, Button, Card, Empty, ErrorBox, Field, Loading, PageHeader, StatusBadge, Tag, compactCls, inputCls } from "../components/ui";
 import { ann } from "../lib/annotate";
-import { ACTIVE, UNFINISHED, api, pipelines, type Job, type TrackError, type TrackingInfo } from "../lib/api";
-import { drawFrame, stepFrame, summarize, TrackIndex, trackColor, type DrawOpts } from "../lib/tracking";
+import { ACTIVE, UNFINISHED, api, pipelines, type Job, type PoseFrames, type PoseRow, type TrackError, type TrackingInfo } from "../lib/api";
+import { drawFrame, drawPoses, stepFrame, summarize, trackAt, TrackIndex, trackColor, type DrawOpts, type PoseDrawOpts } from "../lib/tracking";
 
 // metric keys as TrackEval names them; FP / FN are the CLEAR counts
 const MAIN = ["HOTA", "DetA", "AssA", "MOTA", "MOTP", "IDF1", "IDSW", "CLR_FP", "CLR_FN", "Frag"];
@@ -131,6 +131,11 @@ function Viewer({ job, info, seq, node, hasGt }: { job: number; info: TrackingIn
   const tracks = useQuery({ queryKey: ["tracks", job, seq, node], queryFn: () => pipelines.tracks(job, seq, node), staleTime: Infinity });
   const gt = useQuery({ queryKey: ["tracking-gt", job, seq], queryFn: () => pipelines.gt(job, seq), enabled: hasGt, staleTime: Infinity, retry: false });
   const errors = useQuery({ queryKey: ["tracking-errors", job, seq], queryFn: () => pipelines.errors(job, seq), enabled: hasGt, staleTime: Infinity, retry: false });
+  // keypoints of these tracks (a track-keypoints pipeline): the JSON output fed by this tracker
+  const poseNode = Object.entries(info.poses ?? {}).find(([, p]) => p.tracker === node)?.[0];
+  const poses = useQuery({ queryKey: ["poses", job, seq, poseNode], queryFn: () => pipelines.poses(job, seq, poseNode), enabled: !!poseNode, staleTime: Infinity });
+  const [skeletons, setSkeletons] = useState(true);
+  const [minScore, setMinScore] = useState<number | null>(null);
   const index = useMemo(() => new TrackIndex(tracks.data?.frames ?? []), [tracks.data]);
   const summary = useMemo(() => summarize(tracks.data?.frames ?? []), [tracks.data]);
   const [frame, setFrame] = useState(record.start ?? 0);
@@ -157,6 +162,14 @@ function Viewer({ job, info, seq, node, hasGt }: { job: number; info: TrackingIn
     if (r && (r.top < 0 || r.top > window.innerHeight * 0.5)) videoRef.current?.scrollIntoView({ block: "start", behavior: "smooth" });
   };
   const draw: DrawOpts = { ...opts, highlight: new Set(focus.ids), highlightGt: new Set(focus.gt) };
+  const pd = poses.data;
+  const poseOpts: PoseDrawOpts | undefined = pd && skeletons
+    ? { edges: pd.skeleton.edges, minScore: minScore ?? pd.min_score, highlight: draw.highlight, points: true } : undefined;
+  const pick = (x: number, y: number) => {
+    const id = trackAt(index, frame, x, y, opts.lost);
+    setPlaying(false);
+    setFocus({ ids: id == null ? [] : [id], gt: [] });
+  };
   if (tracks.error) return <ErrorBox error={tracks.error} />;
   if (!tracks.data) return <Loading />;
   const lo = index.frames[0] ?? 0, hi = index.frames[index.frames.length - 1] ?? 0;
@@ -165,7 +178,8 @@ function Viewer({ job, info, seq, node, hasGt }: { job: number; info: TrackingIn
     <div className="grid grid-cols-1 gap-4 2xl:grid-cols-[minmax(0,1fr)_380px]">
       <Card title={t("trk.video")} extra={<Button onClick={() => setSend(true)}>{t("trk.to_annotation")}</Button>}>
         <div ref={videoRef} className="flex scroll-mt-4 flex-col gap-3">
-          <FrameCanvas job={job} seq={seq} frame={frame} width={record.width} height={record.height} index={index} opts={draw} gt={gt.data?.frames[String(frame)]} names={names} maxSide={960} />
+          <FrameCanvas job={job} seq={seq} frame={frame} width={record.width} height={record.height} index={index} opts={draw} gt={gt.data?.frames[String(frame)]} names={names} maxSide={960}
+            poses={poseOpts ? pd?.frames[String(frame)] : undefined} poseOpts={poseOpts} onPick={pick} />
           <div className="flex flex-wrap items-center gap-2">
             <button type="button" className={compactCls} onClick={() => jump(stepFrame(index.frames, frame, -1))} aria-label={t("trk.prev")}>◀</button>
             <button type="button" className={clsx(compactCls, "w-20")} onClick={() => setPlaying((p) => !p)}>{playing ? t("trk.pause") : t("trk.play")}</button>
@@ -178,12 +192,19 @@ function Viewer({ job, info, seq, node, hasGt }: { job: number; info: TrackingIn
               <label key={k} className="flex items-center gap-1.5"><input type="checkbox" checked={opts[k]} onChange={(e) => setOpts((o) => ({ ...o, [k]: e.target.checked }))} />{t(`trk.show_${k}`)}</label>
             ))}
             {hasGt && <label className="flex items-center gap-1.5"><input type="checkbox" checked={opts.gt} onChange={(e) => setOpts((o) => ({ ...o, gt: e.target.checked }))} />{t("trk.show_gt")}</label>}
+            {pd && <label className="flex items-center gap-1.5"><input type="checkbox" checked={skeletons} onChange={(e) => setSkeletons(e.target.checked)} data-testid="show-skeletons" />{t("trk.show_skeletons")}</label>}
+            {pd && skeletons && (
+              <label className="flex items-center gap-1.5" title={t("trk.kpt_min_score_hint")}>{t("trk.kpt_min_score")}
+                <input type="number" min={0} max={1} step={0.05} value={minScore ?? pd.min_score} onChange={(e) => setMinScore(Math.min(1, Math.max(0, Number(e.target.value) || 0)))} className={clsx(compactCls, "h-8 w-20")} aria-label={t("trk.kpt_min_score")} />
+              </label>
+            )}
             <label className="flex items-center gap-1.5">{t("trk.trail_length")}
               <input type="number" min={2} max={1000} value={opts.trailLength} onChange={(e) => setOpts((o) => ({ ...o, trailLength: Math.max(2, Number(e.target.value) || 2) }))} className={clsx(compactCls, "h-8 w-20")} />
             </label>
             {(focus.ids.length > 0 || focus.gt.length > 0) && <button type="button" className="text-sm text-muted" onClick={() => setFocus({ ids: [], gt: [] })}>{t("trk.clear_focus")}</button>}
           </div>
-          <Filmstrip job={job} seq={seq} frames={index.frames} frame={frame} record={record} index={index} opts={draw} gt={gt.data?.frames} names={names} onPick={(f) => jump(f, focus.ids, focus.gt)} />
+          <Filmstrip job={job} seq={seq} frames={index.frames} frame={frame} record={record} index={index} opts={draw} gt={gt.data?.frames} names={names} onPick={(f) => jump(f, focus.ids, focus.gt)}
+            poses={poseOpts ? pd?.frames : undefined} poseOpts={poseOpts} />
         </div>
       </Card>
       <div className="flex flex-col gap-4">
@@ -203,6 +224,7 @@ function Viewer({ job, info, seq, node, hasGt }: { job: number; info: TrackingIn
             </table>
           </div>
         </Card>
+        {poseNode && <PosePanel job={job} seq={seq} node={poseNode} poses={pd} error={poses.error} frame={frame} track={focus.ids[0] ?? null} names={names} index={index} />}
         {hasGt && <ErrorList events={errors.data?.events} error={errors.error} onPick={(e) => jump(e.frame, [e.pred_id, e.prev_pred_id].filter((v): v is number => v != null), e.gt_id != null ? [e.gt_id] : [])} />}
       </div>
       <SendDialog open={send} onClose={() => setSend(false)} job={job} seq={seq} node={node} />
@@ -210,9 +232,10 @@ function Viewer({ job, info, seq, node, hasGt }: { job: number; info: TrackingIn
   );
 }
 
-function FrameCanvas({ job, seq, frame, width, height, index, opts, gt, names, maxSide, small }: {
+function FrameCanvas({ job, seq, frame, width, height, index, opts, gt, names, maxSide, small, poses, poseOpts, onPick }: {
   job: number; seq: string; frame: number; width: number; height: number; index: TrackIndex; opts: DrawOpts;
   gt?: [number, number, number, number, number, number, number][]; names: string[] | null; maxSide: number; small?: boolean;
+  poses?: PoseRow[]; poseOpts?: PoseDrawOpts; onPick?: (x: number, y: number) => void;
 }) {
   const ref = useRef<HTMLCanvasElement>(null);
   const [img, setImg] = useState<HTMLImageElement | null>(null);
@@ -235,15 +258,22 @@ function FrameCanvas({ job, seq, frame, width, height, index, opts, gt, names, m
     if (img) ctx.drawImage(img, 0, 0, c.width, c.height);
     else { ctx.fillStyle = "#111"; ctx.fillRect(0, 0, c.width, c.height); }
     drawFrame(ctx, index, frame, s, small ? { ...opts, ids: false, scores: false } : opts, gt, small ? null : names);
-  }, [img, index, frame, s, opts, gt, names, small]);
-  return <canvas ref={ref} width={Math.round(width * s)} height={Math.round(height * s)} data-failed={failed || undefined}
-    className={clsx("max-w-full rounded-lg border border-line bg-inner", !small && "self-start")} data-testid={small ? undefined : "track-canvas"} />;
+    if (poseOpts) drawPoses(ctx, poses, s, small ? { ...poseOpts, points: false } : poseOpts);
+  }, [img, index, frame, s, opts, gt, names, small, poses, poseOpts]);
+  const click = onPick && ((e: React.MouseEvent<HTMLCanvasElement>) => {
+    const r = e.currentTarget.getBoundingClientRect();
+    const k = (width * s) / r.width; // the canvas may be shown smaller than its pixel size
+    onPick(((e.clientX - r.left) * k) / s, ((e.clientY - r.top) * k) / s);
+  });
+  return <canvas ref={ref} width={Math.round(width * s)} height={Math.round(height * s)} data-failed={failed || undefined} onClick={click}
+    className={clsx("max-w-full rounded-lg border border-line bg-inner", !small && "self-start", onPick && "cursor-crosshair")} data-testid={small ? undefined : "track-canvas"} />;
 }
 
 /** The frames around the current one, with their boxes: what happened just before and after an error. */
-function Filmstrip({ job, seq, frames, frame, record, index, opts, gt, names, onPick }: {
+function Filmstrip({ job, seq, frames, frame, record, index, opts, gt, names, onPick, poses, poseOpts }: {
   job: number; seq: string; frames: number[]; frame: number; record: TrackingInfo["sequences"][number]; index: TrackIndex; opts: DrawOpts;
   gt?: Record<string, [number, number, number, number, number, number, number][]>; names: string[] | null; onPick: (f: number) => void;
+  poses?: Record<string, PoseRow[]>; poseOpts?: PoseDrawOpts;
 }) {
   const { t } = useTranslation();
   const i = Math.max(0, frames.findIndex((f) => f >= frame));
@@ -252,11 +282,61 @@ function Filmstrip({ job, seq, frames, frame, record, index, opts, gt, names, on
     <div aria-label={t("trk.around")} className="flex gap-2 overflow-x-auto">
       {around.map((f) => (
         <button key={f} type="button" onClick={() => onPick(f)} className={clsx("flex shrink-0 flex-col items-center gap-1 rounded-lg border p-1", f === frame ? "border-accent" : "border-line")}>
-          <FrameCanvas job={job} seq={seq} frame={f} width={record.width} height={record.height} index={index} opts={opts} gt={gt?.[String(f)]} names={names} maxSide={200} small />
+          <FrameCanvas job={job} seq={seq} frame={f} width={record.width} height={record.height} index={index} opts={opts} gt={gt?.[String(f)]} names={names} maxSide={200} small poses={poses?.[String(f)]} poseOpts={poseOpts} />
           <span className="num text-[11px] text-muted">{f}</span>
         </button>
       ))}
     </div>
+  );
+}
+
+/** The selected track's keypoints on the current frame, read from the run's JSON Lines file (the values the
+ * export holds), with downloads of this track's series and of every track. */
+function PosePanel({ job, seq, node, poses, error, frame, track, names, index }: {
+  job: number; seq: string; node: string; poses?: PoseFrames; error: unknown; frame: number; track: number | null;
+  names: string[] | null; index: TrackIndex;
+}) {
+  const { t } = useTranslation();
+  const rows = poses?.frames[String(frame)];
+  const row = track == null ? undefined : rows?.find((r) => r[0] === track);
+  const trackRow = track == null ? undefined : index.at(frame).find((r) => r[0] === track);
+  const kpts = poses?.skeleton.keypoints ?? [];
+  const minScore = poses?.min_score ?? 0;
+  return (
+    <Card title={t("trk.pose_title")} extra={<a className="text-sm text-accent" href={pipelines.poseExportUrl(job, node)} download data-testid="pose-export">{t("trk.pose_download_all")}</a>}>
+      {error ? <ErrorBox error={error} /> : !poses ? <Loading /> : track == null ? (
+        <p className="m-0 text-sm text-muted">{t("trk.pose_pick")}</p>
+      ) : (
+        <div className="flex flex-col gap-2 text-sm" data-testid="pose-panel">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="inline-block h-2.5 w-2.5 rounded-full" style={{ background: trackColor(track) }} />
+            <b data-testid="pose-track">#{track}</b>
+            {trackRow && <span className="text-muted">{names?.[trackRow[6]] ?? trackRow[6]}</span>}
+            <span className="num text-muted">{t("trk.frame")} {frame}</span>
+            {row && <Tag tone={row[1] === "tracked" ? "accent" : "gold"}>{t(`trk.pose_state_${row[1] === "tracked" ? "tracked" : "lost"}`)}</Tag>}
+            <a className="ml-auto text-accent" href={pipelines.poseSeriesUrl(job, seq, track, node)} download data-testid="pose-track-csv">{t("trk.pose_download_track")}</a>
+          </div>
+          <p className="m-0 text-xs text-muted" data-testid="pose-source">{t("trk.pose_source", { file: poses.file, sequence: seq, frame, track })}</p>
+          {!row ? <p className="m-0 text-muted" data-testid="pose-missing">{t("trk.pose_absent")}</p>
+            : !row[2] ? <p className="m-0 text-muted" data-testid="pose-missing">{t("trk.pose_none", { reason: t(`trk.pose_reason_${row[3] ?? "none"}`, { defaultValue: row[3] ?? "" }) })}</p> : (
+              <table className="w-full" data-testid="pose-table">
+                <thead><tr className="text-left text-xs text-muted"><th className="font-medium">{t("trk.pose_keypoint")}</th><th className="text-right font-medium">x</th><th className="text-right font-medium">y</th><th className="text-right font-medium">{t("trk.pose_score")}</th></tr></thead>
+                <tbody>
+                  {kpts.map((n, j) => {
+                    const [x, y, sc] = row[2]!.slice(3 * j, 3 * j + 3);
+                    return (
+                      <tr key={n} className={clsx(sc < minScore && "text-muted")} data-testid={`pose-kpt-${j}`}>
+                        <td>{n}</td><td className="num text-right">{x.toFixed(2)}</td><td className="num text-right">{y.toFixed(2)}</td>
+                        <td className="num text-right" title={sc < minScore ? t("trk.pose_below", { thr: minScore }) : undefined}>{sc.toFixed(3)}</td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            )}
+        </div>
+      )}
+    </Card>
   );
 }
 

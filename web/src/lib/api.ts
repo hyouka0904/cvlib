@@ -187,7 +187,14 @@ export interface TrackingInfo {
   outputs: Record<string, { type: string; files?: Record<string, string> | string[]; file?: string; overlays?: string[]; colors?: string[]; classes?: string }>;
   evaluation: ({ node: string; tracks_node: string; all: MetricRow; per_class: Record<string, MetricRow>; per_sequence: Record<string, MetricRow>; sequences: string[] }) | null;
   errors: Record<string, { node: string; file: string; counts: Record<string, number> }>;
+  /** JSON outputs holding keypoints of tracks (track-keypoints pipelines), by node id */
+  poses?: Record<string, PoseOutput>;
 }
+export interface PoseSkeleton { name?: string; keypoints: string[]; edges: [number, number][]; flip_pairs?: [number, number][]; sigmas?: number[] | null }
+export interface PoseOutput { file: string; meta: string; tracker: string | null; keypoint_node: string; skeleton: PoseSkeleton; min_score: number }
+/** A track's keypoints on one frame: [track id, state, [x, y, score, ...] or null, skip reason]. */
+export type PoseRow = [number, string, number[] | null, string | null];
+export interface PoseFrames { node: string; sequence: string; tracker: string | null; skeleton: PoseSkeleton; min_score: number; file: string; frames: Record<string, PoseRow[]> }
 /** One frame of a tracker's output: rows of [id, x1, y1, x2, y2, score, class, state ("t" tracked / "l" lost), det index]. */
 export interface TrackFrame { f: number; t: [number, number, number, number, number, number, number, string, number][] }
 export interface TrackError {
@@ -228,6 +235,11 @@ export const pipelines = {
     request<{ node: string; frames: TrackFrame[] }>(`/jobs/${job}/tracking/tracks?${new URLSearchParams({ sequence, ...(node ? { node } : {}) })}`),
   gt: (job: number, sequence: string) => request<{ frames: Record<string, [number, number, number, number, number, number, number][]> }>(`/jobs/${job}/tracking/gt?${new URLSearchParams({ sequence })}`),
   errors: (job: number, sequence: string) => request<{ events: TrackError[]; counts: Record<string, number>; loc_thresh: number }>(`/jobs/${job}/tracking/errors?${new URLSearchParams({ sequence })}`),
+  poses: (job: number, sequence: string, node?: string) =>
+    request<PoseFrames>(`/jobs/${job}/tracking/poses?${new URLSearchParams({ sequence, ...(node ? { node } : {}) })}`),
+  poseSeriesUrl: (job: number, sequence: string, track: number, node?: string, format: "csv" | "json" = "csv") =>
+    `/api/jobs/${job}/tracking/poses/series?${new URLSearchParams({ sequence, track: String(track), format, ...(node ? { node } : {}) })}`,
+  poseExportUrl: (job: number, node?: string) => `/api/jobs/${job}/tracking/poses/export${node ? `?${new URLSearchParams({ node })}` : ""}`,
   frameUrl: (job: number, sequence: string, f: number, maxSide = 1280) => `/api/jobs/${job}/tracking/frame?${new URLSearchParams({ sequence, f: String(f), max_side: String(maxSide) })}`,
   toAnnotation: (job: number, body: { dataset_id: number; sequence: string; node?: string; include_lost?: boolean; tolerance?: number }) =>
     post<{ item_id: number; dataset_id: number; project_id: number; tracks: number; keyframes: number; id_offset: number }>(`/jobs/${job}/tracking/to-annotation`, body),
