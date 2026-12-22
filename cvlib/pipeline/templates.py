@@ -80,6 +80,16 @@ TEMPLATES: dict[str, dict[str, Any]] = {
                      "inputs": {"classifications": "classifier.classifications"}, "position": [1120, -100]},
         },
     },
+    "segment-images": {
+        "description": "Images → Segmentation Model → Mask Output (class-id masks, colour overlays, classes.json)",
+        "nodes": {
+            "images": {"type": "image_input", "params": {"path": ""}, "position": [0, 0]},
+            "segmenter": {"type": "segmentation_model", "params": {"recipe": "", "weights": ""},
+                          "inputs": {"image": "images.image"}, "position": [300, 0]},
+            "masks": {"type": "mask_output", "inputs": {"mask": "segmenter.mask", "image": "images.image"},
+                      "position": [620, 0]},
+        },
+    },
 }
 
 CLASSIFIER_KEYS = {"classifier_recipe": "recipe", "classifier_weights": "weights", "classifier_job": "job",
@@ -97,7 +107,8 @@ def template(name: str, **params: Any) -> PipelineSpec:
         raise KeyError(f"no template '{name}' (templates: {', '.join(TEMPLATES)})")
     t = copy.deepcopy(TEMPLATES[name])
     nodes = t["nodes"]
-    model = next((k for k, v in nodes.items() if v["type"] in ("detection_model", "instance_seg_model")), None)
+    model = next((k for k, v in nodes.items()
+                  if v["type"] in ("detection_model", "instance_seg_model", "segmentation_model")), None)
     classifier = next((k for k, v in nodes.items() if v["type"] == "classification_model"), None)
     model = model or classifier
     for k, v in params.items():
@@ -111,7 +122,10 @@ def template(name: str, **params: Any) -> PipelineSpec:
             nodes[classifier]["params"][CLASSIFIER_KEYS[k]] = v
         elif k in ("recipe", "weights", "job", "device") and model:
             nodes[model]["params"][k] = v
-        elif k in ("conf", "num_classes") and model and model != classifier:
+        elif k == "conf" and model and nodes[model]["type"] == "segmentation_model":
+            nodes[model]["params"]["conf"] = v
+        elif k in ("conf", "num_classes") and model and model != classifier and \
+                nodes[model]["type"] != "segmentation_model":
             nodes[model]["params"][k] = v
         elif k == "tracker" and "tracker" in nodes:
             nodes["tracker"]["type"] = v

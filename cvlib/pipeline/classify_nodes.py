@@ -97,6 +97,57 @@ class CropNode(Node):
         return dict(self.counts)
 
 
+def check_trained_model(node_id: str, p: Any, ctx: CheckContext, task_name: str, noun: str) -> list[Issue]:
+    """Checks shared by nodes that run a model trained with cvlib (its class map is in the checkpoint): the
+    recipe is of ``task_name``, compatible, has weights that exist, carry classes and (deep) load whole."""
+    from cvlib.core.config import load_recipe
+    from cvlib.engine.predictor import weights_spec
+    from cvlib.tasks import check_compatibility, recipe_task
+
+    try:
+        recipe_path, weights, overrides = resolve_model(p)
+    except (FileNotFoundError, ValueError) as e:
+        return [_err(node_id, str(e), "job" if p.job else "recipe")]
+    try:
+        recipe = load_recipe(recipe_path, overrides)
+        task = recipe_task(recipe)
+    except Exception as e:
+        return [_err(node_id, f"cannot read recipe: {e}", "recipe")]
+    if task.name != task_name:
+        node = {"detect": "Detection Model", "instance_seg": "Instance Segmentation Model",
+                "classify": "Classification Model", "semantic_seg": "Segmentation Model"}.get(task.name)
+        hint = f"use the {node} node" if node else "this node cannot run it"
+        return [_err(node_id, f"'{recipe_path.stem}' is a {task.label} model; this node needs {noun} ({hint})",
+                     "recipe")]
+    bad = check_compatibility(task, recipe)
+    if bad:
+        return [_err(node_id, "; ".join(bad), "recipe")]
+    short = noun.split(" model")[0].removeprefix("an ").removeprefix("a ")
+    if not weights:
+        return [_err(node_id, f"no weights: choose a {short} checkpoint or a training job", "weights")]
+    spec = weights_spec(weights)
+    if "source" in spec:
+        return [_err(node_id, f"'{weights}' are backbone weights without classes; use a checkpoint from "
+                              f"training a {short} model", "weights")]
+    if not Path(spec["path"]).is_file():
+        return [_err(node_id, f"checkpoint '{spec['path']}' does not exist", "weights")]
+    if ctx.deep:
+        from cvlib.api import detector_from_recipe, load_pretrained
+        from cvlib.engine.predictor import resolve_classes
+
+        try:
+            if not resolve_classes(recipe, weights) and (task_name != "classify" or recipe.get("num_classes") is None):
+                return [_err(node_id, f"the checkpoint has no class map (not from cvlib {task.label.lower()} "
+                                      "training)" + ("; set classes in the recipe" if task_name == "classify" else ""),
+                             "weights")]
+            rep = load_pretrained(detector_from_recipe(recipe, with_criterion=False), spec)
+        except Exception as e:
+            return [_err(node_id, f"the checkpoint does not load: {e}", "weights")]
+        if rep.shape_mismatch or rep.missing or not rep.loaded:
+            return [_err(node_id, f"checkpoint does not match the model: {rep.summary()}", "weights")]
+    return []
+
+
 class ClassifierParams(Args):
     recipe: str = ModelParams.model_fields["recipe"]
     weights: str = Field("", description="a classifier checkpoint from cvlib training (it holds the class map)")
@@ -123,49 +174,7 @@ class ClassificationModel(Node):
 
     @classmethod
     def check(cls, node_id: str, p: ClassifierParams, ctx: CheckContext) -> list[Issue]:  # type: ignore[override]
-        from cvlib.core.config import load_recipe
-        from cvlib.engine.predictor import weights_spec
-        from cvlib.tasks import recipe_task
-
-        try:
-            recipe_path, weights, overrides = resolve_model(p)  # type: ignore[arg-type]
-        except (FileNotFoundError, ValueError) as e:
-            return [_err(node_id, str(e), "job" if p.job else "recipe")]
-        try:
-            recipe = load_recipe(recipe_path, overrides)
-            task = recipe_task(recipe)
-        except Exception as e:
-            return [_err(node_id, f"cannot read recipe: {e}", "recipe")]
-        if task.name != "classify":
-            return [_err(node_id, f"'{recipe_path.stem}' is a {task.label} model; this node needs an image "
-                                  "classification model (use the Detection Model node for detectors)", "recipe")]
-        from cvlib.tasks import check_compatibility
-
-        bad = check_compatibility(task, recipe)
-        if bad:
-            return [_err(node_id, "; ".join(bad), "recipe")]
-        if not weights:
-            return [_err(node_id, "no weights: choose a classifier checkpoint or a training job", "weights")]
-        spec = weights_spec(weights)
-        if "source" in spec:
-            return [_err(node_id, f"'{weights}' are backbone weights without classes; use a checkpoint from "
-                                  "training a classifier", "weights")]
-        if not Path(spec["path"]).is_file():
-            return [_err(node_id, f"checkpoint '{spec['path']}' does not exist", "weights")]
-        if ctx.deep:
-            from cvlib.api import detector_from_recipe, load_pretrained
-            from cvlib.engine.predictor import resolve_classes
-
-            try:
-                if not resolve_classes(recipe, weights) and recipe.get("num_classes") is None:
-                    return [_err(node_id, "the checkpoint has no class map (not from cvlib classification "
-                                          "training); set classes in the recipe", "weights")]
-                rep = load_pretrained(detector_from_recipe(recipe, with_criterion=False), spec)
-            except Exception as e:
-                return [_err(node_id, f"the checkpoint does not load: {e}", "weights")]
-            if rep.shape_mismatch or rep.missing or not rep.loaded:
-                return [_err(node_id, f"checkpoint does not match the model: {rep.summary()}", "weights")]
-        return []
+        return check_trained_model(node_id, p, ctx, "classify", "an image classification model")
 
     def __init__(self, node_id: str, params: Args, run: RunContext) -> None:
         super().__init__(node_id, params, run)

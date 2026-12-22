@@ -22,6 +22,7 @@ PORT_TYPES: dict[str, str] = {
     "RenderedFrame": "an image with drawings on it",
     "Crops": "image regions cut out at detection boxes, each linked to its detection",
     "Classifications": "the class of the whole image, or of each detection's crop",
+    "SegMask": "a class id for every pixel of the image (semantic segmentation)",
 }
 
 # a port of type K accepts values of these types (InstanceMasks are Detections with masks)
@@ -34,6 +35,7 @@ ACCEPTS: dict[str, tuple[str, ...]] = {
     "RenderedFrame": ("RenderedFrame", "Image", "VideoFrame"),
     "Crops": ("Crops",),
     "Classifications": ("Classifications",),
+    "SegMask": ("SegMask",),
 }
 
 
@@ -147,3 +149,12 @@ class ClassificationResult:
                 rec["skip_reason"] = why.get(k, "not classified")
             out.append(rec)
         return out
+
+
+@dataclass
+class SegmentationResult:
+    """A semantic segmentation mask: ``mask`` [H, W] ``uint8`` raw class ids at the image's size (0: no class)
+    and the class map (``id``, ``name``, ``color``) of the model."""
+
+    mask: np.ndarray
+    classes: list[dict[str, Any]]

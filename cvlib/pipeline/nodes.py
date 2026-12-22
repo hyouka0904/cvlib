@@ -929,4 +929,5 @@ class MOTOutput(Node):
         return out
 
 
-from cvlib.pipeline import classify_nodes  # noqa: E402,F401  (registers crop, classification_model, image_output)
+# registers crop, classification_model, image_output, segmentation_model and mask_output
+from cvlib.pipeline import classify_nodes, seg_nodes  # noqa: E402,F401
