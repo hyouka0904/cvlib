@@ -192,10 +192,11 @@ def check_trained_model(node_id: str, p: Any, ctx: CheckContext, task_name: str,
     if not weights:
         return [_err(node_id, f"no weights: choose {short} checkpoint or a training job", "weights")]
     spec = weights_spec(weights)
-    if "source" in spec:
+    # official keypoint weights are complete when the recipe names their skeleton; the deep check loads them
+    if "source" in spec and not (task_name == "keypoint" and recipe.get("skeleton")):
         return [_err(node_id, f"'{weights}' are backbone weights without classes; use a checkpoint from "
                               f"training {short} model", "weights")]
-    if not Path(spec["path"]).is_file():
+    if "path" in spec and not Path(spec["path"]).is_file():
         return [_err(node_id, f"checkpoint '{spec['path']}' does not exist", "weights")]
     if ctx.deep:
         from cvlib.api import detector_from_recipe, load_pretrained
@@ -203,12 +204,12 @@ def check_trained_model(node_id: str, p: Any, ctx: CheckContext, task_name: str,
 
         try:
             if task_name == "keypoint":
-                from cvlib.data.keypoints import checkpoint_skeleton
+                from cvlib.data.keypoints import model_skeleton
 
-                sk = checkpoint_skeleton(spec["path"])
+                sk = model_skeleton(recipe, spec.get("path"))
                 if sk is None:
-                    return [_err(node_id, "the checkpoint has no skeleton (not from cvlib keypoint training)",
-                                 "weights")]
+                    return [_err(node_id, "the checkpoint has no skeleton (not from cvlib keypoint training) and the "
+                                          "recipe names none", "weights")]
                 recipe["num_keypoints"] = sk.num_keypoints
             elif task_name == "action":
                 from cvlib.engine.predictor import resolve_action_model

@@ -236,8 +236,33 @@ def rtmdet_official(sd: dict[str, torch.Tensor]) -> dict[str, torch.Tensor]:
     return _rename(sd, prefixes)
 
 
+@register("simplepose_gluon")
+def simplepose_gluon(sd: dict[str, torch.Tensor]) -> dict[str, torch.Tensor]:
+    """GluonCV ``simple_pose_resnet*_v1b`` (SimpleBaseline on COCO keypoints), read from an MXNet file: Gluon numbers
+    the children (0 conv1, 1 bn1, 4-7 layer1-4) and calls BatchNorm's weight / bias ``gamma`` / ``beta``."""
+    out: dict[str, torch.Tensor] = {}
+    for k, v in sd.items():
+        name = re.sub(r"\.gamma$", ".weight", re.sub(r"\.beta$", ".bias", k))
+        new: str | None = None
+        if name.startswith("resnet."):
+            _, i, rest = name.split(".", 2)
+            top = {"0": "conv1.", "1": "bn1."}.get(i) or (f"layer{int(i) - 3}." if i in "4567" else None)
+            new = _tv_resnet_key(top + rest) if top else None
+        elif name.startswith("deconv_layers."):
+            _, i, rest = name.split(".", 2)
+            new = f"nodes.head.up.{int(i) // 3}.{int(i) % 3}.{rest}"
+        elif name.startswith("final_layer."):
+            new = "nodes.head.out." + name.split(".", 1)[1]
+        out[new if new else "__unmapped__." + k] = v
+    return out
+
+
 def read_state_dict(path: str | Path) -> dict[str, torch.Tensor]:
     """Load a checkpoint and return its model state dict (EMA weights when present)."""
+    from cvlib.weights.mxnet import is_params, read_params
+
+    if is_params(path):
+        return read_params(path)
     ckpt = torch.load(path, map_location="cpu", weights_only=True)
     while isinstance(ckpt, dict):
         for key in ("ema", "model", "state_dict", "module"):  # prefer EMA weights

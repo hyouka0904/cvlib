@@ -43,6 +43,13 @@ Copyright (c) 2020 Jonathon Luiten, licensed under the MIT License. The HOTA,
 CLEAR MOT and Identity metrics in cvlib/tracking/metrics.py follow TrackEval's
 definitions and are checked against it.
 
+This product includes software derived from GluonCV
+(https://github.com/dmlc/gluon-cv),
+Copyright (c) 2018-2020 The GluonCV authors, licensed under the Apache License
+2.0. The layer layout of DeconvKeypointHead (cvlib/modules/keypoint.py) and the
+simplepose_gluon converter follow GluonCV's simple_pose networks, which
+reimplement "Simple Baselines for Human Pose Estimation and Tracking".
+
 SORT (Bewley et al., 2016) is implemented from the paper; its GPL-3.0 code was
 not used.
 

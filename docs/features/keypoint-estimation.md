@@ -43,7 +43,7 @@ On top of these they add:
 | File | Role |
 |---|---|
 | [`cvlib/data/keypoints.py`](../../cvlib/data/keypoints.py) | `Skeleton` and templates, `compare_skeletons`, crop geometry (`crop_region`, `crop_matrix`, `invert_affine`, `warp_crop`), heatmap targets and decoding, `KeypointDataset`, `KptTransform`, PCK / OKS metrics |
-| [`cvlib/modules/keypoint.py`](../../cvlib/modules/keypoint.py) | `KeypointHead`: FPN to stride 4 (optional extra upsampling), one heatmap per keypoint |
+| [`cvlib/modules/keypoint.py`](../../cvlib/modules/keypoint.py) | `KeypointHead`: FPN to stride 4 (optional extra upsampling), one heatmap per keypoint; `DeconvKeypointHead`: the SimpleBaseline head (three deconvolutions on C5) of the official human weights |
 | [`cvlib/detectors/keypoint.py`](../../cvlib/detectors/keypoint.py) | `KeypointCriterion` (MSE weighted per point), `KeypointPostprocess` |
 | [`cvlib/engine/keypoint.py`](../../cvlib/engine/keypoint.py) | `KeypointTrainer`, `evaluate_keypoints`, `keypoint_report` (`keypoints.json`), `match_detections` |
 | [`cvlib/engine/predictor.py`](../../cvlib/engine/predictor.py) | `KeypointPredictor`: boxes in, points in original pixels out; skeleton and crop settings from the checkpoint |
@@ -51,6 +51,7 @@ On top of these they add:
 | [`cvlib/annotate/prelabel.py`](../../cvlib/annotate/prelabel.py) | `prelabel_keypoints` |
 | [`cvlib/pipeline/kpt_nodes.py`](../../cvlib/pipeline/kpt_nodes.py), [`types.py`](../../cvlib/pipeline/types.py) | Node `keypoint_model`, value `KeypointResult` |
 | [`configs/models/resnet18_kpt.yaml`](../../configs/models/resnet18_kpt.yaml) | Baseline graph |
+| [`simplepose_r18.yaml`](../../configs/models/simplepose_r18.yaml), [`simplepose_r50.yaml`](../../configs/models/simplepose_r50.yaml), recipes [`simplepose_r18_coco.yaml`](../../configs/recipes/simplepose_r18_coco.yaml), [`simplepose_r50_coco.yaml`](../../configs/recipes/simplepose_r50_coco.yaml) | Human keypoints (COCO-17) with official weights |
 | [`configs/recipes/resnet18_kpt.yaml`](../../configs/recipes/resnet18_kpt.yaml), [`resnet18_kpt_synthetic_smoke.yaml`](../../configs/recipes/resnet18_kpt_synthetic_smoke.yaml) | ImageNet-initialised recipe (256×192) and the CPU smoke recipe (64×64) |
 | [`scripts/make_synthetic_kpt.py`](../../scripts/make_synthetic_kpt.py) | Reproducible dataset (kite5 skeleton): 1–3 instances per image, asymmetric left / right colours, occluders, points outside the image, non-square images |
 | [`web/src/pages/KeypointAnnotate.tsx`](../../web/src/pages/KeypointAnnotate.tsx), [`web/src/lib/keypoints.ts`](../../web/src/lib/keypoints.ts) | Keypoint editor; per-point editing and review rules |
@@ -74,7 +75,8 @@ every instance.
 - `flip_pairs` is cvlib's addition. Without it, the flip pairs are found by name (`left_*` / `right_*`, `l_` /
   `r_`, `*_left` / `*_right`).
 - `sigmas` are the OKS constants per keypoint, in skeleton order. They are optional. Without them no OKS AP is
-  reported; nothing guesses them.
+  reported; nothing guesses them. One exception: a category without the key `sigmas` whose names are exactly
+  COCO's 17 in COCO's order gets COCO's published values, because COCO's own files do not carry them.
 
 **Coordinates.** All boxes and points are in continuous pixel coordinates of the original image:
 - `(0, 0)` is the top-left corner of the top-left pixel, so the centre of pixel `(i, j)` is `(i + 0.5, j + 0.5)`;
@@ -145,7 +147,45 @@ by `loss_weight` (1000).
 | `resnet18_kpt_synthetic_smoke` | 64×64 | scratch | 10 | CPU smoke test on the synthetic kites |
 
 In the Model Editor the graph declares `task: keypoint`. `num_keypoints` is set from the dataset's skeleton,
-and a graph whose head is not a `KeypointHead` is refused for this task.
+and a graph whose head is neither a `KeypointHead` nor a `DeconvKeypointHead` is refused for this task.
+
+## Human keypoints with official weights
+
+`simplepose_r18_coco` and `simplepose_r50_coco` are SimpleBaseline networks (Xiao et al., 2018) trained on COCO
+keypoints by GluonCV. They work without any training: `--weights simplepose_r18_coco` downloads and converts the file.
+
+| | `simplepose_r18_coco` | `simplepose_r50_coco` |
+|---|---|---|
+| Published file | `simple_pose_resnet18_v1b-f63d42ac.zip` | `simple_pose_resnet50_v1b-e2c7b1ad.zip` |
+| Converted tensors (none missing, none left over) | 117 | 282 |
+| OKS AP / images, boxes from the ground truth, no flip test | 0.637 / 300 | 0.680 / 180 |
+
+The AP values come from random subsets of COCO val2017 images with people (seed 0; images that were not used to
+measure the shift below). They check the conversion; they are not benchmark numbers. AP50 is about 0.90 for both.
+
+- **Publisher and licence.** GluonCV model zoo (Apache-2.0). URL and SHA-256 are in
+  [`cvlib/weights/download.py`](../../cvlib/weights/download.py).
+- **Input.** 192×256 (W×H) RGB crop of the person box enlarged by 1.25, scaled to [0, 1], ImageNet mean and
+  standard deviation.
+- **Output.** 17 heatmaps at stride 4 → points in original pixels. The score is the heatmap's peak.
+- **Skeleton.** COCO-17 in COCO's order, named in the recipe: nose, eyes, ears, shoulders, elbows, wrists, hips,
+  knees, ankles, always left before right. *Left* is the person's own left, which is on the right of the image when
+  the person faces the camera. On COCO (ResNet-18), 5211 left / right pairs came out on the correct side and 288
+  swapped.
+- **Shift.** GluonCV places a heatmap cell on another point of its grid than cvlib. With cvlib's rule the decoded
+  points sat 2.75 input pixels too far right and down (median error), the same for both models and both axes.
+  `postprocess.shift: -2.75` (input pixels) moves them back. It raised AP on images not used for measuring it from
+  0.552 to 0.637 (ResNet-18) and from 0.589 to 0.680 (ResNet-50). Training targets are moved the other way, so
+  fine-tuning keeps the convention, and the checkpoint stores the value in `keypoint_config`.
+
+```bash
+cvlib predict configs/recipes/simplepose_r18_coco.yaml photo.jpg --weights simplepose_r18_coco \
+    --det-recipe configs/recipes/yolox_s_coco.yaml --det-weights yolox_s --kpt-conf 0.2
+cvlib eval configs/recipes/simplepose_r18_coco.yaml --weights simplepose_r18_coco   # needs COCO val2017
+```
+
+In a pipeline, choose the recipe and the weights in the *Keypoint model* node. YOLOX finds 80 classes, so set the
+detector's `classes` to `[0]` (person); the check warns about it.
 
 ## Crops, augmentation and decoding
 
@@ -157,10 +197,10 @@ and a graph whose head is not a `KeypointHead` is refused for this task.
   the image's left after flipping.
 - **Targets.** Heatmap cell `u` has its centre at `(u + 0.5) · stride` in input pixels. Each labelled point gets a
   Gaussian of `keypoints.sigma` cells. Points that fall outside the crop get weight 0.
-- **Decoding.** The decoder takes the argmax, moves a quarter cell towards the higher neighbour and maps the
-  point through `M⁻¹` to the original image. The confidence is the peak value clipped to [0, 1].
+- **Decoding.** The decoder takes the argmax, moves a quarter cell towards the higher neighbour, adds
+  `postprocess.shift` (input pixels, default 0) and maps the point through `M⁻¹` to the original image. The confidence is the peak value clipped to [0, 1].
 - **Settings travel with the model.** The checkpoint holds `skeleton` and `keypoint_config` (input size,
-  padding, sigma, `use_occluded`, heatmap stride). Predictors, pre-labelling and pipelines use those, never a
+  padding, sigma, `use_occluded`, heatmap stride, `shift`). Predictors, pre-labelling and pipelines use those, never a
   guess.
 
 Augmentation keys (`augment.pipeline: keypoint`):
@@ -318,6 +358,7 @@ On the synthetic set (120 training images), 15 CPU epochs take about 30 s and re
 | File | Covers |
 |---|---|
 | `tests/test_keypoint.py` | skeleton validation and differences; crop / inverse round trip (non-square, outside the image, padded); flip with left / right swap; heatmap encode / decode; visibility rules; hand-computed PCK, OKS and OKS AP; detection matching; training, eval and predict on the synthetic set |
+| `tests/test_simplepose.py` | official human weights: MXNet reader (damaged files refused), converted network equal to a reference network, shift undone between targets and decoding, plain COCO categories, the pipeline check |
 | `tests/test_keypoint_annotate.py` | keypoint projects, skeleton edits, COCO keypoints import / export, readiness, snapshots, pre-labelling reruns keeping reviewed points |
 | `tests/test_pipeline_keypoint.py` | `keypoint_model` node: several boxes, skipped and outside boxes, frames without detections, JSON records |
 | `tests/test_keypoint_api.py` | server end to end: project, labels, snapshot, training job, report, sample image |

@@ -316,7 +316,9 @@ cvlib annotate export 1 out.zip --format masks
 
 Top-down 2D keypoints: each instance is a box plus the points of the project's skeleton, in a fixed order. The
 baseline is ResNet-18 with a heatmap head (`resnet18_kpt`). The smoke recipe trains from scratch on a synthetic
-kite set (5 points, left / right told apart by colour) in about 30 s on CPU.
+kite set (5 points, left / right told apart by colour) in about 30 s on CPU. For people, `simplepose_r18_coco` and
+`simplepose_r50_coco` come with official COCO-17 weights and need no training
+([details](features/keypoint-estimation.md#human-keypoints-with-official-weights)).
 
 ```bash
 python scripts/make_synthetic_kpt.py $CVLIB_HOME/datasets/synthetic_kpt   # 120 train / 30 val kites

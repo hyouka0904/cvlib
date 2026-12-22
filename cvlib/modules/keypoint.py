@@ -4,6 +4,9 @@
 :class:`cvlib.modules.segment.SegHead`) to the finest input's stride, refines the result and predicts one heatmap
 per keypoint: ``[B, num_keypoints, H / s, W / s]`` with ``s`` the finest input stride (4 for ResNet ``res2``).
 Optional ``upsample`` steps (2x bilinear + 3x3 conv) halve the stride each.
+
+:class:`DeconvKeypointHead` is the head of "Simple Baselines for Human Pose Estimation and Tracking" (Xiao et al.,
+2018): transposed convolutions on the last feature map only.
 """
 
 from __future__ import annotations
@@ -68,3 +71,46 @@ class KeypointHead(nn.Module):
         for conv in self.up:
             y = conv(F.interpolate(y, scale_factor=2.0, mode="bilinear", align_corners=False))
         return self.out(y)
+
+
+class DeconvKeypointHeadArgs(Args):
+    num_keypoints: int = Field(17, ge=1, description="Keypoints of the skeleton (set from the dataset by the recipe)")
+    width: int = Field(256, ge=8, description="Channels of the transposed convolutions")
+    n: int = Field(3, ge=1, le=5, description="Transposed convolutions (each halves the heatmap stride)")
+
+
+@MODULES.register("DeconvKeypointHead", category="head")
+class DeconvKeypointHead(nn.Module):
+    """SimpleBaseline head: ``n`` 4x4 transposed convolutions (stride 2, BatchNorm, ReLU), 1x1 heatmap predictor.
+    Output: heatmaps [B, num_keypoints, H / s, W / s].
+
+    Parameter names: ``up.<i>`` (transposed convolution, BatchNorm), ``out``."""
+
+    Args = DeconvKeypointHeadArgs
+    ports_in = 1
+    ports_out = 1
+
+    @staticmethod
+    def infer_shape(in_shapes: list[Shape], args: DeconvKeypointHeadArgs) -> list[Shape]:
+        s = in_shapes[0]
+        if s.kind != "feature":
+            raise ValueError(f"DeconvKeypointHead needs a feature map, got {s}")
+        if s.stride % 2 ** args.n:
+            raise ValueError(f"{args.n} upsampling steps do not fit an input of stride {s.stride}")
+        return [Shape(args.num_keypoints, s.stride // 2 ** args.n, kind="head_output")]
+
+    def __init__(self, in_shapes: list[Shape], args: DeconvKeypointHeadArgs):
+        super().__init__()
+        self.num_keypoints = args.num_keypoints
+        c = in_shapes[0].channels
+        self.up = nn.ModuleList()
+        for _ in range(args.n):
+            self.up.append(nn.Sequential(nn.ConvTranspose2d(c, args.width, 4, 2, 1, bias=False),
+                                         nn.BatchNorm2d(args.width), nn.ReLU(inplace=True)))
+            c = args.width
+        self.out = nn.Conv2d(c, args.num_keypoints, 1)
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        for up in self.up:
+            x = up(x)
+        return self.out(x)

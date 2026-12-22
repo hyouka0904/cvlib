@@ -348,6 +348,8 @@ class KeypointPredictor:
             data["input_size"] = kc.get("input_size", data.get("input_size"))
             recipe.setdefault("keypoints", {}).update({k: kc[k] for k in ("padding", "sigma", "use_occluded")
                                                        if k in kc})
+            recipe["postprocess"] = {"type": "KeypointPostprocess", **(recipe.get("postprocess") or {}),
+                                     "shift": float(kc.get("shift", 0.0))}
         recipe["num_keypoints"] = self.skeleton.num_keypoints
         self.cfg = KptConfig.from_recipe(recipe)
         self.recipe = recipe

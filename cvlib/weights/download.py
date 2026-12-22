@@ -132,6 +132,23 @@ SOURCES: dict[str, WeightSource] = {
         "fcos_torchvision",
         "BSD-3-Clause",
     ),
+    # human keypoints (COCO-17): GluonCV's SimpleBaseline models
+    "simplepose_r18_coco": WeightSource(
+        "simplepose_r18_coco",
+        "https://apache-mxnet.s3-accelerate.dualstack.amazonaws.com/gluon/models/"
+        "simple_pose_resnet18_v1b-f63d42ac.zip",
+        "8cc4ceecf3faf715f769dd939913a02f34155e5f4f85934704ca756335ba5710",
+        "simplepose_gluon",
+        "Apache-2.0",
+    ),
+    "simplepose_r50_coco": WeightSource(
+        "simplepose_r50_coco",
+        "https://apache-mxnet.s3-accelerate.dualstack.amazonaws.com/gluon/models/"
+        "simple_pose_resnet50_v1b-e2c7b1ad.zip",
+        "f5f337d001e2b083f1a15dc4c765cff558d2bc9c182c60b329d27bdc7c532d16",
+        "simplepose_gluon",
+        "Apache-2.0",
+    ),
     # torchvision ResNet-18 (BSD-3-Clause), backbone only (the 1000-class fc is dropped) for the
     # resnet18_cls classifier. download.pytorch.org was unreachable when this was added: the conversion is
     # checked against torchvision's own model with random weights (tests/test_classification.py).

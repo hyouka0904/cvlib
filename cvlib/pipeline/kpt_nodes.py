@@ -56,14 +56,14 @@ def check_keypoint_sources(node_id: str, p: KeypointParams, ctx: CheckContext, d
         return issues
     try:
         from cvlib.core.config import load_recipe
-        from cvlib.data.keypoints import checkpoint_skeleton
+        from cvlib.data.keypoints import model_skeleton
         from cvlib.data.names import recipe_class_names
         from cvlib.engine.predictor import weights_spec
 
         rpath, _, overrides = resolve_model(det_p)
         names = recipe_class_names(load_recipe(rpath, overrides)) or []
-        _, kw, _ = resolve_model(p)
-        sk = checkpoint_skeleton(weights_spec(kw).get("path", ""))
+        kpath, kw, koverrides = resolve_model(p)
+        sk = model_skeleton(load_recipe(kpath, koverrides), weights_spec(kw).get("path"))
     except Exception:  # noqa: BLE001  (the model nodes report their own problems)
         return issues
     if len(names) > 1:
@@ -72,7 +72,9 @@ def check_keypoint_sources(node_id: str, p: KeypointParams, ctx: CheckContext, d
                 if cat in names else "; set the Crop node's classes to the detector classes this skeleton is for")
         issues.append(Issue("warning", f"'{det.id}' finds {len(names)} classes ({', '.join(names[:6])}"
                                        f"{', ...' if len(names) > 6 else ''}) and every box gets this skeleton"
-                                       f"{hint}", crop.id, "classes"))
+                                       f"{hint}"
+                                       + ("; or the detector's, so that nothing else is tracked"
+                                          if tracker is not None else ""), crop.id, "classes"))
     return issues
 
 

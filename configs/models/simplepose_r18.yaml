@@ -1,0 +1,17 @@
+# SimpleBaseline (Xiao et al., 2018) top-down keypoint model with a ResNet-18 backbone (torchvision layout) and three
+# transposed convolutions; heatmaps at stride 4 of the crop. Same layout as GluonCV's simple_pose_resnet18_v1b, whose
+# COCO weights load with the simplepose_gluon converter.
+name: simplepose_r18
+task: keypoint
+inputs:
+  - {id: image, channels: 3}
+nodes:
+  # ---------------------------------------------------------------- backbone
+  - {id: stem, type: ResNetStem, in: [image], args: {out_ch: 64, deep: false}, group: backbone}
+  - {id: res2, type: ResStage, in: [stem], args: {block: basic, width: 64, n: 2, s: 1, variant: b, identity_first: true}, group: backbone}
+  - {id: res3, type: ResStage, in: [res2], args: {block: basic, width: 128, n: 2, s: 2, variant: b}, group: backbone}
+  - {id: res4, type: ResStage, in: [res3], args: {block: basic, width: 256, n: 2, s: 2, variant: b}, group: backbone}
+  - {id: res5, type: ResStage, in: [res4], args: {block: basic, width: 512, n: 2, s: 2, variant: b}, group: backbone}
+  # ---------------------------------------------------------------- head (heatmaps)
+  - {id: head, type: DeconvKeypointHead, in: [res5], args: {num_keypoints: 17, width: 256, n: 3}, group: head}
+outputs: [head]

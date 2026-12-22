@@ -22,6 +22,7 @@ converting official checkpoints.
 | [`cvlib/export/onnx.py`](../../cvlib/export/onnx.py) | `export_onnx`, `check_onnx`, `ExportWrapper` |
 | [`cvlib/weights/download.py`](../../cvlib/weights/download.py) | `SOURCES`, `WeightSource`, `fetch`, `cvlib_home` |
 | [`cvlib/weights/convert.py`](../../cvlib/weights/convert.py) | `CONVERTERS`, `read_state_dict`, `convert_state_dict`, `load_into`, `LoadReport` |
+| [`cvlib/weights/mxnet.py`](../../cvlib/weights/mxnet.py) | `read_params`, `parse_params`, `is_params` |
 
 ## Weights
 
@@ -38,12 +39,14 @@ flowchart LR
 - `weights_spec(value)` accepts three forms: a name in `SOURCES` (e.g. `yolox_s`), `path:converter` for a
   local official checkpoint, or the path of a cvlib checkpoint (`best.pt`). The `path:converter` form is only
   taken when the converter name is known, so Windows paths with a drive colon still work.
-- `SOURCES` holds 31 entries: COCO detectors (YOLOX, RT-DETR, D-FINE, RTMDet, torchvision FCOS) and the
-  ImageNet backbones they start from. Each entry records URL, SHA-256 (or a torchvision file-name prefix of at
+- `SOURCES` holds 34 entries: COCO detectors (YOLOX, RT-DETR, D-FINE, RTMDet, torchvision FCOS), COCO human keypoint
+  models ([SimpleBaseline](keypoint-estimation.md#human-keypoints-with-official-weights)) and the ImageNet backbones. Each entry records URL, SHA-256 (or a torchvision file-name prefix of at
   least 8 hex digits), converter and licence. Add an entry only after checking the licence.
 - `fetch(name)` downloads into `$CVLIB_HOME/weights` (default `~/.cvlib/weights`) through a `.part` file and
   keeps it only if the hash matches.
-- `read_state_dict` loads with `weights_only=True` and prefers EMA weights when the checkpoint has them.
+- `read_state_dict` loads with `weights_only=True` and prefers EMA weights when the checkpoint has them. MXNet
+  `.params` files (also inside a zip) go through `cvlib/weights/mxnet.py`, a reader of plain dense arrays that checks
+  every length and needs no MXNet.
 - `load_into` loads matching names and shapes and reports the rest (`loaded`, `missing`, `unexpected`,
   `shape_mismatch`), so a changed graph or class count still loads what fits. `LoadReport.complete` is true
   only when nothing is left over.

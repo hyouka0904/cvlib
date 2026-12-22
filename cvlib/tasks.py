@@ -54,7 +54,7 @@ TASKS: dict[str, Task] = {
                          pipelines=("semseg",), heads=("SegHead",), dense=True),
     "keypoint": Task("keypoint", "Keypoint estimation", (), "PCK",
                      criteria=("KeypointCriterion",), postprocesses=("KeypointPostprocess",),
-                     pipelines=("keypoint",), heads=("KeypointHead",), topdown=True),
+                     pipelines=("keypoint",), heads=("KeypointHead", "DeconvKeypointHead"), topdown=True),
     "action": Task("action", "Skeleton action recognition", (), "macro_f1",
                    criteria=("ClassificationCriterion",), postprocesses=("ClassificationPostprocess",),
                    pipelines=("action",), heads=("ClassifierHead",), sequence=True),

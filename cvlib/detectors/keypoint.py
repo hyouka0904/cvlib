@@ -55,16 +55,19 @@ class KeypointCriterion(nn.Module):
 @POSTPROCESS.register("KeypointPostprocess")
 class KeypointPostprocess:
     """Heatmap peaks (quarter-cell refined) as :class:`KeypointScores` in input pixels; the stride comes from
-    the input and heatmap sizes, so ``__call__`` takes the input size too."""
+    the input and heatmap sizes, so ``__call__`` takes the input size too.
+
+    ``shift`` (input pixels, added to x and y) is for weights trained elsewhere: cvlib's targets put the centre of
+    heatmap cell ``u`` at ``(u + 0.5) * stride``; a model that learned another convention needs the difference."""
 
     deploy_outputs = ["heatmaps"]
 
-    def __init__(self, **_: object) -> None:
-        pass
+    def __init__(self, shift: float = 0.0, **_: object) -> None:
+        self.shift = float(shift)
 
     def __call__(self, heat: torch.Tensor, input_size: tuple[int, int] | None = None) -> list[KeypointScores]:
         from cvlib.data.keypoints import decode_heatmaps
 
         stride = (input_size[0] / heat.shape[-1]) if input_size else 4.0
         pts, conf = decode_heatmaps(heat, stride)
-        return [KeypointScores(p, c) for p, c in zip(pts, conf)]
+        return [KeypointScores(p + self.shift, c) for p, c in zip(pts, conf)]

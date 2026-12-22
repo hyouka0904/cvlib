@@ -147,8 +147,12 @@ class Skeleton:
                 out.append([a - 1, b - 1])
             return out
 
-        return Skeleton(list(cat["keypoints"]), zero_based(cat.get("skeleton"), "skeleton edge"),
-                        zero_based(cat.get("flip_pairs"), "flip pair"), cat.get("sigmas"), str(cat.get("name") or ""))
+        # COCO's own files have neither key: pairs follow from the names, sigmas are COCO's published ones
+        names = [str(n).strip() for n in cat["keypoints"]]
+        flips = zero_based(cat["flip_pairs"], "flip pair") if "flip_pairs" in cat else flip_pairs_by_name(names)
+        sigmas = cat["sigmas"] if "sigmas" in cat else COCO_SIGMAS if names == COCO_KEYPOINTS else None
+        return Skeleton(names, zero_based(cat.get("skeleton"), "skeleton edge"), flips, sigmas,
+                        str(cat.get("name") or ""))
 
     @staticmethod
     def from_any(d: dict[str, Any]) -> Skeleton:
@@ -238,6 +242,12 @@ def checkpoint_skeleton(path: str | Path) -> Skeleton | None:
         return None
     sk = ckpt.get("skeleton") if isinstance(ckpt, dict) else None
     return Skeleton.from_dict(sk) if sk else None
+
+
+def model_skeleton(recipe: dict[str, Any], weights: str | Path | None) -> Skeleton | None:
+    """The skeleton a keypoint model predicts: its checkpoint's, else the recipe's (official weights)."""
+    sk = checkpoint_skeleton(weights) if weights else None
+    return sk or (Skeleton.from_dict(recipe["skeleton"]) if recipe.get("skeleton") else None)
 
 
 # ---------------------------------------------------------------------------- geometry
@@ -513,6 +523,7 @@ class KptConfig:
     padding: float = 1.25
     sigma: float = 2.0
     use_occluded: bool = True
+    shift: float = 0.0  # postprocess.shift: the heatmap convention of weights trained elsewhere
 
     @staticmethod
     def from_recipe(recipe: dict[str, Any]) -> KptConfig:
@@ -521,7 +532,8 @@ class KptConfig:
         size = d.get("input_size") or d.get("img_size") or [192, 256]
         size = (int(size), int(size)) if isinstance(size, int) else (int(size[0]), int(size[1]))
         return KptConfig(size, float(k.get("padding", 1.25)), float(k.get("sigma", 2.0)),
-                         bool(k.get("use_occluded", True)))
+                         bool(k.get("use_occluded", True)),
+                         float((recipe.get("postprocess") or {}).get("shift", 0.0)))
 
     @property
     def aspect(self) -> float:
@@ -529,7 +541,7 @@ class KptConfig:
 
     def to_dict(self) -> dict[str, Any]:
         return {"input_size": list(self.input_size), "padding": self.padding, "sigma": self.sigma,
-                "use_occluded": self.use_occluded, "coordinates": COORDINATES}
+                "use_occluded": self.use_occluded, "shift": self.shift, "coordinates": COORDINATES}
 
 
 class KptTransform:
@@ -588,7 +600,8 @@ class KptTransform:
         if flip:
             pts, vis = pts[self.flip_index], vis[self.flip_index]
         weights = (vis >= (1 if cfg.use_occluded else 2)).astype(np.float32)
-        heat, weights = heatmap_targets(pts, weights, self.heat_size, self.stride, cfg.sigma)
+        # the postprocess adds the shift to the peaks, so the targets leave it out
+        heat, weights = heatmap_targets(pts - cfg.shift, weights, self.heat_size, self.stride, cfg.sigma)
         meta = {"matrix": m, "image_id": inst.get("image_id"), "ann_id": inst.get("ann_id"), "file": inst.get("file"),
                 "bbox": inst["bbox"], "crop_box": inst.get("crop_box", inst["bbox"]), "keypoints": kps,
                 "box_missing": bool(inst.get("box_missing", False)),
