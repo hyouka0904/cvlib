@@ -126,7 +126,7 @@ print(metrics["AP"])
 
 [`tests/test_data_and_engine.py`](../../tests/test_data_and_engine.py) (transforms, schedules, batch planning,
 checkpoints), [`tests/test_train_smoke.py`](../../tests/test_train_smoke.py) (every family trains on CPU),
-[`tests/test_dist.py`](../../tests/test_dist.py) (DDP helpers), [`tests/test_instance_seg.py`](../../tests/test_instance_seg.py).
+[`tests/test_dist.py`](../../tests/test_dist.py) (DDP helpers, a two-process training run), [`tests/test_instance_seg.py`](../../tests/test_instance_seg.py).
 
 ## Extending
 
