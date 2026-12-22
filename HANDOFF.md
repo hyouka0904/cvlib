@@ -88,7 +88,7 @@ Design: [docs/features/classification.md](docs/features/classification.md); deci
   - Left as is (by design, same as detection): with nothing held out, the snapshot validates on the training
     images.
 
-## Semantic segmentation + faster CI (branch `feat/semantic-segmentation`, PR hyouka0904/cvlib#7, base `claude`, waiting for the user to merge)
+## Semantic segmentation + faster CI (on `claude`, not merged into main yet)
 Per-pixel classes for still images, wired into annotation, training, the GUI and pipelines. Design:
 [docs/features/semantic-segmentation.md](docs/features/semantic-segmentation.md); decisions D14 (mask encoding,
 0 = ignore) and D15 (mIoU rule, `best.pt` = mIoU).
@@ -122,12 +122,9 @@ Per-pixel classes for still images, wired into annotation, training, the GUI and
   - mask editor: an edit made during a save is no longer marked saved; saves are queued in order; browser
     back / forward saves the image it leaves; closing the tab with unsaved edits asks first;
   - CLI `predict`: images sharing a stem (`a.jpg`, `a.png`) no longer overwrite each other's mask (`a-2.png`).
-- Seen but left (older than this branch, project-wide): `cv2.imread` / `cv2.imwrite` fail on non-ASCII paths on
-  Windows (images and the annotation folder under a non-ASCII user name); the shape editor can send two saves at
-  once (no queue); two simultaneous saves of one mask share a temp file name.
-- Commits: `git log --oneline b506f09..feat/semantic-segmentation`.
+- Commits: `git log --oneline b506f09..claude`.
 
-## Keypoint estimation (branch `feat/keypoint-estimation`, base `feat/semantic-segmentation`, waiting for the user to merge)
+## Keypoint estimation (on `claude`, not merged into main yet)
 Top-down 2D keypoints for still images, wired into annotation, training, the GUI and pipelines. Design:
 [docs/features/keypoint-estimation.md](docs/features/keypoint-estimation.md); decisions D16 (top-down, continuous
 pixel coordinates, skeleton order as label format) and D17 (PCK normaliser, OKS only with sigmas, `best.pt` = PCK).
@@ -149,6 +146,19 @@ pixel coordinates, skeleton order as label format) and D17 (PCK normaliser, OKS 
   overlay, pipeline keypoint table.
 - Bug found by the GUI flow: detectors trained on a keypoint snapshot lacked `num_classes`, so the pipeline check
   failed with a head shape mismatch; fixed in `snapshot_overrides`.
+
+## Bug hunt after keypoints (on `claude`, `git log --oneline 5f820e7..claude`)
+- Keypoint data / eval: annotations of unknown images are skipped (`no_image`); detection matching takes only the
+  keypoint category and skips crowd boxes; CLI `--boxes` drops degenerate, crowd and unknown-image boxes.
+- Annotation: unlabelled points (v = 0) may carry `null` coordinates; YOLO segmentation lines import as polygons and
+  malformed label lines / VOC objects without a box are refused with the line; keypoint exports are named
+  `<category>_keypoints.json`; each mask save writes its own temporary file.
+- Server: `/predict` validates keypoint boxes (422).
+- Web: keypoint boxes stay valid when resized / moved; skeleton pairs with hyphenated names parse; the shape editor
+  sends saves one at a time.
+- Engine: training reports (`*.json`) are written atomically.
+- Images are read / written through bytes (`cvlib/imageio.py`), so non-ASCII paths work on Windows; thumbnail and
+  frame caches write their own temporary files.
 
 ## Developer documentation (branch `docs/development-docs`)
 - Added `AGENTS.md` (documentation rules, responsibilities, definition of done) and `@AGENTS.md` in `CLAUDE.md`.
@@ -221,6 +231,8 @@ product decisions: [docs/PLAN.md](docs/PLAN.md).
 | GUI walkthrough (Playwright, synthetic data) | polygon drawn → `yolox_seg` template → edited (16 prototypes) → saved → recipe derived → snapshot training queued (30 epochs: mask AP 0.285, box AP 0.212) → charts labelled Mask AP / Box AP → pre-label job → 7 pending polygons → one accepted with a vertex moved, one rejected; no page errors |
 
 ## Gotchas
+- Always work on `claude`: no feature branches and no pull requests, even when a task spec asks for them.
+- Read / write images with `cvlib.imageio.imread` / `imwrite`, never `cv2.imread` / `cv2.imwrite` (non-ASCII paths).
 - pytest under xdist: `tests/conftest.py` gives each worker one torch thread (N workers × N threads ran slower than serial).
 - Starlette's `StaticFiles` hands over `os.path`-normalised paths (`api\x` on Windows).
 - Windows CI: `test_upload_and_video_predict_job` failed once at a8bc87d. The predict job exited after its "no --weights" warning, with no traceback. It passed at c3686f1 with the same predict code. If it comes back, look at the OpenCV video writer on Windows first. It came back at e4a9a81 (the re-run of the same commit passed): the job log ends with `cap_ffmpeg_impl.hpp: Could not open codec libopenh264` and nothing after it, so the `avc1` attempt in `cvlib/viz.py:video_writer` probably kills the process natively before the `mp4v` fallback runs. Candidate fix (not verifiable without Windows): on Windows try the Media Foundation backend (`cv2.CAP_MSMF`, fourcc `H264`) or skip `avc1` there.
@@ -230,8 +242,8 @@ product decisions: [docs/PLAN.md](docs/PLAN.md).
 
 ## Test commands and results
 - `uvx ruff check .` — passes.
-- `uv run --no-sync pytest -n auto` — 483 passed on `feat/keypoint-estimation` (keypoints: `tests/test_keypoint.py`, `tests/test_keypoint_annotate.py`, `tests/test_keypoint_api.py`, `tests/test_pipeline_keypoint.py`); 437 passed (semantic segmentation branch after the bug hunt, about 2 min on 4 cores; 427 before the hunt; before the branch: 399) (about 2.5 min on 4 cores, CPU; export tests skip without onnxruntime). Semantic segmentation: `tests/test_semantic_seg.py`, `tests/test_semseg_annotate.py`, `tests/test_semseg_api.py`, `tests/test_pipeline_semseg.py`. Classification: `tests/test_classification.py`, `tests/test_classification_annotate.py`, `tests/test_pipeline_classify.py`, one flow in `tests/test_annotate_api.py`.
-- `cd web && npm run typecheck && npm test && npm run build` — 151 passed on `feat/keypoint-estimation`; 136 passed (131 before the bug hunt; before semantic segmentation: 106).
+- `uv run --no-sync pytest -n auto` — 492 passed on `claude` after the post-keypoint bug hunt; 483 passed after keypoints (keypoints: `tests/test_keypoint.py`, `tests/test_keypoint_annotate.py`, `tests/test_keypoint_api.py`, `tests/test_pipeline_keypoint.py`); 437 passed (semantic segmentation branch after the bug hunt, about 2 min on 4 cores; 427 before the hunt; before the branch: 399) (about 2.5 min on 4 cores, CPU; export tests skip without onnxruntime). Semantic segmentation: `tests/test_semantic_seg.py`, `tests/test_semseg_annotate.py`, `tests/test_semseg_api.py`, `tests/test_pipeline_semseg.py`. Classification: `tests/test_classification.py`, `tests/test_classification_annotate.py`, `tests/test_pipeline_classify.py`, one flow in `tests/test_annotate_api.py`.
+- `cd web && npm run typecheck && npm test && npm run build` — 156 passed on `claude` after the bug hunt; 151 after keypoints; 136 passed (131 before the bug hunt; before semantic segmentation: 106).
 - TrackEval cross-check (separate Python 3.10 venv with numpy < 1.24): `python scripts/check_trackeval.py --trackeval <TrackEval> --python <venv>/bin/python [--files name=gt,pred ...]` — matches.
 
 ## Next steps
@@ -239,7 +251,7 @@ product decisions: [docs/PLAN.md](docs/PLAN.md).
 - Image classification: with download.pytorch.org reachable, fetch `resnet18_imagenet_tv`, record its full SHA-256 and
   fine-tune `resnet18_cls` on a public set; then multi-label (sigmoid head, per-class thresholds) and video classification.
 - Keypoints: with COCO / download.pytorch.org reachable, train the ImageNet-initialised `resnet18_kpt` on COCO person keypoints and record OKS AP; then video skeleton tracking.
-- Merge PR hyouka0904/cvlib#7 into `claude` and the keypoint PR into its base when the user confirms; merge `claude` into `main` when the user asks.
+- Merge `claude` into `main` when the user asks.
 - Semantic segmentation: with download.pytorch.org reachable, train the ImageNet-initialised `resnet18_seg` on VOC and
   record mIoU; then a brush tool / SAM-assisted masks, ONNX export of segmenters.
 - Instance segmentation: with COCO reachable, train `yolox_s_seg_coco` and record box / mask AP.
