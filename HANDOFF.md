@@ -283,6 +283,19 @@ Goal: a repeatable run from real video to recognised actions, tested on a separa
   Intel locations are different persons is only judged by eye. The two test videos have been looked at: a next round
   needs a new test recording.
 
+Bug hunt after round 1 (on `claude`):
+- CI of `de6ed89` failed once on Windows in `test_simultaneous_saves_of_one_mask_do_not_collide`: opening a file at the moment
+  it is replaced is refused there, and the mask reader took that for a damaged file. `cvlib/core/files.py` now retries
+  reads, replaces and deletes. The same cause could end a training (saving `best.pt` while the GUI reads it) and a video
+  pipeline (preview image).
+- A mask save reads and writes both layers and the counters; saves of one server now take turns (lock). Pre-labelling no
+  longer sets an item back to the status it had when the run started.
+- `cvlib bench` measured keypoint models at 640x640 and failed on action models; `cvlib export` of a keypoint or action
+  model ended in a traceback.
+- `evaluate_action_runs` refuses a video that the recognition run left out; `real_action.py track` keeps the job IDs
+  queued before a failure; `result.json` and `errors.json` are replaced in one step.
+- Random checks: 11,025 generated tracks through windows and segments, 20,000 damaged `.params` files: no violation. Full suite: 597 passed.
+
 ## Key decisions
 Technical decisions with reasons and trade-offs: [docs/design/decisions.md](docs/design/decisions.md);
 product decisions: [docs/PLAN.md](docs/PLAN.md).
