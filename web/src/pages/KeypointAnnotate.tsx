@@ -24,6 +24,12 @@ type Drag =
   | { kind: "corner"; inst: number; corner: number; geom: number[] }
   | { kind: "move"; inst: number; x: number; y: number; geom: number[]; moved: boolean };
 
+/** Where a moved box may start: inside the image, or (a box larger than the image, e.g. imported) still covering it. */
+export function clampMove(start: number, size: number, extent: number): number {
+  const lo = Math.min(0, extent - size), hi = Math.max(0, extent - size);
+  return Math.min(Math.max(start, lo), hi);
+}
+
 /** One instance as edited here: the box and the per-point attributes (other attributes ride along). */
 interface Inst { ann: Ann; attrs: KpAttrs }
 
@@ -218,12 +224,14 @@ export function KeypointAnnotate({ id, status, dataset }: { id: number; status?:
       const [gx, gy, gw, gh] = drag.geom;
       const xs = drag.corner % 2 === 0 ? [x, gx + gw] : [gx, x];
       const ys = drag.corner < 2 ? [y, gy + gh] : [gy, y];
-      const g = [Math.min(...xs), Math.min(...ys), Math.abs(xs[1] - xs[0]), Math.abs(ys[1] - ys[0])].map((v) => Math.round(v * 100) / 100);
+      // never thinner than MIN_BOX: the server refuses a box without width or height, and every save would fail
+      const g = [Math.min(...xs), Math.min(...ys), Math.max(Math.abs(xs[1] - xs[0]), MIN_BOX), Math.max(Math.abs(ys[1] - ys[0]), MIN_BOX)]
+        .map((v) => Math.round(v * 100) / 100);
       edit(insts.map((it, j) => (j === drag.inst ? { ...it, ann: { ...it.ann, geometry: g } } : it)), false);
     } else if (drag.kind === "move") {
       const [gx, gy, gw, gh] = drag.geom;
       const dx = x - drag.x, dy = y - drag.y;
-      const g = [Math.min(Math.max(gx + dx, 0), W - gw), Math.min(Math.max(gy + dy, 0), H - gh), gw, gh].map((v) => Math.round(v * 100) / 100);
+      const g = [clampMove(gx + dx, gw, W), clampMove(gy + dy, gh, H), gw, gh].map((v) => Math.round(v * 100) / 100);
       edit(insts.map((it, j) => (j === drag.inst ? { ...it, ann: { ...it.ann, geometry: g } } : it)), false);
       if (!drag.moved) setDrag({ ...drag, moved: true });
     }
