@@ -113,6 +113,41 @@ def steps_per_epoch(n: int, device_batch: int, world: int, accumulate: int) -> i
     return max(1, math.ceil(batches / accumulate))
 
 
+def build_optimizer(model: nn.Module, optim_cfg: dict[str, Any], effective_batch: int) -> torch.optim.Optimizer:
+    """SGD or AdamW from a recipe's ``optim`` section. The learning rate scales with
+    ``effective_batch / base_batch``; norms and biases get no weight decay (:func:`build_param_groups`)."""
+    ocfg = dict(optim_cfg or {})
+    base_batch = ocfg.pop("base_batch", 64)
+    lr = float(ocfg.pop("lr", 0.01)) * effective_batch / base_batch
+    wd = float(ocfg.pop("weight_decay", 5e-4))
+    kind = ocfg.pop("type", "SGD")
+    groups = build_param_groups(model, wd, node_group_lr_mult(model, ocfg.get("group_lr_mult")))
+    if kind == "SGD":
+        return torch.optim.SGD(groups, lr=lr, momentum=ocfg.get("momentum", 0.9), nesterov=ocfg.get("nesterov", True))
+    if kind == "AdamW":
+        return torch.optim.AdamW(groups, lr=lr, betas=tuple(ocfg.get("betas", (0.9, 0.999))))
+    raise ValueError(f"unknown optimizer '{kind}'")
+
+
+def build_lr_schedule(scfg: dict[str, Any], lr: float, epochs: int, steps_per_epoch: int, no_aug_epochs: int) -> Any:
+    """Learning rate per optimizer step from a recipe's ``schedule`` section."""
+    stype = scfg.get("type", "cosine")
+    if stype == "cosine":
+        return WarmupCosine(lr, epochs * steps_per_epoch, int(scfg.get("warmup_epochs", 5)) * steps_per_epoch,
+                            no_aug_epochs * steps_per_epoch, float(scfg.get("min_lr_ratio", 0.05)))
+    if stype == "constant":
+        return WarmupConstant(lr, int(scfg.get("warmup_steps", 0)))
+    if stype == "multistep":  # milestones in epochs
+        return WarmupMultiStep(lr, [int(e) * steps_per_epoch for e in scfg.get("milestones", [])],
+                               float(scfg.get("gamma", 0.1)), int(scfg.get("warmup_steps", 0)),
+                               float(scfg.get("warmup_factor", 0.001)))
+    if stype == "flat_cosine":  # flat_epochs: where the cosine decay starts
+        flat = int(scfg.get("flat_epochs", epochs // 2)) * steps_per_epoch
+        return WarmupFlatCosine(lr, epochs * steps_per_epoch, flat, int(scfg.get("warmup_steps", 0)),
+                                float(scfg.get("warmup_factor", 1e-5)), float(scfg.get("min_lr_ratio", 0.05)))
+    raise ValueError(f"unknown schedule type '{stype}' (expected 'cosine', 'constant', 'multistep' or 'flat_cosine')")
+
+
 class Trainer:
     def __init__(self, recipe: dict[str, Any], work_dir: str | Path, device: str | None = None,
                  resume: str | Path | None = None, logger: MetricLogger | None = None) -> None:
@@ -201,44 +236,13 @@ class Trainer:
                              find_unused_parameters=bool(tcfg.get("find_unused_parameters", False)))
 
         # optimisation
-        ocfg = dict(recipe.get("optim", {}))
-        base_batch = ocfg.pop("base_batch", 64)
-        lr = float(ocfg.pop("lr", 0.01)) * self.effective_batch / base_batch
-        wd = float(ocfg.pop("weight_decay", 5e-4))
-        kind = ocfg.pop("type", "SGD")
-        groups = build_param_groups(self.detector, wd, node_group_lr_mult(self.detector, ocfg.get("group_lr_mult")))
-        if kind == "SGD":
-            self.optimizer = torch.optim.SGD(groups, lr=lr, momentum=ocfg.get("momentum", 0.9),
-                                             nesterov=ocfg.get("nesterov", True))
-        elif kind == "AdamW":
-            self.optimizer = torch.optim.AdamW(groups, lr=lr, betas=tuple(ocfg.get("betas", (0.9, 0.999))))
-        else:
-            raise ValueError(f"unknown optimizer '{kind}'")
+        self.optimizer = build_optimizer(self.detector, recipe.get("optim", {}), self.effective_batch)
+        lr = self.optimizer.defaults["lr"]
         scfg = recipe.get("schedule", {})
         self.epochs = int(scfg.get("epochs", 300))
         self.no_aug_epochs = int(scfg.get("no_aug_epochs", 15))
         self.steps_per_epoch = steps_per_epoch(len(self.train_data), self.device_batch, self.world, self.accumulate)
-        stype = scfg.get("type", "cosine")
-        if stype == "cosine":
-            self.lr_schedule: Any = WarmupCosine(
-                lr, self.epochs * self.steps_per_epoch, int(scfg.get("warmup_epochs", 5)) * self.steps_per_epoch,
-                self.no_aug_epochs * self.steps_per_epoch, float(scfg.get("min_lr_ratio", 0.05)))
-        elif stype == "constant":
-            self.lr_schedule = WarmupConstant(lr, int(scfg.get("warmup_steps", 0)))
-        elif stype == "multistep":  # milestones in epochs
-            self.lr_schedule = WarmupMultiStep(
-                lr, [int(e) * self.steps_per_epoch for e in scfg.get("milestones", [])],
-                float(scfg.get("gamma", 0.1)), int(scfg.get("warmup_steps", 0)),
-                float(scfg.get("warmup_factor", 0.001)))
-        elif stype == "flat_cosine":  # flat_epochs: where the cosine decay starts
-            flat = int(scfg.get("flat_epochs", self.epochs // 2)) * self.steps_per_epoch
-            self.lr_schedule = WarmupFlatCosine(
-                lr, self.epochs * self.steps_per_epoch, flat,
-                int(scfg.get("warmup_steps", 0)), float(scfg.get("warmup_factor", 1e-5)),
-                float(scfg.get("min_lr_ratio", 0.05)))
-        else:
-            raise ValueError(f"unknown schedule type '{stype}' "
-                             "(expected 'cosine', 'constant', 'multistep' or 'flat_cosine')")
+        self.lr_schedule = build_lr_schedule(scfg, lr, self.epochs, self.steps_per_epoch, self.no_aug_epochs)
 
         self.amp_dtype = resolve_amp(str(tcfg.get("amp", "auto")), self.device)
         self.scaler = torch.amp.GradScaler("cuda", enabled=self.amp_dtype == torch.float16)
