@@ -179,7 +179,7 @@ product decisions: [docs/PLAN.md](docs/PLAN.md).
 ## Gotchas
 - pytest under xdist: `tests/conftest.py` gives each worker one torch thread (N workers × N threads ran slower than serial).
 - Starlette's `StaticFiles` hands over `os.path`-normalised paths (`api\x` on Windows).
-- Windows CI: `test_upload_and_video_predict_job` failed once at a8bc87d. The predict job exited after its "no --weights" warning, with no traceback. It passed at c3686f1 with the same predict code. If it comes back, look at the OpenCV video writer on Windows first.
+- Windows CI: `test_upload_and_video_predict_job` failed once at a8bc87d. The predict job exited after its "no --weights" warning, with no traceback. It passed at c3686f1 with the same predict code. If it comes back, look at the OpenCV video writer on Windows first. It came back at e4a9a81 (the re-run of the same commit passed): the job log ends with `cap_ffmpeg_impl.hpp: Could not open codec libopenh264` and nothing after it, so the `avc1` attempt in `cvlib/viz.py:video_writer` probably kills the process natively before the `mp4v` fallback runs. Candidate fix (not verifiable without Windows): on Windows try the Media Foundation backend (`cv2.CAP_MSMF`, fourcc `H264`) or skip `avc1` there.
 - React Flow (editor): keep `elevateEdgesOnSelect` off; node objects must not depend on measured sizes (a new object is re-measured and hides the nodes); measured sizes come from `useNodesStore`.
 - SQLite tables have no AUTOINCREMENT: a deleted last row's id is reused, so caches are keyed by file, not by id.
 - Blocked hosts in the cloud container: images.cocodataset.org, download.pytorch.org, huggingface.co, download.openmmlab.com, cloudstor.aarnet.edu.au, www.dropbox.com (GitHub releases work).
