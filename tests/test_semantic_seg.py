@@ -317,3 +317,22 @@ def test_palette_reads_short_hex_and_survives_bad_colours():
     assert tuple(pal[1]) == (0, 128, 255) and tuple(pal[2]) == (0, 255, 0)  # BGR
     assert pal[3].any() and pal[4].any() and not pal[5].any() and not pal[0].any()
     assert colorize(np.array([[3, 0]], np.uint8), [{"id": 3, "color": "nonsense"}]).shape == (1, 2, 3)
+
+
+def test_cli_predict_keeps_masks_of_images_sharing_a_stem(seg_trained, synthetic_seg, tmp_path):
+    from cvlib.cli.main import main
+
+    src = tmp_path / "imgs"
+    src.mkdir()
+    jpg = sorted((synthetic_seg / "images").glob("val_*.jpg"))[0]
+    img = cv2.imread(str(jpg))
+    cv2.imwrite(str(src / "a.jpg"), img)
+    cv2.imwrite(str(src / "a.png"), cv2.resize(img, (img.shape[1] * 2, img.shape[0])))  # same stem, other size
+    out = tmp_path / "out"
+    assert main(["predict", str(SEG_SMOKE), str(src), "--weights", str(seg_trained[0] / "best.pt"), "--output",
+                 str(out), "--save", str(tmp_path / "p.json"), "--set", *seg_sets(synthetic_seg)]) == 0
+    res = json.loads((tmp_path / "p.json").read_text())["results"]
+    masks = [r["mask"] for r in res]
+    assert len(set(masks)) == 2
+    for r in res:
+        assert read_mask(r["mask"]).shape == (r["height"], r["width"])

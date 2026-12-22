@@ -270,6 +270,7 @@ def _predict_segmenter(args: argparse.Namespace) -> int:
     files = sorted(f for f in src.rglob("*") if f.suffix.lower() in IMAGE_SUFFIXES) if src.is_dir() else [src]
     out = Path(args.output) if args.output else None
     records = []
+    used: set[Path] = set()
     for f in files:
         frame = cv2.imread(str(f))
         if frame is None:
@@ -280,11 +281,16 @@ def _predict_segmenter(args: argparse.Namespace) -> int:
         rec = {"file": str(f), "width": int(frame.shape[1]), "height": int(frame.shape[0]), **pred.describe(ids)}
         if out:  # <out>/masks/<rel>.png (class ids) and <out>/overlay/<rel> (colour preview)
             rel = f.relative_to(src) if src.is_dir() else Path(f.name)
-            write_mask(out / "masks" / rel.with_suffix(".png"), ids)
+            mrel, n = rel.with_suffix(".png"), 1
+            while mrel in used:  # a.jpg and a.png: the second mask is a-2.png, as the pipeline's mask output does
+                n += 1
+                mrel = rel.with_name(f"{rel.stem}-{n}.png")
+            used.add(mrel)
+            write_mask(out / "masks" / mrel, ids)
             target = out / "overlay" / rel
             target.parent.mkdir(parents=True, exist_ok=True)
             cv2.imwrite(str(target), overlay(frame, ids, pred.classes))
-            rec["mask"] = str(out / "masks" / rel.with_suffix(".png"))
+            rec["mask"] = str(out / "masks" / mrel)
         records.append(rec)
         if not args.save:
             print(json.dumps(rec))

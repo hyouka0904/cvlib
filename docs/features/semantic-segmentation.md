@@ -195,7 +195,8 @@ image list), `masks/<image name>.png` and colour previews under `color/`. Import
 
 `cvlib predict <recipe> <image or folder> --weights best.pt --output out/` writes:
 
-- `out/masks/*.png` (raw ids, original size)
+- `out/masks/*.png` (raw ids, original size; images that share a name stem, such as `a.jpg` and `a.png`, get
+  `a.png` and `a-2.png`)
 - `out/overlay/*` (colour previews)
 - `out/classes.json`
 
