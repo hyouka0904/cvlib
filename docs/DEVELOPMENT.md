@@ -48,7 +48,7 @@ Details: [architecture.md](architecture.md).
 | Semantic segmentation (mask encoding, segmenter, mIoU report, mask editor, mask nodes) | `cvlib/data/segmentation.py`, `cvlib/engine/segment.py`, `cvlib/annotate/semseg.py`, `cvlib/pipeline/seg_nodes.py` | [features/semantic-segmentation.md](features/semantic-segmentation.md) |
 | Keypoint estimation (skeletons, crop geometry, PCK / OKS report, keypoint editor, keypoint node) | `cvlib/data/keypoints.py`, `cvlib/engine/keypoint.py`, `cvlib/annotate/keypoints.py`, `cvlib/pipeline/kpt_nodes.py` | [features/keypoint-estimation.md](features/keypoint-estimation.md) |
 | Video pose tracking (keypoints per track, pose JSON Lines and series, skeleton result page) | `cvlib/pipeline/pose.py`, `cvlib/pipeline/classify_nodes.py` (track crops), `cvlib/tracking/synthetic_pose.py` | [features/video-pose-tracking.md](features/video-pose-tracking.md) |
-| Skeleton action recognition (track segments, windows, temporal CNN, action nodes) | `cvlib/data/action.py`, `cvlib/engine/action.py`, `cvlib/annotate/actions.py`, `cvlib/pipeline/action_nodes.py` | [features/action-recognition.md](features/action-recognition.md) |
+| Skeleton action recognition (track segments, windows, temporal CNN, action nodes, end-to-end score) | `cvlib/data/action.py`, `cvlib/engine/action.py`, `cvlib/annotate/actions.py`, `cvlib/pipeline/action_nodes.py`, `cvlib/pipeline/action_eval.py` | [features/action-recognition.md](features/action-recognition.md) |
 
 ## Directory structure
 
@@ -58,7 +58,7 @@ configs/        built-in model graphs (models/) and recipes (recipes/)
 web/            React + TypeScript GUI, built into cvlib/server/static/
 tests/          pytest suites and fixtures (tests/data/)
 scripts/        dataset preparation, config generators (gen/), TrackEval cross-check
-benchmarks/     result records, generated tables, published targets (paper.yaml)
+benchmarks/     result records, generated tables, published targets (paper.yaml), real-footage check (real_action/)
 docs/           user guide, design, and this developer documentation
 ```
 
@@ -66,6 +66,7 @@ docs/           user guide, design, and this developer documentation
 
 - [guides/setup.md](guides/setup.md): environment, extras, GUI development, `CVLIB_HOME`.
 - [guides/testing.md](guides/testing.md): pytest, Vitest, CI, cross-checks with reference implementations.
+- [guides/real-action-check.md](guides/real-action-check.md): repeat the action recognition check on real footage.
 - [design/decisions.md](design/decisions.md): technical decisions, their reasons and trade-offs.
 - [PLAN.md](PLAN.md) (Traditional Chinese): product decisions, licence rules, benchmark rules, roadmap.
 - [COMPARISON.md](COMPARISON.md) (Traditional Chinese): cvlib next to similar projects.

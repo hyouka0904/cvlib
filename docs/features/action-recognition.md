@@ -28,6 +28,7 @@ the windows are joined into time segments. The video itself is not read by the m
 | [`cvlib/engine/action.py`](../../cvlib/engine/action.py) | `ActionTrainer`, `evaluate_actions`, the report |
 | [`cvlib/annotate/actions.py`](../../cvlib/annotate/actions.py) | segments, sources, recordings, readiness and snapshots of action projects |
 | [`cvlib/pipeline/action_nodes.py`](../../cvlib/pipeline/action_nodes.py) | `pose_input`, `action_model`, `action_output`, `merge_windows`, `read_actions` |
+| [`cvlib/pipeline/action_eval.py`](../../cvlib/pipeline/action_eval.py), [`scripts/real_action.py`](../../scripts/real_action.py) | end-to-end score against labels by person; the check on real footage |
 | [`cvlib/pipeline/pose.py`](../../cvlib/pipeline/pose.py) | `job_poses`, `run_poses`, `open_poses`: the pose tracks of a finished run |
 | [`cvlib/tracking/synthetic_action.py`](../../cvlib/tracking/synthetic_action.py), [`scripts/make_synthetic_action.py`](../../scripts/make_synthetic_action.py) | seeded synthetic data |
 | [`configs/models/pose_tcn.yaml`](../../configs/models/pose_tcn.yaml), [`configs/recipes/pose_tcn_action.yaml`](../../configs/recipes/pose_tcn_action.yaml), [`…_synthetic_smoke.yaml`](../../configs/recipes/pose_tcn_action_synthetic_smoke.yaml) | model graph and recipes |
@@ -191,7 +192,8 @@ cvlib pipeline run actions.yaml --out runs/actions
 2. the best class wins when its average reaches `threshold`;
 3. otherwise the frame is **unknown**, with a reason.
 
-Consecutive frames with the same result form a segment, so each frame of a track is in exactly one segment. The score
+When the pose job read only every n-th frame, the frames in between take the result of the read frame before them, so a
+segment always starts on a frame with tracks. Consecutive frames with the same result form a segment, so each frame of a track is in exactly one segment. The score
 is the mean over the segment's frames.
 
 | Reason | Meaning |
@@ -231,8 +233,40 @@ If the pose job's file changes after a recognition run, the page says that the t
 
 ## Measured
 
-All numbers are **synthetic** (4-core CPU, no GPU). No real footage has been tested; they show that the pieces work
-together, not how well a model does on people.
+### Real footage
+
+`walking` / `standing`, trained on six public videos and tested on one minute from two cameras of another recording
+(4-core CPU, no GPU), with the official person detector and
+[human keypoint weights](keypoint-estimation.md#human-keypoints-with-official-weights):
+
+| End to end on the test videos | |
+|---|---|
+| macro F1 (missed people count as misses) | 0.820 |
+| labelled person-frames: correct / wrong / unknown / no track | 1684 / 291 / 68 / 80 of 2123 |
+| segments correct | 25 of 28 |
+
+It is one small round. Setup, confusion matrix, failures and timing are in
+[`benchmarks/real_action/RESULTS.md`](../../benchmarks/real_action/RESULTS.md), the steps in
+[the guide](../guides/real-action-check.md). The main weakness found: with few training videos the view (towards or away
+from the camera) can stand in for the action.
+
+`evaluate_action_runs` ([`cvlib/pipeline/action_eval.py`](../../cvlib/pipeline/action_eval.py)) gives these numbers. It
+compares recognition with labels that name people by box, not by track ID, so people who were never detected count too:
+
+```python
+import json
+from cvlib.pipeline.action_eval import evaluate_action_runs, format_scores
+
+truth = json.load(open("benchmarks/real_action/test_truth.json"))
+runs = [("G330/poses.jsonl", "G330/actions.jsonl"), ("G299/poses.jsonl", "G299/actions.jsonl")]
+print(format_scores(evaluate_action_runs(runs, truth, iou=0.3)))
+```
+
+Every video of the truth needs exactly one run, and the actions must belong to the pose file (checked by SHA-256).
+
+### Synthetic data
+
+These numbers (4-core CPU, no GPU) show that the pieces work together, not how well a model does on people.
 
 **Data.** Kites with five keypoints and four actions in two pairs: `left_to_right` / `right_to_left` and `grow` /
 `shrink`. The two actions of a pair show the same poses in opposite order. Videos last 6 s at 10, 15 or 30 fps with three
@@ -260,6 +294,8 @@ The same pipeline and videos give both rows, so the difference comes from the mo
 
 ## Limits
 
+- The model learns whatever separates the classes in the training videos, the camera's view included. Show every action
+  from every side.
 - Only the skeleton is seen: actions that differ in an object held or in the scene look the same.
 - Quality follows the tracks. After an ID switch the segments belong to two IDs, and nothing joins them.
 - One action per frame and track. A frame between two actions may be unknown or go to either.

@@ -206,6 +206,12 @@ CPU reference run:
 
 Synthetic numbers only: they check that the pieces fit together, not how a model does on real video.
 
+For people, use the `yolox_s` detector with `classes: [0]` and the
+[`simplepose_r18_coco` keypoints](keypoint-estimation.md#human-keypoints-with-official-weights). Front, side and occlusion
+cases on real footage and the CPU time per stage are in
+[`benchmarks/real_action/RESULTS.md`](../../benchmarks/real_action/RESULTS.md); there is no accuracy number for tracks or
+keypoints on that footage, because it has no such ground truth.
+
 ## Tests
 
 | File | Covers |

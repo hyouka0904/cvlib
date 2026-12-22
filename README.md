@@ -128,7 +128,8 @@ per-class IoU with each image's error pixels, pre-label and fix only the pixels 
 export at the original resolution with their class map; the `segment-images` pipeline writes class masks and
 colour overlays. See [Semantic segmentation](docs/USAGE.md#semantic-segmentation).
 
-**Keypoint estimation.** Top-down 2D keypoints with ResNet-18 and a heatmap head (`resnet18_kpt`). Build a
+**Keypoint estimation.** Top-down 2D keypoints with ResNet-18 and a heatmap head (`resnet18_kpt`). Human keypoints
+(COCO-17) work out of the box with official weights (`simplepose_r18_coco`, `simplepose_r50_coco`). Build a
 skeleton from a template or your own (names in order, edges, left / right pairs), then label boxes and points
 with per-point visibility. Train, then read PCK per keypoint and each image's ground truth, prediction and error
 lines. Pre-label, then accept, reject or drag the predicted points one by one. The `detect-keypoints` pipeline
@@ -143,7 +144,8 @@ filled in. See [Video pose tracking](docs/USAGE.md#video-pose-tracking).
 **Skeleton action recognition.** Label time segments of tracks on the tracking page, train a light temporal CNN on a
 CPU with a split by source video, and open each misclassified window in its video. The `recognize-actions` pipeline
 then gives every track of another pose-tracking run its actions with time ranges and scores, on the video and as CSV
-or JSON Lines. Checked on synthetic videos only. See
+or JSON Lines. Checked on synthetic videos and in one small round on real footage
+([results](benchmarks/real_action/RESULTS.md)). See
 [Skeleton action recognition](docs/USAGE.md#skeleton-action-recognition).
 
 **Tracking.** Measured on synthetic videos with trained YOLOX-Tiny weights (CPU, not an official benchmark):

@@ -1,0 +1,28 @@
+# Videos of the real-footage check of skeleton action recognition (docs/guides/real-action-check.md).
+# scripts/real_action.py fetch downloads them, checks the hashes and cuts the clips. No footage is stored in the
+# repository. "group": videos that may show the same people; a group is never on two sides of a split.
+intel: &intel https://raw.githubusercontent.com/intel-iot-devkit/sample-videos/57978890822836f2b4743852f04f62fc511757e4
+videos:
+  # Intel sample-videos, CC BY 4.0. One white office: the same people appear in more than one of these four videos.
+  - {name: face-demographics-walking, split: dev, group: intel-office, stride: 1, view: "front, eye level",
+     sha256: 91af68da819a9c0caab06c6c21414e6ebdb378ff28fee90e1f937165bc1007c6}
+  - {name: face-demographics-walking-and-pause, split: dev, group: intel-office, stride: 1, view: "front, eye level",
+     sha256: d88ab9aa03634f66f8815db3dc940e1cdd80b098440effb20882e814fd206bf5}
+  - {name: people-detection, split: dev, group: intel-office, stride: 1, view: "side and back, from above",
+     sha256: 18ffe8672d741e3e29c9d891d22c59d453720b086c25b35c88b393d55f92f693}
+  - {name: one-by-one-person-detection, split: dev, group: intel-office, stride: 1, view: "back, from above",
+     sha256: a5964aa259099a482a8b360ffc2c57b5a30f84d5919236a4dad01f8e929ac07c}
+  # A warehouse: one camera, workers in helmets.
+  - {name: worker-zone-detection, split: dev, group: intel-warehouse, stride: 6, view: "all sides, from above",
+     sha256: b8b58b8100a81600bc42ee7ee082ced777b12a32a3619139ef289d27cbdcd284}
+  # A shop aisle: several people, some hidden behind each other.
+  - {name: store-aisle-detection, split: dev, group: intel-store, stride: 6, view: "back and side, from above",
+     sha256: 3526fee39cac70d6366471e4324a6d63b337c8f8ab99c015521bee0d60ed6e04}
+  # MEVA (Kitware / IARPA), CC BY 4.0: hired actors in a gym in 2018, the same minute from two cameras. Test only.
+  # The first 40 MiB of each recording; the clip is its first 1500 frames (50 s).
+  - {name: meva-gym-G330, split: test, group: meva-2018-03-11, stride: 3, view: "from above, camera 1", frames: 1500,
+     bytes: 41943040, sha256: ca6ed9b51b018f023225d008a206ebfa07165302b22cd72700804e4fd504d4a9,
+     url: "https://mevadata-public-01.s3.amazonaws.com/drops-123-r13/2018-03-11/11/2018-03-11.11-25-00.11-30-00.school.G330.r13.avi"}
+  - {name: meva-gym-G299, split: test, group: meva-2018-03-11, stride: 3, view: "from above, camera 2", frames: 1500,
+     bytes: 41943040, sha256: 07f7b82205f90a761bb37d156fa909a11c45461a72d4a6fb922697587bae9067,
+     url: "https://mevadata-public-01.s3.amazonaws.com/drops-123-r13/2018-03-11/11/2018-03-11.11-25-00.11-30-00.school.G299.r13.avi"}

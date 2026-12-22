@@ -228,3 +228,28 @@ Add a new record at the end when a choice is made or changed; keep superseded re
   videos; the page warns on equal names and the group text is explicit).
 - **Trade-offs**: at least two labelled videos are needed, the validation share is only approximate, and a copy with
   another content and another name has to be grouped by hand.
+
+## D20. Human keypoints come from GluonCV's SimpleBaseline weights, with a measured shift
+
+- **Background**: `resnet18_kpt` has no human weights, and training one on COCO needs a GPU. Without a human model
+  nothing after the detector can be tried on people.
+- **Decision**: a `DeconvKeypointHead` on the existing ResNet backbones loads GluonCV's `simple_pose_resnet18_v1b` and
+  `resnet50_v1b`. A small reader takes MXNet's `.params` format. The grid difference is one number in the recipe,
+  `postprocess.shift`, that decoding adds and training targets leave out.
+- **Reasons**: Apache-2.0 code and weights, COCO-17, plain ResNet plus deconvolutions (no new operators), files on a host
+  that can be reached and with a hash in their name. The crop (1.25 padding, 192×256) and the output format already fit.
+- **Alternatives**: torchvision's Keypoint R-CNN (host blocked where this was built, and not top-down); MMPose or ViTPose
+  weights (host blocked); YOLO-pose models (AGPL); MXNet as a dependency (unmaintained, only needed to read a file).
+- **Trade-offs**: older and less accurate than current models. The shift was measured on COCO images rather than taken from
+  the publisher's code; it was checked on other images than the ones it was measured on.
+
+## D21. The end-to-end action score is counted in people, not in tracks
+
+- **Background**: scores on tracks leave out everyone the detector missed, so losing a person improves them.
+- **Decision**: the truth of a test video names people by box. The unit is one labelled person on one processed frame;
+  its outcome is correct, wrong, unknown or no track, and all four stay in the denominators. Stretches nobody can label are
+  excluded beforehand with a reason and counted apart from the model's *unknown*.
+- **Alternatives**: scoring the labelled tracks as the training report does (hides detection and tracking errors);
+  segment IoU metrics as in action detection (one more threshold, hard to read with a few dozen segments).
+- **Trade-offs**: somebody has to draw boxes at key frames. Long segments weigh more, so the segment outcomes are given
+  next to the frames. With several cameras or frames the units are not independent.

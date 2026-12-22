@@ -120,7 +120,8 @@
 只修正需要的像素。遮罩以原始解析度連同類別對照表匯入匯出；`segment-images` Pipeline 輸出類別遮罩與
 彩色疊圖。說明見 [Semantic segmentation](docs/USAGE.md#semantic-segmentation)。
 
-**關鍵點估計。** Top-down 2D 關鍵點，以 ResNet-18 加熱圖頭（`resnet18_kpt`）實作。先從範本或自訂建立骨架
+**關鍵點估計。** Top-down 2D 關鍵點，以 ResNet-18 加熱圖頭（`resnet18_kpt`）實作。人體關鍵點（COCO 17 點）
+可直接使用官方權重（`simplepose_r18_coco`、`simplepose_r50_coco`）。先從範本或自訂建立骨架
 （依序的點名稱、連線、左右對），再標註框與點，並逐點設定可見度。訓練後可查看逐關鍵點 PCK，以及每張圖的
 真值、預測與誤差線。預標註後可逐點接受、拒絕或拖曳修正。`detect-keypoints` Pipeline 串接偵測器與關鍵點
 模型，以原圖像素輸出骨架疊圖與 JSON。說明見 [Keypoint estimation](docs/USAGE.md#keypoint-estimation)。
@@ -131,7 +132,8 @@ NumPy）。遺失的幀維持空白，不會補值。說明見 [Video pose track
 
 **骨架式動作辨識。** 在追蹤結果頁標註軌跡的動作時間區段，以依來源影片切分的資料在 CPU 上訓練輕量的時間卷積網路，
 並可從每個錯分視窗跳回來源影片。`recognize-actions` Pipeline 再替另一份骨架追蹤結果的每條軌跡標出動作、時間範圍
-與分數，可在影片上查看並下載 CSV 或 JSON Lines。目前僅以合成影片驗證。說明見
+與分數，可在影片上查看並下載 CSV 或 JSON Lines。已用合成影片驗證，並以真實影片做過一輪小規模
+驗收（[結果](benchmarks/real_action/RESULTS.md)）。說明見
 [Skeleton action recognition](docs/USAGE.md#skeleton-action-recognition)。
 
 **追蹤。** 在合成影片上以訓練好的 YOLOX-Tiny 權重實測（CPU，非官方基準）：

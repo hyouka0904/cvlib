@@ -24,6 +24,9 @@ Speed is reported per device and precision and never mixed across hardware.
 - **Tracking** ([`tracking_synthetic.md`](tracking_synthetic.md)): SORT vs ByteTrack with trained
   YOLOX-Tiny weights on the synthetic MOT set, CPU. Synthetic only; MOT17 / MOT20 not run yet.
 
+- **Action recognition on real footage** ([`real_action/RESULTS.md`](real_action/RESULTS.md)): walking /
+  standing on public videos, end to end, CPU.
+
 ## Official numbers to reproduce
 
 The published COCO val2017 AP of every model, with its source, is in

@@ -1,0 +1,740 @@
+{
+ "classes": [
+  "walking",
+  "standing"
+ ],
+ "iou": 0.3,
+ "columns": [
+  "walking",
+  "standing",
+  "unknown",
+  "no_track"
+ ],
+ "confusion": [
+  [
+   671,
+   85,
+   19,
+   1
+  ],
+  [
+   206,
+   1013,
+   49,
+   79
+  ]
+ ],
+ "per_class": {
+  "walking": {
+   "frames": 776,
+   "segments": 17,
+   "precision": 0.7651083238312428,
+   "recall": 0.8646907216494846,
+   "f1": 0.8118572292800968
+  },
+  "standing": {
+   "frames": 1347,
+   "segments": 11,
+   "precision": 0.9225865209471766,
+   "recall": 0.7520415738678545,
+   "f1": 0.8286298568507158
+  }
+ },
+ "macro_f1": 0.8202435430654063,
+ "frames": {
+  "total": 2123,
+  "correct": 1684,
+  "wrong": 291,
+  "unknown": 68,
+  "no_track": 80
+ },
+ "segments": {
+  "total": 28,
+  "correct": 25,
+  "wrong": 2,
+  "unknown": 0,
+  "no_track": 1
+ },
+ "known_coverage": 0.9302873292510598,
+ "accuracy": 0.7932171455487518,
+ "accuracy_when_known": 0.8526582278481013,
+ "excluded": {
+  "transition": 4,
+  "occluded": 4,
+  "other_movement": 2
+ },
+ "details": [
+  {
+   "sequence": "meva-gym-G330",
+   "person": "white-shirt",
+   "start_frame": 0,
+   "end_frame": 105,
+   "action": "walking",
+   "outcome": "correct",
+   "frames": {
+    "correct": 32,
+    "wrong": 0,
+    "unknown": 4,
+    "no_track": 0
+   },
+   "columns": {
+    "walking": 32,
+    "unknown": 4
+   },
+   "reasons": {
+    "low_score": 4
+   },
+   "track_ids": [
+    2
+   ],
+   "frames_without_detection": 0,
+   "valid_points": 1.0
+  },
+  {
+   "sequence": "meva-gym-G330",
+   "person": "white-shirt",
+   "start_frame": 270,
+   "end_frame": 600,
+   "action": "standing",
+   "outcome": "correct",
+   "frames": {
+    "correct": 111,
+    "wrong": 0,
+    "unknown": 0,
+    "no_track": 0
+   },
+   "columns": {
+    "standing": 111
+   },
+   "reasons": {},
+   "track_ids": [
+    2
+   ],
+   "frames_without_detection": 0,
+   "valid_points": 0.998
+  },
+  {
+   "sequence": "meva-gym-G330",
+   "person": "suit",
+   "start_frame": 0,
+   "end_frame": 110,
+   "action": "walking",
+   "outcome": "wrong",
+   "frames": {
+    "correct": 0,
+    "wrong": 37,
+    "unknown": 0,
+    "no_track": 0
+   },
+   "columns": {
+    "standing": 37
+   },
+   "reasons": {},
+   "track_ids": [
+    3
+   ],
+   "frames_without_detection": 0,
+   "valid_points": 0.998
+  },
+  {
+   "sequence": "meva-gym-G330",
+   "person": "suit",
+   "start_frame": 166,
+   "end_frame": 615,
+   "action": "standing",
+   "outcome": "correct",
+   "frames": {
+    "correct": 150,
+    "wrong": 0,
+    "unknown": 0,
+    "no_track": 0
+   },
+   "columns": {
+    "standing": 150
+   },
+   "reasons": {},
+   "track_ids": [
+    3
+   ],
+   "frames_without_detection": 0,
+   "valid_points": 0.995
+  },
+  {
+   "sequence": "meva-gym-G330",
+   "person": "black-shirt",
+   "start_frame": 151,
+   "end_frame": 600,
+   "action": "standing",
+   "outcome": "correct",
+   "frames": {
+    "correct": 150,
+    "wrong": 0,
+    "unknown": 0,
+    "no_track": 0
+   },
+   "columns": {
+    "standing": 150
+   },
+   "reasons": {},
+   "track_ids": [
+    9
+   ],
+   "frames_without_detection": 0,
+   "valid_points": 1.0
+  },
+  {
+   "sequence": "meva-gym-G330",
+   "person": "bag",
+   "start_frame": 210,
+   "end_frame": 600,
+   "action": "standing",
+   "outcome": "no_track",
+   "frames": {
+    "correct": 0,
+    "wrong": 43,
+    "unknown": 10,
+    "no_track": 78
+   },
+   "columns": {
+    "walking": 43,
+    "unknown": 10,
+    "no_track": 78
+   },
+   "reasons": {
+    "no_data": 10
+   },
+   "track_ids": [
+    16
+   ],
+   "frames_without_detection": 10,
+   "valid_points": 1.0
+  },
+  {
+   "sequence": "meva-gym-G330",
+   "person": "grey-sweater",
+   "start_frame": 0,
+   "end_frame": 180,
+   "action": "walking",
+   "outcome": "correct",
+   "frames": {
+    "correct": 60,
+    "wrong": 0,
+    "unknown": 1,
+    "no_track": 0
+   },
+   "columns": {
+    "walking": 60,
+    "unknown": 1
+   },
+   "reasons": {
+    "low_score": 1
+   },
+   "track_ids": [
+    1
+   ],
+   "frames_without_detection": 0,
+   "valid_points": 1.0
+  },
+  {
+   "sequence": "meva-gym-G330",
+   "person": "red-pullover",
+   "start_frame": 850,
+   "end_frame": 1015,
+   "action": "walking",
+   "outcome": "correct",
+   "frames": {
+    "correct": 55,
+    "wrong": 0,
+    "unknown": 0,
+    "no_track": 0
+   },
+   "columns": {
+    "walking": 55
+   },
+   "reasons": {},
+   "track_ids": [
+    26
+   ],
+   "frames_without_detection": 0,
+   "valid_points": 0.998
+  },
+  {
+   "sequence": "meva-gym-G330",
+   "person": "red-pullover",
+   "start_frame": 1255,
+   "end_frame": 1450,
+   "action": "walking",
+   "outcome": "correct",
+   "frames": {
+    "correct": 63,
+    "wrong": 0,
+    "unknown": 2,
+    "no_track": 0
+   },
+   "columns": {
+    "walking": 63,
+    "unknown": 2
+   },
+   "reasons": {
+    "no_data": 2
+   },
+   "track_ids": [
+    26,
+    32
+   ],
+   "frames_without_detection": 2,
+   "valid_points": 1.0
+  },
+  {
+   "sequence": "meva-gym-G330",
+   "person": "hood",
+   "start_frame": 965,
+   "end_frame": 1395,
+   "action": "walking",
+   "outcome": "correct",
+   "frames": {
+    "correct": 84,
+    "wrong": 48,
+    "unknown": 12,
+    "no_track": 0
+   },
+   "columns": {
+    "walking": 84,
+    "unknown": 12,
+    "standing": 48
+   },
+   "reasons": {
+    "low_score": 12
+   },
+   "track_ids": [
+    32
+   ],
+   "frames_without_detection": 0,
+   "valid_points": 1.0
+  },
+  {
+   "sequence": "meva-gym-G330",
+   "person": "hat",
+   "start_frame": 60,
+   "end_frame": 330,
+   "action": "standing",
+   "outcome": "correct",
+   "frames": {
+    "correct": 44,
+    "wrong": 13,
+    "unknown": 33,
+    "no_track": 1
+   },
+   "columns": {
+    "no_track": 1,
+    "standing": 44,
+    "unknown": 33,
+    "walking": 13
+   },
+   "reasons": {
+    "low_score": 24,
+    "no_data": 9
+   },
+   "track_ids": [
+    12
+   ],
+   "frames_without_detection": 11,
+   "valid_points": 1.0
+  },
+  {
+   "sequence": "meva-gym-G330",
+   "person": "dark-coat",
+   "start_frame": 90,
+   "end_frame": 330,
+   "action": "standing",
+   "outcome": "correct",
+   "frames": {
+    "correct": 81,
+    "wrong": 0,
+    "unknown": 0,
+    "no_track": 0
+   },
+   "columns": {
+    "standing": 81
+   },
+   "reasons": {},
+   "track_ids": [
+    13
+   ],
+   "frames_without_detection": 0,
+   "valid_points": 0.999
+  },
+  {
+   "sequence": "meva-gym-G330",
+   "person": "crossed-arms",
+   "start_frame": 60,
+   "end_frame": 330,
+   "action": "standing",
+   "outcome": "correct",
+   "frames": {
+    "correct": 85,
+    "wrong": 0,
+    "unknown": 6,
+    "no_track": 0
+   },
+   "columns": {
+    "standing": 85,
+    "unknown": 6
+   },
+   "reasons": {
+    "no_data": 6
+   },
+   "track_ids": [
+    7
+   ],
+   "frames_without_detection": 6,
+   "valid_points": 0.996
+  },
+  {
+   "sequence": "meva-gym-G330",
+   "person": "backpack",
+   "start_frame": 405,
+   "end_frame": 515,
+   "action": "walking",
+   "outcome": "correct",
+   "frames": {
+    "correct": 37,
+    "wrong": 0,
+    "unknown": 0,
+    "no_track": 0
+   },
+   "columns": {
+    "walking": 37
+   },
+   "reasons": {},
+   "track_ids": [
+    19
+   ],
+   "frames_without_detection": 0,
+   "valid_points": 0.992
+  },
+  {
+   "sequence": "meva-gym-G330",
+   "person": "backpack",
+   "start_frame": 600,
+   "end_frame": 710,
+   "action": "walking",
+   "outcome": "correct",
+   "frames": {
+    "correct": 37,
+    "wrong": 0,
+    "unknown": 0,
+    "no_track": 0
+   },
+   "columns": {
+    "walking": 37
+   },
+   "reasons": {},
+   "track_ids": [
+    19
+   ],
+   "frames_without_detection": 1,
+   "valid_points": 0.995
+  },
+  {
+   "sequence": "meva-gym-G299",
+   "person": "white-shirt",
+   "start_frame": 0,
+   "end_frame": 74,
+   "action": "walking",
+   "outcome": "correct",
+   "frames": {
+    "correct": 25,
+    "wrong": 0,
+    "unknown": 0,
+    "no_track": 0
+   },
+   "columns": {
+    "walking": 25
+   },
+   "reasons": {},
+   "track_ids": [
+    5
+   ],
+   "frames_without_detection": 0,
+   "valid_points": 1.0
+  },
+  {
+   "sequence": "meva-gym-G299",
+   "person": "white-shirt",
+   "start_frame": 270,
+   "end_frame": 600,
+   "action": "standing",
+   "outcome": "correct",
+   "frames": {
+    "correct": 111,
+    "wrong": 0,
+    "unknown": 0,
+    "no_track": 0
+   },
+   "columns": {
+    "standing": 111
+   },
+   "reasons": {},
+   "track_ids": [
+    5
+   ],
+   "frames_without_detection": 0,
+   "valid_points": 0.999
+  },
+  {
+   "sequence": "meva-gym-G299",
+   "person": "suit",
+   "start_frame": 0,
+   "end_frame": 110,
+   "action": "walking",
+   "outcome": "correct",
+   "frames": {
+    "correct": 37,
+    "wrong": 0,
+    "unknown": 0,
+    "no_track": 0
+   },
+   "columns": {
+    "walking": 37
+   },
+   "reasons": {},
+   "track_ids": [
+    2
+   ],
+   "frames_without_detection": 0,
+   "valid_points": 1.0
+  },
+  {
+   "sequence": "meva-gym-G299",
+   "person": "suit",
+   "start_frame": 166,
+   "end_frame": 615,
+   "action": "standing",
+   "outcome": "correct",
+   "frames": {
+    "correct": 150,
+    "wrong": 0,
+    "unknown": 0,
+    "no_track": 0
+   },
+   "columns": {
+    "standing": 150
+   },
+   "reasons": {},
+   "track_ids": [
+    2
+   ],
+   "frames_without_detection": 0,
+   "valid_points": 1.0
+  },
+  {
+   "sequence": "meva-gym-G299",
+   "person": "black-shirt",
+   "start_frame": 151,
+   "end_frame": 600,
+   "action": "standing",
+   "outcome": "wrong",
+   "frames": {
+    "correct": 0,
+    "wrong": 150,
+    "unknown": 0,
+    "no_track": 0
+   },
+   "columns": {
+    "walking": 150
+   },
+   "reasons": {},
+   "track_ids": [
+    4
+   ],
+   "frames_without_detection": 0,
+   "valid_points": 1.0
+  },
+  {
+   "sequence": "meva-gym-G299",
+   "person": "bag",
+   "start_frame": 210,
+   "end_frame": 600,
+   "action": "standing",
+   "outcome": "correct",
+   "frames": {
+    "correct": 131,
+    "wrong": 0,
+    "unknown": 0,
+    "no_track": 0
+   },
+   "columns": {
+    "standing": 131
+   },
+   "reasons": {},
+   "track_ids": [
+    3
+   ],
+   "frames_without_detection": 0,
+   "valid_points": 0.998
+  },
+  {
+   "sequence": "meva-gym-G299",
+   "person": "grey-sweater",
+   "start_frame": 0,
+   "end_frame": 69,
+   "action": "walking",
+   "outcome": "correct",
+   "frames": {
+    "correct": 24,
+    "wrong": 0,
+    "unknown": 0,
+    "no_track": 0
+   },
+   "columns": {
+    "walking": 24
+   },
+   "reasons": {},
+   "track_ids": [
+    1
+   ],
+   "frames_without_detection": 0,
+   "valid_points": 1.0
+  },
+  {
+   "sequence": "meva-gym-G299",
+   "person": "grey-sweater",
+   "start_frame": 111,
+   "end_frame": 180,
+   "action": "walking",
+   "outcome": "correct",
+   "frames": {
+    "correct": 24,
+    "wrong": 0,
+    "unknown": 0,
+    "no_track": 0
+   },
+   "columns": {
+    "walking": 24
+   },
+   "reasons": {},
+   "track_ids": [
+    1
+   ],
+   "frames_without_detection": 0,
+   "valid_points": 0.998
+  },
+  {
+   "sequence": "meva-gym-G299",
+   "person": "red-pullover",
+   "start_frame": 1258,
+   "end_frame": 1365,
+   "action": "walking",
+   "outcome": "correct",
+   "frames": {
+    "correct": 36,
+    "wrong": 0,
+    "unknown": 0,
+    "no_track": 0
+   },
+   "columns": {
+    "walking": 36
+   },
+   "reasons": {},
+   "track_ids": [
+    21
+   ],
+   "frames_without_detection": 0,
+   "valid_points": 1.0
+  },
+  {
+   "sequence": "meva-gym-G299",
+   "person": "hood",
+   "start_frame": 1160,
+   "end_frame": 1325,
+   "action": "walking",
+   "outcome": "correct",
+   "frames": {
+    "correct": 55,
+    "wrong": 0,
+    "unknown": 0,
+    "no_track": 0
+   },
+   "columns": {
+    "walking": 55
+   },
+   "reasons": {},
+   "track_ids": [
+    22
+   ],
+   "frames_without_detection": 0,
+   "valid_points": 0.989
+  },
+  {
+   "sequence": "meva-gym-G299",
+   "person": "backpack",
+   "start_frame": 415,
+   "end_frame": 515,
+   "action": "walking",
+   "outcome": "correct",
+   "frames": {
+    "correct": 32,
+    "wrong": 0,
+    "unknown": 0,
+    "no_track": 1
+   },
+   "columns": {
+    "no_track": 1,
+    "walking": 32
+   },
+   "reasons": {},
+   "track_ids": [
+    14
+   ],
+   "frames_without_detection": 0,
+   "valid_points": 0.998
+  },
+  {
+   "sequence": "meva-gym-G299",
+   "person": "backpack",
+   "start_frame": 600,
+   "end_frame": 690,
+   "action": "walking",
+   "outcome": "correct",
+   "frames": {
+    "correct": 31,
+    "wrong": 0,
+    "unknown": 0,
+    "no_track": 0
+   },
+   "columns": {
+    "walking": 31
+   },
+   "reasons": {},
+   "track_ids": [
+    14
+   ],
+   "frames_without_detection": 0,
+   "valid_points": 1.0
+  },
+  {
+   "sequence": "meva-gym-G299",
+   "person": "blue-coat",
+   "start_frame": 1365,
+   "end_frame": 1480,
+   "action": "walking",
+   "outcome": "correct",
+   "frames": {
+    "correct": 39,
+    "wrong": 0,
+    "unknown": 0,
+    "no_track": 0
+   },
+   "columns": {
+    "walking": 39
+   },
+   "reasons": {},
+   "track_ids": [
+    24
+   ],
+   "frames_without_detection": 0,
+   "valid_points": 0.985
+  }
+ ]
+}
