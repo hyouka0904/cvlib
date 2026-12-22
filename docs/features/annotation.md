@@ -66,7 +66,7 @@ A video stores only keyframes: annotations with a `track_id` and the `frame` the
 | Format | Import | Export |
 |---|---|---|
 | COCO JSON | boxes; single-polygon segmentations with `--polygons` | one JSON (a zip with frames for videos) |
-| YOLO txt | yes | yes |
+| YOLO txt | boxes; segmentation lines (`class x1 y1 x2 y2 ...`) as polygons | boxes |
 | Pascal VOC XML | yes | yes |
 | MOTChallenge | into video tracks (API and GUI; the CLI imports COCO / YOLO / VOC / masks) | `mot.zip`: `<video>/gt/gt.txt` and `seqinfo.ini` per video |
 

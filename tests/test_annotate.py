@@ -210,6 +210,27 @@ def test_import_tolerates_bom_and_reports_bad_files(store, ds):
         import_annotations(store, 999, "coco", {})
 
 
+def test_import_reads_yolo_polygons_and_refuses_malformed_lines(store, ds):
+    """A YOLO segmentation line is a polygon, not a box with a confidence; a short line or a VOC object without
+    a box is an error instead of being dropped (with replace, that silently erased the image's labels)."""
+    it = store.list_items(ds)["items"][0]
+    stem, W, H = Path(it["name"]).stem, it["width"], it["height"]
+    files = {"classes.txt": b"circle\nsquare\n",
+             f"{stem}.txt": b"0 0.1 0.1 0.5 0.1 0.5 0.5 0.1 0.5\n1 0.5 0.5 0.2 0.2 0.9\n\n"}
+    import_annotations(store, ds, "yolo", files)
+    poly, box = store.get_annotations(it["id"])
+    assert poly["shape_type"] == "polygon" and poly["geometry"] == pytest.approx(
+        [0.1 * W, 0.1 * H, 0.5 * W, 0.1 * H, 0.5 * W, 0.5 * H, 0.1 * W, 0.5 * H])
+    assert box["shape_type"] == "bbox" and box["confidence"] == pytest.approx(0.9)
+    for line, msg in ((b"0 0.5", "got 2 values"), (b"0 1 2 3 4 5 6 7", "got 8 values"), (b"0 a b c d", "not numbers")):
+        with pytest.raises(ValueError, match=msg):
+            import_annotations(store, ds, "yolo", {"classes.txt": b"circle\n", f"{stem}.txt": line})
+    assert len(store.get_annotations(it["id"])) == 2  # nothing was replaced
+    with pytest.raises(ValueError, match="has no bndbox"):
+        import_annotations(store, ds, "voc", {"a.xml": f"<annotation><filename>{it['name']}</filename><object>"
+                                                       "<name>circle</name></object></annotation>".encode()})
+
+
 def test_new_label_does_not_reuse_a_deleted_id(store, ds):
     p = store.get_dataset(ds)["project"]
     it = store.list_items(ds)["items"][0]

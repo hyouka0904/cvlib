@@ -291,7 +291,7 @@ def import_annotations(store: AnnotationStore, dataset_id: int, fmt: str, files:
     if fmt == "masks":
         try:
             return store.import_masks(dataset_id, files, status, progress)
-        except (KeyError, TypeError) as e:
+        except (KeyError, TypeError, AttributeError) as e:
             raise ValueError(f"malformed mask export: {type(e).__name__} {e}") from None
     if task == "keypoint":
         if fmt != "coco":
@@ -299,11 +299,11 @@ def import_annotations(store: AnnotationStore, dataset_id: int, fmt: str, files:
                              "keypoints and skeleton, annotations with bbox and keypoints)")
         try:
             return store.import_keypoints_coco(dataset_id, files, mode, status, progress, _Matcher(store, dataset_id))
-        except (KeyError, IndexError, TypeError) as e:
+        except (KeyError, IndexError, TypeError, AttributeError) as e:
             raise ValueError(f"malformed COCO keypoints file: {type(e).__name__} {e}") from None
     try:
         return _import(store, dataset_id, fmt, files, mode, status, progress, polygons)
-    except (KeyError, IndexError, TypeError) as e:
+    except (KeyError, IndexError, TypeError, AttributeError) as e:
         raise ValueError(f"malformed {fmt} file: {type(e).__name__} {e}") from None
 
 
@@ -377,18 +377,31 @@ def _import(store: AnnotationStore, dataset_id: int, fmt: str, files: dict[str, 
                 continue
             it = match.stem(fname)
             rows = []
-            for ln in _text(data).splitlines():
+            for n_line, ln in enumerate(_text(data).splitlines(), 1):
                 parts = ln.split()
-                if len(parts) < 5:
+                if not parts:
                     continue
-                c, cx, cy, w, h = int(parts[0]), *map(float, parts[1:5])
+                # "c cx cy w h" (a box, optionally + confidence) or "c x1 y1 x2 y2 x3 y3 ..." (YOLO segmentation)
+                polygon = len(parts) >= 7
+                if len(parts) < 5 or (polygon and (len(parts) - 1) % 2):
+                    raise ValueError(f"{fname} line {n_line}: expected 'class cx cy w h' (a box) or 'class x1 y1 "
+                                     f"x2 y2 x3 y3 ...' (a polygon), got {len(parts)} values")
+                try:
+                    c, vals = int(parts[0]), [float(v) for v in parts[1:]]
+                except ValueError:
+                    raise ValueError(f"{fname} line {n_line}: not numbers: {ln.strip()!r}") from None
                 if it is None or not 0 <= c < len(index):
                     if it is not None:
                         raise ValueError(f"{fname}: class {c} is not in the class list")
                     continue
                 W, H = it["width"], it["height"]
+                if polygon:
+                    rows.append({"shape_type": "polygon", "label_id": index[c], "source": "import",
+                                 "geometry": [v * (W if i % 2 == 0 else H) for i, v in enumerate(vals)]})
+                    continue
+                cx, cy, w, h = vals[:4]
                 rows.append({"geometry": [(cx - w / 2) * W, (cy - h / 2) * H, w * W, h * H], "label_id": index[c],
-                             "source": "import", "confidence": float(parts[5]) if len(parts) > 5 else None})
+                             "source": "import", "confidence": vals[4] if len(vals) > 4 else None})
             put(it, fname, rows)
     elif fmt == "voc":
         parsed = []
@@ -407,7 +420,7 @@ def _import(store: AnnotationStore, dataset_id: int, fmt: str, files: dict[str, 
             for o in root.iter("object"):
                 b = o.find("bndbox")
                 if b is None:
-                    continue
+                    raise ValueError(f"{fname}: object {o.findtext('name', '').strip()!r} has no bndbox")
                 x1, y1, x2, y2 = (float(b.findtext(k, "0")) for k in ("xmin", "ymin", "xmax", "ymax"))
                 if x2 > x1 and y2 > y1:
                     attrs = {"difficult": True} if o.findtext("difficult", "0").strip() == "1" else {}
