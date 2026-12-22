@@ -294,7 +294,12 @@ Bug hunt after round 1 (on `claude`):
   model ended in a traceback.
 - `evaluate_action_runs` refuses a video that the recognition run left out; `real_action.py track` keeps the job IDs
   queued before a failure; `result.json` and `errors.json` are replaced in one step.
-- Random checks: 11,025 generated tracks through windows and segments, 20,000 damaged `.params` files: no violation. Full suite: 597 passed.
+- Random checks: 11,025 generated tracks through windows and segments, 20,000 damaged `.params` files: no violation. Full suite: 599 passed.
+- API, all 88 operations with random and hostile input on projects of every type (about 18,700 requests in the last round):
+  numbers beyond 64 bits, a NUL in the address and the mask PNG of an unreadable image gave a 500; now 422, none left.
+- Pages, 40 addresses in English, Traditional Chinese and at phone width (Playwright): the mask editor went blank on an
+  unreadable image; any error while drawing now shows a message in the page's place (`ErrorBoundary`). Three pages were wider
+  than a phone. Web tests: 188 passed.
 
 ## Key decisions
 Technical decisions with reasons and trade-offs: [docs/design/decisions.md](docs/design/decisions.md);
