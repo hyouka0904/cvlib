@@ -1,0 +1,18 @@
+# CPU smoke run of the ResNet-18 keypoint model on the synthetic kite set from scripts/make_synthetic_kpt.py
+# (skeleton kite5: top / left / right / bottom / centre, left and right told apart by colour; several instances per
+# image, occluded and unlabelled points, non-square images). Trains from scratch on 64x64 crops on a CPU.
+model: ../models/resnet18_kpt.yaml
+input: {color: rgb, scale: 0.00392156862745098, mean: [0.485, 0.456, 0.406], std: [0.229, 0.224, 0.225]}
+criterion: {type: KeypointCriterion}
+postprocess: {type: KeypointPostprocess}
+data:
+  input_size: [64, 64]
+  num_workers: 0
+  train: {ann_file: "${CVLIB_HOME}/datasets/synthetic_kpt/train.json"}
+  val: {ann_file: "${CVLIB_HOME}/datasets/synthetic_kpt/val.json"}
+keypoints: {padding: 1.25, sigma: 1.5, use_occluded: true}
+augment: {pipeline: keypoint, scale: [0.85, 1.15], rot: 20, rot_prob: 0.3, shift: 0.05, hflip: 0.5, hsv: false}
+eval: {pck_thr: 0.1}
+optim: {type: AdamW, lr: 0.002, base_batch: 32, weight_decay: 0.0001}
+schedule: {type: cosine, epochs: 10, warmup_epochs: 1, min_lr_ratio: 0.05}
+train: {batch: 32, amp: fp32, ema: false, eval_interval: 1, save_interval: 0, log_interval: 5, tensorboard: false}

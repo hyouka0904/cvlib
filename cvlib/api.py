@@ -16,6 +16,9 @@ def graph_spec_from_recipe(recipe: dict[str, Any]) -> GraphSpec:
     if recipe.get("num_classes") is not None:
         head = recipe.get("head_node") or spec.outputs[0]  # the graph's output node is its head by default
         spec = spec.override_args({head: {"num_classes": int(recipe["num_classes"])}})
+    if recipe.get("num_keypoints") is not None:  # keypoint models: one heatmap per skeleton keypoint
+        head = recipe.get("head_node") or spec.outputs[0]
+        spec = spec.override_args({head: {"num_keypoints": int(recipe["num_keypoints"])}})
     if recipe.get("graph_overrides"):
         spec = spec.override_args(recipe["graph_overrides"])
     return spec

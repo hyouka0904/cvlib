@@ -301,3 +301,86 @@ class SegmentationPredictor:
         return {"classes": [{"id": c["id"], "name": c["name"], "color": c["color"], "pixels": int(hist[c["id"]]),
                              "share": round(int(hist[c["id"]]) / total, 5) if total else 0.0} for c in self.classes],
                 "unlabelled": int(hist[0])}
+
+
+class KeypointPredictor:
+    """A top-down keypoint model loaded for inference: keypoints of given boxes on BGR images, in original
+    image pixels (continuous coordinates, see :mod:`cvlib.data.keypoints`). The skeleton and the crop settings
+    come from the checkpoint (or the recipe)."""
+
+    task = "keypoint"
+
+    def __init__(self, recipe_path: str | Path, weights: str, overrides: list[str] | None = None,
+                 device: str | None = None, expected_skeleton: Any = None) -> None:
+        import torch
+
+        from cvlib.api import detector_from_recipe, load_pretrained
+        from cvlib.core.config import load_recipe
+        from cvlib.data.keypoints import KptConfig, Skeleton, check_skeleton
+        from cvlib.engine.keypoint import heatmap_size
+        from cvlib.tasks import recipe_task
+
+        recipe = load_recipe(recipe_path, overrides)
+        if recipe_task(recipe).name != "keypoint":
+            raise ValueError(f"{recipe_path} is a {recipe_task(recipe).label.lower()} recipe, not a keypoint model")
+        ckpt: dict[str, Any] = {}
+        p = Path(str(weights))
+        if p.is_file():
+            try:
+                loaded = torch.load(p, map_location="cpu", weights_only=True)
+                ckpt = loaded if isinstance(loaded, dict) else {}
+            except Exception:  # noqa: BLE001  (not a cvlib checkpoint: the weights loader reports it)
+                ckpt = {}
+        sk = ckpt.get("skeleton") or recipe.get("skeleton")
+        if not sk:
+            raise ValueError("the keypoint model's skeleton is unknown: use a checkpoint from cvlib training or set "
+                             "skeleton in the recipe")
+        self.skeleton = Skeleton.from_dict(sk)
+        self.warnings: list[str] = []
+        if expected_skeleton is not None:
+            self.warnings = check_skeleton(self.skeleton, expected_skeleton, "the keypoint model", "the project")
+        kc = ckpt.get("keypoint_config") or {}
+        if kc:  # crop settings the model was trained with win over the recipe's
+            recipe.setdefault("data", {})["input_size"] = kc.get("input_size", recipe["data"].get("input_size"))
+            recipe.setdefault("keypoints", {}).update({k: kc[k] for k in ("padding", "sigma", "use_occluded")
+                                                       if k in kc})
+        recipe["num_keypoints"] = self.skeleton.num_keypoints
+        self.cfg = KptConfig.from_recipe(recipe)
+        self.recipe = recipe
+        self.device = torch.device(device if device and device != "auto" else
+                                   ("cuda" if torch.cuda.is_available() else "cpu"))
+        det = detector_from_recipe(recipe, with_criterion=False)
+        self.report = load_pretrained(det, weights_spec(weights))
+        if self.report.missing or self.report.shape_mismatch or not self.report.loaded:
+            raise ValueError(f"the weights do not fit the keypoint model built from {Path(recipe_path).name} "
+                             f"({self.report.summary()}); use the checkpoint trained with this recipe")
+        self.det = det.to(self.device).eval()
+        self.heat_size = heatmap_size(self.det, self.cfg)
+        self.fill = self.det.input_spec.pad_pixel() or (124.0, 116.0, 104.0)
+        self.names = list(self.skeleton.keypoints)
+        self.signature = model_signature(recipe)
+
+    def predict(self, image: np.ndarray, boxes: Any, batch: int = 32) -> list[np.ndarray]:
+        """``[K, 3]`` (x, y, confidence) per box ``[x, y, w, h]`` (original pixels; boxes may reach outside)."""
+        import torch
+
+        from cvlib.data.keypoints import crop_matrix, crop_region, warp_crop
+        from cvlib.engine.keypoint import predict_crops, to_image
+
+        boxes = [list(map(float, b)) for b in boxes]
+        out: list[np.ndarray] = []
+        for i in range(0, len(boxes), batch):
+            mats, crops = [], []
+            for b in boxes[i:i + batch]:
+                m = crop_matrix(crop_region(b, self.cfg.aspect, self.cfg.padding), self.cfg.input_size)
+                mats.append(m)
+                crops.append(warp_crop(image, m, self.cfg.input_size, self.fill).transpose(2, 0, 1))
+            x = torch.from_numpy(np.ascontiguousarray(np.stack(crops), dtype=np.float32))
+            _, pts, conf = predict_crops(self.det, x, self.device)
+            out += [to_image(pts[k], conf[k], mats[k]) for k in range(len(mats))]
+        return out
+
+    def describe(self, kps: np.ndarray) -> dict[str, Any]:
+        return {"keypoints": [{"name": n, "x": round(float(p[0]), 2), "y": round(float(p[1]), 2),
+                               "score": round(float(p[2]), 4)} for n, p in zip(self.names, kps)],
+                "score": round(float(np.mean(kps[:, 2])), 4) if len(kps) else 0.0}

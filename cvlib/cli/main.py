@@ -43,6 +43,8 @@ def cmd_train(args: argparse.Namespace) -> int:
         from cvlib.engine.classify import ClassificationTrainer as Trainer  # noqa: N814
     elif recipe_task(recipe).name == "semantic_seg":
         from cvlib.engine.segment import SegmentationTrainer as Trainer  # noqa: N814
+    elif recipe_task(recipe).name == "keypoint":
+        from cvlib.engine.keypoint import KeypointTrainer as Trainer  # noqa: N814
     trainer = Trainer(recipe, work_dir, device=args.device, resume=args.resume)
     metrics = trainer.train()
     if metrics:
@@ -66,6 +68,8 @@ def cmd_eval(args: argparse.Namespace) -> int:
         return _eval_classifier(args, recipe)
     if _task(recipe).name == "semantic_seg":
         return _eval_segmenter(args, recipe)
+    if _task(recipe).name == "keypoint":
+        return _eval_keypoints(args, recipe)
     val = recipe["data"]["val"]
     from cvlib.detectors.base import InputSpec
 
@@ -352,6 +356,157 @@ def _predict_classifier(args: argparse.Namespace) -> int:
     return 0
 
 
+def _eval_keypoints(args: argparse.Namespace, recipe: dict) -> int:
+    from cvlib.data.keypoints import KptConfig, KptTransform, SkeletonError, build_dataset, build_loader
+    from cvlib.engine.keypoint import REPORT_NAME, evaluate_keypoints, format_report, match_detections
+    from cvlib.engine.precision import resolve_amp
+    from cvlib.engine.predictor import KeypointPredictor
+    from cvlib.tasks import check_recipe
+
+    errs, warns = check_recipe(recipe, "eval", scan_limit=None)
+    for w in warns:
+        print(f"WARNING: {w}", file=sys.stderr)
+    if errs:
+        print("error: " + "; ".join(errs), file=sys.stderr)
+        return 2
+    val = recipe["data"]["val"]
+    boxes, box_source = None, "gt"
+    if getattr(args, "det_boxes", None):
+        results = json.loads(Path(args.det_boxes).read_text(encoding="utf-8"))
+        results = results.get("results", results) if isinstance(results, dict) else results
+        boxes, box_source = match_detections(val["ann_file"], results, args.iou), "detections"
+    try:
+        dataset = build_dataset(val, None, KptConfig.from_recipe(recipe).use_occluded, boxes)
+        pred = KeypointPredictor(args.recipe, args.weights, args.set, args.device, expected_skeleton=dataset.skeleton)
+    except (ValueError, SkeletonError) as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 2
+    for w in pred.warnings:
+        print(f"WARNING: {w}", file=sys.stderr)
+    print(f"weights: {pred.report.summary()}")
+    if len(dataset) == 0:
+        print(f"error: the evaluation set has no usable instance (left out: {dataset.skipped})", file=sys.stderr)
+        return 2
+    dataset.transform = KptTransform(pred.cfg, pred.skeleton, pred.heat_size, train=False, fill=pred.fill)
+    loader = build_loader(dataset, args.batch, shuffle=False, num_workers=args.workers)
+    thr = float((pred.recipe.get("eval") or {}).get("pck_thr", 0.1))
+    report = evaluate_keypoints(pred.det, loader, pred.device, dataset.skeleton, thr, pred.cfg.use_occluded,
+                                resolve_amp(args.amp, pred.device), box_source)
+    report["val_scan"] = dataset.scan.to_dict()
+    report["keypoint_config"] = pred.cfg.to_dict()
+    if boxes is not None:
+        report["detections"] = {"file": str(args.det_boxes), "iou": args.iou,
+                                "matched": sum(1 for v in boxes.values() if v is not None), "instances": len(boxes)}
+    print(format_report(report))
+    metrics = report["metrics"]
+    print(json.dumps(metrics, indent=2))
+    if args.save:
+        from cvlib.engine.bench import count_params
+        from cvlib.engine.provenance import provenance
+        from cvlib.engine.report import save_record
+
+        record = {"kind": "eval", "task": "keypoint", "name": args.name or Path(args.recipe).stem,
+                  "recipe": str(args.recipe), "weights": args.weights, "box_source": box_source,
+                  "dataset": Path(str(val.get("ann_file"))).stem, "metrics": metrics,
+                  "size": {"params": count_params(pred.det.model), "input": list(pred.cfg.input_size)},
+                  "skeleton": pred.skeleton.to_dict(), "provenance": provenance(pred.recipe, args.recipe)}
+        saved = save_record(args.save, record)
+        Path(saved).with_name(REPORT_NAME).write_text(json.dumps(report), encoding="utf-8")
+        print(f"saved {saved}", file=sys.stderr)
+    return 0
+
+
+def _load_boxes(path: str) -> dict[str, list[list[float]]]:
+    """Boxes per image file name from a COCO file (images + annotations), a COCO results list with
+    ``file_name``, or ``{file name: [[x, y, w, h], ...]}``."""
+    data = json.loads(Path(path).read_text(encoding="utf-8"))
+    out: dict[str, list[list[float]]] = {}
+    if isinstance(data, dict) and "images" in data:
+        names = {im["id"]: im["file_name"] for im in data["images"]}
+        for a in data.get("annotations") or []:
+            if a.get("bbox") and a["image_id"] in names:
+                out.setdefault(Path(names[a["image_id"]]).name, []).append([float(v) for v in a["bbox"]])
+    elif isinstance(data, list):
+        for r in data:
+            out.setdefault(Path(str(r.get("file_name") or r.get("file"))).name, []).append(
+                [float(v) for v in r["bbox"]])
+    else:
+        out = {Path(k).name: [[float(v) for v in b] for b in bs] for k, bs in data.items()}
+    return out
+
+
+def _predict_keypoints(args: argparse.Namespace) -> int:
+    import cv2
+    import numpy as np
+
+    from cvlib.data.classification import IMAGE_SUFFIXES
+    from cvlib.engine.predictor import KeypointPredictor, Predictor
+    from cvlib.viz import draw_keypoints
+
+    if not args.weights:
+        print("error: a keypoint model needs --weights (its skeleton comes from the checkpoint)", file=sys.stderr)
+        return 2
+    if bool(args.boxes) == bool(args.det_recipe):
+        print("error: give the boxes to estimate keypoints in: --boxes FILE (COCO file, results list or "
+              "{file: [[x, y, w, h], ...]}) or --det-recipe/--det-weights (a detector)", file=sys.stderr)
+        return 2
+    src = Path(args.source)
+    if src.suffix.lower() in VIDEO_SUFFIXES:
+        print("error: keypoint estimation runs on still images (video skeleton tracking is on the roadmap)",
+              file=sys.stderr)
+        return 2
+    pred = KeypointPredictor(args.recipe, args.weights, args.set, args.device)
+    print(f"weights: {pred.report.summary()}", file=sys.stderr)
+    boxes = _load_boxes(args.boxes) if args.boxes else None
+    det = Predictor(args.det_recipe, args.det_weights, None, args.device, args.conf) if args.det_recipe else None
+    files = sorted(f for f in src.rglob("*") if f.suffix.lower() in IMAGE_SUFFIXES) if src.is_dir() else [src]
+    out = Path(args.output) if args.output else None
+    if out and src.is_dir():
+        out.mkdir(parents=True, exist_ok=True)
+    records = []
+    for f in files:
+        frame = cv2.imread(str(f))
+        if frame is None:
+            print(f"cannot read {f}", file=sys.stderr)
+            return 1
+        if det is not None:
+            d, _ = det(frame)
+            xyxy = d.boxes.tolist()
+            items = [{"index": i, "box": [b[0], b[1], b[2] - b[0], b[3] - b[1]], "score": float(s),
+                      "label": int(lb), "name": det.names[int(lb)] if det.names else str(int(lb))}
+                     for i, (b, s, lb) in enumerate(zip(xyxy, d.scores.tolist(), d.labels.tolist()))]
+        else:
+            items = [{"index": i, "box": b} for i, b in enumerate(boxes.get(f.name, []))]
+        valid = [it for it in items if all(np.isfinite(it["box"])) and it["box"][2] > 0 and it["box"][3] > 0]
+        kps = pred.predict(frame, [it["box"] for it in valid]) if valid else []
+        insts = []
+        for it, k in zip(valid, kps):
+            insts.append({**it, **pred.describe(k)})
+        skipped = [{"index": it["index"], "reason": "invalid box"} for it in items if it not in valid]
+        rec = {"file": str(f), "width": frame.shape[1], "height": frame.shape[0], "instances": insts,
+               "skipped": skipped}
+        records.append(rec)
+        if out:
+            target = out / f.relative_to(src) if src.is_dir() else out
+            target.parent.mkdir(parents=True, exist_ok=True)
+            drawn = [{"box": i["box"], "keypoints": [[p["x"], p["y"], p["score"]] for p in i["keypoints"]],
+                      "label": f"#{i['index'] + 1}"} for i in insts]
+            if not cv2.imwrite(str(target), draw_keypoints(frame, drawn, pred.skeleton.edges, args.kpt_conf)):
+                print(f"cannot write {target}", file=sys.stderr)
+                return 1
+        if not args.save:
+            print(json.dumps(rec))
+    if args.save:
+        Path(args.save).parent.mkdir(parents=True, exist_ok=True)
+        Path(args.save).write_text(json.dumps({"source": str(src), "task": "keypoint",
+                                               "skeleton": pred.skeleton.to_dict(),
+                                               "coordinates": "continuous original-image pixels",
+                                               "box_source": "detections" if det else "file", "results": records}),
+                                   encoding="utf-8")
+        print(f"saved {args.save}", file=sys.stderr)
+    return 0
+
+
 def cmd_bench(args: argparse.Namespace) -> int:
     import torch
 
@@ -494,6 +649,8 @@ def cmd_predict(args: argparse.Namespace) -> int:
         return _predict_classifier(args)
     if recipe_task(recipe).name == "semantic_seg":
         return _predict_segmenter(args)
+    if recipe_task(recipe).name == "keypoint":
+        return _predict_keypoints(args)
     recipe.setdefault("num_classes", args.num_classes)
     recipe["postprocess"] = {**recipe.get("postprocess", {}), "score_thr": args.conf}
     device = torch.device(args.device or ("cuda" if torch.cuda.is_available() else "cpu"))
@@ -914,6 +1071,9 @@ def build_parser() -> argparse.ArgumentParser:
     e.add_argument("--name", help="model name in the result record (default: recipe file name)")
     e.add_argument("--errors", action="store_true",
                    help="also break AP50 down into error types (cls / loc / both / dupe / bkg / miss)")
+    e.add_argument("--det-boxes", help="keypoint models: crop at these detections (COCO results JSON) instead of "
+                   "the ground-truth boxes; each ground truth takes the best detection with IoU >= --iou")
+    e.add_argument("--iou", type=float, default=0.5, help="IoU to match --det-boxes to ground truth")
     e.set_defaults(func=cmd_eval)
 
     b = sub.add_parser("bench", help="measure parameters, GFLOPs and batch-1 latency (postprocess included)")
@@ -954,6 +1114,10 @@ def build_parser() -> argparse.ArgumentParser:
     pr.add_argument("--save", help="write all detections (JSON) here instead of printing per-frame lines")
     pr.add_argument("--conf", type=float, default=0.3)
     pr.add_argument("--num-classes", type=int, default=80)
+    pr.add_argument("--boxes", help="keypoint models: boxes per image (COCO file, results list or {file: boxes})")
+    pr.add_argument("--det-recipe", help="keypoint models: detector recipe that finds the boxes")
+    pr.add_argument("--det-weights", help="keypoint models: detector weights")
+    pr.add_argument("--kpt-conf", type=float, default=0.0, help="keypoint models: hide points below this confidence")
     pr.add_argument("--device")
     pr.add_argument("--set", nargs="*")
     pr.set_defaults(func=cmd_predict)

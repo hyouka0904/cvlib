@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import importlib.util
+import json
 import os
 import sys
 from pathlib import Path
@@ -154,4 +155,37 @@ def seg_trained(synthetic_seg, tmp_path_factory):
     recipe = load_recipe(SEG_SMOKE, seg_sets(synthetic_seg) + ["schedule.epochs=3", "train.batch=6",
                                                                 "train.log_interval=1"])
     metrics = SegmentationTrainer(recipe, work, device="cpu").train()
+    return work, metrics
+
+
+KPT_SMOKE = ROOT / "configs" / "recipes" / "resnet18_kpt_synthetic_smoke.yaml"
+
+
+@pytest.fixture(scope="session")
+def synthetic_kpt(tmp_path_factory) -> Path:
+    """Kite keypoint set (skeleton kite5): non-square images with 1-3 instances, occluded (v=1) and unlabelled
+    (v=0) points, kites over the image border."""
+    out = tmp_path_factory.mktemp("synthetic_kpt")
+    mod = _load_script("make_synthetic_kpt")
+    (out / "images").mkdir()
+    for split, n, seed in (("train", 60, 0), ("val", 12, 1)):
+        data = mod.make_split(out, split, n, seed, 0.3, 0.1)
+        (out / f"{split}.json").write_text(json.dumps(data), encoding="utf-8")
+    return out
+
+
+def kpt_sets(data: Path) -> list[str]:
+    """``--set`` entries pointing the keypoint smoke recipe at a synthetic_kpt folder."""
+    return [f"data.train.ann_file={data / 'train.json'}", f"data.val.ann_file={data / 'val.json'}"]
+
+
+@pytest.fixture(scope="session")
+def kpt_trained(synthetic_kpt, tmp_path_factory):
+    """A ResNet-18 keypoint model trained for eight epochs on ``synthetic_kpt``: ``(work dir, last metrics)``."""
+    from cvlib.core.config import load_recipe
+    from cvlib.engine.keypoint import KeypointTrainer
+
+    work = tmp_path_factory.mktemp("kpt_run")
+    recipe = load_recipe(KPT_SMOKE, kpt_sets(synthetic_kpt) + ["schedule.epochs=8", "train.log_interval=1"])
+    metrics = KeypointTrainer(recipe, work, device="cpu").train()
     return work, metrics

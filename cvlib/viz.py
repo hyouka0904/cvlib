@@ -75,6 +75,43 @@ def draw_box_classifications(image: np.ndarray, items: list[dict]) -> np.ndarray
     return out
 
 
+KPT_COLORS = [(255, 255, 255), (40, 40, 230), (230, 80, 30), (40, 200, 40), (30, 220, 230), (200, 60, 200),
+              (0, 140, 255), (255, 200, 0), (120, 255, 120), (180, 120, 60)]
+
+
+def draw_keypoints(image: np.ndarray, instances: list[dict], edges: list[list[int]], conf_thr: float = 0.0,
+                   names: list[str] | None = None) -> np.ndarray:
+    """Skeletons. Each instance: ``keypoints`` ``[[x, y, score], ...]`` (original continuous pixels), optional
+    ``box`` ``[x, y, w, h]`` and ``label`` text. Points under ``conf_thr`` and their edges are not drawn."""
+    out = image.copy()
+    h, w = out.shape[:2]
+    lw = max(1, int(round(min(h, w) / 300)))
+    r = max(2, lw + 1)
+
+    def pix(p: list[float]) -> tuple[int, int]:  # continuous coordinate -> pixel index, clamped near the image
+        return (int(np.floor(min(max(p[0], -w), 2 * w))), int(np.floor(min(max(p[1], -h), 2 * h))))
+
+    for n, inst in enumerate(instances):
+        kps = inst.get("keypoints") or []
+        box = inst.get("box")
+        c = _color(n + 1)
+        if box is not None and all(np.isfinite(box)):
+            x, y, bw, bh = box
+            cv2.rectangle(out, pix([x, y]), pix([x + bw, y + bh]), c, lw)
+            if inst.get("label"):
+                _label(out, str(inst["label"]), int(x), int(y) - 2, c, 0.4)
+        ok = [len(p) >= 2 and np.isfinite(p[0]) and np.isfinite(p[1]) and (len(p) < 3 or p[2] >= conf_thr)
+              for p in kps]
+        for a, b in edges:
+            if a < len(kps) and b < len(kps) and ok[a] and ok[b]:
+                cv2.line(out, pix(kps[a]), pix(kps[b]), c, lw, cv2.LINE_AA)
+        for j, p in enumerate(kps):
+            if ok[j]:
+                cv2.circle(out, pix(p), r, KPT_COLORS[j % len(KPT_COLORS)], -1, cv2.LINE_AA)
+                cv2.circle(out, pix(p), r, (0, 0, 0), 1, cv2.LINE_AA)
+    return out
+
+
 def video_writer(path, fps: float, size: tuple[int, int]):
     """H.264 when OpenCV has it (plays in browsers), else MPEG-4 Part 2. ``size`` is (width, height)."""
     for codec in ("avc1", "mp4v"):

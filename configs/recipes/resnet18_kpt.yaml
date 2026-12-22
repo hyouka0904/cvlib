@@ -1,0 +1,18 @@
+# ResNet-18 top-down keypoint model, ImageNet-initialised backbone, 192x256 crops (COCO person proportions).
+# Point data at a keypoint snapshot (the annotation tool writes one) or a COCO keypoints file.
+model: ../models/resnet18_kpt.yaml
+pretrained: {source: resnet18_imagenet_tv}
+input: {color: rgb, scale: 0.00392156862745098, mean: [0.485, 0.456, 0.406], std: [0.229, 0.224, 0.225]}
+criterion: {type: KeypointCriterion}
+postprocess: {type: KeypointPostprocess}
+data:
+  input_size: [192, 256]
+  num_workers: 4
+  train: {ann_file: "${CVLIB_HOME}/datasets/kpt/train.json"}
+  val: {ann_file: "${CVLIB_HOME}/datasets/kpt/val.json"}
+keypoints: {padding: 1.25, sigma: 2.0, use_occluded: true}
+augment: {pipeline: keypoint, scale: [0.7, 1.3], rot: 40, rot_prob: 0.6, shift: 0.1, hflip: 0.5, hsv: true}
+eval: {pck_thr: 0.1}
+optim: {type: AdamW, lr: 0.001, base_batch: 64, weight_decay: 0.0001}
+schedule: {type: cosine, epochs: 140, warmup_epochs: 2, min_lr_ratio: 0.01}
+train: {batch: 64, amp: auto, ema: false, eval_interval: 5, save_interval: 0, log_interval: 20}

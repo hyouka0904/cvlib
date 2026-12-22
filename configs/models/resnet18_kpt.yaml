@@ -1,0 +1,18 @@
+# ResNet-18 top-down keypoint baseline (SimpleBaseline-style heatmaps): the torchvision-layout ResNet-18 backbone
+# (node ids as in resnet18_cls, so ImageNet weights load with the torchvision_resnet converter) and a light FPN
+# heatmap head over res2..res5 at stride 4. The model sees one instance crop (data.input_size) and predicts one
+# heatmap per keypoint; num_keypoints is set from the dataset's skeleton by the recipe.
+name: resnet18_kpt
+task: keypoint
+inputs:
+  - {id: image, channels: 3}
+nodes:
+  # ---------------------------------------------------------------- backbone
+  - {id: stem, type: ResNetStem, in: [image], args: {out_ch: 64, deep: false}, group: backbone}
+  - {id: res2, type: ResStage, in: [stem], args: {block: basic, width: 64, n: 2, s: 1, variant: b, identity_first: true}, group: backbone}
+  - {id: res3, type: ResStage, in: [res2], args: {block: basic, width: 128, n: 2, s: 2, variant: b}, group: backbone}
+  - {id: res4, type: ResStage, in: [res3], args: {block: basic, width: 256, n: 2, s: 2, variant: b}, group: backbone}
+  - {id: res5, type: ResStage, in: [res4], args: {block: basic, width: 512, n: 2, s: 2, variant: b}, group: backbone}
+  # ---------------------------------------------------------------- head (heatmaps)
+  - {id: head, type: KeypointHead, in: [res2, res3, res4, res5], args: {num_keypoints: 17, width: 128, upsample: 0}, group: head}
+outputs: [head]

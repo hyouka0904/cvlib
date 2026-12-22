@@ -32,6 +32,7 @@ class Task:
     needs_masks: bool = False
     image_level: bool = False  # one label per image (classification), no boxes
     dense: bool = False  # one label per pixel (semantic segmentation), no boxes
+    topdown: bool = False  # keypoints of each boxed instance, from a crop (keypoint estimation)
 
 
 TASKS: dict[str, Task] = {
@@ -45,6 +46,9 @@ TASKS: dict[str, Task] = {
     "semantic_seg": Task("semantic_seg", "Semantic segmentation", (), "mIoU",
                          criteria=("SegmentationCriterion",), postprocesses=("SegmentationPostprocess",),
                          pipelines=("semseg",), heads=("SegHead",), dense=True),
+    "keypoint": Task("keypoint", "Keypoint estimation", (), "PCK",
+                     criteria=("KeypointCriterion",), postprocesses=("KeypointPostprocess",),
+                     pipelines=("keypoint",), heads=("KeypointHead",), topdown=True),
 }
 
 _CLAIMED_CRITERIA = {c for t in TASKS.values() for c in t.criteria}
@@ -115,7 +119,10 @@ def check_compatibility(task: Task, recipe: dict[str, Any]) -> list[str]:
                       "image at a fixed input size): use letterbox or stretch")
     if task.dense and (recipe.get("train") or {}).get("multi_scale"):
         errors.append("train.multi_scale is not used by semantic segmentation; set augment.scale instead")
-    if not task.image_level and not task.dense and resize == "center_crop":
+    if task.topdown and (recipe.get("train") or {}).get("multi_scale"):
+        errors.append("train.multi_scale is not used by keypoint estimation (crops have a fixed input size); set "
+                      "augment.scale instead")
+    if not task.image_level and not task.dense and not task.topdown and resize == "center_crop":
         errors.append(f"input.resize center_crop cuts off the image edges and their boxes; it is for "
                       f"classification only: a {task.label.lower()} model uses letterbox, stretch or keep_ratio")
     if task.needs_masks and (recipe.get("train") or {}).get("multi_scale"):
@@ -289,6 +296,43 @@ def _scan_seg(ann_file: Any, split: str, limit: int | None, mask_dir: Any = None
     return errors, warnings
 
 
+def _scan_kpt(ann_file: Any, split: str, limit: int | None, recipe: dict[str, Any]) -> tuple[list[str], list[str]]:
+    """Errors / warnings about a keypoint file: its task, skeleton and usable instances."""
+    from cvlib.data.keypoints import Skeleton, SkeletonError, compare_skeletons, keypoint_category, scan_keypoints
+
+    path = Path(str(ann_file))
+    try:
+        if limit is not None and path.stat().st_size > limit:
+            return [], []
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return [], []
+    if data.get("task") not in (None, "keypoint"):
+        return [f"the {split} file is a '{data['task']}' dataset; a keypoint model needs a keypoint snapshot (boxes "
+                "with keypoints)"], []
+    try:
+        skeleton = Skeleton.from_category(keypoint_category(data))
+    except SkeletonError as e:
+        return [f"{split}: {e}"], []
+    errors: list[str] = []
+    warnings: list[str] = []
+    if recipe.get("skeleton"):
+        e, w = compare_skeletons(recipe["skeleton"], skeleton, "the recipe", f"the {split} file")
+        errors += e
+        warnings += w
+    use_occ = bool((recipe.get("keypoints") or {}).get("use_occluded", True))
+    st, _ = scan_keypoints(data, skeleton, use_occ)
+    if st.usable == 0:
+        errors.append(f"the {split} set has no usable instance ({st.instances} instances: {st.no_box} without a box, "
+                      f"{st.no_keypoints} without a labelled keypoint, {st.wrong_length} with a keypoint count other "
+                      f"than the skeleton's {skeleton.num_keypoints})")
+    elif st.usable < st.instances:
+        warnings.append(f"{split}: {st.usable} of {st.instances} instances are used; left out {st.no_box} without "
+                        f"a box, {st.no_keypoints} without a labelled keypoint, {st.wrong_length} with the wrong "
+                        "keypoint count")
+    return errors, warnings
+
+
 def check_recipe(recipe: dict[str, Any], kind: str = "train", scan_limit: int | None = SCAN_LIMIT_BYTES,
                  scan_data: bool = True) -> tuple[list[str], list[str]]:
     """``(errors, warnings)`` for running ``kind`` (train / eval / predict / ...) with ``recipe``."""
@@ -317,7 +361,14 @@ def check_recipe(recipe: dict[str, Any], kind: str = "train", scan_limit: int | 
                 e, w = _scan_seg(data[split]["ann_file"], split, scan_limit, data[split].get("mask_dir"))
                 errors += e
                 warnings += w
-    if not task.image_level and not task.dense and scan_data and kind in ("train", "eval"):
+    if task.topdown and scan_data and kind in ("train", "eval"):
+        data = recipe.get("data") or {}
+        for split in (["train"] if kind == "train" else []) + ["val"]:
+            if isinstance(data.get(split), dict) and data[split].get("ann_file"):
+                e, w = _scan_kpt(data[split]["ann_file"], split, scan_limit, recipe)
+                errors += e
+                warnings += w
+    if not task.image_level and not task.dense and not task.topdown and scan_data and kind in ("train", "eval"):
         data = recipe.get("data") or {}
         for split in (["train"] if kind == "train" else []) + ["val"]:
             peek = isinstance(data.get(split), dict) and _peek_task(data[split].get("ann_file"))
