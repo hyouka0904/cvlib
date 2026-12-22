@@ -26,19 +26,9 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-KEYPOINTS = ["top", "left", "right", "bottom", "centre"]
-EDGES = [[0, 1], [0, 2], [1, 3], [2, 3], [0, 4], [4, 3]]
-FLIP = [[1, 2]]
-COLORS = [(255, 255, 255), (40, 40, 230), (230, 80, 30), (40, 200, 40), (30, 220, 230)]  # BGR
+from cvlib.data.synthetic_kpt import category, draw_kite, kite_box, kite_points
+
 SIZES = [(120, 160), (160, 120), (100, 200), (128, 128)]  # (H, W)
-# kite shape in units of its size: (dx, dy) before rotation
-SHAPE = np.array([[0.0, -1.0], [-0.55, -0.15], [0.75, 0.2], [0.1, 1.0], [0.0, 0.0]])
-
-
-def category() -> dict:
-    return {"id": 1, "name": "kite", "supercategory": "shape", "keypoints": KEYPOINTS,
-            "skeleton": [[a + 1, b + 1] for a, b in EDGES], "flip_pairs": [[a + 1, b + 1] for a, b in FLIP],
-            "sigmas": None}
 
 
 def make_image(rng: np.random.Generator, h: int, w: int, occlude: float, skip: float) -> tuple[np.ndarray, list]:
@@ -48,16 +38,8 @@ def make_image(rng: np.random.Generator, h: int, w: int, occlude: float, skip: f
         size = float(rng.uniform(14, 30))
         cx = float(rng.uniform(-0.05, 1.05) * w)
         cy = float(rng.uniform(-0.05, 1.05) * h)
-        a = float(rng.uniform(-0.6, 0.6))
-        rot = np.array([[np.cos(a), -np.sin(a)], [np.sin(a), np.cos(a)]])
-        pts = (SHAPE * [size * 0.8, size]) @ rot.T + [cx, cy]
-        for i, j in EDGES:
-            p, q = pts[i] * 16, pts[j] * 16  # sub-pixel line ends (shift=4)
-            cv2.line(img, tuple(int(round(v)) for v in p - 8), tuple(int(round(v)) for v in q - 8), (150, 150, 150),
-                     2, cv2.LINE_AA, shift=4)
-        for k, p in enumerate(pts):
-            c = (p - 0.5) * 16  # dot centred on the continuous coordinate
-            cv2.circle(img, (int(round(c[0])), int(round(c[1]))), 3 * 16, COLORS[k], -1, cv2.LINE_AA, shift=4)
+        pts = kite_points(cx, cy, size, float(rng.uniform(-0.6, 0.6)))
+        draw_kite(img, pts)
         vis = np.full(5, 2, np.int64)
         inside = (pts[:, 0] >= 0) & (pts[:, 0] < w) & (pts[:, 1] >= 0) & (pts[:, 1] < h)
         vis[~inside] = 0
@@ -73,8 +55,7 @@ def make_image(rng: np.random.Generator, h: int, w: int, occlude: float, skip: f
                 vis[int(rng.choice(cand))] = 0
         if not (vis > 0).any():
             continue
-        x0, y0 = np.clip(pts.min(0) - 4, 0, [w, h])
-        x1, y1 = np.clip(pts.max(0) + 4, 0, [w, h])
+        x0, y0, x1, y1 = kite_box(pts, w, h)
         if x1 - x0 < 4 or y1 - y0 < 4:
             continue
         kps = np.concatenate([pts, vis[:, None]], 1)
