@@ -393,7 +393,7 @@ const hasPicker = (category: string, field: string) =>
 /** Pickers for the parameters that name things the server knows: recipes, weights, training jobs, files. */
 function ParamPicker({ field, id, node, category, value, onChange }: { field: string; id: string; node: string; category: string; value: unknown; onChange: (v: unknown) => void }) {
   const { t } = useTranslation();
-  const recipes = useQuery({ queryKey: ["recipes"], queryFn: api.recipes, enabled: category === "model" && field === "recipe" });
+  const recipes = useQuery({ queryKey: ["recipes"], queryFn: api.recipes, enabled: category === "model" && (field === "recipe" || field === "job") });
   const weights = useQuery({ queryKey: ["weights"], queryFn: api.weights, enabled: category === "model" && field === "weights" });
   const jobs = useQuery({ queryKey: ["jobs", "train-done"], queryFn: () => api.jobs({ status: ["done"], limit: 200 }), enabled: category === "model" && field === "job" });
   const upload = useMutation({ mutationFn: (f: File) => api.upload(f, f.name), onSuccess: (r) => onChange(r.path) });
@@ -410,7 +410,9 @@ function ParamPicker({ field, id, node, category, value, onChange }: { field: st
     );
   }
   if (category === "model" && field === "job") {
-    const list = (jobs.data?.jobs ?? []).filter((j) => j.kind === "train");
+    // training jobs of this node's task (a job whose recipe is not in the catalogue stays listed)
+    const taskOf = new Map((recipes.data ?? []).map((r) => [r.id, r.task ?? "detect"]));
+    const list = (jobs.data?.jobs ?? []).filter((j) => j.kind === "train" && (!j.recipe_id || !taskOf.has(j.recipe_id) || taskOf.get(j.recipe_id) === task));
     return (
       <select id={id} value={value == null ? "" : String(value)} onChange={(e) => onChange(e.target.value ? Number(e.target.value) : undefined)} className={clsx(compactCls, "h-8")}>
         <option value="">—</option>
