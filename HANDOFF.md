@@ -169,6 +169,11 @@ job. Design: [docs/features/action-recognition.md](docs/features/action-recognit
   `recognize-actions`, CLI, GUI (tracking page panels, action dataset page, report with links, pipeline pickers), docs.
 - Key decisions: both ends of a segment are included; no overlap on a track; unit of the metrics is the window,
   `best.pt` = macro F1; a changed pose file blocks the labels until accepted.
+- Debug round afterwards, fixed: single frames without a window when stride = window; a stride above the window was
+  accepted; accepting a changed pose result kept the old video hash, frame rate and frame count; `recording N` group
+  names collided between snapshots; a refused first segment could remove one saved at the same moment; the recognise
+  dialog stayed on "queued" after its close button; the tracking page showed empty frames for a link into a video read
+  with a stride; `cvlib eval` without `data.val` ended in a traceback (every task).
 - Unfinished: nothing of the requested scope. Not tested: real footage, GPU training. Roadmap: RGB action models,
   interactions, live inference.
 
@@ -309,8 +314,8 @@ product decisions: [docs/PLAN.md](docs/PLAN.md).
 
 ## Test commands and results
 - `uvx ruff check .` — passes.
-- `uv run --no-sync pytest -n auto` — 562 passed on `claude` after action recognition (`tests/test_action.py`, `tests/test_action_pipeline.py`, `tests/test_action_api.py`); 526 passed on `claude` after the overall round; 502 passed on `claude` after video pose tracking (`tests/test_pose_tracking.py`); 492 passed after the post-keypoint bug hunt; 483 passed after keypoints (keypoints: `tests/test_keypoint.py`, `tests/test_keypoint_annotate.py`, `tests/test_keypoint_api.py`, `tests/test_pipeline_keypoint.py`); 437 passed (semantic segmentation branch after the bug hunt, about 2 min on 4 cores; 427 before the hunt; before the branch: 399) (about 2.5 min on 4 cores, CPU; export tests skip without onnxruntime). Semantic segmentation: `tests/test_semantic_seg.py`, `tests/test_semseg_annotate.py`, `tests/test_semseg_api.py`, `tests/test_pipeline_semseg.py`. Classification: `tests/test_classification.py`, `tests/test_classification_annotate.py`, `tests/test_pipeline_classify.py`, one flow in `tests/test_annotate_api.py`.
-- `cd web && npm run typecheck && npm test && npm run build` — 182 passed on `claude` after action recognition; 166 passed on `claude` after the overall round; 158 passed on `claude` after video pose tracking; 156 after the bug hunt; 151 after keypoints; 136 passed (131 before the bug hunt; before semantic segmentation: 106).
+- `uv run --no-sync pytest -n auto` — 570 passed on `claude` after the action recognition debug round; 562 passed after action recognition (`tests/test_action.py`, `tests/test_action_pipeline.py`, `tests/test_action_api.py`); 526 passed on `claude` after the overall round; 502 passed on `claude` after video pose tracking (`tests/test_pose_tracking.py`); 492 passed after the post-keypoint bug hunt; 483 passed after keypoints (keypoints: `tests/test_keypoint.py`, `tests/test_keypoint_annotate.py`, `tests/test_keypoint_api.py`, `tests/test_pipeline_keypoint.py`); 437 passed (semantic segmentation branch after the bug hunt, about 2 min on 4 cores; 427 before the hunt; before the branch: 399) (about 2.5 min on 4 cores, CPU; export tests skip without onnxruntime). Semantic segmentation: `tests/test_semantic_seg.py`, `tests/test_semseg_annotate.py`, `tests/test_semseg_api.py`, `tests/test_pipeline_semseg.py`. Classification: `tests/test_classification.py`, `tests/test_classification_annotate.py`, `tests/test_pipeline_classify.py`, one flow in `tests/test_annotate_api.py`.
+- `cd web && npm run typecheck && npm test && npm run build` — 184 passed on `claude` after the action recognition debug round; 182 passed after action recognition; 166 passed on `claude` after the overall round; 158 passed on `claude` after video pose tracking; 156 after the bug hunt; 151 after keypoints; 136 passed (131 before the bug hunt; before semantic segmentation: 106).
 - TrackEval cross-check (separate Python 3.10 venv with numpy < 1.24): `python scripts/check_trackeval.py --trackeval <TrackEval> --python <venv>/bin/python [--files name=gt,pred ...]` — matches.
 
 ## Next steps
