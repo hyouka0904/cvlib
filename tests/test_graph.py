@@ -101,3 +101,19 @@ def test_override_args_and_yaml_roundtrip(yolox_yaml):
     assert again == spec
     with pytest.raises(KeyError):
         spec.override_args({"missing": {"x": 1}})
+
+
+def test_even_kernel_at_stride_one_is_refused():
+    """It would shrink the map by one pixel, which used to surface only as a size mismatch while running."""
+    from cvlib.core.registry import MODULES
+    from cvlib.graph.shapes import Shape
+
+    x = [Shape(8, 8)]
+    for name, args in (("Conv", {"out_ch": 8, "k": 4}), ("ConvNorm", {"out_ch": 8, "k": 2}),
+                       ("Focus", {"out_ch": 8, "k": 2}), ("SCDown", {"out_ch": 8, "k": 4, "s": 1}),
+                       ("HGStage", {"mid_ch": 8, "out_ch": 8, "k": 4}), ("CSPNeXtLayer", {"out_ch": 8, "k": 4})):
+        cls = MODULES.get(name)
+        with pytest.raises(ValueError, match="must be odd"):
+            cls.infer_shape(x, cls.Args(**args))
+    conv = MODULES.get("Conv")
+    assert conv.infer_shape(x, conv.Args(out_ch=8, k=4, s=2))[0].stride == 16  # halves the map exactly

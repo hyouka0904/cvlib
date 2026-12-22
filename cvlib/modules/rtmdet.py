@@ -17,7 +17,7 @@ from torch import nn
 from cvlib.core.registry import MODULES
 from cvlib.core.schema import Args, depth_field, width_field
 from cvlib.graph.shapes import Shape
-from cvlib.modules.layers import Act, BaseConv, BNStyle
+from cvlib.modules.layers import Act, BaseConv, BNStyle, check_kernel
 
 
 class DepthwiseSeparable(nn.Module):
@@ -79,8 +79,7 @@ class CSPNeXtLayer(nn.Module):
 
     @staticmethod
     def infer_shape(in_shapes: list[Shape], args: CSPNeXtLayerArgs) -> list[Shape]:
-        if args.k % 2 == 0:
-            raise ValueError(f"kernel size {args.k} must be odd")
+        check_kernel(args.k)
         return [in_shapes[0].with_channels(args.out_ch)]
 
     def __init__(self, in_shapes: list[Shape], args: CSPNeXtLayerArgs):
@@ -134,6 +133,7 @@ class RTMDetHead(nn.Module):
 
     @staticmethod
     def infer_shape(in_shapes: list[Shape], args: RTMDetHeadArgs) -> list[Shape]:
+        check_kernel(args.pred_kernel_size)
         chans = {s.channels for s in in_shapes}
         if len(chans) != 1:
             raise ValueError(f"RTMDetHead inputs must share one channel count, got {sorted(chans)}")

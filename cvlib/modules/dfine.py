@@ -28,6 +28,7 @@ from torch.nn import init
 from cvlib.core.registry import MODULES
 from cvlib.core.schema import Args, depth_field, width_field
 from cvlib.graph.shapes import Shape
+from cvlib.modules.layers import check_kernel
 from cvlib.modules.resnet import ConvNormLayer, FrozenBatchNorm2d, NormAct
 from cvlib.modules.rtdetr import (
     MLP,
@@ -178,6 +179,7 @@ class HGStage(nn.Module):
 
     @staticmethod
     def infer_shape(in_shapes: list[Shape], args: HGStageArgs) -> list[Shape]:
+        check_kernel(args.k)
         return [Shape(args.out_ch, in_shapes[0].stride * (2 if args.downsample else 1))]
 
     def __init__(self, in_shapes: list[Shape], args: HGStageArgs):
@@ -267,6 +269,7 @@ class SCDown(nn.Module):
 
     @staticmethod
     def infer_shape(in_shapes: list[Shape], args: SCDownArgs) -> list[Shape]:
+        check_kernel(args.k, args.s)
         return [Shape(args.out_ch, in_shapes[0].stride * args.s)]
 
     def __init__(self, in_shapes: list[Shape], args: SCDownArgs):

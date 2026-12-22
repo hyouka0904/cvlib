@@ -19,6 +19,7 @@ from torch import nn
 from cvlib.core.registry import MODULES
 from cvlib.core.schema import Args, depth_field, width_field
 from cvlib.graph.shapes import Shape
+from cvlib.modules.layers import check_kernel
 
 NormAct = Literal["relu", "silu", "gelu", "none"]
 
@@ -94,6 +95,7 @@ class ConvNorm(ConvNormLayer):
 
     @staticmethod
     def infer_shape(in_shapes: list[Shape], args: ConvNormArgs) -> list[Shape]:
+        check_kernel(args.k, args.s)
         return [Shape(args.out_ch, in_shapes[0].stride * args.s)]
 
     def __init__(self, in_shapes: list[Shape], args: ConvNormArgs):

@@ -87,6 +87,13 @@ class Bottleneck(nn.Module):
         return y + x if self.use_add else y
 
 
+def check_kernel(k: int, s: int = 1) -> None:
+    """Padding is ``(k - 1) // 2``: at stride 1 an even kernel would lose a row and a column, and the feature
+    map would no longer fit the others of its stride."""
+    if s == 1 and k % 2 == 0:
+        raise ValueError(f"kernel size {k} must be odd at stride 1")
+
+
 def _single(in_shapes: list[Shape]) -> Shape:
     return in_shapes[0]
 
@@ -113,8 +120,8 @@ class Conv(nn.Module):
 
     @staticmethod
     def infer_shape(in_shapes: list[Shape], args: ConvArgs) -> list[Shape]:
-        x = _single(in_shapes)
-        return [Shape(args.out_ch, x.stride * args.s)]
+        check_kernel(args.k, args.s)
+        return [Shape(args.out_ch, _single(in_shapes).stride * args.s)]
 
     def __init__(self, in_shapes: list[Shape], args: ConvArgs):
         super().__init__()
@@ -154,6 +161,7 @@ class Focus(nn.Module):
 
     @staticmethod
     def infer_shape(in_shapes: list[Shape], args: FocusArgs) -> list[Shape]:
+        check_kernel(args.k)
         return [Shape(args.out_ch, _single(in_shapes).stride * 2)]
 
     def __init__(self, in_shapes: list[Shape], args: FocusArgs):
@@ -228,8 +236,7 @@ class SPPBottleneck(nn.Module):
     @staticmethod
     def infer_shape(in_shapes: list[Shape], args: SPPArgs) -> list[Shape]:
         for k in args.kernel_sizes:
-            if k % 2 == 0:
-                raise ValueError(f"kernel size {k} must be odd")
+            check_kernel(k)
         return [_single(in_shapes).with_channels(args.out_ch)]
 
     def __init__(self, in_shapes: list[Shape], args: SPPArgs):

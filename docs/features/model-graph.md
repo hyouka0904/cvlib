@@ -82,8 +82,8 @@ class Conv(nn.Module):
 
     @staticmethod
     def infer_shape(in_shapes: list[Shape], args: ConvArgs) -> list[Shape]:
-        x = in_shapes[0]
-        return [Shape(args.out_ch, x.stride * args.s)]
+        check_kernel(args.k, args.s)  # an even kernel at stride 1 would shrink the map
+        return [Shape(args.out_ch, in_shapes[0].stride * args.s)]
 
     def __init__(self, in_shapes: list[Shape], args: ConvArgs): ...
 ```
