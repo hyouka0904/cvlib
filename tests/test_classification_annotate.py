@@ -77,6 +77,20 @@ def test_readiness_counts_and_stratified_snapshot(project):
     assert "num_classes=3" in store.snapshot_overrides(snap["id"])  # frozen with the snapshot
 
 
+def test_removed_class_counts_the_same_in_readiness_and_snapshot(project):
+    store, did, items, ids = project
+    names = ["red", "green", "blue"]
+    for k in range(6):
+        store.save_annotations(items[f"val_{k:05d}.jpg"]["id"], [tag(ids[names[k % 3]])], status="done")
+    pid = store.get_dataset(did)["project"]["id"]
+    store.update_project(pid, tags=[t for t in store.get_project(pid)["tags"] if t["name"] != "blue"])
+    st = store.classification_stats(did)
+    snap = store.snapshot(did, val_fraction=0.0)
+    used = snap["counts"]["train"]["images"]
+    assert st["counts"]["labeled"] == used == 4  # the two blue images have no class any more
+    assert st["counts"]["unlabeled"] == 5
+
+
 def test_snapshot_explains_why_nothing_is_ready(project):
     store, did, items, ids = project
     store.save_annotations(items["val_00000.jpg"]["id"], [tag(ids["red"], "pending", "model", 0.8)])

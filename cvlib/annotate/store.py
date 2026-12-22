@@ -491,7 +491,8 @@ class AnnotationStore:
         """Readiness of a classification dataset: which images a snapshot will use, and why the others are left out.
 
         * ``labeled``: finished (done / reviewed) still images with exactly one accepted class: used.
-        * ``unlabeled``: no accepted class (pending predictions alone do not count).
+        * ``unlabeled``: no accepted class (pending predictions alone do not count). Tags of a class that was
+          removed from the project are ignored everywhere (readiness, snapshot, pre-labelling).
         * ``pending``: of those, images with a model prediction waiting for review.
         * ``multiple``: finished images with more than one accepted class (single-label: left out).
         * ``not_done``: one accepted class but not marked done or reviewed yet: left out.
@@ -509,15 +510,17 @@ class AnnotationStore:
             if len(ex[kind]) < examples:
                 ex[kind].append(item_id)
 
+        known = {c["id"] for c in classes}  # tags of a class removed from the project no longer count
         for it, anns in self.iter_annotations(dataset_id, include_pending=True):
             counts["total"] += 1
             if it["kind"] == "video":
                 note("videos", it["id"])
                 continue
-            accepted = {a["label_id"] for a in anns if a["shape_type"] == "tag" and a["status"] == "accepted"}
+            accepted = {a["label_id"] for a in anns
+                        if a["shape_type"] == "tag" and a["status"] == "accepted" and a["label_id"] in known}
             if not accepted:
                 note("unlabeled", it["id"])
-                if any(a["shape_type"] == "tag" and a["status"] == "pending" for a in anns):
+                if any(a["shape_type"] == "tag" and a["status"] == "pending" and a["label_id"] in known for a in anns):
                     note("pending", it["id"])
             elif it["status"] not in DONE:
                 note("not_done", it["id"])
@@ -691,8 +694,8 @@ class AnnotationStore:
         known = {c["id"] for c in classes}
         images, annotations = [], []
         for it, anns in self.iter_annotations(dataset_id, DONE):
-            accepted = {a["label_id"] for a in anns if a["shape_type"] == "tag"}
-            if it["kind"] == "video" or len(accepted) != 1 or not accepted <= known:
+            accepted = {a["label_id"] for a in anns if a["shape_type"] == "tag" and a["label_id"] in known}
+            if it["kind"] == "video" or len(accepted) != 1:  # same rule as classification_stats
                 continue
             images.append({"id": it["id"], "file_name": it["path"], "width": it["width"], "height": it["height"],
                            "status": it["status"]})

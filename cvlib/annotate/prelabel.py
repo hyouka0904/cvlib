@@ -224,6 +224,7 @@ def prelabel_classify(store: AnnotationStore, dataset_id: int, recipe: str | Pat
         raise ValueError("the project needs at least two classes")
     pred = ClassifierPredictor(recipe, weights, overrides, device)
     mapping = classifier_mapping(pred.classes, pred.names, classes)
+    known = {c["id"] for c in classes}  # an accepted tag of a removed class does not label the image any more
     statuses = {"unlabeled": ("unlabeled",), "all": ("unlabeled", "in_progress")}[mode]
     todo = [(it, anns) for it, anns in store.iter_annotations(dataset_id, statuses, include_pending=True)]
     totals = {"items": 0, "predictions": 0, "kept_labeled": 0, "low_confidence": 0, "unreadable": 0, "videos": 0}
@@ -251,7 +252,7 @@ def prelabel_classify(store: AnnotationStore, dataset_id: int, recipe: str | Pat
     for n, (it, anns) in enumerate(todo):
         if it["kind"] == "video":
             totals["videos"] += 1
-        elif any(a["shape_type"] == "tag" and a["status"] == "accepted" for a in anns):
+        elif any(a["shape_type"] == "tag" and a["status"] == "accepted" and a["label_id"] in known for a in anns):
             totals["kept_labeled"] += 1  # a person decided this image's class: leave it
         else:
             img = cv2.imread(it["path"], cv2.IMREAD_COLOR)
