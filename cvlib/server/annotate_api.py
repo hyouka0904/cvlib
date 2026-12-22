@@ -28,7 +28,9 @@ class ProjectIn(BaseModel):
     tags: list[dict[str, Any] | str] = Field(default_factory=list)
     # "detect" (boxes, polygons, tracks), "classify" (one class per image; classes = tags) or "semantic_seg"
     # (a class mask per image; classes = labels)
+    # or "keypoint" (boxed instances with the keypoints of the one label's skeleton)
     task: str = "detect"
+    skeleton: dict[str, Any] | str | None = None  # keypoint projects: a template name or a skeleton
     dataset: str | None = "default"  # create a first dataset with this name
 
 
@@ -112,6 +114,26 @@ def _check_prelabel_model(project: dict[str, Any], recipe: Path, overrides: list
         task = recipe_task(rec)
     except Exception as e:  # noqa: BLE001  (the job would fail the same way: say it now)
         raise HTTPException(422, f"cannot read recipe {recipe}: {e}") from None
+    if project.get("task") == "keypoint" or task.name == "keypoint":
+        if project.get("task") != "keypoint":
+            raise HTTPException(422, f"'{recipe.stem}' is a keypoint model; this project labels "
+                                     f"{'image classes' if project.get('task') == 'classify' else 'other shapes'}")
+        if task.name != "keypoint":
+            raise HTTPException(422, f"'{recipe.stem}' is a {task.label.lower()} model; a keypoint project is "
+                                     "pre-labelled with a keypoint model (it fills the instance boxes you drew)")
+        if not weights:
+            raise HTTPException(422, "pre-labelling needs trained keypoint model weights (choose a training job)")
+        from cvlib.annotate.keypoints import project_skeleton
+        from cvlib.data.keypoints import SkeletonError, check_skeleton, checkpoint_skeleton
+
+        try:
+            model_sk = checkpoint_skeleton(weights) or (rec.get("skeleton") and rec["skeleton"])
+            if not model_sk:
+                raise ValueError("the checkpoint has no skeleton; use a checkpoint from cvlib training")
+            check_skeleton(model_sk, project_skeleton(project), "the keypoint model", "the project")
+        except (SkeletonError, ValueError) as e:
+            raise HTTPException(422, str(e)) from None
+        return
     if project.get("task") == "semantic_seg" or task.name == "semantic_seg":
         if project.get("task") != "semantic_seg":
             raise HTTPException(422, f"'{recipe.stem}' is a semantic segmentation model; this project labels "
@@ -165,9 +187,15 @@ def annotate_router(store: AnnotationStore, scheduler: Any, recipe_path: Callabl
 
     @r.post("/projects", status_code=201)
     def create_project(body: ProjectIn) -> dict[str, Any]:
-        p = guard(lambda: store.create_project(body.name, body.labels, body.tags, body.task))
+        p = guard(lambda: store.create_project(body.name, body.labels, body.tags, body.task, body.skeleton))
         p["datasets"] = [store.create_dataset(p["id"], body.dataset)] if body.dataset else []
         return p
+
+    @r.get("/skeleton-templates")
+    def skeleton_templates() -> dict[str, Any]:
+        from cvlib.data.keypoints import COORDINATES, TEMPLATES, VISIBILITY
+
+        return {"templates": TEMPLATES, "coordinates": COORDINATES, "visibility": VISIBILITY}
 
     @r.get("/projects/{project_id}")
     def get_project(project_id: int) -> dict[str, Any]:
@@ -251,7 +279,11 @@ def annotate_router(store: AnnotationStore, scheduler: Any, recipe_path: Callabl
 
     @r.post("/datasets/{dataset_id}/pending")
     def pending(dataset_id: int, body: PendingIn) -> dict[str, Any]:
-        if guard(lambda: store.get_dataset(dataset_id))["project"].get("task") == "semantic_seg":
+        task = guard(lambda: store.get_dataset(dataset_id))["project"].get("task")
+        if task == "keypoint":
+            return {"changed": guard(lambda: store.resolve_keypoint_pending(dataset_id, body.accept,
+                                                                          body.min_confidence, body.item_ids))}
+        if task == "semantic_seg":
             return {"changed": guard(lambda: store.resolve_mask_pending(dataset_id, body.accept, body.item_ids))}
         n = guard(lambda: store.resolve_pending(dataset_id, body.accept, body.min_confidence, body.label_ids))
         return {"changed": n}
@@ -280,6 +312,9 @@ def annotate_router(store: AnnotationStore, scheduler: Any, recipe_path: Callabl
         if ds["project"].get("task") == "semantic_seg" and body.mode == "analyze":
             raise HTTPException(422, "error analysis compares boxes; a semantic segmentation dataset is checked with "
                                      "the experiment's per-class IoU and error pixels")
+        if ds["project"].get("task") == "keypoint" and body.mode == "analyze":
+            raise HTTPException(422, "error analysis compares boxes; a keypoint dataset is checked with the "
+                                     "experiment's per-keypoint PCK and errors")
         if ds["project"].get("task") == "classify" and body.mode == "analyze":
             raise HTTPException(422, "error analysis compares boxes; a classification dataset is checked with the "
                                      "experiment's confusion matrix and misclassified images")

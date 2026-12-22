@@ -608,7 +608,10 @@ def cmd_annotate(args: argparse.Namespace) -> int:
             for d in p["datasets"]:
                 print(f"  dataset {d['id']}: {d['name']}")
     elif args.action == "new":
-        p = store.create_project(args.name, args.labels, task=args.task)
+        sk = args.skeleton
+        if sk and Path(sk).is_file():  # a skeleton JSON (cvlib dict or COCO category) instead of a template name
+            sk = json.loads(Path(sk).read_text(encoding="utf-8"))
+        p = store.create_project(args.name, args.labels, task=args.task, skeleton=sk)
         d = store.create_dataset(p["id"], args.dataset)
         print(f"project {p['id']}, dataset {d['id']}")
     elif args.action == "add-images":
@@ -1147,10 +1150,13 @@ def build_parser() -> argparse.ArgumentParser:
     a = ans.add_parser("new", help="create a project with a first dataset")
     a.add_argument("name")
     a.add_argument("--labels", nargs="+", required=True,
-                   help="box labels, or the classes with --task classify / semantic_seg")
-    a.add_argument("--task", choices=["detect", "classify", "semantic_seg"], default="detect",
+                   help="box labels, or the classes with --task classify / semantic_seg, or the one object "
+                        "category with --task keypoint")
+    a.add_argument("--task", choices=["detect", "classify", "semantic_seg", "keypoint"], default="detect",
                    help="classify: one class per image (the labels become the project's image classes); "
-                        "semantic_seg: one class per pixel (paint 'background' as a class of its own)")
+                        "semantic_seg: one class per pixel (paint 'background' as a class of its own); "
+                        "keypoint: boxed instances with the keypoints of --skeleton")
+    a.add_argument("--skeleton", help="keypoint projects: a template (coco_person, kite5) or a skeleton JSON file")
     a.add_argument("--dataset", default="default")
     a = ans.add_parser("add-images", help="register the images and videos of a folder (files are not copied)")
     a.add_argument("dataset", type=int)

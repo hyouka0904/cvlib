@@ -378,6 +378,9 @@ def check_recipe(recipe: dict[str, Any], kind: str = "train", scan_limit: int | 
             elif peek == "semantic_seg":
                 errors.append(f"the {split} file is a semantic segmentation dataset (class masks, no boxes); a "
                               f"{task.label.lower()} model needs box annotations; pick a semantic segmentation model")
+            elif peek == "keypoint" and split == "train":
+                warnings.append(f"the {split} file is a keypoint dataset: the {task.label.lower()} model learns its "
+                                "instance boxes only (keypoints need a keypoint model)")
     if task.needs_masks and scan_data and kind in ("train", "eval"):
         data = recipe.get("data") or {}
         splits = (["train"] if kind == "train" else []) + ["val"]

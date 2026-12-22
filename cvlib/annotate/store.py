@@ -14,6 +14,14 @@ from sqlalchemy import delete, func, or_, select, update
 from sqlalchemy.orm import Session, sessionmaker
 
 from cvlib.annotate.db import ITEM_STATUSES, SHAPE_TYPES, Annotation, Dataset, Item, Project, Snapshot
+from cvlib.annotate.keypoints import (
+    KeypointStore,
+    check_skeleton_edit,
+    has_pending,
+    normalise_instance,
+    normalise_labels,
+    project_skeleton,
+)
 from cvlib.annotate.semseg import SegmentationStore, check_class_ids
 from cvlib.annotate.video import READER, VIDEO_SUFFIXES, annotated_frames, is_outside, shapes_at, tracks, video_info
 from cvlib.scheduler.db import open_db
@@ -24,8 +32,9 @@ PALETTE = ("#4fd1c5", "#f6ad55", "#63b3ed", "#fc8181", "#b794f4", "#68d391", "#f
 DONE = ("done", "reviewed")
 # annotation project kinds: "detect" (boxes and polygons, also used for instance segmentation and tracking),
 # "classify" (one image-level class per image; the classes are the project's tags) and "semantic_seg" (a class
-# mask per image; the classes are the project's labels, see cvlib.annotate.semseg)
-PROJECT_TASKS = ("detect", "classify", "semantic_seg")
+# mask per image; the classes are the project's labels, see cvlib.annotate.semseg) and "keypoint" (boxed instances
+# with keypoints of the one label's skeleton, see cvlib.annotate.keypoints)
+PROJECT_TASKS = ("detect", "classify", "semantic_seg", "keypoint")
 MEDIA_SUFFIXES = IMAGE_SUFFIXES + VIDEO_SUFFIXES
 VIDEO_IMAGE_ID = 1 << 40  # COCO image ids of video frames: VIDEO_IMAGE_ID + item_id * 10**7 + frame
 
@@ -67,9 +76,9 @@ def polygon_area(points: Sequence[float]) -> float:
 
 
 def shape_box(a: dict[str, Any]) -> list[float] | None:
-    """The ``[x, y, w, h]`` box of a bbox or polygon annotation (None for other shapes)."""
+    """The ``[x, y, w, h]`` box of a bbox, polygon or keypoint instance (None for other shapes)."""
     g = a["geometry"]
-    if a.get("shape_type", "bbox") == "bbox":
+    if a.get("shape_type", "bbox") in ("bbox", "keypoints"):
         return list(g)
     if a.get("shape_type") == "polygon" and len(g) >= 6:
         xs, ys = g[0::2], g[1::2]
@@ -122,12 +131,12 @@ def _count(it: Item, rows: Iterable[Annotation]) -> None:
     rows = list(rows)
     it.n_ann = sum(1 for r in rows if r.status == "accepted" and r.shape_type != "tag"
                    and not is_outside({"attributes": r.attributes}))
-    it.n_pending = sum(1 for r in rows if r.status == "pending")
+    it.n_pending = sum(1 for r in rows if r.status == "pending" or has_pending(r.attributes or {}))
     it.fp = sum(1 for r in rows if r.flag == "fp")
     it.fn = sum(1 for r in rows if r.flag == "fn")
 
 
-class AnnotationStore(SegmentationStore):
+class AnnotationStore(SegmentationStore, KeypointStore):
     def __init__(self, db: sessionmaker | str | Path | None = None, files_dir: str | Path | None = None) -> None:
         self.Session = db if isinstance(db, sessionmaker) else open_db(db)
         if files_dir is None:
@@ -138,7 +147,9 @@ class AnnotationStore(SegmentationStore):
 
     # ------------------------------------------------------------------ projects
     def create_project(self, name: str, labels: Iterable[dict[str, Any] | str] = (),
-                       tags: Iterable[dict[str, Any] | str] = (), task: str = "detect") -> dict[str, Any]:
+                       tags: Iterable[dict[str, Any] | str] = (), task: str = "detect",
+                       skeleton: Any = None) -> dict[str, Any]:
+        """``skeleton`` (keypoint projects): a template name or a skeleton dict, unless the one label has it."""
         if task not in PROJECT_TASKS:
             raise ValueError(f"project task must be one of {', '.join(PROJECT_TASKS)}, not {task!r}")
         labels = [{"name": x} if isinstance(x, str) else x for x in labels]
@@ -149,6 +160,8 @@ class AnnotationStore(SegmentationStore):
         tags = _with_ids(tags, colours=task == "classify")
         if task == "semantic_seg":
             check_class_ids(labels)
+        if task == "keypoint":
+            labels = _with_ids(normalise_labels(labels, skeleton), colours=True)
         with self.Session.begin() as s:
             p = Project(name=name.strip() or "project", task=task, labels=labels, tags=tags)
             s.add(p)
@@ -166,12 +179,42 @@ class AnnotationStore(SegmentationStore):
                 floor = self._max_id(s, p, tags=False)
                 if p.task == "semantic_seg" and any(e.get("id") is None for e in labels):
                     floor = max(floor, self._mask_max_value(s, p))  # a deleted class's pixels stay in the masks
+                if p.task == "keypoint":
+                    labels = self._keypoint_labels(s, p, labels)
                 p.labels = _with_ids(labels, colours=True, floor=floor)
                 if p.task == "semantic_seg":
                     check_class_ids(p.labels)
             if tags is not None:
                 p.tags = _with_ids(tags, colours=p.task == "classify", floor=self._max_id(s, p, tags=True))
             return p.to_dict()
+
+    @staticmethod
+    def _keypoint_labels(s: Session, p: Project, labels: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """Validate a skeleton edit (see :mod:`cvlib.annotate.keypoints`); pad stored instances with the
+        appended points."""
+        new = normalise_labels(labels)
+        if p.labels and p.labels[0].get("skeleton"):
+            if new[0].get("id") is None:
+                new[0]["id"] = p.labels[0]["id"]
+            old_sk = project_skeleton({"labels": p.labels})
+            new_sk = project_skeleton({"labels": new})
+            rows = list(s.scalars(select(Annotation).join(Item, Item.id == Annotation.item_id)
+                                  .join(Dataset, Dataset.id == Item.dataset_id)
+                                  .where(Dataset.project_id == p.id, Annotation.shape_type == "keypoints")))
+            if rows:
+                errors = check_skeleton_edit(old_sk, new_sk)
+                if errors:
+                    raise ValueError("; ".join(errors))
+                extra = new_sk.num_keypoints - old_sk.num_keypoints
+                if extra > 0:
+                    for r in rows:
+                        a = dict(r.attributes or {})
+                        k0 = old_sk.num_keypoints
+                        a["keypoints"] = list(a.get("keypoints") or [0.0] * 3 * k0) + [0.0] * 3 * extra
+                        a["kp_state"] = list(a.get("kp_state") or [""] * old_sk.num_keypoints) + [""] * extra
+                        a["kp_conf"] = list(a.get("kp_conf") or [None] * old_sk.num_keypoints) + [None] * extra
+                        r.attributes = a
+        return new
 
     @staticmethod
     def _max_id(s: Session, p: Project, tags: bool) -> int:
@@ -384,6 +427,7 @@ class AnnotationStore(SegmentationStore):
                                           .where(Annotation.item_id == item_id).distinct()):
                 valid["tag" if shape == "tag" else "box"].add(int(label))
             rows = []
+            skeleton = None
             for a in annotations:
                 shape = a.get("shape_type", "bbox")
                 if shape not in SHAPE_TYPES:
@@ -393,6 +437,11 @@ class AnnotationStore(SegmentationStore):
                 if project.task == "classify" and shape != "tag":
                     raise ValueError("a classification project labels whole images: only image classes (tags), "
                                      "no boxes or polygons")
+                if project.task == "keypoint" and shape not in ("keypoints", "tag"):
+                    raise ValueError("a keypoint project labels instances: a box with the skeleton's keypoints "
+                                     "(shape keypoints), no plain boxes or polygons")
+                if project.task != "keypoint" and shape == "keypoints":
+                    raise ValueError("keypoint instances belong in a keypoint project")
                 label = int(a["label_id"])
                 if label not in valid["tag" if shape == "tag" else "box"]:
                     raise ValueError(f"label {label} is not defined in the project")
@@ -401,12 +450,20 @@ class AnnotationStore(SegmentationStore):
                     raise ValueError("a bbox needs [x, y, w, h] with positive width and height")
                 if shape == "polygon" and (len(geom) < 6 or len(geom) % 2 or polygon_area(geom) <= 0):
                     raise ValueError("a polygon needs at least 3 points [x1, y1, x2, y2, ...] and a positive area")
+                attrs = dict(a.get("attributes") or {})
+                if shape == "keypoints":
+                    if len(geom) != 4 or geom[2] <= 0 or geom[3] <= 0:
+                        raise ValueError("a keypoint instance needs its box [x, y, w, h] with positive width and "
+                                         "height")
+                    if skeleton is None:
+                        skeleton = project_skeleton({"labels": project.labels})
+                    attrs = normalise_instance(attrs, skeleton.num_keypoints)
                 frame = int(a.get("frame", 0))
                 if frame < 0 or (it.kind == "video" and it.frames and frame >= it.frames):
                     raise ValueError(f"frame {a.get('frame')} is outside the item")
                 rows.append(Annotation(
                     item_id=item_id, frame=int(a.get("frame", 0)), shape_type=shape, geometry=geom, label_id=label,
-                    attributes=dict(a.get("attributes") or {}), track_id=a.get("track_id"),
+                    attributes=attrs, track_id=a.get("track_id"),
                     source=a.get("source", "manual"), status=a.get("status", "accepted"),
                     confidence=a.get("confidence"), flag=a.get("flag", "") or "",
                     created_by=int(a.get("created_by", 1)), updated_at=float(a.get("updated_at") or now)))
@@ -501,6 +558,8 @@ class AnnotationStore(SegmentationStore):
             out["classification"] = self.classification_stats(dataset_id)
         if ds["project"].get("task") == "semantic_seg":
             out["segmentation"] = self.segmentation_stats(dataset_id)
+        if ds["project"].get("task") == "keypoint":
+            out["keypoints"] = self.keypoint_stats(dataset_id)
         return out
 
     def classification_stats(self, dataset_id: int, examples: int = 20) -> dict[str, Any]:
@@ -672,6 +731,8 @@ class AnnotationStore(SegmentationStore):
             return self._classification_snapshot(dataset_id, name, val_fraction, seed)
         if task == "semantic_seg":
             return self._segmentation_snapshot(dataset_id, name, val_fraction, seed, include_partial)
+        if task == "keypoint":
+            return self._keypoint_snapshot(dataset_id, name, val_fraction, seed)
         full = self.coco(dataset_id, frame_step=frame_step)
         # frames of one video stay in the same split, or val would hold near-copies of training frames
         group = {im["id"]: (im["video"] if "video" in im else im["id"]) for im in full["images"]}
@@ -786,6 +847,11 @@ class AnnotationStore(SegmentationStore):
             project = self._project(s, self._dataset(s, snap.dataset_id).project_id)
             n = len(project.tags if project.task == "classify" else project.labels)
         p = Path(snap.path)
+        if (snap.counts or {}).get("task") == "keypoint":  # the skeleton frozen with the snapshot
+            cat = json.loads((p / "train.json").read_text(encoding="utf-8"))["categories"][0]
+            return [f"data.train.ann_file={(p / 'train.json').as_posix()}", "data.train.img_dir=/",
+                    f"data.val.ann_file={(p / 'val.json').as_posix()}", "data.val.img_dir=/",
+                    f"num_keypoints={len(cat['keypoints'])}"]
         if (snap.counts or {}).get("task") in ("classify", "semantic_seg"):  # classes frozen with the snapshot
             n = len(json.loads((p / "train.json").read_text(encoding="utf-8"))["categories"])
         return [f"data.train.ann_file={(p / 'train.json').as_posix()}", "data.train.img_dir=/",

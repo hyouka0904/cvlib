@@ -71,6 +71,12 @@ def export(store: AnnotationStore, dataset_id: int, fmt: str, statuses: tuple[st
                          "or mot")
     if fmt == "masks":
         return _zip(store.export_masks(dataset_id, statuses)), "masks.zip"
+    if task == "keypoint":
+        if fmt != "coco":
+            raise ValueError("a keypoint project exports COCO keypoints (format coco); YOLO, VOC and MOT hold boxes "
+                             "only")
+        data = store.keypoint_coco(dataset_id, statuses, include_pending, absolute=False, usable_only=False)
+        return json.dumps(data, indent=1).encode(), "person_keypoints.json"
     if task == "classify":
         if fmt != "coco":
             raise ValueError("a classification project exports image classes as a COCO-style classification file "
@@ -287,6 +293,14 @@ def import_annotations(store: AnnotationStore, dataset_id: int, fmt: str, files:
             return store.import_masks(dataset_id, files, status, progress)
         except (KeyError, TypeError) as e:
             raise ValueError(f"malformed mask export: {type(e).__name__} {e}") from None
+    if task == "keypoint":
+        if fmt != "coco":
+            raise ValueError("a keypoint project imports COCO keypoints (format coco: a category listing the "
+                             "keypoints and skeleton, annotations with bbox and keypoints)")
+        try:
+            return store.import_keypoints_coco(dataset_id, files, mode, status, progress, _Matcher(store, dataset_id))
+        except (KeyError, IndexError, TypeError) as e:
+            raise ValueError(f"malformed COCO keypoints file: {type(e).__name__} {e}") from None
     try:
         return _import(store, dataset_id, fmt, files, mode, status, progress, polygons)
     except (KeyError, IndexError, TypeError) as e:

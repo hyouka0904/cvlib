@@ -77,6 +77,8 @@ def prelabel(store: AnnotationStore, dataset_id: int, recipe: str | Path, weight
         return prelabel_classify(store, dataset_id, recipe, weights, conf, mode, device, overrides, progress)
     if ds["project"].get("task") == "semantic_seg":
         return prelabel_segment(store, dataset_id, recipe, weights, conf, mode, device, overrides, progress)
+    if ds["project"].get("task") == "keypoint":
+        return prelabel_keypoints(store, dataset_id, recipe, weights, conf, mode, device, overrides, progress)
     labels = ds["project"]["labels"]
     if not labels:
         raise ValueError("the project has no labels")
@@ -338,6 +340,82 @@ def prelabel_segment(store: AnnotationStore, dataset_id: int, recipe: str | Path
             progress(n + 1, len(todo))
     totals.update(mode=mode, conf=conf, seconds=round(time.time() - t0, 1), weights=weights, total=len(todo),
                   mapped_classes=len(mapping), task="semantic_seg")
+    return totals
+
+
+def prelabel_keypoints(store: AnnotationStore, dataset_id: int, recipe: str | Path, weights: str | None,
+                       conf: float = 0.2, mode: str = "unlabeled", device: str | None = None,
+                       overrides: list[str] | None = None,
+                       progress: Callable[[int, int], None] | None = None) -> dict[str, Any]:
+    """Pre-label the keypoints of the instance boxes already drawn: each instance is cropped at its box and the
+    model's points become *pending* points (visibility 2, confidence in ``kp_conf``).
+
+    Only points that are unlabelled and not rejected, or still pending, are written: confirmed points (drawn,
+    imported, accepted) and points the user corrected or rejected survive every rerun. Points under ``conf``
+    are left unlabelled. ``mode``: ``unlabeled`` (images whose status is unlabeled) or ``all`` (unlabeled and in
+    progress); finished images are left alone. Videos are skipped (keypoints are labelled on still images).
+    The model's skeleton must match the project's (keypoint names, order and flip pairs)."""
+    import cv2
+
+    from cvlib.annotate.keypoints import normalise_instance, project_skeleton
+    from cvlib.engine.predictor import KeypointPredictor
+
+    if mode == "analyze":
+        raise ValueError("error analysis compares boxes; for a keypoint dataset train and look at the experiment's "
+                         "per-keypoint PCK and errors instead")
+    if mode not in ("unlabeled", "all"):
+        raise ValueError("mode must be unlabeled or all")
+    if not weights:
+        raise ValueError("pre-labelling needs trained keypoint model weights")
+    if not 0.0 <= conf <= 1.0:
+        raise ValueError("conf must be in [0, 1]")
+    project = store.get_dataset(dataset_id)["project"]
+    sk = project_skeleton(project)
+    k = sk.num_keypoints
+    pred = KeypointPredictor(recipe, weights, overrides, device, expected_skeleton=sk)
+    statuses = {"unlabeled": ("unlabeled",), "all": ("unlabeled", "in_progress")}[mode]
+    todo = [(it, anns) for it, anns in store.iter_annotations(dataset_id, statuses, include_pending=True)]
+    totals = {"items": 0, "instances": 0, "predicted_points": 0, "kept_points": 0, "rejected_points": 0,
+              "low_confidence_points": 0, "no_instances": 0, "unreadable": 0, "videos": 0}
+    t0 = time.time()
+    for n, (it, anns) in enumerate(todo):
+        inst = [a for a in anns if a["shape_type"] == "keypoints"]
+        if it["kind"] == "video":
+            totals["videos"] += 1
+        elif not inst:
+            totals["no_instances"] += 1
+        else:
+            img = cv2.imread(it["path"], cv2.IMREAD_COLOR)
+            if img is None:
+                totals["unreadable"] += 1
+            else:
+                out = pred.predict(img, [a["geometry"] for a in inst])
+                for a, kp in zip(inst, out):
+                    attrs = normalise_instance(a.get("attributes") or {}, k)
+                    vals, state, confs = attrs["keypoints"], attrs["kp_state"], attrs["kp_conf"]
+                    for i in range(k):
+                        if state[i] == "rejected":
+                            totals["rejected_points"] += 1
+                            continue
+                        if vals[3 * i + 2] > 0 and state[i] != "pending":
+                            totals["kept_points"] += 1
+                            continue
+                        c = float(kp[i, 2])
+                        if c < conf:
+                            totals["low_confidence_points"] += 1
+                            vals[3 * i:3 * i + 3], state[i], confs[i] = [0.0, 0.0, 0], "", None
+                            continue
+                        vals[3 * i:3 * i + 3] = [round(float(kp[i, 0]), 3), round(float(kp[i, 1]), 3), 2]
+                        state[i], confs[i] = "pending", round(c, 4)
+                        totals["predicted_points"] += 1
+                    a["attributes"] = {**attrs, "keypoints": vals, "kp_state": state, "kp_conf": confs}
+                    totals["instances"] += 1
+                store.save_annotations(it["id"], anns, status=it["status"])
+                totals["items"] += 1
+        if progress:
+            progress(n + 1, len(todo))
+    totals.update(mode=mode, conf=conf, seconds=round(time.time() - t0, 1), weights=weights, total=len(todo),
+                  task="keypoint", warnings=pred.warnings)
     return totals
 
 
