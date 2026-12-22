@@ -139,6 +139,11 @@ class ClassificationModel(Node):
         if task.name != "classify":
             return [_err(node_id, f"'{recipe_path.stem}' is a {task.label} model; this node needs an image "
                                   "classification model (use the Detection Model node for detectors)", "recipe")]
+        from cvlib.tasks import check_compatibility
+
+        bad = check_compatibility(task, recipe)
+        if bad:
+            return [_err(node_id, "; ".join(bad), "recipe")]
         if not weights:
             return [_err(node_id, "no weights: choose a classifier checkpoint or a training job", "weights")]
         spec = weights_spec(weights)

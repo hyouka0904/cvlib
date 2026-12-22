@@ -182,6 +182,11 @@ def build_dataset(cfg: dict[str, Any], transform: Any = None) -> ClassificationD
 # ---------------------------------------------------------------------------- transforms
 
 
+def cls_resize(recipe: dict[str, Any]) -> str:
+    """A classifier's evaluation / inference resize: ``input.resize``, by default ``center_crop``."""
+    return (recipe.get("input") or {}).get("resize", "center_crop")
+
+
 def _chw(img: np.ndarray) -> np.ndarray:
     return np.ascontiguousarray(img.transpose(2, 0, 1), dtype=np.float32)
 

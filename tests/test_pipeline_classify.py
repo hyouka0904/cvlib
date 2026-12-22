@@ -109,6 +109,10 @@ def test_classifier_node_checks(cls_trained, synthetic_cls, tmp_path):
     d["nodes"]["classifier"]["inputs"]["crops"] = "images.image"
     msgs = [str(i) for i in validate(PipelineSpec.from_dict(d), deep=False)]
     assert any("takes Crops" in m for m in msgs)
+    spec = template("classify-images", images=imgs, recipe=str(CLS_SMOKE), weights=str(work / "best.pt"))
+    d = spec.to_dict()
+    d["nodes"]["classifier"]["params"]["overrides"] = ["input.resize=keep_ratio"]
+    assert any("fixed input" in str(i) for i in validate(PipelineSpec.from_dict(d), deep=False))
 
 
 class FixedParams(Args):

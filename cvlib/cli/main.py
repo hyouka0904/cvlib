@@ -115,7 +115,7 @@ def _eval_classifier(args: argparse.Namespace, recipe: dict) -> int:
     import torch
 
     from cvlib.api import detector_from_recipe, load_pretrained
-    from cvlib.data.classification import ClassMapError, ClsValTransform, build_dataset, build_loader
+    from cvlib.data.classification import ClassMapError, ClsValTransform, build_dataset, build_loader, cls_resize
     from cvlib.data.classification import check_class_map as check_map
     from cvlib.engine.classify import REPORT_NAME, evaluate_classifier, format_report
     from cvlib.engine.precision import resolve_amp
@@ -129,7 +129,7 @@ def _eval_classifier(args: argparse.Namespace, recipe: dict) -> int:
         print("error: " + "; ".join(errs), file=sys.stderr)
         return 2
     val = recipe["data"]["val"]
-    resize = (recipe.get("input") or {}).get("resize", "center_crop")
+    resize = cls_resize(recipe)
     dataset = build_dataset(val, ClsValTransform(recipe["data"].get("img_size", 224), resize))
     try:
         classes = resolve_classes(recipe, args.weights) if args.weights else None

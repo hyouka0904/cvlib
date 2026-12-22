@@ -143,4 +143,7 @@ def build_detector(graph_spec: GraphSpec, recipe: dict[str, Any], with_criterion
     graph = build_graph_model(graph_spec)
     criterion = CRITERIA.build(recipe["criterion"]) if with_criterion and recipe.get("criterion") else None
     post = POSTPROCESS.build(recipe.get("postprocess") or {"type": "YOLOXPostprocess"})
-    return Detector(graph, criterion, post, InputSpec.from_cfg(recipe.get("input")))
+    spec = InputSpec.from_cfg(recipe.get("input"))
+    if graph_spec.task == "classify" and "resize" not in (recipe.get("input") or {}):
+        spec.resize = "center_crop"  # the classification default, as in training and evaluation (cls_resize)
+    return Detector(graph, criterion, post, spec)

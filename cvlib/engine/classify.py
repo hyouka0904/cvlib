@@ -33,6 +33,7 @@ from cvlib.data.classification import (
     build_dataset,
     build_loader,
     check_class_map,
+    cls_resize,
     describe,
 )
 from cvlib.engine import dist
@@ -193,7 +194,7 @@ class ClassificationTrainer:
 
         dcfg = recipe["data"]
         size = dcfg.get("img_size", 224)
-        resize = (recipe.get("input") or {}).get("resize", "center_crop")
+        resize = cls_resize(recipe)
         self.train_set = build_dataset(dcfg["train"], ClsTrainTransform.from_cfg(size, recipe.get("augment")))
         self.classes = self.train_set.classes
         self.val_set = build_dataset(dcfg["val"], ClsValTransform(size, resize)) if dcfg.get("val") else None

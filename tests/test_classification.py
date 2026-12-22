@@ -303,6 +303,24 @@ def test_predictor_rejects_mismatched_expected_classes(trained):
 # ---------------------------------------------------------------- task checks
 
 
+def test_resize_defaults_and_checks_follow_the_task(trained):
+    from cvlib.engine.predictor import ClassifierPredictor
+    from cvlib.tasks import check_recipe
+
+    work, _ = trained
+    import yaml
+
+    rec = yaml.safe_load((work / "recipe.yaml").read_text())
+    rec["input"].pop("resize", None)  # a recipe that leaves the resize to the default
+    (work.parent / "noresize.yaml").write_text(yaml.safe_dump(rec))
+    pred = ClassifierPredictor(work.parent / "noresize.yaml", str(work / "best.pt"), device="cpu")
+    assert pred.det.input_spec.resize == "center_crop"  # as in training and evaluation, not letterbox
+    cls = load_recipe(SMOKE, ["input.resize=keep_ratio"])
+    assert any("fixed input" in e for e in check_recipe(cls, "predict", scan_data=False)[0])
+    det = load_recipe(ROOT / "configs/recipes/yolox_s_coco.yaml", ["input.resize=center_crop"])
+    assert any("classification only" in e for e in check_recipe(det, "train", scan_data=False)[0])
+
+
 def test_task_checks_across_detection_and_classification(synthetic_cls, synthetic_dataset):
     from cvlib.tasks import check_recipe
 

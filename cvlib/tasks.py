@@ -102,6 +102,13 @@ def check_compatibility(task: Task, recipe: dict[str, Any]) -> list[str]:
     if not _fits(pipeline, task.pipelines, _CLAIMED_PIPELINES):
         want = " or ".join(task.pipelines) if task.pipelines else "yolox, detr or rtmdet"
         errors.append(f"augment pipeline '{pipeline}' does not fit a {task.label.lower()} model; use {want}")
+    resize = (recipe.get("input") or {}).get("resize")
+    if task.image_level and resize == "keep_ratio":
+        errors.append("input.resize keep_ratio gives images of different sizes; a classifier needs a fixed input: "
+                      "use center_crop, stretch or letterbox")
+    if not task.image_level and resize == "center_crop":
+        errors.append(f"input.resize center_crop cuts off the image edges and their boxes; it is for "
+                      f"classification only: a {task.label.lower()} model uses letterbox, stretch or keep_ratio")
     if task.needs_masks and (recipe.get("train") or {}).get("multi_scale"):
         errors.append("train.multi_scale is not supported for instance segmentation (masks are not rescaled); "
                       "remove it")

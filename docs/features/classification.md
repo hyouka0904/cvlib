@@ -62,7 +62,9 @@ maps model classes to project tags (by id and name, then by name; unknown classe
 by classification snapshots, `"task": "classify"`) or a folder with one sub-folder per class. Images with no
 label or more than one label are skipped and counted in `skipped` (`unlabeled`, `multiple`); a detection file
 is refused. Training uses a random resized crop, flips and optional HSV jitter (`augment.pipeline: classify`);
-validation resizes with `input.resize` (`stretch`, or `center_crop` with `crop_ratio` 0.875).
+validation and inference resize with `input.resize`: `center_crop` (the default, `crop_ratio` 0.875), `stretch`
+or `letterbox`. `keep_ratio` is refused for classifiers (no fixed input size), and `center_crop` is refused for
+detection and segmentation models (it cuts off boxes).
 
 ## Training, evaluation and best.pt
 
