@@ -268,6 +268,21 @@ packages, scripts and web pages were read through. Commits: `git log --oneline 5
   - masks on videos (videos are pre-labelled with boxes);
   - polygons with holes or several parts: pre-labelling keeps the largest part and fills holes.
 
+## Action recognition on real footage, round 1 (on `claude`, not merged into `main`)
+Goal: a repeatable run from real video to recognised actions, tested on a separate recording.
+
+- Done: official human keypoint weights (SimpleBaseline from GluonCV); six public videos labelled in the GUI (33
+  `walking`, 13 `standing` segments); `pose_tcn_action` trained from the dataset page; two test videos recognised in the
+  GUI and compared with CSV / JSONL; end-to-end score; guide `docs/guides/real-action-check.md`.
+- Test (MEVA, two cameras): macro F1 0.820, 1684 / 291 / 68 / 80 of 2123 person-frames correct / wrong / unknown / no
+  track, 25 of 28 segments. Failures and timing: `benchmarks/real_action/RESULTS.md`.
+- Problems fixed on the way: the pipeline check refused official keypoint weights; a plain COCO keypoint file was refused
+  for a COCO model (no `flip_pairs`); with a frame step, a recognised segment could lie between two read frames, where the
+  page could not show it.
+- Not done: GPU training and inference (no GPU); more footage with `standing` seen from the front; that people in different
+  Intel locations are different persons is only judged by eye. The two test videos have been looked at: a next round
+  needs a new test recording.
+
 ## Key decisions
 Technical decisions with reasons and trade-offs: [docs/design/decisions.md](docs/design/decisions.md);
 product decisions: [docs/PLAN.md](docs/PLAN.md).
@@ -310,12 +325,13 @@ product decisions: [docs/PLAN.md](docs/PLAN.md).
 - Windows CI: `test_upload_and_video_predict_job` failed once at a8bc87d. The predict job exited after its "no --weights" warning, with no traceback. It passed at c3686f1 with the same predict code. If it comes back, look at the OpenCV video writer on Windows first. It came back at e4a9a81 (the re-run of the same commit passed): the job log ends with `cap_ffmpeg_impl.hpp: Could not open codec libopenh264` and nothing after it, so the `avc1` attempt in `cvlib/viz.py:video_writer` probably kills the process natively before the `mp4v` fallback runs. Candidate fix (not verifiable without Windows): on Windows try the Media Foundation backend (`cv2.CAP_MSMF`, fourcc `H264`) or skip `avc1` there.
 - React Flow (editor): keep `elevateEdgesOnSelect` off; node objects must not depend on measured sizes (a new object is re-measured and hides the nodes); measured sizes come from `useNodesStore`.
 - SQLite tables have no AUTOINCREMENT: a deleted last row's id is reused, so caches are keyed by file, not by id.
+- Reachable: COCO images through `https://s3.amazonaws.com/images.cocodataset.org/...`, GluonCV weights on `apache-mxnet.s3-accelerate.dualstack.amazonaws.com`, MEVA on `mevadata-public-01.s3.amazonaws.com`.
 - Blocked hosts in the cloud container: images.cocodataset.org, download.pytorch.org, huggingface.co, download.openmmlab.com, cloudstor.aarnet.edu.au, www.dropbox.com (GitHub releases work).
 
 ## Test commands and results
 - `uvx ruff check .` — passes.
-- `uv run --no-sync pytest -n auto` — 570 passed on `claude` after the action recognition debug round; 562 passed after action recognition (`tests/test_action.py`, `tests/test_action_pipeline.py`, `tests/test_action_api.py`); 526 passed on `claude` after the overall round; 502 passed on `claude` after video pose tracking (`tests/test_pose_tracking.py`); 492 passed after the post-keypoint bug hunt; 483 passed after keypoints (keypoints: `tests/test_keypoint.py`, `tests/test_keypoint_annotate.py`, `tests/test_keypoint_api.py`, `tests/test_pipeline_keypoint.py`); 437 passed (semantic segmentation branch after the bug hunt, about 2 min on 4 cores; 427 before the hunt; before the branch: 399) (about 2.5 min on 4 cores, CPU; export tests skip without onnxruntime). Semantic segmentation: `tests/test_semantic_seg.py`, `tests/test_semseg_annotate.py`, `tests/test_semseg_api.py`, `tests/test_pipeline_semseg.py`. Classification: `tests/test_classification.py`, `tests/test_classification_annotate.py`, `tests/test_pipeline_classify.py`, one flow in `tests/test_annotate_api.py`.
-- `cd web && npm run typecheck && npm test && npm run build` — 184 passed on `claude` after the action recognition debug round; 182 passed after action recognition; 166 passed on `claude` after the overall round; 158 passed on `claude` after video pose tracking; 156 after the bug hunt; 151 after keypoints; 136 passed (131 before the bug hunt; before semantic segmentation: 106).
+- `uv run --no-sync pytest -n auto` — 588 passed on `claude` after the real-footage round (`tests/test_simplepose.py`, `tests/test_action_eval.py`); 570 passed on `claude` after the action recognition debug round; 562 passed after action recognition (`tests/test_action.py`, `tests/test_action_pipeline.py`, `tests/test_action_api.py`); 526 passed on `claude` after the overall round; 502 passed on `claude` after video pose tracking (`tests/test_pose_tracking.py`); 492 passed after the post-keypoint bug hunt; 483 passed after keypoints (keypoints: `tests/test_keypoint.py`, `tests/test_keypoint_annotate.py`, `tests/test_keypoint_api.py`, `tests/test_pipeline_keypoint.py`); 437 passed (semantic segmentation branch after the bug hunt, about 2 min on 4 cores; 427 before the hunt; before the branch: 399) (about 2.5 min on 4 cores, CPU; export tests skip without onnxruntime). Semantic segmentation: `tests/test_semantic_seg.py`, `tests/test_semseg_annotate.py`, `tests/test_semseg_api.py`, `tests/test_pipeline_semseg.py`. Classification: `tests/test_classification.py`, `tests/test_classification_annotate.py`, `tests/test_pipeline_classify.py`, one flow in `tests/test_annotate_api.py`.
+- `cd web && npm run typecheck && npm test && npm run build` — 186 passed on `claude` after the real-footage round (no web change, build not repeated); 184 passed on `claude` after the action recognition debug round; 182 passed after action recognition; 166 passed on `claude` after the overall round; 158 passed on `claude` after video pose tracking; 156 after the bug hunt; 151 after keypoints; 136 passed (131 before the bug hunt; before semantic segmentation: 106).
 - TrackEval cross-check (separate Python 3.10 venv with numpy < 1.24): `python scripts/check_trackeval.py --trackeval <TrackEval> --python <venv>/bin/python [--files name=gt,pred ...]` — matches.
 
 ## Next steps
@@ -323,8 +339,8 @@ product decisions: [docs/PLAN.md](docs/PLAN.md).
 - Image classification: with download.pytorch.org reachable, fetch `resnet18_imagenet_tv`, record its full SHA-256 and
   fine-tune `resnet18_cls` on a public set; then multi-label (sigmoid head, per-class thresholds) and video classification.
 - Keypoints: with COCO / download.pytorch.org reachable, train the ImageNet-initialised `resnet18_kpt` on COCO person keypoints and record OKS AP.
-- Video pose tracking: run on real video (e.g. PoseTrack-style data); then keypoint editing in video, temporal smoothing, skeleton-assisted association.
-- Action recognition: label and evaluate real footage (needs a keypoint model for people first).
+- Video pose tracking: measure on real video with identity and keypoint truth (e.g. PoseTrack-style data); then keypoint editing in video, temporal smoothing, skeleton-assisted association.
+- Action recognition: second real-footage round with `standing` from the front and `walking` away from the camera in training, and a new test recording.
 - Merge `claude` into `main` when the user asks.
 - Semantic segmentation: with download.pytorch.org reachable, train the ImageNet-initialised `resnet18_seg` on VOC and
   record mIoU; then a brush tool / SAM-assisted masks, ONNX export of segmenters.
