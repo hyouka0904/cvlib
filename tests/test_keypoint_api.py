@@ -111,6 +111,11 @@ def test_label_train_report_prelabel_export(client, synthetic_kpt):
     r = client.post("/api/predict", data={"recipe": KPT, "weights": weights},
                     files={"file": ("x.png", img, "image/png")})
     assert r.json()["whole_image_box"] and len(r.json()["keypoints"]) == 1
+    for bad in ("5", '[[null, 0, 10, 10]]', '[[0, 0, NaN, 10]]', '[[0, 0, Infinity, 10]]', '[[0, 0, 0, 10]]',
+                '[[0, 0, 10]]', '{"a": 1}'):  # a clear 422, never a 500 or NaN points
+        r = client.post("/api/predict", data={"recipe": KPT, "weights": weights, "boxes": bad},
+                        files={"file": ("x.png", img, "image/png")})
+        assert r.status_code == 422 and "boxes is a list" in r.text, (bad, r.status_code, r.text)
 
     # pre-labelling fills the box-only instance; refused up front for the wrong model or skeleton
     assert client.post(f"/api/annotate/datasets/{ds}/prelabel", json={"recipe": SEG}).status_code == 422

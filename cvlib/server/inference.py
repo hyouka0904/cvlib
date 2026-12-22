@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import threading
 import time
 from collections import OrderedDict
@@ -12,6 +13,22 @@ import numpy as np
 
 from cvlib.data.names import recipe_class_names as class_names
 
+
+def parse_boxes(boxes: Any) -> list[list[float]]:
+    """Instance boxes ``[[x, y, w, h], ...]`` of finite numbers with positive width and height (ValueError)."""
+    msg = "boxes is a list of [x, y, w, h] boxes of finite numbers with positive width and height"
+    if not isinstance(boxes, list):
+        raise ValueError(msg)
+    out = []
+    for b in boxes:
+        try:
+            v = [float(x) for x in b] if isinstance(b, (list, tuple)) else []
+        except (TypeError, ValueError):
+            raise ValueError(f"{msg}; got {b!r}") from None
+        if len(v) != 4 or not all(math.isfinite(x) for x in v) or v[2] <= 0 or v[3] <= 0:
+            raise ValueError(f"{msg}; got {b!r}")
+        out.append(v)
+    return out
 
 class _Loaded:
     def __init__(self, det: Any, size: tuple[int, int], names: list[str] | None, device: Any, weights: str) -> None:
@@ -116,9 +133,7 @@ class InferenceService:
         if m.keypointer is not None:
             h, w = image.shape[:2]
             whole = not boxes
-            boxes = [[0.0, 0.0, float(w), float(h)]] if whole else [[float(v) for v in b] for b in boxes]
-            if any(len(b) != 4 or b[2] <= 0 or b[3] <= 0 for b in boxes):
-                raise ValueError("each box is [x, y, w, h] with positive width and height")
+            boxes = [[0.0, 0.0, float(w), float(h)]] if whole else parse_boxes(boxes)
             with m.lock:
                 kps = m.keypointer.predict(image, boxes)
             inst = [{"index": i, "box": [round(v, 2) for v in b], **m.keypointer.describe(k)}
