@@ -70,6 +70,22 @@ def test_objects_link_each_box_to_its_class():
     assert objs[2]["box"] == [20, 20, 40, 40] and objs[2]["det_score"] == pytest.approx(0.5)
 
 
+def test_invalid_and_far_boxes_give_valid_json_and_drawings():
+    from cvlib.viz import draw_box_classifications
+
+    d = dets([[np.nan, 0, 10, 10], [0, 0, np.inf, 5], [-1e12, -1e12, 1e12, 1e12], [5, 5, 30, 30]])
+    crops = crop_detections(IMG, d)
+    res = ClassificationResult(items=[{"index": c.index, "box": list(c.box), "label": 0, "name": "red",
+                                       "score": 0.9, "top": []} for c in crops.crops],
+                               names=["red"], source=d, skipped=crops.skipped)
+    objs = res.objects()
+    text = json.dumps(objs, allow_nan=False)  # browsers reject NaN / Infinity in JSON
+    assert objs[0]["box"] is None and objs[0]["skip_reason"] == "invalid" and objs[1]["box"] is None
+    assert json.loads(text)[3]["cls_name"] == "red"
+    out = draw_box_classifications(IMG, objs)
+    assert out.shape == IMG.shape and not np.array_equal(out, IMG)
+
+
 def test_port_types_and_templates_validate_structure():
     assert compatible("Crops", "Crops") and not compatible("Image", "Crops")
     assert not compatible("Classifications", "Detections")

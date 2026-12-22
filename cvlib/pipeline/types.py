@@ -7,6 +7,7 @@ more than the current frame, so videos of any length run in bounded memory.
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -130,7 +131,10 @@ class ClassificationResult:
         why = {s["index"]: s["reason"] for s in self.skipped}
         out = []
         for k, (b, sc, lab) in enumerate(zip(d.dets.boxes, d.dets.scores, d.dets.labels.tolist())):
-            rec: dict[str, Any] = {"index": k, "box": [round(float(v), 1) for v in b], "det_label": int(lab),
+            box = [round(float(v), 1) for v in b]
+            # a box that is not finite (NaN / inf) has no position: null keeps the JSON valid for browsers
+            rec: dict[str, Any] = {"index": k, "box": box if all(math.isfinite(v) for v in box) else None,
+                                   "det_label": int(lab),
                                    "det_score": round(float(sc), 4)}
             if d.names and 0 <= lab < len(d.names):
                 rec["det_name"] = d.names[lab]

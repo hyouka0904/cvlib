@@ -57,8 +57,14 @@ def draw_box_classifications(image: np.ndarray, items: list[dict]) -> np.ndarray
     ``cls_label``. The label reads ``#n det score > cls score`` with n = index + 1 (the GUI's # column;
     the JSON keeps the 0-based detection index)."""
     out = image.copy()
+    h, w = out.shape[:2]
     for it in items:
-        x1, y1, x2, y2 = (int(round(v)) for v in it["box"])
+        box = it.get("box")
+        if box is None or not all(np.isfinite(box)):  # an invalid detection has no place to draw
+            continue
+        # far-away corners would overflow OpenCV's int coordinates: clamp just outside the image
+        x1, x2 = (int(round(min(max(v, -w), 2 * w))) for v in (box[0], box[2]))
+        y1, y2 = (int(round(min(max(v, -h), 2 * h))) for v in (box[1], box[3]))
         cls = it.get("cls_label")
         c = _color(int(cls)) if cls is not None else (160, 160, 160)
         cv2.rectangle(out, (x1, y1), (x2, y2), c, 2)
