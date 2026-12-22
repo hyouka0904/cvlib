@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import io
 import json
+import re
 import zipfile
 from collections.abc import Callable
 from pathlib import Path, PurePosixPath
@@ -76,7 +77,8 @@ def export(store: AnnotationStore, dataset_id: int, fmt: str, statuses: tuple[st
             raise ValueError("a keypoint project exports COCO keypoints (format coco); YOLO, VOC and MOT hold boxes "
                              "only")
         data = store.keypoint_coco(dataset_id, statuses, include_pending, absolute=False, usable_only=False)
-        return json.dumps(data, indent=1).encode(), "person_keypoints.json"
+        cat = re.sub(r"[^\w-]+", "_", str(data["categories"][0]["name"])).strip("_") or "object"
+        return json.dumps(data, indent=1).encode(), f"{cat}_keypoints.json"  # COCO's naming: person_keypoints
     if task == "classify":
         if fmt != "coco":
             raise ValueError("a classification project exports image classes as a COCO-style classification file "

@@ -249,7 +249,7 @@ From the CLI: `cvlib annotate new kites --task keypoint --labels kite --skeleton
 **Snapshots and import / export.**
 - A snapshot writes COCO keypoints (`train.json`, `val.json`) with the skeleton category. Only confirmed points
   go in (`manual` included).
-- Export (COCO) writes `person_keypoints.json`.
+- Export (COCO) writes `<category>_keypoints.json` (COCO's naming, e.g. `person_keypoints.json`).
 - Import (COCO keypoints) refuses a file whose category does not match the project's skeleton, with the exact
   difference. Imported points are confirmed, and the images are marked done.
 - YOLO, VOC and MOT formats are refused for keypoint projects.

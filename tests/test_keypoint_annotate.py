@@ -138,7 +138,7 @@ def test_coco_keypoints_round_trip_and_validation(kpt_project, synthetic_kpt, tm
     assert res["items"] > 0 and res["annotations"] == len(src["annotations"]) and not res["warnings"]
     content, name = export(store, ds["id"], "coco")
     out = json.loads(content)
-    assert name == "person_keypoints.json" and out["categories"][0]["skeleton"] == src["categories"][0]["skeleton"]
+    assert name == "kite_keypoints.json" and out["categories"][0]["skeleton"] == src["categories"][0]["skeleton"]
     by_name = {Path(im["file_name"]).name: im["id"] for im in src["images"]}
     src_anns = sorted((Path(next(i["file_name"] for i in src["images"] if i["id"] == a["image_id"])).name,
                        a["keypoints"]) for a in src["annotations"])
