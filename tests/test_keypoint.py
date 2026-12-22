@@ -11,6 +11,7 @@ import torch
 
 from cvlib.data.keypoints import (
     TEMPLATES,
+    KeypointDataset,
     KptConfig,
     KptTransform,
     Skeleton,
@@ -214,13 +215,59 @@ def test_scan_counts_instances():
     assert st2.usable == 1 and st2.no_keypoints == 2
 
 
-def test_match_detections(tmp_path):
+def test_scan_skips_annotations_of_unknown_images(tmp_path):
+    """An annotation whose image_id is not in the file is left out and counted, not a crash when loading."""
+    import cv2
+
+    cv2.imwrite(str(tmp_path / "a.png"), np.zeros((40, 40, 3), np.uint8))
+    data = {"categories": [KITE.to_category(1)], "images": [{"id": 1, "file_name": "a.png"}], "annotations": [
+        {"id": 1, "image_id": 99, "category_id": 1, "bbox": [0, 0, 5, 5], "keypoints": [1, 1, 2] * 5},
+        {"id": 2, "image_id": 1, "category_id": 1, "bbox": [0, 0, 5, 5], "keypoints": [1, 1, 2] * 5}]}
+    (tmp_path / "x.json").write_text(json.dumps(data))
+    ds = KeypointDataset(tmp_path / "x.json")
+    assert len(ds) == 1 and ds.skipped["no_image"] == 1 and ds.scan.examples["no_image"] == ["99"]
+    assert ds.load(0)[1]["ann_id"] == 2
+
+
+def test_cli_boxes_leave_out_degenerate_and_crowd(tmp_path, capsys):
+    from cvlib.cli.main import _load_boxes
+
+    f = tmp_path / "b.json"
+    f.write_text(json.dumps({"a.png": [[0, 0, 10, 10], [0, 0, 0, 10], [0, 0, float("nan"), 4]]}))
+    assert _load_boxes(str(f)) == {"a.png": [[0.0, 0.0, 10.0, 10.0]]}
+    assert "2 box(es)" in capsys.readouterr().err
+    f.write_text(json.dumps({"images": [{"id": 1, "file_name": "d/a.png"}], "annotations": [
+        {"image_id": 1, "bbox": [0, 0, 5, 5]}, {"image_id": 1, "bbox": [0, 0, 9, 9], "iscrowd": 1},
+        {"image_id": 7, "bbox": [0, 0, 5, 5]}]}))
+    assert _load_boxes(str(f)) == {"a.png": [[0.0, 0.0, 5.0, 5.0]]}
+
+
+def _gt_file(tmp_path, anns):
     f = tmp_path / "gt.json"
-    f.write_text(json.dumps({"images": [{"id": 1}], "annotations": [
-        {"id": 1, "image_id": 1, "bbox": [0, 0, 10, 10]}, {"id": 2, "image_id": 1, "bbox": [50, 50, 10, 10]}]}))
+    f.write_text(json.dumps({"images": [{"id": 1}], "categories": [KITE.to_category(1), {"id": 2, "name": "car"}],
+                             "annotations": anns}))
+    return f
+
+
+def test_match_detections(tmp_path):
+    f = _gt_file(tmp_path, [{"id": 1, "image_id": 1, "category_id": 1, "bbox": [0, 0, 10, 10]},
+                            {"id": 2, "image_id": 1, "category_id": 1, "bbox": [50, 50, 10, 10]}])
     got = match_detections(f, [{"image_id": 1, "bbox": [1, 1, 10, 10], "score": 0.9},
                                {"image_id": 1, "bbox": [0, 0, 10, 10], "score": 0.5}])
     assert got == {1: [1.0, 1.0, 10.0, 10.0], 2: None}
+
+
+def test_match_detections_ignores_other_categories_and_crowd(tmp_path):
+    """Another category's box or a crowd region listed first must not use up the keypoint instance's detection,
+    and a detection of another category is not a keypoint box."""
+    f = _gt_file(tmp_path, [{"id": 5, "image_id": 1, "category_id": 2, "bbox": [0, 0, 20, 20]},
+                            {"id": 6, "image_id": 1, "category_id": 1, "bbox": [0, 0, 20, 20], "iscrowd": 1},
+                            {"id": 7, "image_id": 1, "category_id": 1, "bbox": [0, 0, 20, 20]}])
+    dets = [{"image_id": 1, "category_id": 2, "bbox": [0, 0, 20, 20], "score": 0.99},
+            {"image_id": 1, "category_id": 1, "bbox": [1, 0, 20, 20], "score": 0.8}]
+    assert match_detections(f, dets) == {7: [1.0, 0.0, 20.0, 20.0]}
+    # a detector with its own class numbering (no result uses id 1): every detection is a candidate
+    assert match_detections(f, [dict(d, category_id=0) for d in dets]) == {7: [0.0, 0.0, 20.0, 20.0]}
 
 
 # ---------------------------------------------------------------------------- model / training

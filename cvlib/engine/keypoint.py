@@ -191,8 +191,17 @@ def evaluate_keypoints(model: nn.Module, loader: Any, device: torch.device, skel
 
 def match_detections(gt_file: str | Path, results: list[dict[str, Any]], iou_thr: float = 0.5) -> dict[Any, Any]:
     """``{ann_id: [x, y, w, h] | None}``: per ground-truth instance the highest-scoring unused detection of its
-    image with IoU >= ``iou_thr`` (COCO detection results ``[{"image_id", "bbox", "score"}]``)."""
+    image with IoU >= ``iou_thr`` (COCO detection results ``[{"image_id", "bbox", "score"}]``).
+
+    Only the keypoint category's non-crowd annotations take detections (another category's box must not use one
+    up). When the results carry the keypoint category's id, detections of other categories are ignored; results
+    with other ids only (a detector with its own class numbering) are all used."""
+    from cvlib.data.keypoints import keypoint_category
+
     data = json.loads(Path(gt_file).read_text(encoding="utf-8"))
+    cat_id = int(keypoint_category(data)["id"])
+    if any(r.get("category_id") == cat_id for r in results):
+        results = [r for r in results if r.get("category_id", cat_id) == cat_id]
     dets: dict[Any, list[dict[str, Any]]] = {}
     for r in results:
         dets.setdefault(r["image_id"], []).append(r)
@@ -208,7 +217,8 @@ def match_detections(gt_file: str | Path, results: list[dict[str, Any]], iou_thr
     out: dict[Any, Any] = {}
     by_image: dict[Any, list[dict[str, Any]]] = {}
     for a in data.get("annotations") or []:
-        by_image.setdefault(a["image_id"], []).append(a)
+        if int(a.get("category_id", cat_id)) == cat_id and not a.get("iscrowd", 0):
+            by_image.setdefault(a.get("image_id"), []).append(a)
     for image_id, anns in by_image.items():
         cand = sorted(dets.get(image_id, []), key=lambda r: -float(r.get("score", 1.0)))
         used: set[int] = set()

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import sys
 from pathlib import Path
 
@@ -424,7 +425,7 @@ def _load_boxes(path: str) -> dict[str, list[list[float]]]:
     if isinstance(data, dict) and "images" in data:
         names = {im["id"]: im["file_name"] for im in data["images"]}
         for a in data.get("annotations") or []:
-            if a.get("bbox") and a["image_id"] in names:
+            if a.get("bbox") and a.get("image_id") in names and not a.get("iscrowd"):
                 out.setdefault(Path(names[a["image_id"]]).name, []).append([float(v) for v in a["bbox"]])
     elif isinstance(data, list):
         for r in data:
@@ -432,6 +433,14 @@ def _load_boxes(path: str) -> dict[str, list[list[float]]]:
                 [float(v) for v in r["bbox"]])
     else:
         out = {Path(k).name: [[float(v) for v in b] for b in bs] for k, bs in data.items()}
+    bad = 0
+    for name, bs in out.items():  # a degenerate box would give meaningless points: leave it out, say so
+        ok = [b for b in bs if len(b) == 4 and all(math.isfinite(v) for v in b) and b[2] > 0 and b[3] > 0]
+        bad += len(bs) - len(ok)
+        out[name] = ok
+    if bad:
+        print(f"WARNING: {bad} box(es) in {path} are not [x, y, w, h] with finite values and positive width and "
+              "height; left out", file=sys.stderr)
     return out
 
 

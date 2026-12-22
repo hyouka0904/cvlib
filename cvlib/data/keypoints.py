@@ -350,6 +350,7 @@ class KeypointScan:
     no_keypoints: int = 0
     wrong_length: int = 0
     crowd: int = 0
+    no_image: int = 0  # the annotation's image_id is not among the file's images
     per_keypoint: list[int] = field(default_factory=list)  # labelled (v > 0) per keypoint
     visible: int = 0
     occluded: int = 0
@@ -406,6 +407,10 @@ def scan_keypoints(data: dict[str, Any], skeleton: Skeleton, use_occluded: bool 
             st.crowd += 1
             continue
         st.instances += 1
+        if im is None:
+            st.no_image += 1
+            note("no_image", name)
+            continue
         kps = parse_keypoints(a.get("keypoints"), k)
         box = a.get("bbox") or []
         if kps is None:
@@ -454,7 +459,8 @@ class KeypointDataset:
         self.transform = transform
         self.boxes = boxes
         self.skipped = {"no_box": self.scan.no_box, "no_keypoints": self.scan.no_keypoints,
-                        "wrong_length": self.scan.wrong_length, "crowd": self.scan.crowd}
+                        "wrong_length": self.scan.wrong_length, "crowd": self.scan.crowd,
+                        "no_image": self.scan.no_image}
         self._cache: tuple[str, np.ndarray] | None = None
 
     def counts(self) -> list[int]:
