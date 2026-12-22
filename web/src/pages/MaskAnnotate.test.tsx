@@ -110,4 +110,16 @@ describe("mask editor saving", () => {
     expect(status()).toHaveTextContent("Saved"); // the late answer for image 1 does not touch image 2
     expect(screen.getByText("2.jpg")).toBeInTheDocument();
   });
+
+  it("asks before the tab closes while edits are unsaved", async () => {
+    const { calls, fill } = await open();
+    const leave = () => { const e = new Event("beforeunload", { cancelable: true }); window.dispatchEvent(e); return e.defaultPrevented; };
+    expect(leave()).toBe(false);
+    fireEvent.click(fill);
+    expect(leave()).toBe(true);
+    save();
+    await waitFor(() => expect(calls).toHaveLength(1));
+    await act(async () => calls[0].done(itemRow(1)));
+    expect(leave()).toBe(false);
+  });
 });

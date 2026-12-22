@@ -127,6 +127,11 @@ export function MaskAnnotate({ id, status, dataset }: { id: number; status?: str
     return () => window.clearTimeout(h);
   }, [dirty, layers, flush]);
   useEffect(() => () => { void flush(); }, [flush]);
+  useEffect(() => { // closing the tab cannot wait for a save: ask first while edits are unsaved
+    const warn = (e: BeforeUnloadEvent) => { if (latest.current.dirty.label || latest.current.dirty.pending) e.preventDefault(); };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, []);
 
   const go = useCallback(async (target: number | null | undefined, statusChange?: ItemStatus) => {
     const ok = await flush(statusChange);
