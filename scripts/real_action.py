@@ -76,8 +76,10 @@ def fetch(out: Path) -> None:
         if v.get("frames"):
             raw = out / f"{v['name']}.source.avi"
             raw.write_bytes(data)
-            cut(raw, dst, v["frames"])
-            raw.unlink()
+            try:
+                cut(raw, dst, v["frames"])
+            finally:
+                raw.unlink()
         else:
             dst.write_bytes(data)
         print(f"wrote {dst.name}")
@@ -104,8 +106,8 @@ def track(videos: Path, server: str, output: Path, names: list[str]) -> None:
         spec["nodes"]["detector"]["params"]["classes"] = [0]  # COCO person
         res = call(server, "/api/pipeline/run", {"spec": spec, "job_name": f"pose-{v['name']}"})
         jobs[v["name"]] = res["jobs"][0]["id"]
+        output.write_text(json.dumps(jobs, indent=1), encoding="utf-8")  # each time: a later failure keeps these
         print(f"job {jobs[v['name']]}: {v['name']}")
-    output.write_text(json.dumps(jobs, indent=1), encoding="utf-8")
 
 
 def score(args: argparse.Namespace) -> None:

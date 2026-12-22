@@ -89,11 +89,14 @@ def _match(truth: list[np.ndarray], tracks: list[list[float]], thr: float) -> di
     return {int(r): int(c) for r, c in zip(rows, cols) if iou[r, c] >= thr}
 
 
-def _check_source(poses: Path, actions: Path) -> None:
-    meta = actions.with_suffix(".meta.json")
-    want = (json.loads(meta.read_text(encoding="utf-8")).get("source") or {}).get("sha256") if meta.is_file() else None
+def _check_source(poses: Path, actions: Path) -> set[str] | None:
+    """Refuse actions of another pose file; returns the videos that were recognised (``None``: not recorded)."""
+    file = actions.with_suffix(".meta.json")
+    meta = json.loads(file.read_text(encoding="utf-8")) if file.is_file() else {}
+    want = (meta.get("source") or {}).get("sha256")
     if want and want != hashlib.sha256(poses.read_bytes()).hexdigest():
         raise ValueError(f"{actions} was made from another pose file than {poses}: the track IDs do not match")
+    return {s["name"] for s in meta["sequences"]} if meta.get("sequences") else None
 
 
 def evaluate_action_runs(runs: list[tuple[str | Path, str | Path]], truth: dict[str, Any], iou: float = 0.3,
@@ -104,8 +107,10 @@ def evaluate_action_runs(runs: list[tuple[str | Path, str | Path]], truth: dict[
     where: dict[str, tuple[Path, Path]] = {}
     videos = {v["sequence"]: v for v in truth["videos"]}
     for poses, actions in ((Path(p), Path(a)) for p, a in runs):
-        _check_source(poses, actions)
-        for name in {f["sequence"] for f in iter_frames(poses)} & set(videos):
+        done = _check_source(poses, actions)
+        for name in sorted({f["sequence"] for f in iter_frames(poses)} & set(videos)):
+            if done is not None and name not in done:  # its people would all count as unknown
+                raise ValueError(f"{actions} does not cover the video {name}: it was not recognised in that run")
             if name in where:
                 raise ValueError(f"two runs hold the video {name}")
             where[name] = (poses, actions)

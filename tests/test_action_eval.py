@@ -116,3 +116,15 @@ def test_real_footage_files_agree():
     truth = json.loads((ROOT / "benchmarks/real_action/test_truth.json").read_text(encoding="utf-8"))
     check_truth(truth)
     assert {v["sequence"] for v in truth["videos"]} == {v["name"] for v in vids if v["split"] == "test"}
+
+
+def test_a_video_the_recognition_left_out_is_refused(tmp_path):
+    """Recognition can run on one video of a pose job; the others would count as unknown."""
+    poses, actions = _run(tmp_path, {1: (0, 19, 0)}, {1: [(0, 19, "walk", None)]})
+    meta = {"source": {"sha256": hashlib.sha256(poses.read_bytes()).hexdigest()}, "sequences": [{"name": "other"}]}
+    actions.with_suffix(".meta.json").write_text(json.dumps(meta))
+    with pytest.raises(ValueError, match="does not cover the video clip"):
+        evaluate_action_runs([(poses, actions)], _truth())
+    meta["sequences"].append({"name": "clip"})
+    actions.with_suffix(".meta.json").write_text(json.dumps(meta))
+    assert evaluate_action_runs([(poses, actions)], _truth())["frames"]["no_track"] == 10
