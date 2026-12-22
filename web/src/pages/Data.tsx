@@ -25,7 +25,7 @@ export function Data() {
       <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
         {projects.data?.map((p) => (
           <Card key={p.id} title={p.name} extra={<span className="text-muted">{t("data.n_items", { count: p.items ?? 0 })}</span>}>
-            <div className="mb-2 text-xs text-muted" data-testid="project-task">{t(`data.task_${p.task === "classify" ? "classify" : "detect"}`)}</div>
+            <div className="mb-2 text-xs text-muted" data-testid="project-task">{t(`data.task_${p.task === "classify" || p.task === "semantic_seg" ? p.task : "detect"}`)}</div>
             <div className="mb-3 flex flex-wrap gap-1.5">
               {p.task === "classify" && p.tags.slice(0, 12).map((c) => (
                 <span key={c.id} className="inline-flex items-center gap-1.5 rounded-md bg-inner px-2 py-0.5 text-xs">
@@ -83,10 +83,18 @@ function NewProjectDialog({ open, onOpenChange }: { open: boolean; onOpenChange:
   const [labels, setLabels] = useState("");
   const [tags, setTags] = useState("");
   const [task, setTask] = useState<ProjectTask>("detect");
+  // a segmentation project starts with a background class: unlabelled pixels are not background
+  const pickTask = (k: ProjectTask) => {
+    setTask(k);
+    if (k === "semantic_seg" && !labels.trim()) setLabels("background");
+    if (k !== "semantic_seg" && labels.trim() === "background") setLabels("");
+  };
   const create = useMutation({
     mutationFn: () => ann.createProject(task === "classify"
       ? { name: name.trim(), labels: [], tags: parseNames(labels), task, dataset: "default" }
-      : { name: name.trim(), labels: parseNames(labels), tags: parseNames(tags), task, dataset: "default" }),
+      : task === "semantic_seg"
+        ? { name: name.trim(), labels: parseNames(labels), tags: [], task, dataset: "default" }
+        : { name: name.trim(), labels: parseNames(labels), tags: parseNames(tags), task, dataset: "default" }),
     onSuccess: (p) => {
       qc.invalidateQueries({ queryKey: ["ann", "projects"] });
       onOpenChange(false);
@@ -109,17 +117,17 @@ function NewProjectDialog({ open, onOpenChange }: { open: boolean; onOpenChange:
             </Field>
             <fieldset className="m-0 flex flex-col gap-2 border-0 p-0">
               <legend className="mb-1.5 text-sm font-semibold">{t("data.task")}</legend>
-              {(["detect", "classify"] as const).map((k) => (
+              {(["detect", "classify", "semantic_seg"] as const).map((k) => (
                 <label key={k} className="flex cursor-pointer items-start gap-2 rounded-lg border border-line p-2.5 text-sm has-[:checked]:border-accent">
-                  <input type="radio" name="pj-task" value={k} checked={task === k} onChange={() => setTask(k)} className="mt-0.5" />
+                  <input type="radio" name="pj-task" value={k} checked={task === k} onChange={() => pickTask(k)} className="mt-0.5" />
                   <span><span className="font-semibold">{t(`data.task_${k}`)}</span><span className="block text-xs text-muted">{t(`data.task_${k}_hint`)}</span></span>
                 </label>
               ))}
             </fieldset>
-            <Field label={t(task === "classify" ? "data.classes" : "data.labels")} hint={t(task === "classify" ? "data.classes_hint" : "data.labels_hint")} htmlFor="pj-labels">
-              <textarea id="pj-labels" value={labels} onChange={(e) => setLabels(e.target.value)} placeholder={task === "classify" ? "cat, dog, bird" : "car, person, bike"} className={textareaCls} />
+            <Field label={t(task === "detect" ? "data.labels" : "data.classes")} hint={t(task === "classify" ? "data.classes_hint" : task === "semantic_seg" ? "data.seg_classes_hint" : "data.labels_hint")} htmlFor="pj-labels">
+              <textarea id="pj-labels" value={labels} onChange={(e) => setLabels(e.target.value)} placeholder={task === "classify" ? "cat, dog, bird" : task === "semantic_seg" ? "background, road, car" : "car, person, bike"} className={textareaCls} />
             </Field>
-            {task !== "classify" && (
+            {task === "detect" && (
               <Field label={t("data.tags")} hint={t("data.tags_hint")} htmlFor="pj-tags">
                 <input id="pj-tags" value={tags} onChange={(e) => setTags(e.target.value)} placeholder="night, rain" className={inputCls} />
               </Field>

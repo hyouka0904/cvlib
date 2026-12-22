@@ -50,7 +50,7 @@ export interface Recipe {
   lr?: number | null;
   batch?: number | null;
   criterion?: string | null;
-  task?: string | null; // the model graph's task: "detect" | "instance_seg" | "classify"
+  task?: string | null; // the model graph's task: "detect" | "instance_seg" | "classify" | "semantic_seg"
   error?: string;
 }
 
@@ -132,6 +132,7 @@ export interface PredictResult {
   width: number; height: number; detections: Detection[]; time_ms: number; device: string; weights: string;
   class_names: string[] | null; task?: string;
   classification?: ClassResult; // image classifiers: the whole image's class instead of detections
+  segmentation?: SegResult; // semantic segmenters: pixel share per class and the colour mask
 }
 
 export class ApiError extends Error {
@@ -176,7 +177,8 @@ export interface TrackingInfo {
   warnings: PIssue[];
   pipeline: PSpec;
   trackers: Record<string, { type: string; files: Record<string, string>; tracks: number; class_names: string[] | null; params: Record<string, unknown> | null }>;
-  outputs: Record<string, { type: string; files?: Record<string, string> | string[]; file?: string }>; // image_output: a list
+  // image_output: a list; mask_output: class-id PNGs (files), colour overlays, colour masks and classes.json
+  outputs: Record<string, { type: string; files?: Record<string, string> | string[]; file?: string; overlays?: string[]; colors?: string[]; classes?: string }>;
   evaluation: ({ node: string; tracks_node: string; all: MetricRow; per_class: Record<string, MetricRow>; per_sequence: Record<string, MetricRow>; sequences: string[] }) | null;
   errors: Record<string, { node: string; file: string; counts: Record<string, number> }>;
 }
@@ -264,6 +266,8 @@ export const api = {
   result: (id: number) => request<Record<string, unknown>>(`/jobs/${id}/result`),
   classification: (id: number) => request<ClassificationReport>(`/jobs/${id}/classification`),
   sampleUrl: (id: number, index: number) => `/api/jobs/${id}/classification/samples/${index}`,
+  segmentation: (id: number) => request<SegmentationReport>(`/jobs/${id}/segmentation`),
+  segSampleUrl: (id: number, index: number, kind: SegSampleKind) => `/api/jobs/${id}/segmentation/samples/${index}/${kind}`,
   predict: (file: Blob, recipe: string, weights: string, conf: number) => {
     const form = new FormData();
     form.append("file", file);
@@ -294,6 +298,29 @@ export function splitArgs(text: string): string[] {
   let m: RegExpExecArray | null;
   while ((m = re.exec(text))) out.push(m[1] ?? m[2] ?? m[3]);
   return out;
+}
+
+export type SegSampleKind = "image" | "gt" | "pred" | "error" | "overlay";
+export interface SegResult {
+  classes: { id: number; name: string; color: string; pixels: number; share: number }[];
+  unlabelled: number;
+  color_png: string; // base64 PNG of the colour mask at the image's size
+}
+/** The semantic segmentation report of a train or eval job (cvlib/engine/segment.py segmentation_report). */
+export interface SegmentationReport {
+  task: "semantic_seg";
+  classes: { id: number; name: string; color: string }[];
+  metrics: { mIoU: number; pixel_acc: number; mean_acc: number; val_loss?: number };
+  per_class: { index: number; id: number; name: string; color: string; iou: number | null; acc: number | null; gt_pixels: number; pred_pixels: number; present: boolean }[];
+  confusion: number[][];
+  num_samples: number;
+  samples: { index: number; image_id?: number; file?: string; width: number; height: number; pixel_acc: number; mIoU: number; labelled: number; errors: number; pred_file?: string }[];
+  best_metric: string;
+  epoch?: number;
+  best_epoch?: number | null;
+  miou_rule?: string;
+  val_scan?: { valid: number; all_ignore: number; missing: number; invalid_pixels: number } | null;
+  train_scan?: { valid: number; all_ignore: number; missing: number; invalid_pixels: number } | null;
 }
 
 /** The classification report of a train or eval job (cvlib/engine/classify.py classification_report). */

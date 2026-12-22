@@ -1,0 +1,134 @@
+// Class masks of semantic segmentation projects (cvlib/annotate/semseg.py): one uint8 per pixel at the image's
+// size, the value a project label id (1..254); 0 = not labelled. Two layers per image: the confirmed label mask
+// and the model's pending mask (only where the label is 0).
+
+export const UNLABELLED = 0;
+
+/** How a filled polygon treats pixels that already have a class. */
+export type OverlapRule = "overwrite" | "keep";
+
+export interface MaskLayer { width: number; height: number; data: Uint8Array; exists: boolean }
+
+/** Pixels whose centre lies inside the polygon (even-odd rule), as a 0/1 mask. ``pts`` = [x0, y0, x1, y1, ...]
+ * in image pixels; a pixel (x, y) covers [x, x+1) × [y, y+1); a centre on the left or top edge is inside,
+ * one on the right or bottom edge outside. */
+export function polygonPixels(pts: number[], width: number, height: number): Uint8Array {
+  const out = new Uint8Array(width * height);
+  const n = pts.length / 2;
+  if (n < 3) return out;
+  let minY = Infinity, maxY = -Infinity;
+  for (let i = 0; i < n; i++) { minY = Math.min(minY, pts[2 * i + 1]); maxY = Math.max(maxY, pts[2 * i + 1]); }
+  const y0 = Math.max(0, Math.floor(minY)), y1 = Math.min(height - 1, Math.ceil(maxY));
+  const xs: number[] = [];
+  for (let y = y0; y <= y1; y++) {
+    const yc = y + 0.5;
+    xs.length = 0;
+    for (let i = 0, j = n - 1; i < n; j = i++) {
+      const ax = pts[2 * i], ay = pts[2 * i + 1], bx = pts[2 * j], by = pts[2 * j + 1];
+      if ((ay <= yc && yc < by) || (by <= yc && yc < ay)) xs.push(ax + ((yc - ay) * (bx - ax)) / (by - ay));
+    }
+    xs.sort((a, b) => a - b);
+    for (let k = 0; k + 1 < xs.length; k += 2) {
+      // centres in [left, right): a pixel on two polygons' shared edge belongs to one of them
+      const from = Math.max(0, Math.ceil(xs[k] - 0.5)), to = Math.min(width - 1, Math.ceil(xs[k + 1] - 0.5) - 1);
+      if (to >= from) out.fill(1, y * width + from, y * width + to + 1);
+    }
+  }
+  return out;
+}
+
+/** Pixels a fill of ``region`` with ``value`` would change under ``rule`` (the preview), as a 0/1 mask. */
+export function fillChanges(label: Uint8Array, region: Uint8Array, value: number, rule: OverlapRule): Uint8Array {
+  const out = new Uint8Array(label.length);
+  for (let i = 0; i < label.length; i++) {
+    if (region[i] && label[i] !== value && (rule === "overwrite" || label[i] === UNLABELLED)) out[i] = 1;
+  }
+  return out;
+}
+
+/** The label mask after filling ``region`` with ``value`` (0 erases back to unlabelled). Under ``keep`` only
+ * unlabelled pixels take the class; ``overwrite`` replaces any class. Erasing ignores the rule. */
+export function fillRegion(label: Uint8Array, region: Uint8Array, value: number, rule: OverlapRule): Uint8Array {
+  const out = label.slice();
+  for (let i = 0; i < out.length; i++) {
+    if (region[i] && (value === UNLABELLED || rule === "overwrite" || out[i] === UNLABELLED)) out[i] = value;
+  }
+  return out;
+}
+
+/** Accept the model's pending classes (inside ``region``, or everywhere): they become labels where nothing is
+ * labelled yet; the accepted pending pixels are cleared. */
+export function acceptPending(label: Uint8Array, pending: Uint8Array, region: Uint8Array | null = null): { label: Uint8Array; pending: Uint8Array } {
+  const l = label.slice(), p = pending.slice();
+  for (let i = 0; i < l.length; i++) {
+    if (p[i] && (!region || region[i])) {
+      if (l[i] === UNLABELLED) l[i] = p[i];
+      p[i] = UNLABELLED;
+    }
+  }
+  return { label: l, pending: p };
+}
+
+/** Drop pending classes inside ``region`` (or all of them). */
+export function rejectPending(pending: Uint8Array, region: Uint8Array | null = null): Uint8Array {
+  if (!region) return new Uint8Array(pending.length);
+  const p = pending.slice();
+  for (let i = 0; i < p.length; i++) if (region[i]) p[i] = UNLABELLED;
+  return p;
+}
+
+/** Pending pixels a person sees: only where nothing is labelled (a label always wins). */
+export function visiblePending(label: Uint8Array, pending: Uint8Array): Uint8Array {
+  const p = pending.slice();
+  for (let i = 0; i < p.length; i++) if (label[i] !== UNLABELLED) p[i] = UNLABELLED;
+  return p;
+}
+
+/** Pixel count per value (0..255). */
+export function histogram(mask: Uint8Array): Uint32Array {
+  const h = new Uint32Array(256);
+  for (let i = 0; i < mask.length; i++) h[mask[i]]++;
+  return h;
+}
+
+export function hexToRgb(hex: string): [number, number, number] {
+  const m = /^#?([0-9a-f]{6})$/i.exec(hex.trim());
+  if (!m) return [255, 255, 255];
+  const v = parseInt(m[1], 16);
+  return [(v >> 16) & 255, (v >> 8) & 255, v & 255];
+}
+
+/** RGBA pixels of a mask in the class colours (unlabelled pixels transparent). ``highlight`` paints its 1-pixels
+ * white instead (the fill preview). */
+export function maskRgba(mask: Uint8Array, colors: Map<number, string>, highlight?: Uint8Array): Uint8ClampedArray {
+  const lut = new Uint8ClampedArray(256 * 4);
+  for (const [id, c] of colors) {
+    const [r, g, b] = hexToRgb(c);
+    lut.set([r, g, b, 255], id * 4);
+  }
+  const out = new Uint8ClampedArray(mask.length * 4);
+  for (let i = 0; i < mask.length; i++) {
+    if (highlight && highlight[i]) { out[4 * i] = out[4 * i + 1] = out[4 * i + 2] = out[4 * i + 3] = 255; continue; }
+    const v = mask[i] * 4;
+    out[4 * i] = lut[v]; out[4 * i + 1] = lut[v + 1]; out[4 * i + 2] = lut[v + 2]; out[4 * i + 3] = lut[v + 3];
+  }
+  return out;
+}
+
+/** Values in ``mask`` that are neither 0 nor one of ``ids`` (e.g. a class deleted from the project). */
+export function unknownValues(mask: Uint8Array, ids: Iterable<number>): number[] {
+  const ok = new Set([UNLABELLED, ...ids]);
+  const h = histogram(mask);
+  const out: number[] = [];
+  h.forEach((n, v) => { if (n && !ok.has(v)) out.push(v); });
+  return out;
+}
+
+async function pipe(data: Uint8Array, stream: CompressionStream | DecompressionStream): Promise<Uint8Array> {
+  const buf = await new Response(new Response(data as BodyInit).body!.pipeThrough(stream)).arrayBuffer();
+  return new Uint8Array(buf);
+}
+
+/** zlib (RFC 1950) compression, as Python's ``zlib`` reads and writes it. */
+export const deflate = (data: Uint8Array) => pipe(data, new CompressionStream("deflate"));
+export const inflate = (data: Uint8Array) => pipe(data, new DecompressionStream("deflate"));

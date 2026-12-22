@@ -27,7 +27,7 @@ export interface PIssue { level: "error" | "warning"; message: string; node: str
 export const CATEGORIES = ["input", "model", "transform", "tracker", "visualization", "output"];
 export const PORT_COLOR: Record<string, string> = {
   Image: "var(--blue)", VideoFrame: "var(--blue)", Detections: "var(--gold)", InstanceMasks: "#c084fc",
-  Tracks: "var(--accent)", RenderedFrame: "#f472b6", Crops: "#60a5fa", Classifications: "#a3e635",
+  Tracks: "var(--accent)", RenderedFrame: "#f472b6", Crops: "#60a5fa", Classifications: "#a3e635", SegMask: "#fb923c",
 };
 
 export const emptySpec = (name = "pipeline"): PSpec => ({ version: 1, name, nodes: {} });
@@ -52,8 +52,9 @@ export function freeId(spec: PSpec, base: string): string {
 }
 
 export function addNode(spec: PSpec, type: NodeType, position: [number, number], id?: string): [PSpec, string] {
-  const model = { instance_seg_model: "segmenter", classification_model: "classifier" }[type.type] ?? "detector";
-  const base = { input: type.is_video ? "video" : "images", model, tracker: "tracker", visualization: "viz" }[type.category] ?? type.type;
+  const model = { instance_seg_model: "segmenter", classification_model: "classifier", segmentation_model: "segmenter" }[type.type] ?? "detector";
+  const base = type.type === "mask_output" ? "masks"
+    : ({ input: type.is_video ? "video" : "images", model, tracker: "tracker", visualization: "viz" }[type.category] ?? type.type);
   const nid = id ?? freeId(spec, base);
   if (nid in spec.nodes) throw new Error(`a node '${nid}' exists`);
   return [{ ...spec, nodes: { ...spec.nodes, [nid]: { type: type.type, position } } }, nid];

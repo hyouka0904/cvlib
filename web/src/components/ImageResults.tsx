@@ -6,6 +6,7 @@ import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { api, type TrackingInfo } from "../lib/api";
+import { MaskResults, maskOutputs } from "./MaskResults";
 import { Card, Empty, Loading } from "./ui";
 
 export interface PipelineObject {
@@ -54,6 +55,7 @@ const pct = (v?: number) => (v == null ? "—" : `${(v * 100).toFixed(1)}%`);
 export function ImageResults({ job, info }: { job: number; info: TrackingInfo }) {
   const { t } = useTranslation();
   const { json, images } = useMemo(() => imageOutputs(info), [info]);
+  const masks = useMemo(() => maskOutputs(info), [info]);
   const file = json[0];
   const res = useQuery({
     queryKey: ["pipeline-jsonl", job, file],
@@ -63,6 +65,7 @@ export function ImageResults({ job, info }: { job: number; info: TrackingInfo })
   const [pick, setPick] = useState(0);
   const [hl, setHl] = useState<number | null>(null);
   const [size, setSize] = useState<[number, number] | null>(null);
+  if (!file && masks.length) return <MaskResults job={job} out={masks[0]} />;
   if (!file) return images.length ? <Gallery job={job} images={images} /> : <Card><Empty>{t("pres.nothing")}</Empty></Card>;
   if (res.isLoading) return <Loading />;
   const recs = res.data ?? [];

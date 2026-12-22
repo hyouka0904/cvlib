@@ -1,4 +1,4 @@
-import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import clsx from "clsx";
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as RPointerEvent } from "react";
 import { useTranslation } from "react-i18next";
@@ -13,6 +13,8 @@ import {
   type Box, type Handle, type History,
 } from "../lib/editor";
 import { trackColor } from "../lib/tracking";
+import { Strip } from "../components/ItemStrip";
+import { MaskAnnotate } from "./MaskAnnotate";
 import {
   coverage, deleteRange, endTrack, flagFrames, fmtTime, isOutside, keyFrames, mergeTracks, nextFlag, nextTrackId, relabelTrack, removeKey, removeTrack,
   reviewTrack, setKey, setTrackId, shapesAt, splitTrack, swapFrom, TrackConflict, trackTrail, tracks, trackSpans,
@@ -37,7 +39,22 @@ function loadTrackView(): TrackView {
   try { return { ...TRACK_VIEW, ...JSON.parse(localStorage.getItem(TRACK_VIEW_KEY) ?? "{}") }; } catch { return TRACK_VIEW; }
 }
 
+/** The annotation page: the pixel mask editor for semantic segmentation projects, shapes and tags otherwise. */
 export function Annotate() {
+  const id = Number(useParams().id);
+  const [params] = useSearchParams();
+  const status = params.get("status") ?? undefined;
+  const data = useQuery({ queryKey: ["ann", "item", id, status], queryFn: () => ann.item(id, status), staleTime: 0, gcTime: 0 });
+  const dsId = data.data?.item.dataset_id;
+  const ds = useQuery({ queryKey: ["ann", "dataset", dsId], queryFn: () => ann.dataset(dsId!), enabled: dsId != null });
+  if (data.error) return <div className="p-6"><ErrorBox error={data.error} onRetry={() => data.refetch()} /></div>;
+  if (ds.error) return <div className="p-6"><ErrorBox error={ds.error} onRetry={() => ds.refetch()} /></div>;
+  if (!ds.data) return <div className="p-6"><Loading /></div>;
+  if (ds.data.project.task === "semantic_seg") return <MaskAnnotate id={id} status={status} dataset={ds.data} />;
+  return <ShapeAnnotate />;
+}
+
+function ShapeAnnotate() {
   const { t } = useTranslation();
   const id = Number(useParams().id);
   const [params] = useSearchParams();
@@ -709,48 +726,6 @@ function Attributes({ label, values, onChange }: { label?: Label; values: Record
           {a.type === "text" && <input value={String(values[a.name] ?? "")} onChange={(e) => onChange(a.name, e.target.value)} className={clsx(compactCls, "h-8 flex-1")} />}
         </label>
       ))}
-    </div>
-  );
-}
-
-function Strip({ datasetId, status, current, onPick }: { datasetId: number; status?: string; current: number; onPick: (id: number) => void }) {
-  const { t } = useTranslation();
-  const items = useInfiniteQuery({
-    queryKey: ["ann", "items", datasetId, status ?? "all", "strip"],
-    queryFn: ({ pageParam }) => ann.items(datasetId, { status, after: pageParam, limit: 200 }),
-    initialPageParam: null as number | null,
-    getNextPageParam: (last) => last.next,
-  });
-  const all = items.data?.pages.flatMap((p) => p.items) ?? [];
-  const ref = useRef<HTMLDivElement>(null);
-  const ROW = 92;
-  const [top, setTop] = useState(0);
-  const [h, setH] = useState(600);
-  const idx = all.findIndex((i) => i.id === current);
-  useEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    setH(el.clientHeight);
-    if (idx >= 0 && (idx * ROW < el.scrollTop || (idx + 1) * ROW > el.scrollTop + el.clientHeight)) el.scrollTop = Math.max(0, idx * ROW - el.clientHeight / 2);
-  }, [idx]);
-  const first = Math.max(0, Math.floor(top / ROW) - 3), last = Math.min(all.length, Math.ceil((top + h) / ROW) + 3);
-  useEffect(() => {
-    if (last >= all.length - 5 && items.hasNextPage && !items.isFetchingNextPage) void items.fetchNextPage();
-  }, [last, all.length, items]);
-  return (
-    <div ref={ref} onScroll={(e) => setTop(e.currentTarget.scrollTop)} className="relative w-28 shrink-0 overflow-y-auto bg-panel" aria-label={t("data.items")} role="list">
-      <div style={{ height: all.length * ROW, position: "relative" }}>
-        {all.slice(first, last).map((it, k) => (
-          <div key={it.id} role="listitem" style={{ position: "absolute", top: (first + k) * ROW, left: 6, right: 6, height: ROW - 6 }}>
-            <button type="button" onClick={() => onPick(it.id)} title={it.name} aria-current={it.id === current}
-              className={clsx("relative h-full w-full overflow-hidden rounded-md border-2 bg-inner p-0", it.id === current ? "border-accent" : "border-transparent")}>
-              <img src={ann.imageUrl(it.id, 128)} alt="" loading="lazy" className="h-full w-full object-cover" />
-              {it.kind === "video" && <span className="absolute bottom-1 left-1 rounded bg-black/70 px-1 text-[10px] text-white">▶ {it.frames}</span>}
-              <span className={clsx("absolute top-1 right-1 h-2 w-2 rounded-full", { unlabeled: "bg-line2", in_progress: "bg-blue", done: "bg-accent", reviewed: "bg-gold" }[it.status])} />
-            </button>
-          </div>
-        ))}
-      </div>
     </div>
   );
 }

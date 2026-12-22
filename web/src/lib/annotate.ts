@@ -1,5 +1,6 @@
 // Client for the annotation API (cvlib/server/annotate_api.py).
 import { ApiError, type Job } from "./api";
+import { deflate, inflate, type MaskLayer } from "./semseg";
 
 export type ItemStatus = "unlabeled" | "in_progress" | "done" | "reviewed";
 export const ITEM_STATUSES: ItemStatus[] = ["unlabeled", "in_progress", "done", "reviewed"];
@@ -8,7 +9,8 @@ export type AttrType = "bool" | "select" | "text";
 export interface AttrDef { name: string; type: AttrType; options?: string[] }
 export interface Label { id: number; name: string; color: string; attributes: AttrDef[] }
 export interface TagDef { id: number; name: string; color?: string }
-export type ProjectTask = "detect" | "classify";
+export type ProjectTask = "detect" | "classify" | "semantic_seg";
+export type MaskLayerName = "label" | "pending";
 
 export interface Project {
   id: number;
@@ -32,6 +34,15 @@ export interface ClassificationStats {
   counts: { total: number; labeled: number; unlabeled: number; pending: number; multiple: number; not_done: number; videos: number };
   examples: Record<"unlabeled" | "pending" | "multiple" | "not_done" | "videos", number[]>;
   per_class: { label_id: number; name: string; count: number }[];
+  empty_classes: string[];
+}
+export type SegReadinessKey = "all_ignore" | "partial" | "unlabeled" | "pending" | "invalid" | "videos";
+/** Readiness of a semantic segmentation dataset (SegmentationStore.segmentation_stats). */
+export interface SegmentationStats {
+  counts: { total: number; valid: number; not_done: number } & Record<SegReadinessKey, number>;
+  examples: Partial<Record<SegReadinessKey | "not_done", number[]>>;
+  per_class: { label_id: number; name: string; color?: string; pixels: number }[];
+  labelled_pixels: number; pixels: number; invalid_pixels: number; invalid_values: number[];
   empty_classes: string[];
 }
 export interface DatasetInfo extends DatasetRow {
@@ -82,6 +93,7 @@ export interface Stats {
   imbalance: { most: string; least: string; ratio: number } | null;
   status_counts: Record<ItemStatus, number>;
   classification?: ClassificationStats;
+  segmentation?: SegmentationStats;
 }
 export interface Issue { kind: string; item_id: number; item: string; annotation_id: number | null; [k: string]: unknown }
 export interface Checks { totals: Record<string, number>; issues: Issue[]; truncated: boolean }
@@ -143,9 +155,9 @@ export const ann = {
   exportUrl: (id: number, format: string, all: boolean, frameStep = 1) => `${BASE}/datasets/${id}/export?format=${format}&all=${all}${frameStep > 1 ? `&frame_step=${frameStep}` : ""}`,
   stats: (id: number) => req<Stats>(`/datasets/${id}/stats`),
   checks: (id: number) => req<Checks>(`/datasets/${id}/checks`),
-  pending: (id: number, accept: boolean, min_confidence = 0, label_ids?: number[]) =>
-    send<{ changed: number }>("POST", `/datasets/${id}/pending`, { accept, min_confidence, label_ids }),
-  snapshot: (id: number, body: { name?: string; val_fraction: number; seed?: number; frame_step?: number }) => send<Snapshot>("POST", `/datasets/${id}/snapshots`, body),
+  pending: (id: number, accept: boolean, min_confidence = 0, label_ids?: number[], item_ids?: number[]) =>
+    send<{ changed: number }>("POST", `/datasets/${id}/pending`, { accept, min_confidence, label_ids, item_ids }),
+  snapshot: (id: number, body: { name?: string; val_fraction: number; seed?: number; frame_step?: number; include_partial?: boolean }) => send<Snapshot>("POST", `/datasets/${id}/snapshots`, body),
   train: (snapshotId: number, body: { recipe: string; name?: string; overrides: string[]; weights?: string; gpus?: number | null }) =>
     send<Job & { warnings?: string[] }>("POST", `/snapshots/${snapshotId}/train`, body),
   prelabel: (id: number, body: { recipe?: string; weights?: string; job_id?: number; conf: number; mode: string; video_step?: number }) =>
@@ -156,6 +168,20 @@ export const ann = {
     send<{ item: Item; annotations: Ann[] }>("PUT", `/items/${id}/annotations`, { annotations, status }),
   setStatus: (ids: number[], status: ItemStatus) => send<{ changed: number }>("POST", "/items/status", { ids, status }),
   deleteItems: (ids: number[]) => send<{ deleted: number }>("POST", "/items/delete", { ids }),
+  /** A class mask (semantic segmentation): zeros when the image has none yet. */
+  mask: async (id: number, layer: MaskLayerName = "label"): Promise<MaskLayer> => {
+    const res = await fetch(`${BASE}/items/${id}/mask?layer=${layer}`);
+    if (!res.ok) throw new ApiError(res.status, (await res.json().catch(() => ({}))).detail ?? res.statusText);
+    const width = Number(res.headers.get("x-width")), height = Number(res.headers.get("x-height"));
+    const data = await inflate(new Uint8Array(await res.arrayBuffer()));
+    if (data.length !== width * height) throw new ApiError(500, `mask of ${data.length} pixels for a ${width}x${height} image`);
+    return { width, height, data, exists: res.headers.get("x-exists") === "1" };
+  },
+  saveMask: async (id: number, data: Uint8Array, layer: MaskLayerName = "label", status?: ItemStatus) => {
+    const q = new URLSearchParams({ layer, ...(status ? { status } : {}) });
+    return req<Item>(`/items/${id}/mask?${q}`, { method: "PUT", headers: { "content-type": "application/octet-stream" }, body: (await deflate(data)) as BodyInit });
+  },
+  maskPngUrl: (id: number, layer: MaskLayerName = "label", color = false) => `${BASE}/items/${id}/mask.png?layer=${layer}${color ? "&color=true" : ""}`,
   imageUrl: (id: number, thumb?: 128 | 256 | 512) => `${BASE}/items/${id}/image${thumb ? `?thumb=${thumb}` : ""}`,
   frameUrl: (id: number, frame: number) => `${BASE}/items/${id}/frame/${frame}`,
 };

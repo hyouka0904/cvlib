@@ -25,7 +25,7 @@ import { useTheme } from "../lib/theme";
 const GROUPS = ["backbone", "neck", "head"];
 const GROUP_COLOR: Record<string, string> = { backbone: "var(--blue)", neck: "var(--accent)", head: "var(--gold)" };
 // tasks a graph can declare (cvlib/tasks.py); the task decides which criterion, postprocess and metrics apply
-const TASKS = ["detect", "instance_seg", "classify"];
+const TASKS = ["detect", "instance_seg", "classify", "semantic_seg"];
 const EMPTY: GDoc = { name: "new_model", task: "detect", scale: { depth: 1, width: 1 }, inputs: [{ id: "image", channels: 3 }], nodes: [], outputs: [], layout: { image: [0, 0] } };
 
 interface CompData extends Record<string, unknown> { node: GNode; comp?: Component; info?: GraphNode; issues: string[]; output: boolean }

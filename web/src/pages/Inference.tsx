@@ -18,6 +18,7 @@ export function Inference() {
   const [conf, setConf] = useState(0.3);
   const [file, setFile] = useState<File | null>(null);
   const [hl, setHl] = useState<number | null>(null);
+  const [segAlpha, setSegAlpha] = useState(0.5);
   const input = useRef<HTMLInputElement>(null);
   const url = useMemo(() => (file ? URL.createObjectURL(file) : null), [file]);
   useEffect(() => () => { if (url) URL.revokeObjectURL(url); }, [url]);
@@ -90,7 +91,7 @@ export function Inference() {
           {!weights && <p className="m-0 text-xs text-gold">{t("inf.random")}</p>}
           {run.data && (
             <div className="text-xs text-muted">
-              <div>{t("inf.detections", { n: dets.length })} · {t("inf.time", { ms: run.data.time_ms, device: run.data.device })}</div>
+              <div>{run.data.segmentation ? t("inf.seg_done") : t("inf.detections", { n: dets.length })} · {t("inf.time", { ms: run.data.time_ms, device: run.data.device })}</div>
               {run.data.task === "instance_seg" && <div className="mt-1">{t("inf.masks")}</div>}
               <div className="mt-1 break-all">{run.data.weights}</div>
             </div>
@@ -99,7 +100,12 @@ export function Inference() {
         <div className="flex min-w-0 flex-col gap-5">
           {run.error && <ErrorBox error={run.error} />}
           <Card>
-            {mode === "image" && url && run.data ? (
+            {mode === "image" && url && run.data?.segmentation ? (
+              <div className="relative" data-testid="inf-seg">
+                <img src={url} alt="" className="block h-auto w-full" />
+                <img src={`data:image/png;base64,${run.data.segmentation.color_png}`} alt={t("inf.seg_mask")} className="absolute inset-0 h-full w-full [image-rendering:pixelated]" style={{ opacity: segAlpha }} />
+              </div>
+            ) : mode === "image" && url && run.data ? (
               <DetectionView src={url} width={run.data.width} height={run.data.height} detections={dets} highlight={hl} />
             ) : (
               <button
@@ -120,7 +126,23 @@ export function Inference() {
               <ol className="m-0 pl-5 text-sm">{run.data.classification.top.map((c) => <li key={c.label}>{c.name} <span className="num text-muted">{(c.score * 100).toFixed(1)}%</span></li>)}</ol>
             </Card>
           )}
-          {run.data && !run.data.classification && (
+          {run.data?.segmentation && (
+            <Card title={t("inf.segmentation")} extra={
+              <label className="flex items-center gap-2 text-xs text-muted">{t("mask.opacity")}
+                <input type="range" min={0} max={1} step={0.05} value={segAlpha} onChange={(e) => setSegAlpha(Number(e.target.value))} aria-label={t("mask.opacity")} />
+              </label>
+            }>
+              <ul className="m-0 flex list-none flex-col gap-1.5 p-0 text-sm" data-testid="inf-seg-classes">
+                {run.data.segmentation.classes.map((c) => (
+                  <li key={c.id} className="flex items-center gap-2">
+                    <span className="h-3 w-3 rounded-sm" style={{ background: c.color }} />{c.name}
+                    <span className="num ml-auto text-muted">{(c.share * 100).toFixed(1)}%</span>
+                  </li>
+                ))}
+              </ul>
+            </Card>
+          )}
+          {run.data && !run.data.classification && !run.data.segmentation && (
             <Card title={t("inf.detections", { n: dets.length })}>
               {dets.length === 0 ? <Empty>{t("common.none")}</Empty> : (
                 <div className="max-h-80 overflow-auto">
