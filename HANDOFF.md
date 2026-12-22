@@ -301,6 +301,17 @@ Bug hunt after round 1 (merged into `main`):
   unreadable image; any error while drawing now shows a message in the page's place (`ErrorBoundary`). Three pages were wider
   than a phone. Web tests: 188 passed.
 
+## Direction (set by the user)
+cvlib is a GUI tool that implements published models. Paper numbers are reproduced once a GPU machine is available, as a
+reference for users' own models. No own models, no tuning for better scores; without a GPU a feature only has to run.
+Order of work: [docs/PLAN.md](docs/PLAN.md), "開發計畫". Everything that needs a GPU:
+[docs/guides/gpu-verification.md](docs/guides/gpu-verification.md).
+
+- The real-footage check of action recognition is closed. An independent recount of the saved files gave the same numbers
+  (239 exported segments, 28 truth segments, 2123 person-frames, coverage 0.930, macro F1 0.820). Weak on `standing`
+  seen from the front and on people walking straight away: a known limit, see `benchmarks/real_action/RESULTS.md`.
+- The overview's project card and the model page's subtitle no longer say "comes later".
+
 ## Key decisions
 Technical decisions with reasons and trade-offs: [docs/design/decisions.md](docs/design/decisions.md);
 product decisions: [docs/PLAN.md](docs/PLAN.md).
@@ -353,18 +364,9 @@ product decisions: [docs/PLAN.md](docs/PLAN.md).
 - TrackEval cross-check (separate Python 3.10 venv with numpy < 1.24): `python scripts/check_trackeval.py --trackeval <TrackEval> --python <venv>/bin/python [--files name=gt,pred ...]` — matches.
 
 ## Next steps
-- Tracking: with MOT17 / MOT20 / DanceTrack reachable, evaluate SORT and ByteTrack on real data; GPU timings.
-- Image classification: with download.pytorch.org reachable, fetch `resnet18_imagenet_tv`, record its full SHA-256 and
-  fine-tune `resnet18_cls` on a public set; then multi-label (sigmoid head, per-class thresholds) and video classification.
-- Keypoints: with COCO / download.pytorch.org reachable, train the ImageNet-initialised `resnet18_kpt` on COCO person keypoints and record OKS AP.
-- Video pose tracking: measure on real video with identity and keypoint truth (e.g. PoseTrack-style data); then keypoint editing in video, temporal smoothing, skeleton-assisted association.
-- Action recognition: second real-footage round with `standing` from the front in training, and a new test recording.
-- Merge `claude` into `main` when the user asks.
-- Semantic segmentation: with download.pytorch.org reachable, train the ImageNet-initialised `resnet18_seg` on VOC and
-  record mIoU; then a brush tool / SAM-assisted masks, ONNX export of segmenters.
-- Instance segmentation: with COCO reachable, train `yolox_s_seg_coco` and record box / mask AP.
-- With COCO reachable: `cvlib eval configs/recipes/<recipe>.yaml --weights <source>` for every model; targets in `benchmarks/paper.yaml` (accept |ΔAP| ≤ 0.3; RT-DETR-R18 compare with 46.4 from `rtdetr_pytorch`).
-- With download.pytorch.org / download.openmmlab.com reachable: fetch `fcos_r50_fpn_torchvision` and `rtmdet_*`, record full SHA-256, check that every tensor loads, evaluate (FCOS 39.2; RTMDet 41.1 / 44.6 / 49.4 / 51.5 / 52.8).
-- **Release reminder (tell the user when this comes up):** once COCO AP is verified, suggest tagging `v0.1.0` (GitHub Release with the wheel, GUI prebuilt; no PyPI or standalone installer yet; `0.x` = no compatibility promise). Before that, check how the annotation database handles schema changes (add migrations if needed); recipe / graph YAML and `nodes.<id>.*` names also bind users.
-- On a GPU machine: `cvlib bench <recipe> --save benchmarks/results/<gpu>/<name>.json`, then `cvlib report benchmarks/results --output benchmarks/TABLE.md`.
-- Doable without blocked hosts: export a graph as standalone PyTorch code, an annotation review workflow, KITTI / CVAT XML export, a licence check in CI.
+Follow the development plan in [docs/PLAN.md](docs/PLAN.md) from step 1 (benchmark tools). Everything that waits for a GPU,
+with commands and pass conditions: [docs/guides/gpu-verification.md](docs/guides/gpu-verification.md). Merge `claude`
+into `main` when the user asks.
+- With `download.pytorch.org` / `download.openmmlab.com` reachable: fetch `fcos_r50_fpn_torchvision`, `resnet18_imagenet_tv`
+  and `rtmdet_*`, record the full SHA-256 and check that every tensor loads.
+- RT-DETR-R18: compare with 46.4 from `rtdetr_pytorch`, not 46.5 from the paper.

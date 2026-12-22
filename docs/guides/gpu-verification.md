@@ -1,0 +1,63 @@
+# GPU verification and paper reproduction
+
+The one list of everything that still needs a GPU. cvlib implements published models; a GPU machine then reproduces
+their published numbers, so that users can compare their own models with them. Until such a machine is available, a
+model only has to *run*: build, load the official weights, train a few steps, evaluate and save a record. No accuracy is
+claimed from that, and nothing is tuned.
+
+Rules for the numbers are in [PLAN.md](../PLAN.md#復現與基準規則), record files and tables in
+[Evaluation and benchmarks](../features/evaluation-and-benchmarks.md).
+
+## Preparation
+
+| Part | State |
+|---|---|
+| Detection models with a paper number | 22 in [`benchmarks/paper.yaml`](../../benchmarks/paper.yaml): YOLOX 6, RTMDet 5, RT-DETR 5, D-FINE 5, FCOS 1 |
+| Other models with official weights | `simplepose_r18_coco`, `simplepose_r50_coco` (no entry in `paper.yaml` yet) |
+| Size table (parameters, GFLOPs) | done for the 22 models: [`benchmarks/TABLE.md`](../../benchmarks/TABLE.md) |
+| Recipes | COCO recipes for all of the above; VOC recipes for YOLOX-S, RT-DETR-R18 and RT-DETR-R50 only |
+| Leaderboard | box AP only; other tasks have no table |
+| Speed in TensorRT | not implemented |
+| No paper baseline yet | classification, semantic segmentation and own-skeleton keypoints ship cvlib's small ResNet-18 models, `pose_tcn` is cvlib's own; they have no published number to reproduce |
+
+Hosts to reach: `github.com` (YOLOX, RT-DETR, D-FINE weights), `download.openmmlab.com` (RTMDet),
+`download.pytorch.org` (FCOS, torchvision backbones), `s3.amazonaws.com` (COCO). For VOC and MOT17 also
+`host.robots.ox.ac.uk` and `motchallenge.net`.
+
+```bash
+mkdir -p "$CVLIB_HOME/datasets/coco" && cd "$CVLIB_HOME/datasets/coco"
+curl -O https://s3.amazonaws.com/images.cocodataset.org/zips/val2017.zip                              # 0.8 GB
+curl -O https://s3.amazonaws.com/images.cocodataset.org/annotations/annotations_trainval2017.zip      # 0.25 GB
+curl -O https://s3.amazonaws.com/images.cocodataset.org/zips/train2017.zip                            # training only
+unzip -q val2017.zip && unzip -q annotations_trainval2017.zip
+```
+
+## List
+
+Every item needs Linux with an NVIDIA GPU, a CUDA build of PyTorch (`nvidia-smi` works and
+`python -c "import torch; print(torch.cuda.is_available())"` prints `True`) and `uv sync`. Each record keeps the git
+commit, recipe hash, GPU, driver, CUDA and PyTorch versions by itself.
+
+| # | What | Hardware, data, weights | Command | Pass | Record |
+|---|---|---|---|---|---|
+| G1 | Official weights reach their published AP | 1 GPU; COCO val2017; official weights | `cvlib eval configs/recipes/<name>.yaml --weights <weights> --save benchmarks/results/coco/<name>.json --errors` for each line of `paper.yaml` | \|AP − published\| ≤ 0.3 | AP, AP50, AP75, APs/m/l |
+| G2 | Inference speed | 1 GPU, nothing else running | `cvlib bench configs/recipes/<name>.yaml --half --warmup 100 --iters 1000 --save benchmarks/results/<gpu>/<name>.json`, and once without `--half` | runs; FP16 is not slower than FP32 | latency, FPS |
+| G3 | FP16 and FP32 give the same AP | as G1 | G1 with `--amp fp16`, `--amp bf16` and `--amp fp32` on YOLOX-S and RT-DETR-R18 | AP differs by ≤ 0.1 | AP of each |
+| G4 | One-GPU training with AMP | 1 GPU; COCO train2017; ImageNet backbone weights | `cvlib train configs/recipes/yolox_s_coco.yaml --work-dir runs/yolox_s --set schedule.epochs=1` | no NaN, `last.pt` resumes with `--resume` | loss curve, images/s, peak VRAM, time per epoch |
+| G5 | DDP | 2 GPUs, Linux (NCCL) | `torchrun --standalone --nproc_per_node=2 -m cvlib train configs/recipes/yolox_s_coco.yaml --work-dir runs/yolox_s_ddp --set schedule.epochs=1` | validation counts 5000 images; both ranks end | images/s against G4, VRAM per GPU |
+| G6 | VOC at one common setting | 1 GPU; VOC 07+12 | `cvlib train configs/recipes/<name>_voc.yaml` | finishes; same epochs, size and augmentation for every model | AP50, AP |
+| G7 | Full reproduction | several GPUs; COCO train2017 | `cvlib train configs/recipes/<name>.yaml` as shipped (300 epochs for YOLOX-S) | \|AP − published\| ≤ 0.5 | AP, training time |
+| G8 | Keypoints on COCO | 1 GPU; COCO val2017 | `cvlib eval configs/recipes/simplepose_r50_coco.yaml --weights simplepose_r50_coco --det-boxes <detections.json>` | no fixed bar: published numbers use a flip test and other person boxes, neither is in cvlib | OKS AP, the boxes used |
+| G9 | Segmentation, classification, keypoint and action training | 1 GPU; the synthetic sets | the `*_synthetic_smoke` recipes with `--device cuda` | same metric as on the CPU within 0.02 | metric, time, VRAM |
+| G10 | Pipelines on long videos | 1 GPU; a video of 30 minutes or more | GUI → Pipelines → *Track objects and their keypoints* | memory does not grow with time; outputs complete | ms per frame of each stage, VRAM, process memory |
+| G11 | Scheduler with real GPUs | 2 GPUs | GUI: queue three training jobs; `cvlib serve --reserve 0` | one job per GPU, GPU 0 stays free with `--reserve 0`, cancel frees the memory | — |
+| G12 | Real-time streams | 1 GPU | not implemented yet: PLAN, development plan step 4 | — | latency, dropped frames, FPS |
+
+Peak VRAM: `nvidia-smi --query-gpu=memory.used --format=csv -l 1` while the job runs, or the GUI's system card.
+Afterwards `cvlib report benchmarks/results --output benchmarks/TABLE.md`; the GUI leaderboard reads the same records.
+
+## Already checked on a CPU
+
+These are not on the list again: official YOLOX, RT-DETR and D-FINE files load tensor for tensor, parameters and GFLOPs agree with the
+papers, FCOS agrees with torchvision, DDP logic (gloo, two processes), resume, scheduler with CPU jobs, all pipelines on
+short videos. Figures: [HANDOFF.md](../../HANDOFF.md#verification-results).

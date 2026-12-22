@@ -12,7 +12,7 @@ the benchmark tables. Tracking metrics are documented with [Tracking](tracking.m
 - Speed is reported per device and precision, never mixed across hardware. Benchmark rules are in
   [`benchmarks/README.md`](../../benchmarks/README.md) and [PLAN.md](../PLAN.md).
 - Status: model size is measured for every shipped COCO recipe; **COCO accuracy and GPU speed are pending**
-  (no COCO images and no GPU in the development environment).
+  a GPU machine; the list is in [GPU verification](../guides/gpu-verification.md).
 
 ## Source
 

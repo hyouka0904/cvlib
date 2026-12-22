@@ -66,6 +66,7 @@ docs/           user guide, design, and this developer documentation
 
 - [guides/setup.md](guides/setup.md): environment, extras, GUI development, `CVLIB_HOME`.
 - [guides/testing.md](guides/testing.md): pytest, Vitest, CI, cross-checks with reference implementations.
+- [guides/gpu-verification.md](guides/gpu-verification.md): everything that needs a GPU, and what is prepared for reproducing paper numbers.
 - [guides/real-action-check.md](guides/real-action-check.md): repeat the action recognition check on real footage.
 - [design/decisions.md](design/decisions.md): technical decisions, their reasons and trade-offs.
 - [PLAN.md](PLAN.md) (Traditional Chinese): product decisions, licence rules, benchmark rules, roadmap.
