@@ -64,7 +64,7 @@ export function ClassificationReportView({ jobId, report }: { jobId: number; rep
                         <td key={j} className="p-0.5">
                           <button type="button" disabled={!n} onClick={() => setFilter({ kind: "cell", true: i, pred: j })}
                             aria-label={t("exp.cell_label", { true: names[i], pred: names[j], n })} aria-pressed={active}
-                            className={clsx("num h-9 w-12 rounded text-xs disabled:cursor-default", active && "ring-2 ring-accent", i === j ? "text-accent-ink" : "text-text")}
+                            className={clsx("num h-9 w-12 rounded text-xs disabled:cursor-default", active && "ring-2 ring-accent", i === j && n ? "text-accent-ink" : "text-text")}
                             style={{ background: n ? (i === j ? `rgba(79,209,197,${alpha})` : `rgba(240,120,110,${alpha})`) : "var(--inner)" }}>
                             {n}
                           </button>

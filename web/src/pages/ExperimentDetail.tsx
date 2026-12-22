@@ -74,7 +74,8 @@ export function metricCharts(names: string[], all: boolean, t: (k: string) => st
   if (ap.length) out.push({ title: mask.length ? t("exp.box_ap") : "AP", names: ap });
   const cls = CLS_MAIN.filter((n) => names.includes(n));
   if (cls.length) out.push({ title: t("exp.accuracy"), names: cls });
-  return out.concat(rest.map((n) => ({ title: n, names: [n] })));
+  const title = (n: string) => (n === "acc" ? t("exp.train_acc") : n); // classification: accuracy on training batches
+  return out.concat(rest.map((n) => ({ title: title(n), names: [n] })));
 }
 
 function MetricsView({ job }: { job: Job }) {

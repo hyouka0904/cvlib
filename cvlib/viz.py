@@ -54,14 +54,15 @@ def draw_classification(image: np.ndarray, result: dict) -> np.ndarray:
 def draw_box_classifications(image: np.ndarray, items: list[dict]) -> np.ndarray:
     """Detections with the class of their crop. Each item: ``box`` (original pixels), ``index`` (detection
     number), ``det_name``, ``det_score`` and, unless the crop was skipped, ``cls_name``, ``cls_score``,
-    ``cls_label``. The label reads ``#index det score -> cls score``."""
+    ``cls_label``. The label reads ``#n det score > cls score`` with n = index + 1 (the GUI's # column;
+    the JSON keeps the 0-based detection index)."""
     out = image.copy()
     for it in items:
         x1, y1, x2, y2 = (int(round(v)) for v in it["box"])
         cls = it.get("cls_label")
         c = _color(int(cls)) if cls is not None else (160, 160, 160)
         cv2.rectangle(out, (x1, y1), (x2, y2), c, 2)
-        text = f"#{it['index']} {it.get('det_name', '')} {float(it.get('det_score', 0)):.2f}"
+        text = f"#{it['index'] + 1} {it.get('det_name', '')} {float(it.get('det_score', 0)):.2f}"
         text += (f" > {it['cls_name']} {float(it['cls_score']):.2f}" if cls is not None
                  else f" > skipped ({it.get('skip_reason', '')})")
         _label(out, text, x1, y1 - 2, c, 0.4)

@@ -196,7 +196,8 @@
     "pred": "Predicted",
     "top_classes": "Top classes",
     "file": "File",
-    "more_samples": "{{count}} more not shown"
+    "more_samples": "{{count}} more not shown",
+    "train_acc": "Train accuracy (augmented batches)"
   },
   "cmp": {
     "title": "Compare",
@@ -799,7 +800,7 @@
     "stage": "Stage",
     "seconds": "Seconds",
     "cached": "{{n}} frames from cache",
-    "stage_input": "Read video",
+    "stage_input": "Read input",
     "stage_detector": "Detector",
     "stage_tracker": "Tracker",
     "stage_visualization": "Visualization",

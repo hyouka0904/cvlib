@@ -85,17 +85,15 @@ export function ImageResults({ job, info }: { job: number; info: TrackingInfo })
       <div className="flex min-w-0 flex-col gap-5">
         <Card title={stem(rec.source)} extra={img ? <a href={api.fileUrl(job, `outputs/${img}`)} download>{t("inf.download")}</a> : undefined}>
           {img ? (
-            <div className="relative inline-block max-w-full">
-              <img src={api.fileUrl(job, `outputs/${img}`)} alt={stem(rec.source)} className="block max-h-[65vh] max-w-full rounded-lg"
+            <div className="relative w-full max-w-[760px]">
+              <img src={api.fileUrl(job, `outputs/${img}`)} alt={stem(rec.source)} className="block w-full rounded-lg" style={{ imageRendering: size && size[0] < 400 ? "pixelated" : undefined }}
                 onLoad={(e) => setSize([e.currentTarget.naturalWidth, e.currentTarget.naturalHeight])} />
               {size && objects.length > 0 && (
                 <svg viewBox={`0 0 ${size[0]} ${size[1]}`} className="pointer-events-none absolute inset-0 h-full w-full" data-testid="box-links">
                   {objects.map((o) => (
-                    <g key={o.index} opacity={hl == null || hl === o.index ? 1 : 0.25}>
+                    <g key={o.index}>
                       <rect x={o.box[0]} y={o.box[1]} width={o.box[2] - o.box[0]} height={o.box[3] - o.box[1]} fill="none"
-                        stroke={hl === o.index ? "#facc15" : "transparent"} strokeWidth={Math.max(2, size[0] / 200)} />
-                      <circle cx={o.box[0]} cy={o.box[1]} r={Math.max(9, size[0] / 60)} fill={o.skip_reason ? "#888" : "#111"} stroke="#fff" strokeWidth={1.5} />
-                      <text x={o.box[0]} y={o.box[1]} fill="#fff" fontSize={Math.max(10, size[0] / 55)} textAnchor="middle" dominantBaseline="central" fontWeight="bold">{o.index + 1}</text>
+                        stroke={hl === o.index ? "#facc15" : "transparent"} strokeWidth={Math.max(2, size[0] / 150)} />
                     </g>
                   ))}
                 </svg>

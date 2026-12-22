@@ -196,7 +196,8 @@
     "pred": "預測",
     "top_classes": "前幾名類別",
     "file": "檔案",
-    "more_samples": "還有 {{count}} 張未顯示"
+    "more_samples": "還有 {{count}} 張未顯示",
+    "train_acc": "訓練準確率（增強後批次）"
   },
   "cmp": {
     "title": "比較",
@@ -776,7 +777,7 @@
     "stage": "階段",
     "seconds": "秒",
     "cached": "{{n}} 幀來自快取",
-    "stage_input": "讀取影片",
+    "stage_input": "讀取輸入",
     "stage_detector": "偵測器",
     "stage_tracker": "追蹤器",
     "stage_visualization": "視覺化",

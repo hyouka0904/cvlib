@@ -414,6 +414,7 @@ function ParamPicker({ field, id, node, category, value, onChange }: { field: st
     return (
       <select id={id} value={value == null ? "" : String(value)} onChange={(e) => onChange(e.target.value ? Number(e.target.value) : undefined)} className={clsx(compactCls, "h-8")}>
         <option value="">—</option>
+        {value != null && value !== "" && !list.some((j) => j.id === Number(value)) && <option value={String(value)}>#{String(value)}</option>}
         {list.map((j) => <option key={j.id} value={j.id}>#{j.id} {j.name}</option>)}
       </select>
     );

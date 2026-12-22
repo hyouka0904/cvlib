@@ -35,7 +35,7 @@ class GlobalPoolArgs(Args):
 
 @MODULES.register("GlobalPool", category="layer")
 class GlobalPool(nn.Module):
-    """Global pooling of a feature map ``[B, C, H, W]`` into a vector ``[B, C]``."""
+    """Global pooling of a feature map [B, C, H, W] into a vector [B, C]."""
 
     Args = GlobalPoolArgs
     ports_in = 1
@@ -64,7 +64,7 @@ class ClassifierHeadArgs(Args):
 
 @MODULES.register("ClassifierHead", category="head")
 class ClassifierHead(nn.Module):
-    """Linear classifier: (pool) → [hidden layer] → dropout → logits ``[B, num_classes]``.
+    """Linear classifier: (pool) → [hidden layer] → dropout → logits [B, num_classes].
 
     Parameter names: ``fc`` (logits), ``hidden`` (optional extra layer)."""
 
