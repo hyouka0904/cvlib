@@ -29,6 +29,7 @@ class ProjectIn(BaseModel):
     # "detect" (boxes, polygons, tracks), "classify" (one class per image; classes = tags) or "semantic_seg"
     # (a class mask per image; classes = labels)
     # or "keypoint" (boxed instances with the keypoints of the one label's skeleton)
+    # or "action" (time segments of the tracks of pose-tracking jobs; classes = labels)
     task: str = "detect"
     skeleton: dict[str, Any] | str | None = None  # keypoint projects: a template name or a skeleton
     dataset: str | None = "default"  # create a first dataset with this name
@@ -84,6 +85,24 @@ class TrainIn(BaseModel):
     gpus: int | None = Field(None, ge=0)
     overrides: list[str] = Field(default_factory=list)
     weights: str | None = None  # initial weights (fine-tuning), passed as --weights
+
+
+class SegmentIn(BaseModel):
+    track_id: int
+    start_frame: int = Field(ge=0, description="0-based video frame; belongs to the segment")
+    end_frame: int = Field(ge=0, description="0-based video frame; belongs to the segment")
+    label_id: int
+
+
+class NewSegmentIn(SegmentIn):
+    job_id: int = Field(description="the finished pose-tracking job")
+    node: str | None = Field(None, description="its keypoint output (default: the first)")
+    sequence: str
+
+
+class SourcePatch(BaseModel):
+    group: str | None = Field(None, description="videos with the same text are one recording (one side of the split)")
+    accept: bool = Field(False, description="keep the labels on the job's changed result")
 
 
 class PrelabelIn(BaseModel):
@@ -213,6 +232,67 @@ def annotate_router(store: AnnotationStore, scheduler: Any, recipe_path: Callabl
     def create_dataset(project_id: int, body: NameIn) -> dict[str, Any]:
         return guard(lambda: store.create_dataset(project_id, body.name))
 
+    # ------------------------------------------------------------------ action projects
+    def poses_of(job_id: int, node: str | None) -> Any:
+        from cvlib.pipeline.pose import run_poses
+
+        job = guard(lambda: scheduler.get(job_id))
+        if job.kind != "pipeline":
+            raise HTTPException(422, f"job {job_id} is a {job.kind} job, not a pipeline")
+        return guard(lambda: run_poses(job.work_dir, node, job_id))
+
+    @r.get("/datasets/{dataset_id}/actions")
+    def actions(dataset_id: int) -> dict[str, Any]:
+        """Sources, segments per class and warnings of an action dataset."""
+        return guard(lambda: store.action_overview(dataset_id))
+
+    @r.get("/datasets/{dataset_id}/actions/segments")
+    def segments(dataset_id: int, job_id: int, sequence: str, node: str | None = None) -> dict[str, Any]:
+        """The labelled segments of one video of a pose-tracking job (``source`` is null before the first one)."""
+        node = node or poses_of(job_id, None).node
+        src = guard(lambda: store.find_source(dataset_id, job_id, node, sequence))
+        return {"source": src, "segments": store.get_segments(src["id"]) if src else []}
+
+    @r.post("/datasets/{dataset_id}/actions/segments", status_code=201)
+    def add_segment(dataset_id: int, body: NewSegmentIn) -> dict[str, Any]:
+        run = poses_of(body.job_id, body.node)
+        known = guard(lambda: store.find_source(dataset_id, body.job_id, run.node, body.sequence))
+        src = known or guard(lambda: store.add_source(dataset_id, run, body.sequence))
+        try:
+            return guard(lambda: store.save_segment(src["id"], body.track_id, body.start_frame, body.end_frame,
+                                                    body.label_id))
+        except HTTPException:
+            if known is None:  # a refused first segment leaves no empty source behind
+                store.delete_source(src["id"])
+            raise
+
+    @r.put("/actions/segments/{segment_id}")
+    def change_segment(segment_id: int, body: SegmentIn) -> dict[str, Any]:
+        return guard(lambda: store.save_segment(store.segment_source(segment_id), body.track_id, body.start_frame,
+                                                body.end_frame, body.label_id, segment_id))
+
+    @r.delete("/actions/segments/{segment_id}", status_code=204)
+    def delete_segment(segment_id: int) -> None:
+        guard(lambda: store.delete_segment(segment_id))
+
+    @r.patch("/actions/sources/{source_id}")
+    def patch_source(source_id: int, body: SourcePatch) -> dict[str, Any]:
+        out: dict[str, Any] = {}
+        if body.group is not None:
+            out = guard(lambda: store.set_source_group(source_id, body.group))
+        if body.accept:
+            out = guard(lambda: store.accept_source(source_id))
+        return out
+
+    @r.delete("/actions/sources/{source_id}", status_code=204)
+    def delete_source(source_id: int) -> None:
+        guard(lambda: store.delete_source(source_id))
+
+    def media_dataset(dataset_id: int, what: str) -> None:
+        if guard(lambda: store.get_dataset(dataset_id))["project"].get("task") == "action":
+            raise HTTPException(422, f"{what} works on images and videos; an action dataset holds segments of pose "
+                                     "tracks (label them on the job's tracking page)")
+
     # ------------------------------------------------------------------ datasets
     @r.get("/datasets/{dataset_id}")
     def get_dataset(dataset_id: int) -> dict[str, Any]:
@@ -238,7 +318,7 @@ def annotate_router(store: AnnotationStore, scheduler: Any, recipe_path: Callabl
     @r.post("/datasets/{dataset_id}/upload")
     def upload(dataset_id: int, files: Annotated[list[UploadFile], File()]) -> dict[str, Any]:
         """Copy uploaded images and videos to $CVLIB_HOME/annotate/files/<dataset> and register them."""
-        guard(lambda: store.get_dataset(dataset_id))
+        media_dataset(dataset_id, "an upload")
         folder = store.files_dir / "files" / f"{dataset_id:05d}"
         folder.mkdir(parents=True, exist_ok=True)
         paths = []
@@ -257,6 +337,7 @@ def annotate_router(store: AnnotationStore, scheduler: Any, recipe_path: Callabl
                     polygons: Annotated[bool, Form()] = False) -> dict[str, Any]:
         if format not in FORMATS:
             raise HTTPException(422, f"format must be one of {', '.join(FORMATS)}")
+        media_dataset(dataset_id, "an annotation import")
         files = guard(lambda: bundle_from_bytes(file.file.read(), _safe_name(file.filename)))
         return guard(lambda: import_annotations(store, dataset_id, format, files, mode, status or None,
                                                   polygons=polygons))
@@ -264,6 +345,7 @@ def annotate_router(store: AnnotationStore, scheduler: Any, recipe_path: Callabl
     @r.get("/datasets/{dataset_id}/export")
     def export_file(dataset_id: int, format: str = "coco", all: bool = False, pending: bool = False,
                     frame_step: Annotated[int, Query(ge=1, le=10000)] = 1) -> Response:
+        media_dataset(dataset_id, "an annotation export")
         data, name = guard(lambda: export(store, dataset_id, format, None if all else ("done", "reviewed"), pending,
                                           frame_step))
         media = "application/json" if name.endswith(".json") else "application/zip"
@@ -308,6 +390,7 @@ def annotate_router(store: AnnotationStore, scheduler: Any, recipe_path: Callabl
         """Queue a pre-labelling (or error analysis) job."""
         if body.mode not in MODES:
             raise HTTPException(422, f"mode must be one of {', '.join(MODES)}")
+        media_dataset(dataset_id, "pre-labelling")
         ds = guard(lambda: store.get_dataset(dataset_id))
         if ds["project"].get("task") == "semantic_seg" and body.mode == "analyze":
             raise HTTPException(422, "error analysis compares boxes; a semantic segmentation dataset is checked with "

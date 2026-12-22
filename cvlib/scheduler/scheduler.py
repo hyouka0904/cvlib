@@ -200,7 +200,7 @@ class Scheduler:
             return job
 
     def list(self, statuses: tuple[str, ...] | None = None, limit: int = 200, before: int | None = None,
-             sweep_id: int | None = None) -> list[Job]:
+             sweep_id: int | None = None, kind: str | None = None) -> list[Job]:
         """Newest first; ``before`` is a job id cursor for the next page."""
         with self.Session() as s:
             q = select(Job).order_by(Job.id.desc()).limit(limit)
@@ -210,6 +210,8 @@ class Scheduler:
                 q = q.where(Job.id < before)
             if sweep_id is not None:
                 q = q.where(Job.sweep_id == sweep_id)
+            if kind is not None:
+                q = q.where(Job.kind == kind)
             return list(s.scalars(q))
 
     def metrics(self, job_id: int, name: str | None = None, after_id: int = 0,

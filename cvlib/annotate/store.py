@@ -14,6 +14,7 @@ from typing import Any
 from sqlalchemy import delete, func, or_, select, update
 from sqlalchemy.orm import Session, sessionmaker
 
+from cvlib.annotate.actions import ActionStore
 from cvlib.annotate.db import ITEM_STATUSES, SHAPE_TYPES, Annotation, Dataset, Item, Project, Snapshot
 from cvlib.annotate.keypoints import (
     KeypointStore,
@@ -34,9 +35,10 @@ PALETTE = ("#4fd1c5", "#f6ad55", "#63b3ed", "#fc8181", "#b794f4", "#68d391", "#f
 DONE = ("done", "reviewed")
 # annotation project kinds: "detect" (boxes and polygons, also used for instance segmentation and tracking),
 # "classify" (one image-level class per image; the classes are the project's tags) and "semantic_seg" (a class
-# mask per image; the classes are the project's labels, see cvlib.annotate.semseg) and "keypoint" (boxed instances
-# with keypoints of the one label's skeleton, see cvlib.annotate.keypoints)
-PROJECT_TASKS = ("detect", "classify", "semantic_seg", "keypoint")
+# mask per image; the classes are the project's labels, see cvlib.annotate.semseg), "keypoint" (boxed instances
+# with keypoints of the one label's skeleton, see cvlib.annotate.keypoints) and "action" (time segments of pose
+# tracks; the classes are the project's labels, see cvlib.annotate.actions)
+PROJECT_TASKS = ("detect", "classify", "semantic_seg", "keypoint", "action")
 MEDIA_SUFFIXES = IMAGE_SUFFIXES + VIDEO_SUFFIXES
 VIDEO_IMAGE_ID = 1 << 40  # COCO image ids of video frames: VIDEO_IMAGE_ID + item_id * 10**7 + frame
 
@@ -138,7 +140,7 @@ def _count(it: Item, rows: Iterable[Annotation]) -> None:
     it.fn = sum(1 for r in rows if r.flag == "fn")
 
 
-class AnnotationStore(SegmentationStore, KeypointStore):
+class AnnotationStore(SegmentationStore, KeypointStore, ActionStore):
     def __init__(self, db: sessionmaker | str | Path | None = None, files_dir: str | Path | None = None) -> None:
         self.Session = db if isinstance(db, sessionmaker) else open_db(db)
         if files_dir is None:
@@ -225,6 +227,8 @@ class AnnotationStore(SegmentationStore, KeypointStore):
         used = s.scalar(select(func.max(Annotation.label_id)).join(Item, Item.id == Annotation.item_id)
                         .join(Dataset, Dataset.id == Item.dataset_id).where(Dataset.project_id == p.id, cond))
         defined = [int(e["id"]) for e in (p.tags if tags else p.labels) or [] if e.get("id") is not None]
+        if p.task == "action" and not tags:
+            defined.append(ActionStore._max_action_label(s, p.id))
         return max([*defined, int(used or 0)])
 
     def get_project(self, project_id: int) -> dict[str, Any]:
@@ -239,7 +243,7 @@ class AnnotationStore(SegmentationStore, KeypointStore):
             out = []
             for p in s.scalars(select(Project).order_by(Project.id.desc())):
                 d = p.to_dict()
-                d["items"] = int(counts.get(p.id, 0))
+                d["items"] = int(counts.get(p.id, 0)) if p.task != "action" else self._count_sources(s, p.id)
                 d["datasets"] = [x.to_dict() for x in s.scalars(select(Dataset).where(Dataset.project_id == p.id))]
                 out.append(d)
             return out
@@ -293,7 +297,9 @@ class AnnotationStore(SegmentationStore, KeypointStore):
         root_p = Path(root).resolve() if root else None
         added = 0
         with self.Session() as s:
-            self._dataset(s, dataset_id)
+            if self._project(s, self._dataset(s, dataset_id).project_id).task == "action":
+                raise ValueError("an action project labels the tracks of finished pose-tracking jobs, not files: open "
+                                 "the job's tracking page and label its tracks there")
             existing = set(s.scalars(select(Item.path).where(Item.dataset_id == dataset_id)))
         chunk: list[Item] = []
 
@@ -759,6 +765,8 @@ class AnnotationStore(SegmentationStore, KeypointStore):
             return self._segmentation_snapshot(dataset_id, name, val_fraction, seed, include_partial)
         if task == "keypoint":
             return self._keypoint_snapshot(dataset_id, name, val_fraction, seed)
+        if task == "action":
+            return self._action_snapshot(dataset_id, name, val_fraction, seed)
         full = self.coco(dataset_id, frame_step=frame_step)
         # frames of one video stay in the same split, or val would hold near-copies of training frames
         group = {im["id"]: (im["video"] if "video" in im else im["id"]) for im in full["images"]}
@@ -842,6 +850,11 @@ class AnnotationStore(SegmentationStore, KeypointStore):
             return [f"data.train.ann_file={(p / 'train.json').as_posix()}", "data.train.img_dir=/",
                     f"data.val.ann_file={(p / 'val.json').as_posix()}", "data.val.img_dir=/",
                     f"num_keypoints={len(cats[0]['keypoints'])}", f"num_classes={len(cats)}"]
+        if (snap.counts or {}).get("task") == "action":
+            data = json.loads((p / "train.json").read_text(encoding="utf-8"))
+            return [f"data.train.ann_file={(p / 'train.json').as_posix()}",
+                    f"data.val.ann_file={(p / 'val.json').as_posix()}",
+                    f"num_keypoints={len(data['skeleton']['keypoints'])}", f"num_classes={len(data['categories'])}"]
         if (snap.counts or {}).get("task") in ("classify", "semantic_seg"):  # classes frozen with the snapshot
             n = len(json.loads((p / "train.json").read_text(encoding="utf-8"))["categories"])
         return [f"data.train.ann_file={(p / 'train.json').as_posix()}", "data.train.img_dir=/",

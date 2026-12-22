@@ -100,6 +100,51 @@ class Annotation(Base):
         return {c.name: getattr(self, c.name) for c in self.__table__.columns}
 
 
+class PoseSource(Base):
+    """Action projects: the pose tracks of one video from a finished pose-tracking job, whose tracks get action
+    segments. The hashes pin what was labelled: a rerun of the job, or another video file, is noticed."""
+
+    __tablename__ = "ann_pose_sources"
+    __table_args__ = (UniqueConstraint("dataset_id", "job_id", "node", "sequence", name="uq_ann_pose_sources"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    dataset_id: Mapped[int] = mapped_column(ForeignKey("ann_datasets.id", ondelete="CASCADE"), index=True)
+    job_id: Mapped[int] = mapped_column(Integer)  # the pose-tracking job
+    node: Mapped[str] = mapped_column(String(64))  # its JSON output node
+    sequence: Mapped[str] = mapped_column(Text)
+    poses_path: Mapped[str] = mapped_column(Text)
+    poses_sha256: Mapped[str] = mapped_column(String(64))
+    video_path: Mapped[str] = mapped_column(Text)
+    video_sha256: Mapped[str] = mapped_column(String(64), default="")  # "" when the video could not be read
+    group: Mapped[str] = mapped_column(String(200), default="")  # same text = same recording (kept in one split)
+    skeleton: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    fps: Mapped[float] = mapped_column(Float)
+    frames: Mapped[int] = mapped_column(Integer, default=0)  # frames the job read
+    step: Mapped[int] = mapped_column(Integer, default=1)  # it read every step-th frame
+    created_at: Mapped[float] = mapped_column(Float, default=time.time)
+
+    def to_dict(self) -> dict[str, Any]:
+        return {c.name: getattr(self, c.name) for c in self.__table__.columns}
+
+
+class ActionSegment(Base):
+    """One labelled time range of one track. ``start_frame`` and ``end_frame`` both belong to it."""
+
+    __tablename__ = "ann_action_segments"
+    __table_args__ = (Index("ix_ann_action_segments_track", "source_id", "track_id", "start_frame"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    source_id: Mapped[int] = mapped_column(ForeignKey("ann_pose_sources.id", ondelete="CASCADE"))
+    track_id: Mapped[int] = mapped_column(Integer)
+    start_frame: Mapped[int] = mapped_column(Integer)
+    end_frame: Mapped[int] = mapped_column(Integer)
+    label_id: Mapped[int] = mapped_column(Integer)
+    updated_at: Mapped[float] = mapped_column(Float, default=time.time)
+
+    def to_dict(self) -> dict[str, Any]:
+        return {c.name: getattr(self, c.name) for c in self.__table__.columns}
+
+
 class Snapshot(Base):
     """A frozen copy of a dataset's accepted annotations as COCO files, for experiments to reference."""
 
