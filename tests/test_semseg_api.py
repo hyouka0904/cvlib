@@ -104,7 +104,9 @@ def test_label_train_report_prelabel_export(client, synthetic_seg):
     assert job.status_code == 201, job.text
     jid = job.json()["id"]
     run_job(client, jid)
-    assert client.get(f"/api/jobs/{jid}").json()["task"] == "semantic_seg"
+    view = client.get(f"/api/jobs/{jid}").json()
+    assert view["task"] == "semantic_seg"
+    assert "segmentation.json" in view["artifacts"] and "errors.json" not in view["artifacts"]
     rep = client.get(f"/api/jobs/{jid}/segmentation").json()
     assert [c["id"] for c in rep["classes"]] == [1, 2, 3] and {"mIoU", "pixel_acc", "val_loss"} <= set(rep["metrics"])
     assert rep["num_samples"] == snap["counts"]["val"]["images"]
