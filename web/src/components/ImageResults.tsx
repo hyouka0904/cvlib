@@ -9,7 +9,7 @@ import { api, type TrackingInfo } from "../lib/api";
 import { Card, Empty, Loading } from "./ui";
 
 export interface PipelineObject {
-  index: number; box: number[]; det_label: number; det_score: number; det_name?: string;
+  index: number; box: number[] | null; det_label: number; det_score: number; det_name?: string;
   cls_label?: number; cls_name?: string; cls_score?: number; cls_top?: { label: number; name: string; score: number }[];
   crop_box?: number[]; class_id?: number; skip_reason?: string;
 }
@@ -27,8 +27,11 @@ export function parseJsonl(text: string): ImageRecord[] {
 
 const stem = (p: string) => (p.split(/[\\/]/).pop() ?? p).replace(/\.[^.]+$/, "");
 
-/** The saved image of a record: the image output names files after their source image. */
-export function imageFor(rec: ImageRecord, files: string[]): string | null {
+/** The saved image of record ``i`` of ``total``. The image output writes one file per input image in the
+ * order the JSON output writes its lines, so with as many files as records the position decides (two
+ * sources with the same file name are saved as ``name`` and ``name-2``); otherwise the file name. */
+export function imageFor(rec: ImageRecord, files: string[], i = -1, total = -1): string | null {
+  if (i >= 0 && total === files.length) return files[i] ?? null;
   const s = stem(rec.source);
   return files.find((f) => stem(f) === s) ?? null;
 }
@@ -64,8 +67,9 @@ export function ImageResults({ job, info }: { job: number; info: TrackingInfo })
   if (res.isLoading) return <Loading />;
   const recs = res.data ?? [];
   if (!recs.length) return <Card><Empty>{t("pres.nothing")}</Empty></Card>;
-  const rec = recs[Math.min(pick, recs.length - 1)];
-  const img = imageFor(rec, images);
+  const at = Math.min(pick, recs.length - 1);
+  const rec = recs[at];
+  const img = imageFor(rec, images, at, recs.length);
   const objects = rec.objects ?? [];
   return (
     <div className="grid grid-cols-1 gap-5 xl:grid-cols-[14rem_1fr]">
@@ -90,9 +94,9 @@ export function ImageResults({ job, info }: { job: number; info: TrackingInfo })
                 onLoad={(e) => setSize([e.currentTarget.naturalWidth, e.currentTarget.naturalHeight])} />
               {size && objects.length > 0 && (
                 <svg viewBox={`0 0 ${size[0]} ${size[1]}`} className="pointer-events-none absolute inset-0 h-full w-full" data-testid="box-links">
-                  {objects.map((o) => (
+                  {objects.filter((o) => o.box).map((o) => (
                     <g key={o.index}>
-                      <rect x={o.box[0]} y={o.box[1]} width={o.box[2] - o.box[0]} height={o.box[3] - o.box[1]} fill="none"
+                      <rect x={o.box![0]} y={o.box![1]} width={o.box![2] - o.box![0]} height={o.box![3] - o.box![1]} fill="none"
                         stroke={hl === o.index ? "#facc15" : "transparent"} strokeWidth={Math.max(2, size[0] / 150)} />
                     </g>
                   ))}
@@ -136,7 +140,7 @@ export function ImageResults({ job, info }: { job: number; info: TrackingInfo })
                             <td className="num px-1.5 py-1">{pct(o.cls_score)}</td>
                           </>
                         )}
-                        <td className="num px-1.5 py-1 text-xs text-muted">{o.box.map((v) => Math.round(v)).join(", ")}</td>
+                        <td className="num px-1.5 py-1 text-xs text-muted">{o.box ? o.box.map((v) => Math.round(v)).join(", ") : "—"}</td>
                       </tr>
                     ))}
                   </tbody>

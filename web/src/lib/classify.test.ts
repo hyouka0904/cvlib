@@ -55,6 +55,12 @@ describe("image pipeline results", () => {
     expect(imageFor(recs[1], ["images/a.jpg", "images/b.jpg"])).toBe("images/b.jpg");
     expect(imageFor(recs[0], ["images/c.jpg"])).toBeNull();
   });
+  it("tells apart images that share a file name by their position", () => {
+    const recs = parseJsonl('{"sequence":"a","frame":0,"source":"/x/a.jpg"}\n{"sequence":"a","frame":0,"source":"/y/a.jpg"}');
+    const files = ["images/a.jpg", "images/a-2.jpg"];
+    expect(imageFor(recs[1], files, 1, recs.length)).toBe("images/a-2.jpg");
+    expect(imageFor(recs[0], files, 0, recs.length)).toBe("images/a.jpg");
+  });
   it("finds the JSON and image outputs of a run", () => {
     const info = {
       outputs: { json: { type: "json_output", file: "results.jsonl" }, imgs: { type: "image_output", files: ["images/a.jpg"] }, mot: { type: "mot_output", files: { s: "s.txt" } } },
