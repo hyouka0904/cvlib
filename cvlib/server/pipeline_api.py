@@ -313,8 +313,9 @@ def pipeline_router(sch: Any, job_dict: Callable[[Any], dict[str, Any]], store: 
                                     "params": res["provenance"]["nodes"].get(nid, {}).get("params")}
         for nid in nodes_of(res, "output"):
             s = res["nodes"].get(nid) or {}
+            keep = ("files", "file", "overlays", "colors", "classes")
             out["outputs"][nid] = {"type": res["pipeline"]["nodes"][nid]["type"],
-                                   **{k: v for k, v in s.items() if k in ("files", "file")}}
+                                   **{k: v for k, v in s.items() if k in keep}}
             if s.get("evaluation"):
                 ev = json.loads(safe(wd, s["evaluation"]["file"]).read_text(encoding="utf-8"))
                 out["evaluation"] = {"node": nid, **ev}
