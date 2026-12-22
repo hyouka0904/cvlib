@@ -40,6 +40,7 @@ from cvlib.engine import dist
 from cvlib.engine.ema import ModelEMA
 from cvlib.engine.logger import MetricLogger, build_logger
 from cvlib.engine.precision import autocast, resolve_amp
+from cvlib.engine.report import write_json_atomic
 from cvlib.engine.trainer import (
     build_lr_schedule,
     build_optimizer,
@@ -358,7 +359,7 @@ class ClassificationTrainer:
         return build_loader(dataset, batch, **kw)
 
     def _write_report(self, report: dict[str, Any]) -> None:
-        (self.work_dir / self.REPORT).write_text(json.dumps(report), encoding="utf-8")
+        write_json_atomic(self.work_dir / self.REPORT, report)  # the GUI reads it during training
 
     def _optimizer_step(self, grad_scale: float = 1.0) -> None:
         if grad_scale != 1.0:

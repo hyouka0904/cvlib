@@ -54,6 +54,7 @@ from cvlib.data.keypoints import (
 from cvlib.engine import dist
 from cvlib.engine.classify import ClassificationTrainer
 from cvlib.engine.precision import autocast
+from cvlib.engine.report import write_json_atomic
 
 REPORT_NAME = "keypoints.json"
 
@@ -348,4 +349,4 @@ class KeypointTrainer(ClassificationTrainer):
         report["keypoint_config"] = self.kcfg.to_dict()
         report["train_scan"] = self.train_set.scan.to_dict()
         report["val_scan"] = self.val_set.scan.to_dict() if self.val_set else None
-        (self.work_dir / self.REPORT).write_text(json.dumps(report), encoding="utf-8")
+        write_json_atomic(self.work_dir / self.REPORT, report)  # the GUI reads it during training

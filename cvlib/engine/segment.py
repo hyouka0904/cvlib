@@ -22,7 +22,6 @@ each validation image (up to ``train.seg_samples`` images, default 200), for the
 
 from __future__ import annotations
 
-import json
 from pathlib import Path
 from typing import Any
 
@@ -46,6 +45,7 @@ from cvlib.data.segmentation import (
 from cvlib.engine import dist
 from cvlib.engine.classify import ClassificationTrainer
 from cvlib.engine.precision import autocast
+from cvlib.engine.report import write_json_atomic
 
 REPORT_NAME = "segmentation.json"
 PRED_DIR = "seg_preds"
@@ -244,7 +244,7 @@ class SegmentationTrainer(ClassificationTrainer):
     def _write_report(self, report: dict[str, Any]) -> None:
         report["val_scan"] = self.val_set.scan.to_dict() if self.val_set else None
         report["train_scan"] = self.train_set.scan.to_dict()
-        (self.work_dir / self.REPORT).write_text(json.dumps(report), encoding="utf-8")
+        write_json_atomic(self.work_dir / self.REPORT, report)  # the GUI reads it during training
 
 
 # ---------------------------------------------------------------------------- sample views

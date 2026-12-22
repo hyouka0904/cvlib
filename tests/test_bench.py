@@ -77,3 +77,26 @@ def test_cli_bench_and_report(tmp_path, capsys):
     assert rec["kind"] == "bench" and rec["size"]["gflops"] > 0 and rec["speed"]["iters"] == 2
     assert main(["report", str(tmp_path), "--output", str(tmp_path / "t.md")]) == 0
     assert "smoke" in (tmp_path / "t.md").read_text()
+
+
+def test_write_json_atomic_replaces_whole_files(tmp_path, monkeypatch):
+    """Training reports are rewritten while the GUI reads them: the new content appears at once, no temporary file
+    is left, and when the replace keeps failing (Windows, a reader holds the file) the file is still written."""
+    import json
+    import os
+
+    from cvlib.engine.report import write_json_atomic
+
+    f = tmp_path / "keypoints.json"
+    write_json_atomic(f, {"a": 1})
+    write_json_atomic(f, {"a": 2, "b": [1, 2]})
+    assert json.loads(f.read_text()) == {"a": 2, "b": [1, 2]}
+    assert [p.name for p in tmp_path.iterdir()] == ["keypoints.json"]
+
+    def locked(*_a, **_k):
+        raise PermissionError("in use")
+
+    monkeypatch.setattr(os, "replace", locked)
+    monkeypatch.setattr("time.sleep", lambda *_: None)
+    write_json_atomic(f, {"a": 3})
+    assert json.loads(f.read_text()) == {"a": 3} and [p.name for p in tmp_path.iterdir()] == ["keypoints.json"]

@@ -14,8 +14,28 @@ hardware are never compared in the same table).
 from __future__ import annotations
 
 import json
+import os
+import time
 from pathlib import Path
 from typing import Any
+
+
+def write_json_atomic(path: str | Path, obj: Any, **dumps_kw: Any) -> None:
+    """Write JSON so a reader never sees half a file: a temporary file in the same folder, then ``os.replace``.
+    The GUI polls training reports while they are rewritten after each evaluation. On Windows the replace fails
+    while a reader has the file open; it is retried briefly, then the file is written in place."""
+    path = Path(path)
+    text = json.dumps(obj, **dumps_kw)
+    tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
+    tmp.write_text(text, encoding="utf-8")
+    for attempt in range(5):
+        try:
+            os.replace(tmp, path)
+            return
+        except PermissionError:
+            time.sleep(0.05 * (attempt + 1))
+    tmp.unlink(missing_ok=True)
+    path.write_text(text, encoding="utf-8")
 
 ACC_COLS = [("AP", "AP"), ("AP50", "AP50"), ("AP75", "AP75"), ("APs", "APs"), ("APm", "APm"), ("APl", "APl")]
 
