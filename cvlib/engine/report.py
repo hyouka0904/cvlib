@@ -37,6 +37,7 @@ def write_json_atomic(path: str | Path, obj: Any, **dumps_kw: Any) -> None:
     tmp.unlink(missing_ok=True)
     path.write_text(text, encoding="utf-8")
 
+
 ACC_COLS = [("AP", "AP"), ("AP50", "AP50"), ("AP75", "AP75"), ("APs", "APs"), ("APm", "APm"), ("APl", "APl")]
 
 

@@ -75,7 +75,9 @@ def recipe_hash(recipe: dict[str, Any]) -> str:
 
 
 def file_hash(path: str | Path) -> str:
-    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+    from cvlib.weights.download import sha256sum
+
+    return sha256sum(Path(path))
 
 
 def provenance(recipe: dict[str, Any] | None = None, recipe_path: str | Path | None = None,

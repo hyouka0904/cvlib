@@ -128,3 +128,12 @@ def test_ignored_ground_truth_and_duplicate_ids():
     assert m["CLR_FN"] == 0 and m["MOTA"] == 1
     with pytest.raises(ValueError, match="same id"):
         evaluate(gt, parse_mot("1,7,50,50,10,10,1\n1,7,0,0,10,10,1\n"))
+
+
+def test_sequence_length_with_spaces(tmp_path):
+    from cvlib.tracking.mot import read_mot
+
+    (tmp_path / "gt").mkdir()
+    (tmp_path / "gt" / "gt.txt").write_text("1,1,0,0,5,5,1,1,1\n")
+    (tmp_path / "seqinfo.ini").write_text("[Sequence]\nseqLength = 40\n")
+    assert read_mot(tmp_path / "gt" / "gt.txt").frames == 40

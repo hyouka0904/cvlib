@@ -100,3 +100,25 @@ def test_write_json_atomic_replaces_whole_files(tmp_path, monkeypatch):
     monkeypatch.setattr("time.sleep", lambda *_: None)
     write_json_atomic(f, {"a": 3})
     assert json.loads(f.read_text()) == {"a": 3} and [p.name for p in tmp_path.iterdir()] == ["keypoints.json"]
+
+
+def test_p90_is_not_below_ninety_percent(monkeypatch):
+    from cvlib.engine import bench
+
+    clock = iter(range(10**6))
+    monkeypatch.setattr(bench.time, "perf_counter", lambda: next(clock) ** 2 / 1000)  # every run slower than the last
+    r = measure_speed(tiny_detector(), size=64, warmup=0, iters=2)
+    assert r.latency_p90_ms > r.latency_ms  # of two runs the slower one, not the fastest
+
+
+def test_drawing_skips_invalid_boxes_and_unknown_labels():
+    import numpy as np
+
+    from cvlib.detectors.base import Detections
+    from cvlib.viz import draw_detections
+
+    img = np.zeros((32, 32, 3), np.uint8)
+    nan = Detections(torch.tensor([[float("nan"), 0, 5, 5]]), torch.ones(1), torch.zeros(1).long())
+    assert np.array_equal(draw_detections(img, nan), img)
+    far = Detections(torch.tensor([[4.0, 4.0, 1e12, 1e12]]), torch.ones(1), torch.tensor([7]))
+    assert draw_detections(img, far, class_names=["a"]).any()

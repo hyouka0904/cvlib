@@ -7,6 +7,7 @@ latency so NMS-free DETRs and NMS-based YOLOs are compared fairly.
 
 from __future__ import annotations
 
+import math
 import time
 from dataclasses import asdict, dataclass
 from typing import Any
@@ -99,6 +100,6 @@ def measure_speed(detector: torch.nn.Module, size: int = 640, warmup: int = 100,
         device=torch.cuda.get_device_name(device) if device.type == "cuda" else "cpu",
         dtype=str(dtype).replace("torch.", ""), size=size, warmup=warmup, iters=iters,
         latency_ms=round(mean, 3), latency_p50_ms=round(ordered[len(ordered) // 2], 3),
-        latency_p90_ms=round(ordered[int(len(ordered) * 0.9) - 1], 3),
+        latency_p90_ms=round(ordered[math.ceil(len(ordered) * 0.9) - 1], 3),
         model_ms=round(sum(nets) / len(nets), 3), fps=round(1000.0 / mean, 1),
     )

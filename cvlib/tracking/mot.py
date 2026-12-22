@@ -88,8 +88,9 @@ def read_mot(path: str | Path, frames: int | None = None) -> SequenceTracks:
         ini = path.parent.parent / "seqinfo.ini"
         if ini.is_file():
             for line in ini.read_text(encoding="utf-8").splitlines():
-                if line.lower().startswith("seqlength="):
-                    frames = int(line.split("=", 1)[1])
+                key, _, value = line.partition("=")
+                if key.strip().lower() == "seqlength":
+                    frames = int(value)
     return parse_mot(path.read_text(encoding="utf-8"), frames)
 
 
