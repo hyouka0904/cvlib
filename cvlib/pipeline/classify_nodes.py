@@ -181,20 +181,20 @@ def check_trained_model(node_id: str, p: Any, ctx: CheckContext, task_name: str,
     if task.name != task_name:
         node = {"detect": "Detection Model", "instance_seg": "Instance Segmentation Model",
                 "classify": "Classification Model", "semantic_seg": "Segmentation Model",
-                "keypoint": "Keypoint Model"}.get(task.name)
+                "keypoint": "Keypoint Model", "action": "Action Model"}.get(task.name)
         hint = f"use the {node} node" if node else "this node cannot run it"
         return [_err(node_id, f"'{recipe_path.stem}' is a {task.label} model; this node needs {noun} ({hint})",
                      "recipe")]
     bad = check_compatibility(task, recipe)
     if bad:
         return [_err(node_id, "; ".join(bad), "recipe")]
-    short = noun.split(" model")[0].removeprefix("an ").removeprefix("a ")
+    short = noun.split(" model")[0]  # with its article
     if not weights:
-        return [_err(node_id, f"no weights: choose a {short} checkpoint or a training job", "weights")]
+        return [_err(node_id, f"no weights: choose {short} checkpoint or a training job", "weights")]
     spec = weights_spec(weights)
     if "source" in spec:
         return [_err(node_id, f"'{weights}' are backbone weights without classes; use a checkpoint from "
-                              f"training a {short} model", "weights")]
+                              f"training {short} model", "weights")]
     if not Path(spec["path"]).is_file():
         return [_err(node_id, f"checkpoint '{spec['path']}' does not exist", "weights")]
     if ctx.deep:
@@ -210,6 +210,10 @@ def check_trained_model(node_id: str, p: Any, ctx: CheckContext, task_name: str,
                     return [_err(node_id, "the checkpoint has no skeleton (not from cvlib keypoint training)",
                                  "weights")]
                 recipe["num_keypoints"] = sk.num_keypoints
+            elif task_name == "action":
+                from cvlib.engine.predictor import resolve_action_model
+
+                resolve_action_model(recipe, weights, recipe_path.name)
             elif not resolve_classes(recipe, weights) and (task_name != "classify" or
                                                            recipe.get("num_classes") is None):
                 return [_err(node_id, f"the checkpoint has no class map (not from cvlib {task.label.lower()} "

@@ -52,7 +52,8 @@ def cmd_train(args: argparse.Namespace) -> int:
     work_dir = Path(args.work_dir or Path("runs") / Path(args.recipe).stem)
     module, cls = {"classify": ("classify", "ClassificationTrainer"),
                    "semantic_seg": ("segment", "SegmentationTrainer"),
-                   "keypoint": ("keypoint", "KeypointTrainer")}.get(recipe_task(recipe).name, ("trainer", "Trainer"))
+                   "keypoint": ("keypoint", "KeypointTrainer"),
+                   "action": ("action", "ActionTrainer")}.get(recipe_task(recipe).name, ("trainer", "Trainer"))
     trainer_cls = getattr(import_module(f"cvlib.engine.{module}"), cls)
     trainer = trainer_cls(recipe, work_dir, device=args.device, resume=args.resume)
     metrics = trainer.train()
@@ -81,7 +82,8 @@ def cmd_eval(args: argparse.Namespace) -> int:
         print("error: " + "; ".join(errs), file=sys.stderr)
         return 2
     task = recipe_task(recipe)
-    other = {"classify": _eval_classifier, "semantic_seg": _eval_segmenter, "keypoint": _eval_keypoints}.get(task.name)
+    other = {"classify": _eval_classifier, "semantic_seg": _eval_segmenter, "keypoint": _eval_keypoints,
+             "action": _eval_actions}.get(task.name)
     if other:
         return other(args, recipe)
     val = recipe["data"]["val"]
@@ -398,6 +400,50 @@ def _eval_keypoints(args: argparse.Namespace, recipe: dict) -> int:
     return 0
 
 
+def _eval_actions(args: argparse.Namespace, recipe: dict) -> int:
+    from cvlib.data.action import ActionDataset, collate
+    from cvlib.data.classification import check_class_map
+    from cvlib.data.keypoints import check_skeleton
+    from cvlib.data.loader import build_loader
+    from cvlib.engine.action import add_data_counts, evaluate_actions, format_report, skipped_text
+    from cvlib.engine.classify import REPORT_NAME
+    from cvlib.engine.precision import resolve_amp
+    from cvlib.engine.predictor import ActionPredictor
+
+    try:
+        val = recipe["data"]["val"]["ann_file"]
+        pred = ActionPredictor(args.recipe, args.weights, args.set, args.device)
+        dataset = ActionDataset(val, pred.sequence)
+        what = f"the evaluation set ({Path(str(val)).name})"
+        check_class_map(pred.classes, dataset.classes, "the model", what)
+        for w in check_skeleton(pred.skeleton, dataset.skeleton, "the model", what):
+            print(f"WARNING: {w}", file=sys.stderr)
+        if len(dataset) == 0:
+            raise ValueError(f"the evaluation set gives no window: {skipped_text(dataset)}")
+    except (ValueError, OSError) as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 2
+    print(f"weights: {pred.report.summary()}")
+    loader = build_loader(dataset, args.batch, shuffle=False, num_workers=args.workers, collate_fn=collate)
+    report = add_data_counts(evaluate_actions(pred.det, loader, pred.device, pred.classes,
+                                              resolve_amp(args.amp, pred.device)), dataset)
+    print(format_report(report))
+    print(json.dumps(report["metrics"], indent=2))
+    if args.save:
+        from cvlib.engine.bench import count_params
+        from cvlib.engine.provenance import provenance
+        from cvlib.engine.report import save_record
+
+        record = {"kind": "eval", "task": "action", "name": args.name or Path(args.recipe).stem,
+                  "recipe": str(args.recipe), "weights": args.weights, "dataset": Path(str(val)).stem,
+                  "metrics": report["metrics"], "size": {"params": count_params(pred.det.model)},
+                  "provenance": provenance(recipe, args.recipe), "classification": report}
+        saved = save_record(args.save, record)
+        Path(saved).with_name(REPORT_NAME).write_text(json.dumps(report), encoding="utf-8")
+        print(f"saved {saved}", file=sys.stderr)
+    return 0
+
+
 def _load_boxes(path: str) -> dict[str, list[list[float]]]:
     """Boxes per image file name from a COCO file (images + annotations), a COCO results list with
     ``file_name``, or ``{file name: [[x, y, w, h], ...]}``."""
@@ -627,6 +673,10 @@ def cmd_predict(args: argparse.Namespace) -> int:
     from cvlib.viz import draw_detections, video_writer
 
     recipe = load_recipe(args.recipe, args.set)
+    if recipe_task(recipe).sequence:
+        print("error: an action model runs on the pose tracks of a video, not on images: use "
+              "`cvlib pipeline template recognize-actions` and `cvlib pipeline run`", file=sys.stderr)
+        return 2
     other = {"classify": _predict_classifier, "semantic_seg": _predict_segmenter,
              "keypoint": _predict_keypoints}.get(recipe_task(recipe).name)
     if other:
@@ -854,7 +904,8 @@ def cmd_pipeline(args: argparse.Namespace) -> int:
         spec = template(args.name, video=args.video, images=args.images, recipe=args.recipe, weights=args.weights,
                         classifier_recipe=args.classifier_recipe, classifier_weights=args.classifier_weights,
                         keypoint_recipe=args.keypoint_recipe, keypoint_weights=args.keypoint_weights,
-                        tracker=args.tracker, ground_truth=args.ground_truth)
+                        pose_path=args.poses, pose_job=args.pose_job, action_recipe=args.action_recipe,
+                        action_weights=args.action_weights, tracker=args.tracker, ground_truth=args.ground_truth)
         text = spec.to_yaml()
         if args.output:
             Path(args.output).write_text(text, encoding="utf-8")
@@ -1139,10 +1190,12 @@ def build_parser() -> argparse.ArgumentParser:
     a.add_argument("--labels", nargs="+", required=True,
                    help="box labels, or the classes with --task classify / semantic_seg, or the one object "
                         "category with --task keypoint")
-    a.add_argument("--task", choices=["detect", "classify", "semantic_seg", "keypoint"], default="detect",
+    a.add_argument("--task", choices=["detect", "classify", "semantic_seg", "keypoint", "action"],
+                   default="detect",
                    help="classify: one class per image (the labels become the project's image classes); "
                         "semantic_seg: one class per pixel (paint 'background' as a class of its own); "
-                        "keypoint: boxed instances with the keypoints of --skeleton")
+                        "keypoint: boxed instances with the keypoints of --skeleton; "
+                        "action: time segments of pose tracks (labelled in the GUI on a tracking job)")
     a.add_argument("--skeleton", help="keypoint projects: a template (coco_person, kite5) or a skeleton JSON file")
     a.add_argument("--dataset", default="default")
     a = ans.add_parser("add-images", help="register the images and videos of a folder (files are not copied)")
@@ -1231,6 +1284,10 @@ def build_parser() -> argparse.ArgumentParser:
     a.add_argument("--classifier-weights", help="detect-classify: the classifier's checkpoint")
     a.add_argument("--keypoint-recipe", help="detect-keypoints, track-keypoints: the keypoint model's recipe")
     a.add_argument("--keypoint-weights", help="detect-keypoints, track-keypoints: the keypoint model's checkpoint")
+    a.add_argument("--poses", help="recognize-actions: the poses.jsonl of a finished track-keypoints run")
+    a.add_argument("--pose-job", type=int, help="recognize-actions: the job that wrote the poses (instead of --poses)")
+    a.add_argument("--action-recipe", help="recognize-actions: the action model's recipe")
+    a.add_argument("--action-weights", help="recognize-actions: the action model's checkpoint")
     a.add_argument("--tracker", help="video templates: the tracker node type (bytetrack, sort)")
     a.add_argument("--ground-truth", help="video templates: a MOTChallenge gt.txt for the MOT output's metrics")
     pps.add_parser("nodes", help="list node types with their ports")

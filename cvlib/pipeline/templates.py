@@ -131,12 +131,25 @@ TEMPLATES: dict[str, dict[str, Any]] = {
             "mot": {"type": "mot_output", "inputs": {"tracks": "tracker.tracks"}, "position": [840, -170]},
         },
     },
+    "recognize-actions": {
+        "description": "Pose tracks of a finished track-keypoints run → Action Model (sliding windows, each track on "
+                       "its own) → action segments per track (JSON Lines / CSV)",
+        "nodes": {
+            "poses": {"type": "pose_input", "params": {}, "position": [0, 0]},
+            "action": {"type": "action_model", "params": {"recipe": "", "weights": "", "threshold": 0.6},
+                       "inputs": {"poses": "poses.poses"}, "position": [320, 0]},
+            "actions": {"type": "action_output", "inputs": {"actions": "action.actions"}, "position": [640, 0]},
+        },
+    },
 }
 
 KEYPOINT_KEYS = {"keypoint_recipe": "recipe", "keypoint_weights": "weights", "keypoint_job": "job",
                  "keypoint_device": "device"}
 CLASSIFIER_KEYS = {"classifier_recipe": "recipe", "classifier_weights": "weights", "classifier_job": "job",
                    "classifier_device": "device"}
+ACTION_KEYS = {"action_recipe": "recipe", "action_weights": "weights", "action_job": "job", "action_device": "device",
+               "threshold": "threshold"}
+POSE_KEYS = {"pose_job": "job", "pose_path": "path", "pose_node": "node", "pose_sequence": "sequence"}
 
 
 def template(name: str, **params: Any) -> PipelineSpec:
@@ -145,7 +158,9 @@ def template(name: str, **params: Any) -> PipelineSpec:
     classifier take ``classifier_recipe=``, ``classifier_weights=``, ``classifier_job=`` for it (in
     ``classify-images`` the classifier is the only model, so ``recipe=`` etc. fill it too). ``detect-keypoints``
     and ``track-keypoints`` take ``keypoint_recipe=``, ``keypoint_weights=``, ``keypoint_job=`` for their keypoint
-    model; ``recipe=`` etc. fill the detector."""
+    model; ``recipe=`` etc. fill the detector. ``recognize-actions`` takes ``pose_job=`` (a finished pose-tracking
+    job) or ``pose_path=`` (its JSON Lines file), ``pose_node=``, ``pose_sequence=`` and ``action_recipe=``,
+    ``action_weights=``, ``action_job=``, ``threshold=``."""
     import copy
 
     if name not in TEMPLATES:
@@ -166,6 +181,10 @@ def template(name: str, **params: Any) -> PipelineSpec:
             nodes["images"]["params"]["path"] = str(v)
         elif k in KEYPOINT_KEYS and kpt:
             nodes[kpt]["params"][KEYPOINT_KEYS[k]] = v
+        elif k in ACTION_KEYS and "action" in nodes:
+            nodes["action"]["params"][ACTION_KEYS[k]] = v
+        elif k in POSE_KEYS and "poses" in nodes:
+            nodes["poses"]["params"][POSE_KEYS[k]] = v
         elif k in CLASSIFIER_KEYS and classifier:
             nodes[classifier]["params"][CLASSIFIER_KEYS[k]] = v
         elif k in ("recipe", "weights", "job", "device") and model:

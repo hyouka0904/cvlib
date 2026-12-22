@@ -70,7 +70,9 @@ def run_pipeline(spec: PipelineSpec, out_dir: str | Path, device: str | None = N
     seqs: list[SequenceInfo] = source.sequences()
     total = sum(s.frames for s in seqs) or None
     timings = {nid: 0.0 for nid in order}
-    done = 0
+    unit = source.unit
+    done = 0  # items: frames, or tracks (a pose_input pipeline)
+    video_frames = 0
     t_start = time.perf_counter()
     last_report = 0.0
 
@@ -81,7 +83,7 @@ def run_pipeline(spec: PipelineSpec, out_dir: str | Path, device: str | None = N
             return
         last_report = now
         elapsed = now - t_start
-        rec = {"step": done, "phase": "pipeline", "time": time.time(), "frames": done,
+        rec = {"step": done, "phase": "pipeline", "time": time.time(), f"{unit}s": done,
                # the frame count comes from the video's header, which can be off: never past 100 %, and 100 % at the end
                "progress": 1.0 if final_ else round(min(done / total, 0.999), 4) if total else 0.0,
                "fps": round(done / elapsed, 2) if elapsed else 0}
@@ -90,7 +92,7 @@ def run_pipeline(spec: PipelineSpec, out_dir: str | Path, device: str | None = N
         with prog.open("a", encoding="utf-8") as f:
             f.write(json.dumps(rec) + "\n")
 
-    log(f"pipeline '{spec.name}': {len(order)} nodes, {len(seqs)} sequence(s), {total or '?'} frames")
+    log(f"pipeline '{spec.name}': {len(order)} nodes, {len(seqs)} sequence(s), {total or '?'} {unit}s")
     seq_records = []
     try:
         for seq in seqs:
@@ -121,11 +123,14 @@ def run_pipeline(spec: PipelineSpec, out_dir: str | Path, device: str | None = N
                     raise Cancelled("cancelled")
             for nid in order:
                 nodes[nid].end_sequence(seq, True)
-            seq_records.append({"name": seq.name, "path": seq.path, "frames": n_seq, "fps": seq.fps,
+            n_frames = n_seq if unit == "frame" else int(seq.extra["frames"])
+            video_frames += n_frames
+            seq_records.append({"name": seq.name, "path": seq.path, "frames": n_frames, "fps": seq.fps,
                                 "width": seq.width, "height": seq.height, "is_video": seq.is_video,
                                 "start": seq.start, "stride": seq.stride, "seconds": round(time.perf_counter() - t0, 3),
+                                **({"tracks": n_seq} if unit == "track" else {}),
                                 **({"end": seq.extra["end"]} if "end" in seq.extra else {})})
-            log(f"sequence '{seq.name}': {n_seq} frames")
+            log(f"sequence '{seq.name}': {n_seq} {unit}s")
         summaries = {nid: nodes[nid].close() for nid in order}
     except BaseException:
         for nid in order:  # close open files; outputs stay in .partial and are never published
@@ -143,13 +148,13 @@ def run_pipeline(spec: PipelineSpec, out_dir: str | Path, device: str | None = N
         node = nodes[nid]
         sec = timings[nid]
         per_node[nid] = {"type": node.type, "group": node.timing, "seconds": round(sec, 4),
-                         "ms_per_frame": round(1000 * sec / done, 3) if done else None}
+                         "ms_per_frame": round(1000 * sec / video_frames, 3) if video_frames else None}
         g = groups.setdefault(node.timing, {"seconds": 0.0})
         g["seconds"] += sec
     for g in groups.values():
         g["seconds"] = round(g["seconds"], 4)
-        g["ms_per_frame"] = round(1000 * g["seconds"] / done, 3) if done else None
-        g["fps"] = round(done / g["seconds"], 2) if g["seconds"] > 0 else None
+        g["ms_per_frame"] = round(1000 * g["seconds"] / video_frames, 3) if video_frames else None
+        g["fps"] = round(video_frames / g["seconds"], 2) if g["seconds"] > 0 else None
     model_frames = sum(s.get("frames_run", 0) for s in summaries.values() if isinstance(s, dict))
     cached = sum(s.get("frames_cached", 0) for s in summaries.values() if isinstance(s, dict))
     if "detector" in groups:
@@ -164,8 +169,9 @@ def run_pipeline(spec: PipelineSpec, out_dir: str | Path, device: str | None = N
         "pipeline": spec.to_dict(), "pipeline_sha256": spec.digest(),
         "pipeline_file": str(source_file) if source_file else None,
         "pipeline_file_sha256": file_hash(source_file) if source_file and Path(source_file).is_file() else None,
-        "outputs_dir": "outputs", "frames": done, "sequences": seq_records,
-        "seconds": round(wall, 3), "fps": round(done / wall, 2) if wall > 0 else None,
+        "outputs_dir": "outputs", "frames": video_frames, "sequences": seq_records,
+        **({"tracks": done} if unit == "track" else {}),
+        "seconds": round(wall, 3), "fps": round(video_frames / wall, 2) if wall > 0 else None,
         "timing": {"groups": groups, "nodes": per_node,
                    "note": "detector time includes cache reads; frames_run counts model calls"},
         "nodes": summaries,
@@ -175,5 +181,5 @@ def run_pipeline(spec: PipelineSpec, out_dir: str | Path, device: str | None = N
     for nid in order:
         nodes[nid].finish(result, final)
     (out_dir / "result.json").write_text(json.dumps(result, indent=1, default=str), encoding="utf-8")
-    log(f"done: {done} frames in {wall:.1f} s ({result['fps']} fps end to end)")
+    log(f"done: {done} {unit}s in {wall:.1f} s ({result['fps']} fps end to end)")
     return result

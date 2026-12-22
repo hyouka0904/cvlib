@@ -282,7 +282,7 @@ def validate(spec: PipelineSpec, deep: bool = True) -> list[Issue]:
             err("the pipeline has a cycle through this node", nid)
     sources = [nid for nid, c in classes.items() if c.category == "input"]
     if len(sources) != 1:
-        err(f"a pipeline needs exactly one input node (image or video), found {len(sources)}",
+        err(f"a pipeline needs exactly one input node (image, video or pose tracks), found {len(sources)}",
             sources[1] if len(sources) > 1 else None)
     if not any(c.category == "output" for c in classes.values()):
         err("the pipeline has no output node, so nothing would be saved")

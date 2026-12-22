@@ -24,6 +24,8 @@ PORT_TYPES: dict[str, str] = {
     "Classifications": "the class of the whole image, or of each detection's crop",
     "SegMask": "a class id for every pixel of the image (semantic segmentation)",
     "Keypoints": "the keypoints of each detection (skeleton order, original pixels, per-point confidence)",
+    "PoseTrack": "the keypoints of one track over a whole video (from a finished pose-tracking run)",
+    "Actions": "the action windows and time segments of one track",
 }
 
 # a port of type K accepts values of these types (InstanceMasks are Detections with masks)
@@ -38,6 +40,8 @@ ACCEPTS: dict[str, tuple[str, ...]] = {
     "Classifications": ("Classifications",),
     "SegMask": ("SegMask",),
     "Keypoints": ("Keypoints",),
+    "PoseTrack": ("PoseTrack",),
+    "Actions": ("Actions",),
 }
 
 
@@ -215,3 +219,25 @@ class KeypointResult:
                 rec["skip_reason"] = why.get(k, "no keypoints")
             out.append(rec)
         return out
+
+
+@dataclass
+class PoseTrack:
+    """One track of a finished pose-tracking run: the item a ``pose_input`` pipeline streams (instead of frames)."""
+
+    video: str  # the source video file
+    sequence: str
+    track_id: int
+    series: dict[str, Any]  # an entry of cvlib.pipeline.pose.read_pose_series
+    skeleton: dict[str, Any]
+    fps: float
+    step: int = 1  # the pose run read every step-th frame
+
+
+@dataclass
+class ActionResult:
+    """Windows and segments of one track (dicts as in ``actions.jsonl``; see :mod:`cvlib.pipeline.action_nodes`)."""
+
+    track: PoseTrack
+    windows: list[dict[str, Any]]
+    segments: list[dict[str, Any]]

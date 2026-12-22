@@ -73,6 +73,7 @@ class Node:
     exclusive_inputs: ClassVar[tuple[str, ...]] = ()  # at most one of these inputs may be connected
     needs_video: ClassVar[bool] = False
     is_video: ClassVar[bool] = False  # input nodes: gives video frames
+    unit: ClassVar[str] = "frame"  # input nodes: what one item is; with "track" a sequence's items are its tracks
     timing: ClassVar[str] = ""  # timing group in run reports (detector / tracker / visualization / ...)
 
     def __init__(self, node_id: str, params: Args, run: RunContext) -> None:
@@ -1047,5 +1048,6 @@ class MOTOutput(Node):
         return out
 
 
-# registers crop, classification_model, image_output, segmentation_model and mask_output
-from cvlib.pipeline import classify_nodes, kpt_nodes, seg_nodes  # noqa: E402,F401
+# registers crop, classification_model, image_output, segmentation_model, mask_output, keypoint_model and the
+# action nodes
+from cvlib.pipeline import action_nodes, classify_nodes, kpt_nodes, seg_nodes  # noqa: E402,F401

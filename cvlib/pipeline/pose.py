@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import json
 import math
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -232,3 +233,118 @@ def evaluate_pose(poses: str | Path, ground_truth: str | Path | dict[str, Any], 
             "threshold": thr, "normalised_by": "max(w, h) of the ground-truth box", "match_iou": iou,
             "boxes": "det_box (where the keypoints were cropped)",
             "id_switches": int(sum(switches.values())), "ids": {str(g): v for g, v in sorted(ids.items())}}
+
+
+# ---------------------------------------------------------------------------- finding the poses of a finished run
+
+
+def _inside(outputs: Path, rel: str) -> Path | None:
+    p = (outputs / rel).resolve()
+    return p if p.is_relative_to(outputs.resolve()) and p.is_file() else None
+
+
+def pose_outputs(result: dict[str, Any], outputs: Path) -> dict[str, dict[str, Any]]:
+    """The JSON outputs of a run record that hold keypoints of tracks, by node ID: file, meta file, tracker,
+    keypoint node, skeleton, drawing threshold and the contents of the meta file (``meta_data``)."""
+    out: dict[str, dict[str, Any]] = {}
+    nodes = result["pipeline"]["nodes"]
+    for nid, node in nodes.items():
+        s = result["nodes"].get(nid) or {}
+        if s.get("keypoints") != "tracks" or not s.get("meta") or not s.get("file"):
+            continue
+        meta_file = _inside(outputs, s["meta"])
+        try:
+            meta = json.loads(meta_file.read_text(encoding="utf-8")) if meta_file else None
+        except (OSError, ValueError):
+            meta = None
+        if meta is None:
+            continue
+        ins = node.get("inputs") or {}
+        kp = str(ins.get("keypoints", "")).split(".")[0]
+        tracker = str(ins.get("tracks", "")).split(".")[0] or None
+        if tracker is None:  # the tracker the keypoints' crops came from
+            tracker = next((n for n, m in meta.get("nodes", {}).items()
+                            if m.get("provenance", {}).get("tracker")), None)
+        out[nid] = {"file": s["file"], "meta": s["meta"], "tracker": tracker, "keypoint_node": kp,
+                    "skeleton": meta.get("skeleton"),
+                    "min_score": (nodes.get(kp, {}).get("params") or {}).get("min_score", 0.0), "meta_data": meta}
+    return out
+
+
+@dataclass
+class PoseRun:
+    """The pose tracks one run wrote: the JSON Lines file, its meta file and, when known, the job and node."""
+
+    path: Path
+    meta: dict[str, Any]
+    job: int | None = None
+    node: str | None = None
+
+    @property
+    def skeleton(self) -> dict[str, Any]:
+        return self.meta["skeleton"]
+
+    @property
+    def sequences(self) -> list[dict[str, Any]]:
+        return self.meta.get("sequences") or []
+
+    def sequence(self, name: str) -> dict[str, Any]:
+        for s in self.sequences:
+            if s["name"] == name:
+                return s
+        raise ValueError(f"no sequence '{name}' in {self.path.name} (sequences: "
+                         f"{', '.join(s['name'] for s in self.sequences) or 'none'})")
+
+    @property
+    def sha256(self) -> str:
+        from cvlib.engine.predictor import file_sha256
+
+        return file_sha256(self.path)
+
+
+def open_poses(path: str | Path, job: int | None = None, node: str | None = None) -> PoseRun:
+    """A pose-track JSON Lines file with its ``<stem>.meta.json`` beside it (skeleton, sequences, frame rates)."""
+    p = Path(path).expanduser()
+    if not p.is_file():
+        raise FileNotFoundError(f"'{p}' does not exist")
+    meta_file = p.with_suffix(".meta.json")
+    try:
+        meta = json.loads(meta_file.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        raise ValueError(f"'{p.name}' has no readable {meta_file.name} beside it (skeleton and frame rates); use the "
+                         "files of a track-keypoints run") from None
+    if meta.get("format") != POSE_FORMAT:
+        raise ValueError(f"{meta_file.name} has format '{meta.get('format')}', expected {POSE_FORMAT}")
+    if not meta.get("by_track"):
+        raise ValueError(f"'{p.name}' holds keypoints of detections, not of tracks: run a pipeline with a tracker")
+    return PoseRun(p.resolve(), meta, job, node)
+
+
+def run_poses(work_dir: str | Path, node: str | None = None, job: int | None = None) -> PoseRun:
+    """The pose tracks of a finished pipeline run (``node``: which JSON output, when it has several)."""
+    wd = Path(work_dir)
+    what = f"job {job}" if job is not None else f"'{wd}'"
+    try:
+        result = json.loads((wd / "result.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        raise ValueError(f"{what} is not a finished pipeline run") from None
+    found = pose_outputs(result, wd / "outputs")
+    if not found:
+        raise ValueError(f"{what} wrote no keypoints of tracks (use a track-keypoints pipeline)")
+    nid = node or next(iter(found))
+    if nid not in found:
+        raise ValueError(f"{what} has no keypoint output '{nid}' (outputs: {', '.join(found)})")
+    return open_poses(wd / "outputs" / found[nid]["file"], job, nid)
+
+
+def job_poses(job_id: int, node: str | None = None) -> PoseRun:
+    """:func:`run_poses` of a pipeline job in the scheduler's database."""
+    from cvlib.scheduler.db import Job, open_db
+
+    with open_db()() as s:
+        job = s.get(Job, job_id)
+        if job is None:
+            raise ValueError(f"no job {job_id}")
+        if job.kind != "pipeline":
+            raise ValueError(f"job {job_id} is a {job.kind} job, not a pipeline")
+        return run_poses(job.work_dir, node, job_id)
