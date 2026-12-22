@@ -27,6 +27,8 @@ from typing import Any
 import cv2
 import numpy as np
 
+from cvlib.imageio import imwrite
+
 CLASSES = ["square", "circle", "triangle"]
 
 
@@ -229,7 +231,7 @@ class SyntheticSequence:
                 writer.write(img)
                 if images:
                     (seq / "img1").mkdir(exist_ok=True)
-                    cv2.imwrite(str(seq / "img1" / f"{f + 1:06d}.jpg"), img)
+                    imwrite(str(seq / "img1" / f"{f + 1:06d}.jpg"), img)
         finally:
             writer.release()
         (seq / "gt" / "gt.txt").write_text("\n".join(self.gt_lines()) + "\n", encoding="utf-8")
@@ -292,7 +294,7 @@ def write_detection_dataset(out: str | Path, seeds: list[int], every: int = 4, m
         seq = SyntheticSequence(seed, **seq_kwargs)
         for f in range(0, len(seq), every):
             name = f"{seq.name}_{f:05d}.jpg"
-            cv2.imwrite(str(out / "images" / name), seq.frame(f))
+            imwrite(str(out / "images" / name), seq.frame(f))
             images.append({"id": len(images) + 1, "file_name": name, "width": seq.w, "height": seq.h})
             for g in seq.gt(f):
                 if g.visibility < min_visibility:

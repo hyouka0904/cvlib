@@ -656,6 +656,8 @@ class AnnotationStore(SegmentationStore, KeypointStore):
         """A video frame as a JPEG file (extracted once, then reused)."""
         import cv2
 
+        from cvlib.imageio import imwrite_atomic
+
         src = Path(item["path"])
         dest = self.files_dir / "frames" / f"{item['id']:06d}-{cache_key(src)}" / f"{frame:06d}.jpg"
         if not dest.exists():
@@ -663,9 +665,8 @@ class AnnotationStore(SegmentationStore, KeypointStore):
             if img is None:
                 raise ValueError(f"cannot read frame {frame} of {item['name']}")
             dest.parent.mkdir(parents=True, exist_ok=True)
-            tmp = dest.with_suffix(".tmp.jpg")
-            cv2.imwrite(str(tmp), img, [cv2.IMWRITE_JPEG_QUALITY, 95])
-            tmp.replace(dest)
+            if not imwrite_atomic(dest, img, [cv2.IMWRITE_JPEG_QUALITY, 95]):
+                raise OSError(f"cannot write {dest}")
         return dest
 
     def coco(self, dataset_id: int, statuses: Sequence[str] | None = DONE, include_pending: bool = False,

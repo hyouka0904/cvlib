@@ -377,13 +377,14 @@ def pipeline_router(sch: Any, job_dict: Callable[[Any], dict[str, Any]], store: 
         import cv2
 
         from cvlib.annotate.video import READER
+        from cvlib.imageio import imread
 
         res, _ = result_of(job_id)
         seq = sequence(res, sequence_)
         if seq.get("is_video"):
             img = READER.read(seq["path"], f)
         else:
-            img = cv2.imread(seq["path"]) if f == 0 else None
+            img = imread(seq["path"]) if f == 0 else None
         if img is None:
             raise HTTPException(404, f"no frame {f}")
         h, w = img.shape[:2]

@@ -253,11 +253,10 @@ def _eval_segmenter(args: argparse.Namespace, recipe: dict) -> int:
 
 
 def _predict_segmenter(args: argparse.Namespace) -> int:
-    import cv2
-
     from cvlib.data.classification import IMAGE_SUFFIXES
     from cvlib.data.segmentation import overlay, write_mask
     from cvlib.engine.predictor import SegmentationPredictor
+    from cvlib.imageio import imread, imwrite
 
     if not args.weights:
         print("error: a segmenter needs --weights (its class map comes from the checkpoint)", file=sys.stderr)
@@ -277,7 +276,7 @@ def _predict_segmenter(args: argparse.Namespace) -> int:
     records = []
     used: set[Path] = set()
     for f in files:
-        frame = cv2.imread(str(f))
+        frame = imread(str(f))
         if frame is None:
             print(f"cannot read {f}", file=sys.stderr)
             return 1
@@ -294,7 +293,7 @@ def _predict_segmenter(args: argparse.Namespace) -> int:
             write_mask(out / "masks" / mrel, ids)
             target = out / "overlay" / rel
             target.parent.mkdir(parents=True, exist_ok=True)
-            cv2.imwrite(str(target), overlay(frame, ids, pred.classes))
+            imwrite(str(target), overlay(frame, ids, pred.classes))
             rec["mask"] = str(out / "masks" / mrel)
         records.append(rec)
         if not args.save:
@@ -312,10 +311,9 @@ def _predict_segmenter(args: argparse.Namespace) -> int:
 
 
 def _predict_classifier(args: argparse.Namespace) -> int:
-    import cv2
-
     from cvlib.data.classification import IMAGE_SUFFIXES
     from cvlib.engine.predictor import ClassifierPredictor
+    from cvlib.imageio import imread, imwrite
 
     if not args.weights:
         print("error: a classifier needs --weights (its class map comes from the checkpoint)", file=sys.stderr)
@@ -333,7 +331,7 @@ def _predict_classifier(args: argparse.Namespace) -> int:
         out.mkdir(parents=True, exist_ok=True)
     records = []
     for f in files:
-        frame = cv2.imread(str(f))
+        frame = imread(str(f))
         if frame is None:
             print(f"cannot read {f}", file=sys.stderr)
             return 1
@@ -344,7 +342,7 @@ def _predict_classifier(args: argparse.Namespace) -> int:
 
             target = out / f.relative_to(src) if src.is_dir() else out  # sub-folders may repeat names
             target.parent.mkdir(parents=True, exist_ok=True)
-            if not cv2.imwrite(str(target), draw_classification(frame, rec)):
+            if not imwrite(str(target), draw_classification(frame, rec)):
                 print(f"cannot write {target}", file=sys.stderr)
                 return 1
         if not args.save:
@@ -445,11 +443,11 @@ def _load_boxes(path: str) -> dict[str, list[list[float]]]:
 
 
 def _predict_keypoints(args: argparse.Namespace) -> int:
-    import cv2
     import numpy as np
 
     from cvlib.data.classification import IMAGE_SUFFIXES
     from cvlib.engine.predictor import KeypointPredictor, Predictor
+    from cvlib.imageio import imread, imwrite
     from cvlib.viz import draw_keypoints
 
     if not args.weights:
@@ -474,7 +472,7 @@ def _predict_keypoints(args: argparse.Namespace) -> int:
         out.mkdir(parents=True, exist_ok=True)
     records = []
     for f in files:
-        frame = cv2.imread(str(f))
+        frame = imread(str(f))
         if frame is None:
             print(f"cannot read {f}", file=sys.stderr)
             return 1
@@ -500,7 +498,7 @@ def _predict_keypoints(args: argparse.Namespace) -> int:
             target.parent.mkdir(parents=True, exist_ok=True)
             drawn = [{"box": i["box"], "keypoints": [[p["x"], p["y"], p["score"]] for p in i["keypoints"]],
                       "label": f"#{i['index'] + 1}"} for i in insts]
-            if not cv2.imwrite(str(target), draw_keypoints(frame, drawn, pred.skeleton.edges, args.kpt_conf)):
+            if not imwrite(str(target), draw_keypoints(frame, drawn, pred.skeleton.edges, args.kpt_conf)):
                 print(f"cannot write {target}", file=sys.stderr)
                 return 1
         if not args.save:
@@ -651,6 +649,7 @@ def cmd_predict(args: argparse.Namespace) -> int:
     from cvlib.core.config import load_recipe
     from cvlib.data.names import recipe_class_names
     from cvlib.data.transforms import resize_image
+    from cvlib.imageio import imread, imwrite
     from cvlib.server.inference import detection_polygons
     from cvlib.viz import draw_detections
 
@@ -714,12 +713,12 @@ def cmd_predict(args: argparse.Namespace) -> int:
         if writer:
             writer.release()
     else:
-        frame = cv2.imread(str(src))
+        frame = imread(str(src))
         if frame is None:
             print(f"cannot read {src}", file=sys.stderr)
             return 1
         d, polys = run(frame)
-        if out and not cv2.imwrite(str(out), draw_detections(frame, d, names, polys)):
+        if out and not imwrite(str(out), draw_detections(frame, d, names, polys)):
             print(f"cannot write {out}", file=sys.stderr)
             return 1
         records.append({"detections": _det_json(d, names, polys)})

@@ -41,6 +41,7 @@ import numpy as np
 import torch
 
 from cvlib.data.transforms import augment_hsv
+from cvlib.imageio import imread
 
 COORDINATES = "continuous pixel coordinates: (0, 0) is the top-left corner of the image, pixel centres at +0.5"
 VISIBILITY = {0: "not labelled", 1: "labelled, occluded", 2: "labelled, visible"}
@@ -477,7 +478,7 @@ class KeypointDataset:
         it = self.items[idx]
         path = str(self.image_path(it["image"]))
         if self._cache is None or self._cache[0] != path:
-            img = cv2.imread(path)
+            img = imread(path)
             if img is None:
                 raise FileNotFoundError(f"cannot read image {path}")
             self._cache = (path, img)

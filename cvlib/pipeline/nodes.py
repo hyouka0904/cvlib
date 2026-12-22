@@ -251,10 +251,10 @@ class ImageInput(Node):
         return [SequenceInfo("images", str(Path(self.p.path).expanduser()), 0.0, len(files), 0, 0, False)]  # type: ignore[attr-defined]
 
     def frames(self, seq: SequenceInfo) -> Iterator[Frame]:
-        import cv2
+        from cvlib.imageio import imread
 
         for i, f in enumerate(self._list):
-            img = cv2.imread(str(f))
+            img = imread(str(f))
             if img is None:
                 self.run.log(f"[{self.id}] skipped unreadable image {f}")
                 continue
@@ -770,12 +770,12 @@ class VideoOutput(Node):
         self._writer.write(img)
         every = self.p.preview_every  # type: ignore[attr-defined]
         if every and time.monotonic() - self._last_preview >= every:
-            import cv2
+            from cvlib.imageio import imwrite
 
             self._last_preview = time.monotonic()
             prev = self.run.out_dir.parent / "preview.jpg"
             tmp = prev.with_suffix(".tmp.jpg")
-            if cv2.imwrite(str(tmp), img):
+            if imwrite(str(tmp), img):
                 tmp.replace(prev)
         return {}
 

@@ -6,10 +6,10 @@ import json
 from pathlib import Path
 from typing import Any
 
-import cv2
 import numpy as np
 
 from cvlib.core.registry import DATASETS
+from cvlib.imageio import imread
 from cvlib.ops.masks import segmentation_to_polygons
 
 
@@ -76,7 +76,7 @@ class COCODetection:
     def load(self, idx: int) -> tuple[np.ndarray, np.ndarray, np.ndarray, dict[str, Any]]:
         im = self.images[idx]
         path = self.img_dir / im["file_name"]
-        image = cv2.imread(str(path))
+        image = imread(str(path))
         if image is None:
             raise FileNotFoundError(f"cannot read image {path}")
         boxes, labels, *rest = self._targets[idx]

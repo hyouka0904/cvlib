@@ -256,9 +256,8 @@ def render_sample(work_dir: str | Path, report: dict[str, Any], index: int, kind
     """One validation sample of a report as a BGR image: the ``image``, the ``gt`` / ``pred`` class masks in the
     palette (unlabelled pixels black), the ``error`` view (wrong pixels red, correct ones dimmed, unlabelled
     pixels grey) or the prediction ``overlay``. Only files the report lists are read."""
-    import cv2
-
     from cvlib.data.segmentation import IGNORE_VALUE, colorize, overlay, read_mask
+    from cvlib.imageio import imread
 
     if kind not in SAMPLE_KINDS:
         raise ValueError(f"kind must be one of {', '.join(SAMPLE_KINDS)}")
@@ -267,7 +266,7 @@ def render_sample(work_dir: str | Path, report: dict[str, Any], index: int, kind
         raise KeyError(f"no sample {index}")
     s = samples[index]
     classes = report["classes"]
-    image = cv2.imread(str(s.get("file") or ""))
+    image = imread(str(s.get("file") or ""))
     if image is None:
         raise FileNotFoundError(f"image {Path(str(s.get('file'))).name} is gone")
     if kind == "image":

@@ -29,6 +29,7 @@ import numpy as np
 import torch
 
 from cvlib.data.transforms import augment_hsv, resize_image
+from cvlib.imageio import imread
 
 IMAGE_SUFFIXES = (".jpg", ".jpeg", ".png", ".bmp", ".webp", ".tif", ".tiff")
 
@@ -162,7 +163,7 @@ class ClassificationDataset:
 
     def load(self, idx: int) -> tuple[np.ndarray, int, dict[str, Any]]:
         path = self.paths[idx]
-        image = cv2.imread(str(path))
+        image = imread(str(path))
         if image is None:
             raise FileNotFoundError(f"cannot read image {path}")
         return image, self.labels[idx], {"image_id": self.images[idx]["id"], "file": str(path),

@@ -62,14 +62,13 @@ def check_onnx(detector: nn.Module, path: str | Path, size: int | tuple[int, int
 
     h, w = (size, size) if isinstance(size, int) else size
     if image is not None:
-        import cv2
-
         from cvlib.data.transforms import resize_image
+        from cvlib.imageio import imread
 
         resize = getattr(getattr(detector, "input_spec", None), "resize", "letterbox")
         if resize == "keep_ratio":  # the export has a fixed input size
             resize = "letterbox"
-        img, _ = resize_image(cv2.imread(str(image)), (h, w), resize)
+        img, _ = resize_image(imread(str(image)), (h, w), resize)
         x = torch.from_numpy(np.ascontiguousarray(img.transpose(2, 0, 1))).float()[None]
     else:
         g = torch.Generator().manual_seed(seed)

@@ -261,7 +261,7 @@ class ImageOutput(Node):
         self._video = seq.name if seq.is_video else None
 
     def process(self, frame: Frame, inputs: dict[str, Any]) -> dict[str, Any]:
-        import cv2
+        from cvlib.imageio import imwrite
 
         img = inputs["frames"]
         img = img.image if isinstance(img, Frame) else img
@@ -272,7 +272,7 @@ class ImageOutput(Node):
             name = f"{stem}-{n}"
         self._used.add(name)
         rel = f"{self.p.folder}/{name}.{self.p.format}"  # type: ignore[attr-defined]
-        if not cv2.imwrite(str(self.run.path(rel)), img):
+        if not imwrite(str(self.run.path(rel)), img):
             raise OSError(f"cannot write {rel}")
         self.files.append(rel)
         return {}

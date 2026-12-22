@@ -418,10 +418,12 @@ def annotate_router(store: AnnotationStore, scheduler: Any, recipe_path: Callabl
     def decode(it: dict[str, Any], frame: int = 0) -> Any:
         import cv2
 
+        from cvlib.imageio import imread
+
         src = Path(it["path"])
         if not src.is_file():
             raise HTTPException(404, "the file is missing")
-        img = READER.read(src, frame) if it["kind"] == "video" else cv2.imread(str(src), cv2.IMREAD_COLOR)
+        img = READER.read(src, frame) if it["kind"] == "video" else imread(str(src), cv2.IMREAD_COLOR)
         if img is None:
             msg = f"cannot read frame {frame}" if it["kind"] == "video" else "cannot decode the image"
             raise HTTPException(422, msg)
@@ -446,6 +448,8 @@ def annotate_router(store: AnnotationStore, scheduler: Any, recipe_path: Callabl
         For a video: its first frame."""
         import cv2
 
+        from cvlib.imageio import imwrite_atomic
+
         it = guard(lambda: store.get_item(item_id))
         src = Path(it["path"])
         if not src.is_file():
@@ -460,9 +464,8 @@ def annotate_router(store: AnnotationStore, scheduler: Any, recipe_path: Callabl
         if not dest.exists():
             img = shrink(decode(it), thumb)
             dest.parent.mkdir(parents=True, exist_ok=True)
-            tmp = dest.with_suffix(".tmp.jpg")
-            cv2.imwrite(str(tmp), img, [cv2.IMWRITE_JPEG_QUALITY, 85])
-            tmp.replace(dest)
+            if not imwrite_atomic(dest, img, [cv2.IMWRITE_JPEG_QUALITY, 85]):
+                raise HTTPException(500, "cannot write the thumbnail")
         return FileResponse(dest, headers={"Cache-Control": "max-age=86400"})
 
     @r.get("/items/{item_id}/frame/{frame}")

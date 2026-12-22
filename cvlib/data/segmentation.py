@@ -40,6 +40,7 @@ import torch
 
 from cvlib.data.classification import IMAGE_SUFFIXES, ClassMapError, check_class_map  # noqa: F401
 from cvlib.data.transforms import PAD_VALUE, augment_hsv
+from cvlib.imageio import imread, imwrite
 
 IGNORE_VALUE = 0  # raw mask value of an unlabelled pixel
 IGNORE_INDEX = 255  # model-side index of ignored pixels
@@ -186,7 +187,7 @@ def write_mask(path: str | Path, mask_ids: np.ndarray) -> None:
     if mask_ids.dtype != np.uint8 or mask_ids.ndim != 2:
         raise ValueError("a label mask is a 2-D uint8 array")
     Path(path).parent.mkdir(parents=True, exist_ok=True)
-    if not cv2.imwrite(str(path), mask_ids):
+    if not imwrite(str(path), mask_ids):
         raise OSError(f"cannot write {path}")
 
 
@@ -351,7 +352,7 @@ class SegmentationDataset:
 
     def load(self, idx: int) -> tuple[np.ndarray, np.ndarray, dict[str, Any]]:
         it = self.items[idx]
-        image = cv2.imread(str(it["image"]))
+        image = imread(str(it["image"]))
         if image is None:
             raise FileNotFoundError(f"cannot read image {it['image']}")
         raw = read_mask(it["mask"], image.shape[:2])

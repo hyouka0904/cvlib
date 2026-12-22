@@ -140,9 +140,8 @@ class MaskOutput(Node):
         self._video = seq.name if seq.is_video else None
 
     def process(self, frame: Frame, inputs: dict[str, Any]) -> dict[str, Any]:
-        import cv2
-
         from cvlib.data.segmentation import colorize, overlay
+        from cvlib.imageio import imwrite
 
         p: MaskOutputParams = self.p  # type: ignore[assignment]
         res: SegmentationResult = inputs["mask"]
@@ -154,7 +153,7 @@ class MaskOutput(Node):
             name = f"{stem}-{n}"
         self._used.add(name)
         rel = f"{p.folder}/{name}.png"
-        if not cv2.imwrite(str(self.run.path(rel)), res.mask):
+        if not imwrite(str(self.run.path(rel)), res.mask):
             raise OSError(f"cannot write {rel}")
         self.files.append(rel)
         img = inputs.get("image")
@@ -164,12 +163,12 @@ class MaskOutput(Node):
                 raise ValueError(f"the mask is {res.mask.shape[1]}x{res.mask.shape[0]} but the image "
                                  f"{img.shape[1]}x{img.shape[0]}: connect the image the mask was made from")
             orel = f"{p.overlay_folder}/{name}.jpg"
-            if not cv2.imwrite(str(self.run.path(orel)), overlay(img, res.mask, res.classes, p.alpha)):
+            if not imwrite(str(self.run.path(orel)), overlay(img, res.mask, res.classes, p.alpha)):
                 raise OSError(f"cannot write {orel}")
             self.overlays.append(orel)
         if p.color_folder:
             crel = f"{p.color_folder}/{name}.png"
-            if not cv2.imwrite(str(self.run.path(crel)), colorize(res.mask, res.classes)):
+            if not imwrite(str(self.run.path(crel)), colorize(res.mask, res.classes)):
                 raise OSError(f"cannot write {crel}")
             self.colors.append(crel)
         return {}

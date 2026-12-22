@@ -68,6 +68,7 @@ def prelabel(store: AnnotationStore, dataset_id: int, recipe: str | Path, weight
     and on every keyframe."""
     import cv2
 
+    from cvlib.imageio import imread
     from cvlib.server.inference import InferenceService
 
     if mode not in MODES:
@@ -153,7 +154,7 @@ def prelabel(store: AnnotationStore, dataset_id: int, recipe: str | Path, weight
             if progress:
                 progress(n + 1, len(todo))
             continue
-        img = cv2.imread(it["path"], cv2.IMREAD_COLOR)
+        img = imread(it["path"], cv2.IMREAD_COLOR)
         if img is None:
             totals["unreadable"] += 1
         else:
@@ -217,6 +218,7 @@ def prelabel_classify(store: AnnotationStore, dataset_id: int, recipe: str | Pat
     import cv2
 
     from cvlib.engine.predictor import ClassifierPredictor
+    from cvlib.imageio import imread
 
     if mode == "analyze":
         raise ValueError("error analysis compares boxes; for a classification dataset train and look at the "
@@ -260,7 +262,7 @@ def prelabel_classify(store: AnnotationStore, dataset_id: int, recipe: str | Pat
         elif any(a["shape_type"] == "tag" and a["status"] == "accepted" and a["label_id"] in known for a in anns):
             totals["kept_labeled"] += 1  # a person decided this image's class: leave it
         else:
-            img = cv2.imread(it["path"], cv2.IMREAD_COLOR)
+            img = imread(it["path"], cv2.IMREAD_COLOR)
             if img is None:
                 totals["unreadable"] += 1
             else:
@@ -291,6 +293,7 @@ def prelabel_segment(store: AnnotationStore, dataset_id: int, recipe: str | Path
 
     from cvlib.data.segmentation import IGNORE_VALUE
     from cvlib.engine.predictor import SegmentationPredictor
+    from cvlib.imageio import imread
 
     if mode == "analyze":
         raise ValueError("error analysis compares boxes; for a semantic segmentation dataset train and look at the "
@@ -319,7 +322,7 @@ def prelabel_segment(store: AnnotationStore, dataset_id: int, recipe: str | Path
         if it["kind"] == "video":
             totals["videos"] += 1
         else:
-            img = cv2.imread(it["path"], cv2.IMREAD_COLOR)
+            img = imread(it["path"], cv2.IMREAD_COLOR)
             if img is None or not it["width"]:
                 totals["unreadable"] += 1
             elif img.shape[:2] != (it["height"], it["width"]):
@@ -359,6 +362,7 @@ def prelabel_keypoints(store: AnnotationStore, dataset_id: int, recipe: str | Pa
 
     from cvlib.annotate.keypoints import normalise_instance, project_skeleton
     from cvlib.engine.predictor import KeypointPredictor
+    from cvlib.imageio import imread
 
     if mode == "analyze":
         raise ValueError("error analysis compares boxes; for a keypoint dataset train and look at the experiment's "
@@ -385,7 +389,7 @@ def prelabel_keypoints(store: AnnotationStore, dataset_id: int, recipe: str | Pa
         elif not inst:
             totals["no_instances"] += 1
         else:
-            img = cv2.imread(it["path"], cv2.IMREAD_COLOR)
+            img = imread(it["path"], cv2.IMREAD_COLOR)
             if img is None:
                 totals["unreadable"] += 1
             else:
