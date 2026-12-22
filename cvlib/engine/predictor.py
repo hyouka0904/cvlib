@@ -187,6 +187,10 @@ class ClassifierPredictor:
                                    ("cuda" if torch.cuda.is_available() else "cpu"))
         det = detector_from_recipe(recipe, with_criterion=False)
         self.report = load_pretrained(det, weights_spec(weights))
+        if self.report.missing or self.report.shape_mismatch or not self.report.loaded:
+            # a classifier with part of its weights random gives confident nonsense: refuse it
+            raise ValueError(f"the weights do not fit the classifier built from {Path(recipe_path).name} "
+                             f"({self.report.summary()}); use the checkpoint trained with this recipe")
         self.det = det.to(self.device).eval()
         size = (recipe.get("data") or {}).get("img_size", 224)
         self.size = (size, size) if isinstance(size, int) else tuple(size)
