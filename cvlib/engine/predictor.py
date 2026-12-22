@@ -89,7 +89,8 @@ def model_signature(recipe: dict[str, Any]) -> str:
     spec = graph_spec_from_recipe(recipe).model_copy(update={"layout": {}})
     keys = ("num_classes", "scale", "head_node", "graph_overrides", "input", "keypoints", "postprocess")
     data = recipe.get("data") or {}
-    blob = {"graph": repr(spec), "recipe": {k: recipe.get(k) for k in keys},
+    blob = {"graph": repr(spec), "recipe": {k: recipe.get(k) for k in keys} |
+            ({"sequence": recipe["sequence"]} if recipe.get("sequence") else {}),
             "img_size": data.get("img_size"), "input_size": data.get("input_size")}
     return hashlib.sha256(json.dumps(blob, sort_keys=True, default=str).encode()).hexdigest()
 
@@ -382,3 +383,75 @@ class KeypointPredictor:
         return {"keypoints": [{"name": n, "x": round(float(p[0]), 2), "y": round(float(p[1]), 2),
                                "score": round(float(p[2]), 4)} for n, p in zip(self.names, kps)],
                 "score": round(float(np.mean(kps[:, 2])), 4) if len(kps) else 0.0}
+
+
+def read_checkpoint(weights: str) -> dict[str, Any]:
+    """The contents of a cvlib checkpoint; ``{}`` for anything else (the weights loader reports what is wrong)."""
+    import torch
+
+    p = Path(weights_spec(str(weights)).get("path", ""))
+    if not p.is_file():
+        return {}
+    try:
+        loaded = torch.load(p, map_location="cpu", weights_only=True)
+    except Exception:  # noqa: BLE001
+        return {}
+    return loaded if isinstance(loaded, dict) else {}
+
+
+def resolve_action_model(recipe: dict[str, Any], weights: str, name: str = "the recipe") -> tuple[Any, Any]:
+    """``(skeleton, sequence settings)`` of an action checkpoint. Fills ``num_keypoints``, ``num_classes`` and the
+    class map in ``recipe``. Raises a ``ValueError`` that names what differs when the recipe asks for another
+    skeleton, class map or preprocessing than the checkpoint was trained with."""
+    from cvlib.data.action import SequenceConfig, check_sequence
+    from cvlib.data.keypoints import Skeleton, check_skeleton
+
+    ckpt = read_checkpoint(weights)
+    if ckpt.get("task") != "action" or not ckpt.get("skeleton") or not ckpt.get("sequence"):
+        raise ValueError(f"{Path(str(weights)).name} is not an action checkpoint (it holds no skeleton and sequence "
+                         "settings); use a checkpoint from cvlib action training")
+    skeleton, seq = Skeleton.from_dict(ckpt["skeleton"]), SequenceConfig.from_dict(ckpt["sequence"])
+    if recipe.get("skeleton"):
+        check_skeleton(skeleton, recipe["skeleton"], "the checkpoint", name)
+    if recipe.get("sequence"):
+        check_sequence(seq, recipe["sequence"], "the checkpoint", name)
+    if not resolve_classes(recipe, weights):
+        raise ValueError("the checkpoint has no class map; use a checkpoint from cvlib action training")
+    recipe["num_keypoints"] = skeleton.num_keypoints
+    recipe["sequence"] = seq.to_dict()
+    return skeleton, seq
+
+
+class ActionPredictor:
+    """A skeleton action model loaded for inference on windows of one track (:mod:`cvlib.data.action`). The
+    skeleton, the class map and the preprocessing come from the checkpoint; a recipe that disagrees is refused."""
+
+    task = "action"
+
+    def __init__(self, recipe_path: str | Path, weights: str, overrides: list[str] | None = None,
+                 device: str | None = None) -> None:
+        from cvlib.core.config import load_recipe
+        from cvlib.tasks import recipe_task
+
+        recipe = load_recipe(recipe_path, overrides)
+        if recipe_task(recipe).name != "action":
+            raise ValueError(f"{recipe_path} is a {recipe_task(recipe).label.lower()} recipe, not an action model")
+        self.skeleton, self.sequence = resolve_action_model(recipe, weights)
+        self.classes = recipe["classes"]
+        self.recipe = recipe
+        self.device = pick_device(device)
+        self.det, self.report = _load(recipe, weights, self.device)
+        check_whole_load(self.report, Path(recipe_path).name, "action model")
+        self.names = [c["name"] for c in self.classes]
+        self.signature = model_signature(recipe)
+
+    def classify(self, windows: list[np.ndarray], batch: int = 64) -> np.ndarray:
+        """Class probabilities ``[N, C]`` of the windows' input tensors ``[3, T, K]``."""
+        import torch
+
+        out = [np.zeros((0, len(self.names)))]
+        with torch.inference_mode():
+            for i in range(0, len(windows), batch):
+                x = torch.from_numpy(np.stack(windows[i:i + batch])).to(self.device)
+                out.append(np.stack([s.probs.cpu().numpy() for s in self.det.predict(x)]).astype(np.float64))
+        return np.concatenate(out)

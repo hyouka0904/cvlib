@@ -1,0 +1,16 @@
+# Temporal convolutional network over the keypoints of one track: a light skeleton action classifier for the CPU.
+# The input is [3, T, K]: x, y (normalised by the recipe's sequence section) and a validity mask for T samples of
+# K keypoints. "embed" mixes the points of each sample, the convolutions then run along time only (the feature map
+# is [C, T, 1]), so the order of the samples decides the result. num_keypoints and num_classes come from the dataset.
+name: pose_tcn
+task: action
+inputs:
+  - {id: pose, channels: 3}
+nodes:
+  - {id: embed, type: SkeletonEmbed, in: [pose], args: {num_keypoints: 17, out_ch: 64, motion: true}, group: backbone}
+  - {id: conv1, type: TemporalConv, in: [embed], args: {out_ch: 64, k: 5, s: 1}, group: backbone}
+  - {id: conv2, type: TemporalConv, in: [conv1], args: {out_ch: 96, k: 5, s: 2}, group: backbone}
+  - {id: conv3, type: TemporalConv, in: [conv2], args: {out_ch: 128, k: 3, s: 1, dilation: 2}, group: backbone}
+  - {id: pool, type: GlobalPool, in: [conv3], args: {pool: avg}, group: neck}
+  - {id: head, type: ClassifierHead, in: [pool], args: {num_classes: 2, dropout: 0.2}, group: head}
+outputs: [head]

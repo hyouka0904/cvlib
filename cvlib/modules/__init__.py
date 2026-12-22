@@ -10,6 +10,7 @@ from cvlib.modules import (  # noqa: F401
     rtdetr,
     rtmdet,
     segment,
+    temporal,
     yolox,
     yolox_seg,
 )

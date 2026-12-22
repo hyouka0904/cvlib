@@ -1,0 +1,22 @@
+# Skeleton action recognition with the temporal CNN on a snapshot of labelled track segments. Point data.train /
+# data.val at a snapshot (the GUI's "Snapshot & train" does it). The sequence section is stored in the checkpoint and
+# inference uses it unchanged; see docs/features/action-recognition.md.
+model: ../models/pose_tcn.yaml
+criterion: {type: ClassificationCriterion, label_smoothing: 0.0}
+postprocess: {type: ClassificationPostprocess}
+sequence:
+  fps: 10             # samples per second of video time, whatever the video's frame rate
+  window: 16          # samples per window (1.6 s)
+  stride: 4           # samples between training / validation windows
+  normalize: window   # window: keeps movement across the image; frame: pose only
+  min_point_score: 0.2  # points below this confidence are missing
+  max_gap: 0.5        # seconds without any valid point before the track is cut
+  min_valid: 0.5      # share of valid points a window needs
+data:
+  num_workers: 0
+  train: {ann_file: "${CVLIB_HOME}/datasets/action/train.json"}
+  val: {ann_file: "${CVLIB_HOME}/datasets/action/val.json"}
+augment: {pipeline: action, scale: [0.85, 1.15], noise: 0.02, drop: 0.05, hflip: 0.0}
+optim: {type: AdamW, lr: 0.002, base_batch: 32, weight_decay: 0.01}
+schedule: {type: cosine, epochs: 40, warmup_epochs: 2, min_lr_ratio: 0.05}
+train: {batch: 32, amp: fp32, ema: false, eval_interval: 1, save_interval: 0, log_interval: 10, tensorboard: false}

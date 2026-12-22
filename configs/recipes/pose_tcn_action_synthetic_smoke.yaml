@@ -1,0 +1,14 @@
+# CPU smoke run of the temporal CNN on the synthetic action set from scripts/make_synthetic_action.py (kites that move
+# left_to_right / right_to_left or grow / shrink: the pairs hold the same poses in the opposite order). Seconds on a CPU.
+model: ../models/pose_tcn.yaml
+criterion: {type: ClassificationCriterion, label_smoothing: 0.0}
+postprocess: {type: ClassificationPostprocess}
+sequence: {fps: 10, window: 12, stride: 4, normalize: window, min_point_score: 0.2, max_gap: 0.4, min_valid: 0.5}
+data:
+  num_workers: 0
+  train: {ann_file: "${CVLIB_HOME}/datasets/synthetic_action/train.json"}
+  val: {ann_file: "${CVLIB_HOME}/datasets/synthetic_action/val.json"}
+augment: {pipeline: action, scale: [0.85, 1.15], noise: 0.02, drop: 0.05, hflip: 0.0}
+optim: {type: AdamW, lr: 0.002, base_batch: 32, weight_decay: 0.01}
+schedule: {type: cosine, epochs: 15, warmup_epochs: 1, min_lr_ratio: 0.05}
+train: {batch: 32, amp: fp32, ema: false, eval_interval: 1, save_interval: 0, log_interval: 5, tensorboard: false}

@@ -189,3 +189,75 @@ def kpt_trained(synthetic_kpt, tmp_path_factory):
     recipe = load_recipe(KPT_SMOKE, kpt_sets(synthetic_kpt) + ["schedule.epochs=8", "train.log_interval=1"])
     metrics = KeypointTrainer(recipe, work, device="cpu").train()
     return work, metrics
+
+
+ACTION_SMOKE = ROOT / "configs" / "recipes" / "pose_tcn_action_synthetic_smoke.yaml"
+
+
+def action_sets(data: Path) -> list[str]:
+    return [f"data.train.ann_file={(data / 'train.json').as_posix()}",
+            f"data.val.ann_file={(data / 'val.json').as_posix()}"]
+
+
+@pytest.fixture(scope="session")
+def action_data(tmp_path_factory) -> Path:
+    """Synthetic action windows: 12 training and 6 validation source videos (no video files)."""
+    from cvlib.tracking.synthetic_action import write_action_dataset
+
+    out = tmp_path_factory.mktemp("action")
+    write_action_dataset(out, {"train": list(range(100, 112)), "val": list(range(200, 206))})
+    return out
+
+
+@pytest.fixture(scope="session")
+def action_trained(action_data, tmp_path_factory):
+    """The temporal CNN trained with the smoke recipe on ``action_data``: ``(work dir, last metrics)``."""
+    from cvlib.core.config import load_recipe
+    from cvlib.engine.action import ActionTrainer
+
+    work = tmp_path_factory.mktemp("action_run")
+    return work, ActionTrainer(load_recipe(ACTION_SMOKE, action_sets(action_data)), work, device="cpu").train()
+
+
+def write_pose_run(work: Path, seqs: list, videos: Path) -> Path:
+    """The files a finished ``track-keypoints`` run leaves (result.json, poses.jsonl and its meta file), made from
+    the noisy ground truth of synthetic action sequences. Returns the pose file."""
+    from cvlib.data.keypoints import Skeleton
+    from cvlib.data.synthetic_kpt import KEYPOINTS, category
+    from cvlib.pipeline.pose import POSE_FORMAT
+
+    out = work / "outputs"
+    out.mkdir(parents=True, exist_ok=True)
+    skeleton = Skeleton.from_category(category()).to_dict()
+    lines, records = [], []
+    for q in seqs:
+        tracks = q.series()
+        video = videos / f"{q.name}.mp4"
+        records.append({"name": q.name, "path": str(video), "frames": q.n, "fps": q.fps, "width": q.w, "height": q.h,
+                        "is_video": True, "start": 0, "stride": 1, "seconds": 1.0, "end": q.n})
+        for f in range(q.n):
+            rows = []
+            for t, s in tracks.items():
+                if f not in s["frames"]:
+                    continue
+                n = s["frames"].index(f)
+                kps = s["keypoints"][n]
+                rows.append({"track_id": t, "state": s["state"][n], "track_box": s["track_box"][n], "box": s["box"][n],
+                             "class": 0, "name": "kite", "score": s["score"][n], "skip_reason": s["skip_reason"][n],
+                             "keypoints": kps and [{"name": k, "x": x, "y": y, "score": c}
+                                                   for k, (x, y, c) in zip(KEYPOINTS, kps)]})
+            lines.append(json.dumps({"sequence": q.name, "source": str(video), "frame": f,
+                                     "time": round(f / q.fps, 4), "keypoints": rows}))
+    (out / "poses.jsonl").write_text("\n".join(lines) + "\n")
+    nodes = {"video": {"type": "video_input", "params": {"path": str(videos)}},
+             "tracker": {"type": "bytetrack", "inputs": {}}, "keypoints": {"type": "keypoint_model", "params": {}},
+             "json": {"type": "json_output", "params": {"filename": "poses.jsonl"},
+                      "inputs": {"tracks": "tracker.tracks", "keypoints": "keypoints.keypoints"}}}
+    (out / "poses.meta.json").write_text(json.dumps(
+        {"format": POSE_FORMAT, "by_track": True, "skeleton": skeleton, "file": "poses.jsonl", "sequences": records,
+         "nodes": {}}))
+    (work / "result.json").write_text(json.dumps(
+        {"pipeline": {"name": "poses", "nodes": nodes}, "sequences": records, "frames": sum(q.n for q in seqs),
+         "nodes": {"json": {"file": "poses.jsonl", "keypoints": "tracks", "meta": "poses.meta.json"}},
+         "provenance": {"nodes": {}}}))
+    return out / "poses.jsonl"

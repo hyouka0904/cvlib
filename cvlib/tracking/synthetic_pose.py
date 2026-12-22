@@ -197,3 +197,38 @@ class SyntheticPoseSequence:
         (seq / "keypoints.json").write_text(json.dumps(self.keypoints_json()), encoding="utf-8")
         (out / "labels.txt").write_text("kite\n", encoding="utf-8")
         return video
+
+
+def seeds(text: str) -> list[int]:
+    """``"0-2,7"`` -> ``[0, 1, 2, 7]``."""
+    out: list[int] = []
+    for part in filter(None, text.split(",")):
+        a, _, b = part.partition("-")
+        out += list(range(int(a), int(b) + 1)) if b else [int(a)]
+    return out
+
+
+def frames_dataset(out: Path, split: str, sequences: list[SyntheticPoseSequence], every: int) -> dict[str, Any]:
+    """Every ``every``-th frame of the sequences as a COCO keypoint dataset (images in ``out/images``); blank frames
+    are left out."""
+    from cvlib.imageio import imwrite
+
+    images: list[dict[str, Any]] = []
+    anns: list[dict[str, Any]] = []
+    for seq in sequences:
+        for f in range(0, seq.n, every):
+            gts = seq.gt(f)
+            if not gts:
+                continue
+            name = f"images/{split}_{seq.seed:03d}_{f:03d}.png"
+            imwrite(out / name, seq.frame(f))
+            images.append({"id": len(images) + 1, "file_name": name, "width": seq.w, "height": seq.h})
+            for g in gts:
+                x0, y0, x1, y1 = g.box
+                kps = [round(float(v), 2) for v in g.keypoints.reshape(-1)]
+                anns.append({"id": len(anns) + 1, "image_id": len(images), "category_id": 1, "iscrowd": 0,
+                             "bbox": [x0, y0, round(x1 - x0, 2), round(y1 - y0, 2)],
+                             "area": round((x1 - x0) * (y1 - y0), 2), "keypoints": kps,
+                             "num_keypoints": int(sum(v > 0 for v in kps[2::3])), "track_id": g.gid})
+    return {"task": "keypoint", "info": {"description": "cvlib synthetic pose-tracking frames"}, "images": images,
+            "annotations": anns, "categories": [category()]}

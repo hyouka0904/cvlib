@@ -33,6 +33,12 @@ class Task:
     image_level: bool = False  # one label per image (classification), no boxes
     dense: bool = False  # one label per pixel (semantic segmentation), no boxes
     topdown: bool = False  # keypoints of each boxed instance, from a crop (keypoint estimation)
+    sequence: bool = False  # one label per window of a track's keypoints over time (action recognition)
+
+    @property
+    def boxes(self) -> bool:
+        """Trained on and evaluated with boxes (detection, instance segmentation)."""
+        return not (self.image_level or self.dense or self.topdown or self.sequence)
 
 
 TASKS: dict[str, Task] = {
@@ -49,6 +55,9 @@ TASKS: dict[str, Task] = {
     "keypoint": Task("keypoint", "Keypoint estimation", (), "PCK",
                      criteria=("KeypointCriterion",), postprocesses=("KeypointPostprocess",),
                      pipelines=("keypoint",), heads=("KeypointHead",), topdown=True),
+    "action": Task("action", "Skeleton action recognition", (), "macro_f1",
+                   criteria=("ClassificationCriterion",), postprocesses=("ClassificationPostprocess",),
+                   pipelines=("action",), heads=("ClassifierHead",), sequence=True),
 }
 
 _CLAIMED_CRITERIA = {c for t in TASKS.values() for c in t.criteria}
@@ -122,12 +131,31 @@ def check_compatibility(task: Task, recipe: dict[str, Any]) -> list[str]:
     if task.topdown and (recipe.get("train") or {}).get("multi_scale"):
         errors.append("train.multi_scale is not used by keypoint estimation (crops have a fixed input size); set "
                       "augment.scale instead")
-    if not task.image_level and not task.dense and not task.topdown and resize == "center_crop":
+    if task.sequence:
+        errors += _check_sequence_recipe(recipe)
+    if task.boxes and resize == "center_crop":
         errors.append(f"input.resize center_crop cuts off the image edges and their boxes; it is for "
                       f"classification only: a {task.label.lower()} model uses letterbox, stretch or keep_ratio")
     if task.needs_masks and (recipe.get("train") or {}).get("multi_scale"):
         errors.append("train.multi_scale is not supported for instance segmentation (masks are not rescaled); "
                       "remove it")
+    return errors
+
+
+def _check_sequence_recipe(recipe: dict[str, Any]) -> list[str]:
+    """An action recipe's ``sequence`` section, and image settings that would do nothing (or harm)."""
+    from cvlib.data.action import SequenceConfig, SequenceConfigError
+
+    errors = []
+    try:
+        SequenceConfig.from_recipe(recipe)
+    except SequenceConfigError as e:
+        errors.append(str(e))
+    if any((recipe.get("input") or {}).get(k) is not None for k in ("mean", "std", "scale", "color", "resize")):
+        errors.append("the recipe's input section (colour, scale, resize) is for images; a skeleton action model is "
+                      "normalised by sequence.normalize: remove the input section")
+    if (recipe.get("train") or {}).get("multi_scale"):
+        errors.append("train.multi_scale is not used by action recognition; remove it")
     return errors
 
 
@@ -333,6 +361,55 @@ def _scan_kpt(ann_file: Any, split: str, limit: int | None, recipe: dict[str, An
     return errors, warnings
 
 
+def _scan_action(ann_file: Any, split: str, limit: int | None, recipe: dict[str, Any]) -> tuple[list[str], list[str]]:
+    """Errors / warnings about an action snapshot: its task, classes and skeleton."""
+    from cvlib.data.keypoints import Skeleton, SkeletonError, compare_skeletons
+
+    path = Path(str(ann_file))
+    try:
+        if limit is not None and path.stat().st_size > limit:
+            return [], []
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return [], []
+    if data.get("task") != "action":
+        return [f"the {split} file is a '{data.get('task') or 'detection'}' dataset; an action model needs an action "
+                "snapshot (labelled segments of pose tracks)"], []
+    errors: list[str] = []
+    warnings: list[str] = []
+    cats = data.get("categories") or []
+    if split == "train" and len(cats) < 2:
+        errors.append(f"the train file has {len(cats)} classes; an action classifier needs at least two")
+    if not data.get("segments"):
+        errors.append(f"the {split} set has no labelled segment")
+    used = {s.get("category_id") for s in data.get("segments") or []}
+    empty = [str(c.get("name")) for c in cats if c.get("id") not in used]
+    if empty and data.get("segments"):
+        warnings.append(f"{split}: no segment of {', '.join(empty)}")
+    if recipe.get("skeleton"):
+        try:
+            e, w = compare_skeletons(recipe["skeleton"], Skeleton.from_dict(data["skeleton"]), "the recipe",
+                                     f"the {split} file")
+            errors += e
+            warnings += w
+        except (KeyError, SkeletonError) as exc:
+            errors.append(f"{split}: {exc}")
+    return errors, warnings
+
+
+def _split_overlap(data_cfg: dict[str, Any]) -> list[str]:
+    """Source videos that an action recipe's training and validation files share."""
+    groups = []
+    for split in ("train", "val"):
+        cfg = data_cfg.get(split)
+        try:
+            data = json.loads(Path(str(cfg["ann_file"])).read_text(encoding="utf-8"))  # type: ignore[index]
+            groups.append({str(s["group"]): str(s.get("video")) for s in data["sources"]})
+        except (OSError, ValueError, KeyError, TypeError):
+            return []
+    return [groups[0][g] for g in groups[0] if g in groups[1]]
+
+
 def check_recipe(recipe: dict[str, Any], kind: str = "train", scan_limit: int | None = SCAN_LIMIT_BYTES,
                  scan_data: bool = True) -> tuple[list[str], list[str]]:
     """``(errors, warnings)`` for running ``kind`` (train / eval / predict / ...) with ``recipe``."""
@@ -368,7 +445,21 @@ def check_recipe(recipe: dict[str, Any], kind: str = "train", scan_limit: int | 
                 e, w = _scan_kpt(data[split]["ann_file"], split, scan_limit, recipe)
                 errors += e
                 warnings += w
-    if not task.image_level and not task.dense and not task.topdown and scan_data and kind in ("train", "eval"):
+    if task.sequence and scan_data and kind in ("train", "eval"):
+        data = recipe.get("data") or {}
+        for split in (["train"] if kind == "train" else []) + ["val"]:
+            if isinstance(data.get(split), dict) and data[split].get("ann_file"):
+                e, w = _scan_action(data[split]["ann_file"], split, scan_limit, recipe)
+                errors += e
+                warnings += w
+        shared = _split_overlap(data) if kind == "train" and not errors else []
+        if shared:
+            errors.append(f"the training and validation sets share {len(shared)} source video(s) (e.g. "
+                          f"{Path(shared[0]).name}): every track and window of a video belongs to one side")
+    if task.sequence and kind in ("predict", "prelabel", "bench"):
+        errors.append("an action model runs on the pose tracks of a video, not on images: use a pipeline "
+                      "(template recognize-actions) on a finished pose-tracking job")
+    if task.boxes and scan_data and kind in ("train", "eval"):
         data = recipe.get("data") or {}
         for split in (["train"] if kind == "train" else []) + ["val"]:
             peek = isinstance(data.get(split), dict) and _peek_task(data[split].get("ann_file"))
@@ -378,6 +469,9 @@ def check_recipe(recipe: dict[str, Any], kind: str = "train", scan_limit: int | 
             elif peek == "semantic_seg":
                 errors.append(f"the {split} file is a semantic segmentation dataset (class masks, no boxes); a "
                               f"{task.label.lower()} model needs box annotations; pick a semantic segmentation model")
+            elif peek == "action":
+                errors.append(f"the {split} file is an action dataset (segments of pose tracks); a "
+                              f"{task.label.lower()} model needs box annotations; pick an action model")
             elif peek == "keypoint" and split == "train":
                 warnings.append(f"the {split} file is a keypoint dataset: the {task.label.lower()} model learns its "
                                 "instance boxes only (keypoints need a keypoint model)")
