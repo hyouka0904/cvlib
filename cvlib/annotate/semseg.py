@@ -114,6 +114,8 @@ class SegmentationStore:
             raise ValueError(f"status must be one of {', '.join(ITEM_STATUSES)}")
         it = self.get_item(item_id)  # type: ignore[attr-defined]
         project = self._seg_project(it)
+        if not it["width"] or not it["height"]:
+            raise ValueError(f"cannot read the image {it['name']}, so its size is unknown; fix or replace the file")
         mask = np.asarray(mask)
         if mask.dtype != np.uint8 or mask.ndim != 2:
             raise ValueError("a class mask is a 2-D array of 8-bit class ids")

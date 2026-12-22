@@ -337,3 +337,35 @@ def test_accept_drops_pending_pixels_of_deleted_classes(seg_project):
     got = store.read_item_mask(it["id"])
     assert (got[:2] == 0).all() and (got[2:4] == 2).all() and (got[4:] == 0).all()
     assert store.read_item_mask(it["id"], "pending") is None and store.get_item(it["id"])["n_pending"] == 0
+
+
+def test_prelabel_skips_an_image_whose_size_changed(tmp_path, synthetic_seg, seg_trained):
+    import shutil
+
+    from cvlib.annotate.prelabel import prelabel
+
+    store = AnnotationStore(tmp_path / "db.sqlite", tmp_path / "files")
+    p = store.create_project("shapes", ["background", "square", "disc"], task="semantic_seg")
+    ds = store.create_dataset(p["id"], "d")
+    folder = tmp_path / "imgs"
+    folder.mkdir()
+    for f in sorted((synthetic_seg / "images").glob("train_*.jpg"))[:3]:
+        shutil.copy(f, folder / f.name)
+    store.add_files(ds["id"], sorted(folder.glob("*.jpg")), root=folder)
+    first = store.list_items(ds["id"])["items"][0]
+    cv2.imwrite(first["path"], np.zeros((first["height"] + 7, first["width"] + 3, 3), np.uint8))  # file replaced
+    res = prelabel(store, ds["id"], SEG_SMOKE, str(seg_trained[0] / "best.pt"), conf=0.0)
+    assert res["items"] == 2 and res["size_changed"] == 1
+    assert store.read_item_mask(first["id"], "pending") is None
+
+
+def test_masks_of_an_unreadable_image_are_refused(tmp_path):
+    store = AnnotationStore(tmp_path / "db.sqlite", tmp_path / "files")
+    p = store.create_project("s", ["a", "b"], task="semantic_seg")
+    ds = store.create_dataset(p["id"], "d")
+    (tmp_path / "broken.jpg").write_bytes(b"not an image")
+    store.add_files(ds["id"], [tmp_path / "broken.jpg"], root=tmp_path)
+    it = store.list_items(ds["id"])["items"][0]
+    assert (it["width"], it["height"]) == (0, 0)
+    with pytest.raises(ValueError, match="cannot read the image"):
+        store.save_item_mask(it["id"], np.zeros((0, 0), np.uint8))

@@ -311,15 +311,17 @@ def prelabel_segment(store: AnnotationStore, dataset_id: int, recipe: str | Path
     statuses = {"unlabeled": ("unlabeled",), "all": ("unlabeled", "in_progress")}[mode]
     todo = [it for it, _ in store.iter_annotations(dataset_id, statuses)]
     totals = {"items": 0, "predicted_pixels": 0, "kept_pixels": 0, "low_confidence_pixels": 0, "unreadable": 0,
-              "videos": 0}
+              "size_changed": 0, "videos": 0}
     t0 = time.time()
     for n, it in enumerate(todo):
         if it["kind"] == "video":
             totals["videos"] += 1
         else:
             img = cv2.imread(it["path"], cv2.IMREAD_COLOR)
-            if img is None:
+            if img is None or not it["width"]:
                 totals["unreadable"] += 1
+            elif img.shape[:2] != (it["height"], it["width"]):
+                totals["size_changed"] += 1  # the file was replaced since it was added: its masks would not fit
             else:
                 idx, confidence = pred.segment(img)
                 ids = lut[idx]

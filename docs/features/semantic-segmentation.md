@@ -178,6 +178,8 @@ It also shows the pixels per class and warns about classes with no pixels.
   pending mask.
 - Pixels whose top probability is below `conf` stay unlabelled.
 - `mode` is `unlabeled` or `all` (all includes images in progress). Finished images are never touched.
+- Unreadable images and images whose file no longer has the size recorded when it was added are skipped and
+  counted (`unreadable`, `size_changed`) instead of stopping the run.
 
 **Import and export.** The format is `masks`: a ZIP with `classes.json` (classes, `ignore_value`, encoding,
 image list), `masks/<image name>.png` and colour previews under `color/`. Import checks:
