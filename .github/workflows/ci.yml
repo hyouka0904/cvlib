@@ -49,17 +49,20 @@ jobs:
   test:
     needs: changes
     if: needs.changes.outputs.python == 'true'
-    name: test (${{ matrix.os }}, py${{ matrix.python }}, ${{ matrix.shard }}/2)
+    name: test (${{ matrix.os }}, py${{ matrix.python }}, ${{ matrix.shard }}/${{ matrix.shards }})
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest]
-        python: ["3.12"]
-        shard: [1, 2]
+        # Windows runners run the suite about 1.5x slower, so they get a third shard to finish with Ubuntu
         include:
-          - {os: ubuntu-latest, python: "3.10", shard: 1}
-          - {os: ubuntu-latest, python: "3.10", shard: 2}
+          - {os: ubuntu-latest, python: "3.12", shard: 1, shards: 2}
+          - {os: ubuntu-latest, python: "3.12", shard: 2, shards: 2}
+          - {os: ubuntu-latest, python: "3.10", shard: 1, shards: 2}
+          - {os: ubuntu-latest, python: "3.10", shard: 2, shards: 2}
+          - {os: windows-latest, python: "3.12", shard: 1, shards: 3}
+          - {os: windows-latest, python: "3.12", shard: 2, shards: 3}
+          - {os: windows-latest, python: "3.12", shard: 3, shards: 3}
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
@@ -73,11 +76,11 @@ jobs:
         run: uv pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
       - name: Install cvlib
         run: uv pip install -e ".[dev,export,server]"
-      # two shards balanced by tests/durations.json, one process per core and one thread each in a shard
+      # shards balanced by tests/durations.json, one process per core and one thread each in a shard
       # (tests/conftest.py); worksteal evens out the slow tests within a shard
       - name: Test
         env:
-          CVLIB_SHARD: ${{ matrix.shard }}/2
+          CVLIB_SHARD: ${{ matrix.shard }}/${{ matrix.shards }}
         run: uv run --no-sync pytest -n auto --dist worksteal --durations=10
 
   web:

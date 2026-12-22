@@ -40,7 +40,7 @@ uses exists in both `en.json` and `zh-TW.json`.
 |---|---|---|
 | `changes` | always | decides which parts changed (`dorny/paths-filter`) |
 | `lint` | Python changed | `uvx ruff check .` |
-| `test` | Python changed | pytest on Ubuntu (Python 3.12 and 3.10) and Windows (3.12), CPU PyTorch, extras `dev,export,server`; each in two shards |
+| `test` | Python changed | pytest on Ubuntu (Python 3.12 and 3.10) and Windows (3.12), CPU PyTorch, extras `dev,export,server`; two shards on Ubuntu, three on Windows (its runners are about 1.5x slower) |
 | `web` | `web/` changed | `npm ci`, typecheck, test, build (Node 22) |
 
 Pushes that change only Markdown, `docs/` or `LICENSE` do not run CI. Pushes run CI on `main` and `claude`;
