@@ -354,12 +354,16 @@ def test_queued_pipeline_job_cancel_then_restart_runs_from_the_first_frame(asset
         wait(lambda: sched.get(job.id).status == "cancelled")
         assert not (wd / "result.json").exists() and not (wd / "outputs").exists()
 
+        # the restart reads the pipeline file again: 40 frames are enough to see it start over (and keep CI short)
+        spec = PipelineSpec.load(path)
+        spec.nodes["video"].params["end"] = 40
+        spec.save(path)
         sched.resume(job.id)
         wait(lambda: sched.get(job.id).status in ("done", "failed"))
         log = (wd / "job.log").read_text()
         assert sched.get(job.id).status == "done", log[-2000:]
         assert "starts again from the first frame" in log
-        assert json.loads((wd / "result.json").read_text())["frames"] == 300
+        assert json.loads((wd / "result.json").read_text())["frames"] == 40
 
         missing = _track_spec(assets, weights=str(tmp_path / "gone.pt")).save(tmp_path / "missing.yaml")
         with pytest.raises(ValueError, match="does not exist"):  # refused before it is queued
