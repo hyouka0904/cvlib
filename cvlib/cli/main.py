@@ -976,23 +976,25 @@ def build_parser() -> argparse.ArgumentParser:
     ans.add_parser("ls", help="list projects and datasets")
     a = ans.add_parser("new", help="create a project with a first dataset")
     a.add_argument("name")
-    a.add_argument("--labels", nargs="+", required=True, help="box labels, or the classes with --task classify")
-    a.add_argument("--task", choices=["detect", "classify"], default="detect",
-                   help="classify: one class per image (the labels become the project's image classes)")
+    a.add_argument("--labels", nargs="+", required=True,
+                   help="box labels, or the classes with --task classify / semantic_seg")
+    a.add_argument("--task", choices=["detect", "classify", "semantic_seg"], default="detect",
+                   help="classify: one class per image (the labels become the project's image classes); "
+                        "semantic_seg: one class per pixel (paint 'background' as a class of its own)")
     a.add_argument("--dataset", default="default")
     a = ans.add_parser("add-images", help="register the images and videos of a folder (files are not copied)")
     a.add_argument("dataset", type=int)
     a.add_argument("folder")
-    a = ans.add_parser("import", help="import COCO / YOLO / VOC annotations into existing items")
+    a = ans.add_parser("import", help="import COCO / YOLO / VOC annotations or class masks into existing items")
     a.add_argument("dataset", type=int)
     a.add_argument("path", help="file, folder or zip")
-    a.add_argument("--format", required=True, choices=["coco", "yolo", "voc"])
+    a.add_argument("--format", required=True, choices=["coco", "yolo", "voc", "masks"])
     a.add_argument("--append", action="store_true")
     a.add_argument("--polygons", action="store_true", help="COCO: keep single-polygon segmentations as polygons")
     a = ans.add_parser("export", help="export finished items")
     a.add_argument("dataset", type=int)
     a.add_argument("output")
-    a.add_argument("--format", default="coco", choices=["coco", "yolo", "voc", "mot"],
+    a.add_argument("--format", default="coco", choices=["coco", "yolo", "voc", "mot", "masks"],
                    help="mot: MOTChallenge ground truth of the video tracks")
     a.add_argument("--all", action="store_true", help="every item, not only done / reviewed ones")
     a.add_argument("--frame-step", type=int, default=1, help="videos: every n-th frame a track covers")

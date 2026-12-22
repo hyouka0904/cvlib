@@ -206,3 +206,25 @@ def test_prelabel_keeps_confirmed_pixels_and_low_confidence_unlabelled(seg_proje
     od = store.create_dataset(other["id"], "d")
     with pytest.raises(ValueError, match="segmenter's classes"):
         prelabel(store, od["id"], SEG_SMOKE, str(work / "best.pt"))
+
+
+def test_cli_creates_imports_and_exports_mask_projects(tmp_path, synthetic_seg):
+    from cvlib.cli.main import main
+
+    db = str(tmp_path / "cli.db")
+    zp = tmp_path / "in.zip"
+    with zipfile.ZipFile(zp, "w") as z:
+        for name, data in _bundle(synthetic_seg).items():
+            z.writestr(name, data)
+    assert main(["annotate", "--db", db, "new", "shapes", "--task", "semantic_seg",
+                 "--labels", "background", "square", "disc"]) == 0
+    assert main(["annotate", "--db", db, "add-images", "1", str(synthetic_seg / "images")]) == 0
+    assert main(["annotate", "--db", db, "import", "1", str(zp), "--format", "masks"]) in (0, None)
+    out = tmp_path / "out.zip"
+    assert main(["annotate", "--db", db, "export", "1", str(out), "--format", "masks"]) in (0, None)
+    with zipfile.ZipFile(out) as z:
+        info = json.loads(z.read("classes.json"))
+        masks = [n for n in z.namelist() if n.startswith("masks/")]
+    assert [c["name"] for c in info["classes"]] == ["background", "square", "disc"]
+    assert [c["id"] for c in info["classes"]] == [1, 2, 3]  # ids 1, 2, 5 of the file were mapped by name
+    assert masks and info["ignore_value"] == 0
