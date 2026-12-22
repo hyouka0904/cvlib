@@ -517,6 +517,7 @@ class Trainer:
                     if primary > self.best_ap:  # best.pt by the task's primary metric (mask_AP for segmentation)
                         self.best_ap = primary
                         self.save_checkpoint("best.pt")
+                        self.save_checkpoint("last.pt")  # written before this evaluation: resume needs the new best
                     if self.epoch == self.epochs or stop:
                         self._save_errors()
         if self.logger:

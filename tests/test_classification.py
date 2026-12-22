@@ -198,6 +198,34 @@ def test_training_writes_class_map_report_and_best(trained):
     assert any(r["phase"] == "val" and "top1" in r for r in rows)
 
 
+def test_last_checkpoint_carries_the_best_of_its_own_epoch(trained):
+    work, _ = trained
+    rep = json.loads((work / "classification.json").read_text())
+    last = torch.load(work / "last.pt", map_location="cpu", weights_only=True)
+    best = torch.load(work / "best.pt", map_location="cpu", weights_only=True)
+    # last.pt is written before the epoch's evaluation; a resume must still know the best so far
+    assert last["best_top1"] == best["best_top1"] >= rep["metrics"]["top1"] - 1e-9
+    assert last["best_epoch"] == rep["best_epoch"] and last["best_epoch"] is not None
+
+
+def test_predictor_refuses_weights_that_do_not_fit(trained, tmp_path):
+    from cvlib.engine.predictor import ClassifierPredictor
+
+    work, _ = trained
+    ckpt = torch.load(work / "best.pt", map_location="cpu", weights_only=True)
+    head = [k for k in ckpt["model"] if k.endswith("weight") and ckpt["model"][k].ndim == 2]
+    assert head
+    for k in head:
+        del ckpt["model"][k]
+    if ckpt.get("ema"):
+        for k in head:
+            ckpt["ema"].pop(k, None)
+    torch.save(ckpt, tmp_path / "partial.pt")
+    with pytest.raises(ValueError, match="do not fit"):
+        ClassifierPredictor(work / "recipe.yaml", str(tmp_path / "partial.pt"), device="cpu")
+    assert ClassifierPredictor(work / "recipe.yaml", str(work / "best.pt"), device="cpu").report.loaded
+
+
 def test_resume_refuses_another_class_order(trained, synthetic_cls, tmp_path):
     from cvlib.engine.classify import ClassificationTrainer
 

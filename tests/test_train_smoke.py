@@ -53,6 +53,8 @@ def test_train_eval_and_resume(synthetic_dataset, tmp_path):
     r["schedule"]["epochs"] = 3
     t2 = Trainer(r, tmp_path / "run", device="cpu", resume=tmp_path / "run" / "last.pt")
     assert t2.epoch == 2 and t2.step == steps
+    # last.pt is written before the epoch's evaluation; the resumed run must know that evaluation's best
+    assert t2.best_ap == pytest.approx(metrics["AP"])
     t2.train()
     assert t2.epoch == 3
 

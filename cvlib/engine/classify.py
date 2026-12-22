@@ -286,7 +286,8 @@ class ClassificationTrainer:
                 "ema_updates": self.ema.updates if self.ema else 0, "optimizer": self.optimizer.state_dict(),
                 "scaler": self.scaler.state_dict(), "epoch": self.epoch, "step": self.step,
                 "best_ap": self.best[0], "best_metric": "top1", "best_top1": self.best[0],
-                "best_val_loss": self.best[1], "task": "classify", "classes": self.classes}
+                "best_val_loss": self.best[1], "best_epoch": self.best_epoch, "task": "classify",
+                "classes": self.classes}
 
     def save_checkpoint(self, name: str) -> Path | None:
         if not dist.is_main():
@@ -313,6 +314,7 @@ class ClassificationTrainer:
         self.scaler.load_state_dict(ckpt["scaler"])
         self.epoch, self.step = int(ckpt["epoch"]), int(ckpt["step"])
         self.best = (float(ckpt.get("best_top1", -1.0)), float(ckpt.get("best_val_loss", float("inf"))))
+        self.best_epoch = ckpt.get("best_epoch")
         self._print(f"resumed from {path} at epoch {self.epoch}, step {self.step}")
 
     # ------------------------------------------------------------------ loop
@@ -403,6 +405,7 @@ class ClassificationTrainer:
                         self.best = (last["top1"], last.get("val_loss", float("inf")))
                         self.best_epoch = self.epoch
                         self.save_checkpoint("best.pt")
+                        self.save_checkpoint("last.pt")  # written before this evaluation: resume needs the new best
                     report.update({"epoch": self.epoch, "best_epoch": self.best_epoch, "split": "val",
                                    "val_counts": self.val_set.counts(), "train_counts": self.train_set.counts()})
                     (self.work_dir / REPORT_NAME).write_text(json.dumps(report), encoding="utf-8")
