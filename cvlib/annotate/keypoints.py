@@ -100,13 +100,21 @@ def normalise_instance(attrs: dict[str, Any], k: int, width: int = 0, height: in
                          f"but the skeleton has {k} (keypoints is a flat [x, y, v] list in skeleton order)")
     out = []
     for i in range(k):
-        x, y, v = (float(vals[3 * i]), float(vals[3 * i + 1]), vals[3 * i + 2])
-        if v not in (0, 1, 2, 0.0, 1.0, 2.0):
+        v = vals[3 * i + 2]
+        if isinstance(v, bool) or v not in (0, 1, 2):
             raise ValueError(f"keypoint #{i} has visibility {v!r}; use 0 (not labelled), 1 (occluded) or 2 (visible)")
         v = int(v)
+        if v == 0:  # not labelled: its coordinates mean nothing (COCO writes 0, some tools null)
+            out += [0.0, 0.0, 0]
+            continue
+        try:
+            x, y = float(vals[3 * i]), float(vals[3 * i + 1])
+        except (TypeError, ValueError):
+            raise ValueError(f"keypoint #{i} has coordinates {vals[3 * i]!r}, {vals[3 * i + 1]!r}; "
+                             "a labelled point needs numbers") from None
         if not (math.isfinite(x) and math.isfinite(y)):
             raise ValueError(f"keypoint #{i} has a non-finite coordinate")
-        out += [0.0, 0.0, 0] if v == 0 else [round(x, 3), round(y, 3), v]
+        out += [round(x, 3), round(y, 3), v]
     state = list(a.get("kp_state") or [""] * k)
     conf = list(a.get("kp_conf") or [None] * k)
     if len(state) != k or len(conf) != k:
@@ -116,7 +124,11 @@ def normalise_instance(attrs: dict[str, Any], k: int, width: int = 0, height: in
             raise ValueError(f"keypoint #{i} has state {st!r}; states: confirmed '', manual, pending, rejected")
         if st == "pending" and out[3 * i + 2] == 0:
             state[i] = ""  # a pending point without coordinates is nothing to review
-    conf = [None if c is None else round(min(max(float(c), 0.0), 1.0), 4) for c in conf]
+    try:
+        conf = [None if c is None or not math.isfinite(float(c)) else round(min(max(float(c), 0.0), 1.0), 4)
+                for c in conf]
+    except (TypeError, ValueError):
+        raise ValueError("kp_conf holds a confidence that is not a number") from None
     a.update(keypoints=out, kp_state=state, kp_conf=conf)
     return a
 

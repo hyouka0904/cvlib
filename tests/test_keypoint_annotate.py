@@ -63,6 +63,15 @@ def test_instances_are_validated(kpt_project):
         store.save_annotations(it["id"], [_inst(lid, [0, 0, 5, 5], [1, 1, 3] + [0, 0, 0] * 4)])
     with pytest.raises(ValueError, match="positive width"):
         store.save_annotations(it["id"], [_inst(lid, [0, 0, 0, 5], [0, 0, 0] * 5)])
+    # unlabelled points may carry null coordinates (some exporters write them); a NaN confidence becomes null
+    nulls = dict(_inst(lid, [0, 0, 5, 5], [None, None, 0] + [1, 1, 2] * 4), attributes={
+        "keypoints": [None, None, 0] + [1, 1, 2] * 4, "kp_conf": [float("nan"), 0.5, None, None, None]})
+    a = store.save_annotations(it["id"], [nulls])["annotations"][0]["attributes"]
+    assert a["keypoints"][:3] == [0.0, 0.0, 0] and a["kp_conf"][:2] == [None, 0.5]
+    with pytest.raises(ValueError, match="needs numbers"):
+        store.save_annotations(it["id"], [_inst(lid, [0, 0, 5, 5], [None, 1, 2] + [0, 0, 0] * 4)])
+    with pytest.raises(ValueError, match="visibility"):
+        store.save_annotations(it["id"], [_inst(lid, [0, 0, 5, 5], [1, 1, True] + [0, 0, 0] * 4)])
     with pytest.raises(ValueError, match="keypoint project labels instances"):
         store.save_annotations(it["id"], [{"shape_type": "bbox", "geometry": [0, 0, 5, 5], "label_id": lid}])
     other = store.create_project("d", ["car"])
