@@ -48,7 +48,7 @@ Plan (phases): 1 tracker core + synthetic data · 2 tracking inference, CLI, eva
   - Known and left as is: ByteTrack keeps the height velocity of lost tracks (the reference zeroes it; the
     benchmark numbers depend on it); the detection cache key has no device.
 
-## Image classification (branch `claude`, not merged into main yet)
+## Image classification (merged into `main`)
 Single-label, multi-class classification of still images, wired into annotation, training, the GUI and pipelines.
 Design: [docs/features/classification.md](docs/features/classification.md); decisions D12 (class map) and D13
 (`best.pt` = top-1, still images and single labels first).
@@ -88,7 +88,7 @@ Design: [docs/features/classification.md](docs/features/classification.md); deci
   - Left as is (by design, same as detection): with nothing held out, the snapshot validates on the training
     images.
 
-## Semantic segmentation + faster CI (on `claude`, not merged into main yet)
+## Semantic segmentation + faster CI (merged into `main`)
 Per-pixel classes for still images, wired into annotation, training, the GUI and pipelines. Design:
 [docs/features/semantic-segmentation.md](docs/features/semantic-segmentation.md); decisions D14 (mask encoding,
 0 = ignore) and D15 (mIoU rule, `best.pt` = mIoU).
@@ -124,7 +124,7 @@ Per-pixel classes for still images, wired into annotation, training, the GUI and
   - CLI `predict`: images sharing a stem (`a.jpg`, `a.png`) no longer overwrite each other's mask (`a-2.png`).
 - Commits: `git log --oneline b506f09..claude`.
 
-## Keypoint estimation (on `claude`, not merged into main yet)
+## Keypoint estimation (merged into `main`)
 Top-down 2D keypoints for still images, wired into annotation, training, the GUI and pipelines. Design:
 [docs/features/keypoint-estimation.md](docs/features/keypoint-estimation.md); decisions D16 (top-down, continuous
 pixel coordinates, skeleton order as label format) and D17 (PCK normaliser, OKS only with sigmas, `best.pt` = PCK).
@@ -160,7 +160,7 @@ pixel coordinates, skeleton order as label format) and D17 (PCK normaliser, OKS 
 - Images are read / written through bytes (`cvlib/imageio.py`), so non-ASCII paths work on Windows; thumbnail and
   frame caches write their own temporary files.
 
-## Skeleton action recognition (on `claude`, not merged into main yet)
+## Skeleton action recognition (merged into `main`)
 Label segments of pose tracks → snapshot split by video → temporal CNN → report → offline recognition on another pose
 job. Design: [docs/features/action-recognition.md](docs/features/action-recognition.md); decisions D18 and D19.
 
@@ -177,7 +177,7 @@ job. Design: [docs/features/action-recognition.md](docs/features/action-recognit
 - Unfinished: nothing of the requested scope. Not tested: real footage, GPU training. Roadmap: RGB action models,
   interactions, live inference.
 
-## Video pose tracking (on `claude`, not merged into main yet)
+## Video pose tracking (merged into `main`)
 Keypoints per track over a video. Design and conventions: [docs/features/video-pose-tracking.md](docs/features/video-pose-tracking.md).
 The task spec asked for branch `feat/video-pose-tracking` and a PR; per CLAUDE.md the work is on `claude`, no PR.
 
@@ -204,7 +204,7 @@ The task spec asked for branch `feat/video-pose-tracking` and a PR; per CLAUDE.m
 - Not done (roadmap): video keypoint editing, temporal smoothing, skeleton-assisted association, 3D pose,
   action recognition; real video data; GPU timings.
 
-## Overall debugging, refactoring and optimisation round (on `claude`, not merged into main yet)
+## Overall debugging, refactoring and optimisation round (merged into `main`)
 Goal: go through the whole code base until no worthwhile bug, refactoring or optimisation is left. The Python
 packages, scripts and web pages were read through. Commits: `git log --oneline 50f61e4..claude`.
 
@@ -268,7 +268,7 @@ packages, scripts and web pages were read through. Commits: `git log --oneline 5
   - masks on videos (videos are pre-labelled with boxes);
   - polygons with holes or several parts: pre-labelling keeps the largest part and fills holes.
 
-## Action recognition on real footage, round 1 (on `claude`, not merged into `main`)
+## Action recognition on real footage, round 1 (merged into `main`)
 Goal: a repeatable run from real video to recognised actions, tested on a separate recording.
 
 - Done: official human keypoint weights (SimpleBaseline from GluonCV); six public videos labelled in the GUI (33
@@ -283,7 +283,7 @@ Goal: a repeatable run from real video to recognised actions, tested on a separa
   Intel locations are different persons is only judged by eye. The two test videos have been looked at: a next round
   needs a new test recording.
 
-Bug hunt after round 1 (on `claude`):
+Bug hunt after round 1 (merged into `main`):
 - CI of `de6ed89` failed once on Windows in `test_simultaneous_saves_of_one_mask_do_not_collide`: opening a file at the moment
   it is replaced is refused there, and the mask reader took that for a damaged file. `cvlib/core/files.py` now retries
   reads, replaces and deletes. The same cause could end a training (saving `best.pt` while the GUI reads it) and a video
