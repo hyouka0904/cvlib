@@ -31,6 +31,7 @@ export interface Job {
   latest?: { epoch?: number; progress?: number };
   command?: string[];
   task?: string | null; // model task of the job's recipe (single-job view); null when unknown
+  artifacts?: string[]; // report files the job has written (single-job view): result.json, errors.json, classification.json, segmentation.json
 }
 
 export interface Recipe {

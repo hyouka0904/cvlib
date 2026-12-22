@@ -272,6 +272,7 @@ def create_app(cfg: ServerConfig | None = None) -> FastAPI:
             raise HTTPException(404, f"no job {job_id}") from None
 
     job_tasks: dict[int, str | None] = {}
+    JOB_ARTIFACTS = ("result.json", "errors.json", "classification.json", "segmentation.json")
 
     def _job_task(j: Any) -> str | None:
         """The model task of a train / eval job (``detect``, ``instance_seg``, ``classify``, ``semantic_seg``), so the
@@ -294,6 +295,9 @@ def create_app(cfg: ServerConfig | None = None) -> FastAPI:
         d = _job(j)
         d["command"] = sch.command(j)
         d["task"] = _job_task(j)
+        # the reports this job has written, so the experiment page asks only for files that exist
+        wd = Path(j.work_dir)
+        d["artifacts"] = [n for n in JOB_ARTIFACTS if (wd / n).is_file()]
         return d
 
     @api.post("/jobs/{job_id}/{action}")

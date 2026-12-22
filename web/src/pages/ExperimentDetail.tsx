@@ -186,6 +186,11 @@ export function ErrorsCard({ errors }: { errors: ErrorBreakdown }) {
   );
 }
 
+/** Whether the job has written report ``name`` (older servers do not list artifacts: fall back to ``guess``). */
+export function hasArtifact(job: Job, name: string, guess: boolean): boolean {
+  return job.artifacts ? job.artifacts.includes(name) : guess;
+}
+
 function ErrorsView({ job }: { job: Job }) {
   const train = job.kind === "train";
   const res = useQuery({
@@ -197,7 +202,8 @@ function ErrorsView({ job }: { job: Job }) {
       }
       return ((await api.result(job.id)).errors as ErrorBreakdown | undefined) ?? null;
     },
-    enabled: job.status === "done" && (train || job.kind === "eval"),
+    // a train job writes errors.json only for detectors whose final evaluation ran; an eval job keeps it in result.json
+    enabled: job.status === "done" && (train ? hasArtifact(job, "errors.json", true) : job.kind === "eval" && hasArtifact(job, "result.json", true)),
     retry: false,
   });
   return res.data ? <ErrorsCard errors={res.data} /> : null;
@@ -207,7 +213,8 @@ function ClassificationView({ job }: { job: Job }) {
   const res = useQuery({
     queryKey: ["classification", job.id, job.status],
     queryFn: () => api.classification(job.id),
-    enabled: (job.kind === "train" || job.kind === "eval") && job.status !== "queued" && job.task !== "detect" && job.task !== "instance_seg",
+    enabled: (job.kind === "train" || job.kind === "eval") && job.status !== "queued"
+      && hasArtifact(job, "classification.json", job.task !== "detect" && job.task !== "instance_seg"),
     retry: false,
     refetchInterval: ACTIVE.includes(job.status) ? 30_000 : false,
   });
@@ -216,7 +223,7 @@ function ClassificationView({ job }: { job: Job }) {
 
 function ResultView({ job }: { job: Job }) {
   const { t } = useTranslation();
-  const res = useQuery({ queryKey: ["result", job.id], queryFn: () => api.result(job.id), enabled: job.status === "done" && (job.kind === "eval" || job.kind === "bench"), retry: false });
+  const res = useQuery({ queryKey: ["result", job.id], queryFn: () => api.result(job.id), enabled: job.status === "done" && (job.kind === "eval" || job.kind === "bench") && hasArtifact(job, "result.json", true), retry: false });
   if (!res.data) return null;
   const { provenance: _p, errors: _e, classification: _c, ...rest } = res.data as Record<string, unknown>;
   return (
