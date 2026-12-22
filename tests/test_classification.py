@@ -268,3 +268,21 @@ def test_task_checks_across_detection_and_classification(synthetic_cls, syntheti
     rec["criterion"] = {"type": "YOLOXCriterion"}
     assert any("criterion" in e for e in check_recipe(rec, "train", scan_data=False)[0])
     assert any("export" in e.lower() for e in check_recipe(_recipe(synthetic_cls), "export")[0])
+
+
+def test_inference_service_classifies_whole_image(cls_trained, synthetic_cls):
+    """The GUI's single-image inference returns the class (not boxes) for a classifier."""
+    import cv2
+
+    from cvlib.server.inference import InferenceService
+
+    work, _ = cls_trained
+    img = cv2.imread(str(next((synthetic_cls / "images").glob("val_*.jpg"))))
+    svc = InferenceService(device="cpu")
+    res = svc.predict(img, work / "recipe.yaml", str(work / "best.pt"))
+    assert res["task"] == "classify" and res["detections"] == []
+    c = res["classification"]
+    assert c["name"] in {"red", "green", "blue"} and 0 <= c["score"] <= 1
+    assert len(c["top"]) == 3 and res["class_names"] == ["red", "green", "blue"]
+    with pytest.raises(ValueError, match="needs weights"):
+        svc.predict(img, work / "recipe.yaml", None)

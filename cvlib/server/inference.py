@@ -18,6 +18,7 @@ class _Loaded:
         self.det, self.size, self.names, self.device, self.weights = det, size, names, device, weights
         self.lock = threading.Lock()
         self.num_classes: int | None = None
+        self.classifier: Any = None  # a ClassifierPredictor when the recipe is an image classifier
 
 
 class InferenceService:
@@ -44,8 +45,22 @@ class InferenceService:
         from cvlib.api import detector_from_recipe, load_pretrained
         from cvlib.cli.main import _weights_arg
         from cvlib.core.config import load_recipe
+        from cvlib.tasks import recipe_task
 
         recipe = load_recipe(recipe_path, overrides)
+        if recipe_task(recipe).name == "classify":
+            from cvlib.engine.predictor import ClassifierPredictor
+
+            if not weights:
+                raise ValueError("a classifier needs weights: its classes come from the checkpoint")
+            pred = ClassifierPredictor(recipe_path, weights, overrides, str(self._device()))
+            loaded = _Loaded(pred.det, pred.size, pred.names, pred.device, pred.report.summary())
+            loaded.num_classes, loaded.classifier = pred.num_classes, pred
+            with self._lock:
+                self._cache[key] = loaded
+                while len(self._cache) > self.cache_size:
+                    self._cache.popitem(last=False)
+            return loaded
         recipe.setdefault("num_classes", 80)
         device = self._device()
         det = detector_from_recipe(recipe, with_criterion=False)
@@ -69,6 +84,12 @@ class InferenceService:
 
         m = self.load(recipe_path, weights, overrides)
         t0 = time.perf_counter()
+        if m.classifier is not None:
+            with m.lock:
+                res = m.classifier.describe(m.classifier.classify([image])[0], 5)
+            return {"width": int(image.shape[1]), "height": int(image.shape[0]), "detections": [],
+                    "classification": res, "time_ms": round((time.perf_counter() - t0) * 1000, 1),
+                    "device": str(m.device), "weights": m.weights, "class_names": m.names, "task": "classify"}
         with m.lock, torch.inference_mode():
             img, r = resize_image(image, m.size, m.det.input_spec.resize, m.det.input_spec.resize_pad_value())
             x = torch.from_numpy(img).permute(2, 0, 1).float()[None].to(m.device)
