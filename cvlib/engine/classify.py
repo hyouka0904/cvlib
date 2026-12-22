@@ -176,7 +176,14 @@ class ClassificationTrainer:
     """Single-label classification training: AMP, EMA, gradient accumulation, resume, DDP (Linux).
 
     Shares the recipe keys of the detection trainer (``train``, ``optim``, ``schedule``, ``data``); the
-    augmentation is ``augment: {pipeline: classify, scale, ratio, hflip, vflip, hsv}``."""
+    augmentation is ``augment: {pipeline: classify, scale, ratio, hflip, vflip, hsv}``.
+
+    Other dense / image-level tasks reuse the loop by overriding :meth:`_setup_data`, :meth:`evaluate`,
+    :meth:`_format` and the class attributes (:class:`cvlib.engine.segment.SegmentationTrainer`)."""
+
+    TASK = "classify"
+    REPORT = REPORT_NAME
+    BEST_METRIC = "top1"
 
     def __init__(self, recipe: dict[str, Any], work_dir: str | Path, device: str | None = None,
                  resume: str | Path | None = None, logger: MetricLogger | None = None) -> None:
@@ -194,6 +201,13 @@ class ClassificationTrainer:
         if errors:
             raise ValueError("; ".join(errors))
 
+        self._setup_data(recipe)
+        dcfg = recipe["data"]
+        self.num_workers = int(dcfg.get("num_workers", 2))
+        self._setup_training(recipe, tcfg, resume, logger)
+
+    def _setup_data(self, recipe: dict[str, Any]) -> None:
+        """Build ``train_set`` / ``val_set`` / ``classes`` and set ``num_classes`` / ``classes`` in the recipe."""
         dcfg = recipe["data"]
         size = dcfg.get("img_size", 224)
         resize = cls_resize(recipe)
@@ -223,8 +237,9 @@ class ClassificationTrainer:
             if ds is not None and any(ds.skipped.values()):
                 self._print(f"WARNING: {split}: left out {ds.skipped['unlabeled']} images without a class and "
                             f"{ds.skipped['multiple']} with several classes")
-        self.num_workers = int(dcfg.get("num_workers", 2))
 
+    def _setup_training(self, recipe: dict[str, Any], tcfg: dict[str, Any], resume: str | Path | None,
+                        logger: MetricLogger | None) -> None:
         self.total_batch = int(tcfg.get("batch", 64))
         self.device_batch, self.accumulate = plan_batches(self.total_batch, tcfg.get("device_batch"), self.world)
         self.effective_batch = self.device_batch * self.world * self.accumulate
@@ -255,7 +270,7 @@ class ClassificationTrainer:
 
         self.epoch = 0
         self.step = 0
-        self.best = (-1.0, float("inf"))  # (top1, val_loss)
+        self.best = (-1.0, float("inf"))  # (best metric, val_loss)
         self.best_epoch: int | None = None
         if resume is not None:
             self.load_checkpoint(resume)
@@ -275,7 +290,7 @@ class ClassificationTrainer:
 
         self.work_dir.mkdir(parents=True, exist_ok=True)
         info = provenance(self.recipe, seed=self.seed)
-        info.update({"task": "classify", "classes": self.classes, "world_size": self.world,
+        info.update({"task": self.TASK, "classes": self.classes, "world_size": self.world,
                      "device": str(self.device), "effective_batch": self.effective_batch,
                      "device_batch": self.device_batch, "accumulate": self.accumulate, "amp": str(self.amp_dtype),
                      "resumed_from": str(resume) if resume else None,
@@ -294,8 +309,8 @@ class ClassificationTrainer:
         return {"model": self.detector.state_dict(), "ema": self.ema.ema.state_dict() if self.ema else None,
                 "ema_updates": self.ema.updates if self.ema else 0, "optimizer": self.optimizer.state_dict(),
                 "scaler": self.scaler.state_dict(), "epoch": self.epoch, "step": self.step,
-                "best_ap": self.best[0], "best_metric": "top1", "best_top1": self.best[0],
-                "best_val_loss": self.best[1], "best_epoch": self.best_epoch, "task": "classify",
+                "best_ap": self.best[0], "best_metric": self.BEST_METRIC, f"best_{self.BEST_METRIC}": self.best[0],
+                "best_val_loss": self.best[1], "best_epoch": self.best_epoch, "task": self.TASK,
                 "classes": self.classes}
 
     def save_checkpoint(self, name: str) -> Path | None:
@@ -310,6 +325,9 @@ class ClassificationTrainer:
 
     def load_checkpoint(self, path: str | Path) -> None:
         ckpt = torch.load(path, map_location="cpu", weights_only=True)
+        if ckpt.get("task", self.TASK) != self.TASK:
+            raise ValueError(f"cannot resume: {Path(path).name} is a '{ckpt.get('task')}' checkpoint, "
+                             f"not '{self.TASK}'")
         if ckpt.get("classes"):
             try:
                 check_class_map(ckpt["classes"], self.classes, f"checkpoint {Path(path).name}", "the training set")
@@ -322,7 +340,8 @@ class ClassificationTrainer:
         self.optimizer.load_state_dict(ckpt["optimizer"])
         self.scaler.load_state_dict(ckpt["scaler"])
         self.epoch, self.step = int(ckpt["epoch"]), int(ckpt["step"])
-        self.best = (float(ckpt.get("best_top1", -1.0)), float(ckpt.get("best_val_loss", float("inf"))))
+        self.best = (float(ckpt.get(f"best_{self.BEST_METRIC}", -1.0)),
+                     float(ckpt.get("best_val_loss", float("inf"))))
         self.best_epoch = ckpt.get("best_epoch")
         self._print(f"resumed from {path} at epoch {self.epoch}, step {self.step}")
 
@@ -331,6 +350,15 @@ class ClassificationTrainer:
         loader = build_loader(self.val_set, self.device_batch, shuffle=False, num_workers=self.num_workers,
                               distributed=self.world > 1)
         return evaluate_classifier(self.eval_model(), loader, self.device, self.classes, self.amp_dtype)
+
+    def _format(self, report: dict[str, Any]) -> str:
+        return format_report(report)
+
+    def _loader(self, dataset: Any, batch: int, **kw: Any) -> Any:
+        return build_loader(dataset, batch, **kw)
+
+    def _write_report(self, report: dict[str, Any]) -> None:
+        (self.work_dir / self.REPORT).write_text(json.dumps(report), encoding="utf-8")
 
     def _optimizer_step(self, grad_scale: float = 1.0) -> None:
         if grad_scale != 1.0:
@@ -366,7 +394,7 @@ class ClassificationTrainer:
         last: dict[str, float] = {}
         stop = False
         while self.epoch < self.epochs and not stop:
-            loader = build_loader(self.train_set, self.device_batch, shuffle=True, num_workers=self.num_workers,
+            loader = self._loader(self.train_set, self.device_batch, shuffle=True, num_workers=self.num_workers,
                                   distributed=self.world > 1, drop_last=len(self.train_set) >= self.device_batch,
                                   seed=self.seed + self.epoch)
             if self.world > 1 and hasattr(loader.sampler, "set_epoch"):
@@ -408,16 +436,16 @@ class ClassificationTrainer:
                     last = dict(report["metrics"])
                     if self.logger:
                         self.logger.log(self.step, last, "val")
-                    self._print(format_report(report))
-                    key = (last["top1"], -last.get("val_loss", 0.0))
+                    self._print(self._format(report))
+                    key = (last[self.BEST_METRIC], -last.get("val_loss", 0.0))
                     if key > (self.best[0], -self.best[1]):
-                        self.best = (last["top1"], last.get("val_loss", float("inf")))
+                        self.best = (last[self.BEST_METRIC], last.get("val_loss", float("inf")))
                         self.best_epoch = self.epoch
                         self.save_checkpoint("best.pt")
                         self.save_checkpoint("last.pt")  # written before this evaluation: resume needs the new best
                     report.update({"epoch": self.epoch, "best_epoch": self.best_epoch, "split": "val",
                                    "val_counts": self.val_set.counts(), "train_counts": self.train_set.counts()})
-                    (self.work_dir / REPORT_NAME).write_text(json.dumps(report), encoding="utf-8")
+                    self._write_report(report)
         if self.val_set is None and dist.is_main():  # nothing to choose by: the last epoch is the best
             self.save_checkpoint("best.pt")
         if self.logger:
