@@ -47,12 +47,50 @@ TEMPLATES: dict[str, dict[str, Any]] = {
             "json": {"type": "json_output", "inputs": {"detections": "detector.detections"}, "position": [620, 0]},
         },
     },
+    "classify-images": {
+        "description": "Images → Classification Model → Visualization → Image / JSON outputs",
+        "nodes": {
+            "images": {"type": "image_input", "params": {"path": ""}, "position": [0, 0]},
+            "classifier": {"type": "classification_model", "params": {"recipe": "", "weights": ""},
+                           "inputs": {"image": "images.image"}, "position": [300, 0]},
+            "viz": {"type": "visualization", "inputs": {"image": "images.image",
+                                                        "classifications": "classifier.classifications"},
+                    "position": [620, 120]},
+            "image_out": {"type": "image_output", "inputs": {"frames": "viz.rendered"}, "position": [940, 120]},
+            "json": {"type": "json_output", "params": {"filename": "classes.jsonl"},
+                     "inputs": {"classifications": "classifier.classifications"}, "position": [620, -80]},
+        },
+    },
+    "detect-classify": {
+        "description": "Images → Detection Model → Crop Detections → Classification Model → Visualization → "
+                       "Image / JSON outputs (each box with its class)",
+        "nodes": {
+            "images": {"type": "image_input", "params": {"path": ""}, "position": [0, 100]},
+            "detector": {"type": "detection_model", "params": {"recipe": "", "weights": "", "conf": 0.3},
+                         "inputs": {"image": "images.image"}, "position": [280, 0]},
+            "crop": {"type": "crop", "params": {"padding": 0.0},
+                     "inputs": {"image": "images.image", "detections": "detector.detections"}, "position": [560, 0]},
+            "classifier": {"type": "classification_model", "params": {"recipe": "", "weights": ""},
+                           "inputs": {"crops": "crop.crops"}, "position": [840, 0]},
+            "viz": {"type": "visualization", "inputs": {"image": "images.image",
+                                                        "classifications": "classifier.classifications"},
+                    "position": [1120, 160]},
+            "image_out": {"type": "image_output", "inputs": {"frames": "viz.rendered"}, "position": [1400, 160]},
+            "json": {"type": "json_output", "params": {"filename": "objects.jsonl"},
+                     "inputs": {"classifications": "classifier.classifications"}, "position": [1120, -100]},
+        },
+    },
 }
+
+CLASSIFIER_KEYS = {"classifier_recipe": "recipe", "classifier_weights": "weights", "classifier_job": "job",
+                   "classifier_device": "device"}
 
 
 def template(name: str, **params: Any) -> PipelineSpec:
     """A template, optionally filled: ``video=``, ``images=``, ``recipe=``, ``weights=``, ``job=``,
-    ``tracker=`` (a tracker type), ``tracker_params=``, ``ground_truth=``, ``conf=``."""
+    ``tracker=`` (a tracker type), ``tracker_params=``, ``ground_truth=``, ``conf=``. Templates with a
+    classifier take ``classifier_recipe=``, ``classifier_weights=``, ``classifier_job=`` for it (in
+    ``classify-images`` the classifier is the only model, so ``recipe=`` etc. fill it too)."""
     import copy
 
     if name not in TEMPLATES:
@@ -60,6 +98,8 @@ def template(name: str, **params: Any) -> PipelineSpec:
     t = copy.deepcopy(TEMPLATES[name])
     nodes = t["nodes"]
     model = next((k for k, v in nodes.items() if v["type"] in ("detection_model", "instance_seg_model")), None)
+    classifier = next((k for k, v in nodes.items() if v["type"] == "classification_model"), None)
+    model = model or classifier
     for k, v in params.items():
         if v is None:
             continue
@@ -67,7 +107,11 @@ def template(name: str, **params: Any) -> PipelineSpec:
             nodes["video"]["params"]["path"] = str(v)
         elif k == "images":
             nodes["images"]["params"]["path"] = str(v)
-        elif k in ("recipe", "weights", "job", "conf", "num_classes", "device") and model:
+        elif k in CLASSIFIER_KEYS and classifier:
+            nodes[classifier]["params"][CLASSIFIER_KEYS[k]] = v
+        elif k in ("recipe", "weights", "job", "device") and model:
+            nodes[model]["params"][k] = v
+        elif k in ("conf", "num_classes") and model and model != classifier:
             nodes[model]["params"][k] = v
         elif k == "tracker" and "tracker" in nodes:
             nodes["tracker"]["type"] = v

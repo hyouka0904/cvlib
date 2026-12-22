@@ -19,6 +19,8 @@ PORT_TYPES: dict[str, str] = {
     "InstanceMasks": "detections with an instance mask (outline) each",
     "Tracks": "tracks with IDs and states on one frame",
     "RenderedFrame": "an image with drawings on it",
+    "Crops": "image regions cut out at detection boxes, each linked to its detection",
+    "Classifications": "the class of the whole image, or of each detection's crop",
 }
 
 # a port of type K accepts values of these types (InstanceMasks are Detections with masks)
@@ -29,6 +31,8 @@ ACCEPTS: dict[str, tuple[str, ...]] = {
     "InstanceMasks": ("InstanceMasks",),
     "Tracks": ("Tracks",),
     "RenderedFrame": ("RenderedFrame", "Image", "VideoFrame"),
+    "Crops": ("Crops",),
+    "Classifications": ("Classifications",),
 }
 
 
@@ -82,3 +86,60 @@ class TrackResult:
     tracks: Any  # cvlib.tracking.TrackOutput
     names: list[str] | None
     polygons: list[list[float] | None] | None = None
+
+
+@dataclass
+class Crop:
+    """One region cut out of the frame. ``index`` is the detection's position in the detections it came
+    from; ``box`` is the region in original image pixels after clipping to the image (and padding)."""
+
+    index: int
+    box: tuple[float, float, float, float]
+    image: np.ndarray
+
+
+@dataclass
+class CropResult:
+    """The crops of one frame, the detections they were cut from, and the detections that were skipped
+    (``[{"index", "reason"}]``: ``outside`` the image, ``empty`` (zero area after clipping), ``small``,
+    ``limit``)."""
+
+    crops: list[Crop]
+    source: DetectionResult
+    skipped: list[dict[str, Any]] = field(default_factory=list)
+
+
+@dataclass
+class ClassificationResult:
+    """Classes of one frame. Whole-image classification: one entry with ``index`` None. Per detection: one
+    entry per crop, with ``index`` pointing into ``source`` (the detections); ``skipped`` carries over the
+    detections that had no crop. Each entry: ``index``, ``label`` (model output index), ``name``,
+    ``class_id``, ``score``, ``top`` and, per detection, ``box`` (original pixels)."""
+
+    items: list[dict[str, Any]]
+    names: list[str]
+    source: DetectionResult | None = None
+    skipped: list[dict[str, Any]] = field(default_factory=list)
+
+    def objects(self) -> list[dict[str, Any]]:
+        """Every detection with its class (or why it has none), in detection order."""
+        if self.source is None:
+            return []
+        d = self.source
+        by_index = {it["index"]: it for it in self.items}
+        why = {s["index"]: s["reason"] for s in self.skipped}
+        out = []
+        for k, (b, sc, lab) in enumerate(zip(d.dets.boxes, d.dets.scores, d.dets.labels.tolist())):
+            rec: dict[str, Any] = {"index": k, "box": [round(float(v), 1) for v in b], "det_label": int(lab),
+                                   "det_score": round(float(sc), 4)}
+            if d.names and 0 <= lab < len(d.names):
+                rec["det_name"] = d.names[lab]
+            it = by_index.get(k)
+            if it is not None:
+                rec.update({"cls_label": it["label"], "cls_name": it["name"], "cls_score": it["score"],
+                            "cls_top": it["top"], "crop_box": it["box"],
+                            **({"class_id": it["class_id"]} if "class_id" in it else {})})
+            else:
+                rec["skip_reason"] = why.get(k, "not classified")
+            out.append(rec)
+        return out

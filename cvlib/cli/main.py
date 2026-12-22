@@ -567,7 +567,8 @@ def cmd_pipeline(args: argparse.Namespace) -> int:
             for name, t in TEMPLATES.items():
                 print(f"{name:18s} {t['description']}")
             return 0
-        spec = template(args.name, video=args.video, recipe=args.recipe, weights=args.weights)
+        spec = template(args.name, video=args.video, images=args.images, recipe=args.recipe, weights=args.weights,
+                        classifier_recipe=args.classifier_recipe, classifier_weights=args.classifier_weights)
         text = spec.to_yaml()
         if args.output:
             Path(args.output).write_text(text, encoding="utf-8")
@@ -921,8 +922,11 @@ def build_parser() -> argparse.ArgumentParser:
     a.add_argument("name", nargs="?")
     a.add_argument("-o", "--output")
     a.add_argument("--video")
-    a.add_argument("--recipe")
+    a.add_argument("--images", help="image file, folder or glob (image templates)")
+    a.add_argument("--recipe", help="the model's recipe (the detector, when the template also classifies)")
     a.add_argument("--weights")
+    a.add_argument("--classifier-recipe", help="detect-classify: the classifier's recipe")
+    a.add_argument("--classifier-weights", help="detect-classify: the classifier's checkpoint")
     pps.add_parser("nodes", help="list node types with their ports")
     pp.set_defaults(func=cmd_pipeline)
 

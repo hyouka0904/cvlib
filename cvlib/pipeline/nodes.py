@@ -26,7 +26,7 @@ from pydantic import Field
 from cvlib.core.registry import PIPELINE_NODES, TRACKERS
 from cvlib.core.schema import Args
 from cvlib.pipeline.spec import CheckContext, Issue
-from cvlib.pipeline.types import DetectionResult, Frame, SequenceInfo, TrackResult
+from cvlib.pipeline.types import ClassificationResult, DetectionResult, Frame, SequenceInfo, TrackResult
 
 VIDEO_SUFFIXES = (".mp4", ".avi", ".mov", ".mkv", ".webm", ".m4v")
 IMAGE_SUFFIXES = (".jpg", ".jpeg", ".png", ".bmp", ".tif", ".tiff", ".webp")
@@ -63,6 +63,7 @@ class Node:
     inputs: ClassVar[dict[str, Port]] = {}
     outputs: ClassVar[dict[str, str]] = {}
     one_of_inputs: ClassVar[tuple[str, ...]] = ()  # at least one of these optional inputs must be connected
+    exclusive_inputs: ClassVar[tuple[str, ...]] = ()  # at most one of these inputs may be connected
     needs_video: ClassVar[bool] = False
     is_video: ClassVar[bool] = False  # input nodes: gives video frames
     timing: ClassVar[str] = ""  # timing group in run reports (detector / tracker / visualization / ...)
@@ -97,6 +98,7 @@ class Node:
                 "inputs": {k: {"type": p.type, "required": p.required, "description": p.description}
                            for k, p in cls.inputs.items()},
                 "outputs": dict(cls.outputs), "one_of_inputs": list(cls.one_of_inputs),
+                "exclusive_inputs": list(cls.exclusive_inputs),
                 "needs_video": cls.needs_video, "is_video": cls.is_video}
 
 
@@ -597,11 +599,14 @@ class VisualizationParams(Args):
 @register
 class Visualization(Node):
     type, category, label = "visualization", "visualization", "Visualization"
-    description = "Draws detections, masks, track ids and trails on the frame."
+    description = ("Draws detections, masks, track ids and trails on the frame; with classifications, the class "
+                   "of the image or of each box (#detection det-class score > class score).")
     Params = VisualizationParams
     inputs = {"image": Port("Image"), "detections": Port("Detections", required=False),
-              "tracks": Port("Tracks", required=False)}
-    one_of_inputs = ("detections", "tracks")
+              "tracks": Port("Tracks", required=False),
+              "classifications": Port("Classifications", required=False,
+                                      description="whole-image class, or the class of each detection")}
+    one_of_inputs = ("detections", "tracks", "classifications")
     outputs = {"rendered": "RenderedFrame"}
     timing = "visualization"
 
@@ -616,6 +621,13 @@ class Visualization(Node):
         lw = p.line_width
         tr: TrackResult | None = inputs.get("tracks")
         det: DetectionResult | None = inputs.get("detections")
+        cls_res: ClassificationResult | None = inputs.get("classifications")
+        if cls_res is not None and tr is None:
+            from cvlib.viz import draw_box_classifications, draw_classification
+
+            if cls_res.source is None:  # whole-image class
+                return {"rendered": draw_classification(img, cls_res.items[0]) if cls_res.items else img}
+            return {"rendered": draw_box_classifications(img, cls_res.objects())}
         if tr is None and det is not None:
             from cvlib.viz import _color
 
@@ -756,10 +768,12 @@ class JSONOutputParams(Args):
 @register
 class JSONOutput(Node):
     type, category, label = "json_output", "output", "JSON Output"
-    description = "Writes detections and/or tracks of every frame as JSON Lines."
+    description = ("Writes detections, tracks and/or classifications of every frame as JSON Lines (with "
+                   "per-detection classes: an 'objects' list linking each box to its class).")
     Params = JSONOutputParams
-    inputs = {"detections": Port("Detections", required=False), "tracks": Port("Tracks", required=False)}
-    one_of_inputs = ("detections", "tracks")
+    inputs = {"detections": Port("Detections", required=False), "tracks": Port("Tracks", required=False),
+              "classifications": Port("Classifications", required=False)}
+    one_of_inputs = ("detections", "tracks", "classifications")
     timing = "output"
 
     @classmethod
@@ -794,6 +808,12 @@ class JSONOutput(Node):
                 if tr.polygons is not None:
                     r["polygon"] = tr.polygons[k]  # the mask of this track on this frame
             rec["tracks"] = recs
+        cr: ClassificationResult | None = inputs.get("classifications")
+        if cr is not None:
+            if cr.source is None:
+                rec["classification"] = cr.items[0] if cr.items else None
+            else:  # every detection with its class, or why it has none
+                rec["objects"] = cr.objects()
         self._f.write(json.dumps(rec, separators=(",", ":")) + "\n")
         self.lines += 1
         return {}
@@ -907,3 +927,6 @@ class MOTOutput(Node):
             out["evaluation"] = {"file": f"{self.p.folder}/evaluation.json", "all": ev["all"],  # type: ignore[attr-defined]
                                  "ground_truth": gt_files}
         return out
+
+
+from cvlib.pipeline import classify_nodes  # noqa: E402,F401  (registers crop, classification_model, image_output)

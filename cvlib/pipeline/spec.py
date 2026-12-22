@@ -273,6 +273,9 @@ def validate(spec: PipelineSpec, deep: bool = True) -> list[Issue]:
             err("no input is connected", nid)
         if cls.one_of_inputs and not any(p in n.inputs for p in cls.one_of_inputs):
             err(f"connect at least one of: {', '.join(cls.one_of_inputs)}", nid)
+        both = [p for p in getattr(cls, "exclusive_inputs", ()) if p in n.inputs]
+        if len(both) > 1:
+            err(f"connect only one of: {', '.join(both)}", nid, both[-1])
     _, cycle = topo_order(spec)
     if cycle:
         for nid in cycle:
