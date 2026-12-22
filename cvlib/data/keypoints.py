@@ -33,6 +33,7 @@ import json
 import math
 import random
 from dataclasses import dataclass, field
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -40,6 +41,7 @@ import cv2
 import numpy as np
 import torch
 
+from cvlib.data import loader
 from cvlib.data.transforms import augment_hsv
 from cvlib.imageio import imread
 
@@ -323,17 +325,16 @@ def decode_heatmaps(heat: torch.Tensor | np.ndarray, stride: float) -> tuple[np.
     flat = h.reshape(n, k, -1)
     idx = flat.argmax(-1)
     conf = flat.max(-1)
-    u = (idx % wh).astype(np.float64)
-    v = (idx // wh).astype(np.float64)
-    ui, vi = u.astype(int), v.astype(int)
-    for b in range(n):
-        for j in range(k):
-            x, y, hm = ui[b, j], vi[b, j], h[b, j]
-            if 0 < x < wh - 1:
-                u[b, j] += 0.25 * np.sign(hm[y, x + 1] - hm[y, x - 1])
-            if 0 < y < hh - 1:
-                v[b, j] += 0.25 * np.sign(hm[y + 1, x] - hm[y - 1, x])
-    pts = np.stack([(u + 0.5) * stride, (v + 0.5) * stride], -1)
+    x, y = idx % wh, idx // wh
+
+    def shift(step: int, inside: np.ndarray) -> np.ndarray:
+        """A quarter cell towards the higher neighbour (``step`` cells away), none at the border."""
+        at = lambda i: np.take_along_axis(flat, np.clip(i, 0, hh * wh - 1)[..., None], -1)[..., 0]  # noqa: E731
+        return np.where(inside, 0.25 * np.sign(at(idx + step) - at(idx - step)), 0.0)
+
+    u = x + shift(1, (x > 0) & (x < wh - 1))
+    v = y + shift(wh, (y > 0) & (y < hh - 1))
+    pts = np.stack([(u + 0.5) * stride, (v + 0.5) * stride], -1).astype(np.float64)
     return pts, np.clip(conf, 0.0, 1.0)
 
 
@@ -603,19 +604,7 @@ def collate(batch: list[tuple[np.ndarray, dict[str, np.ndarray], dict[str, Any]]
     return images, targets, [b[2] for b in batch]
 
 
-def build_loader(dataset: Any, batch_size: int, shuffle: bool, num_workers: int = 2, distributed: bool = False,
-                 drop_last: bool = False, seed: int = 0):
-    from torch.utils.data import DataLoader, DistributedSampler
-
-    from cvlib.data.loader import _seed_worker
-
-    sampler = DistributedSampler(dataset, shuffle=shuffle, seed=seed) if distributed else None
-    g = torch.Generator()
-    g.manual_seed(seed)
-    return DataLoader(dataset, batch_size=batch_size, shuffle=shuffle and sampler is None, sampler=sampler,
-                      num_workers=num_workers, collate_fn=collate, drop_last=drop_last,
-                      pin_memory=torch.cuda.is_available(), worker_init_fn=_seed_worker, generator=g,
-                      persistent_workers=num_workers > 0)
+build_loader = partial(loader.build_loader, collate_fn=collate)
 
 
 def build_dataset(cfg: dict[str, Any], transform: Any = None, use_occluded: bool = True,

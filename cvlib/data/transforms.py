@@ -44,12 +44,18 @@ class AugmentConfig:
         return AugmentConfig(**cfg)
 
 
+def _shrink(image: np.ndarray, r: float) -> np.ndarray:
+    """Resize by ``r``; a side never drops below one pixel (extremely long or tall images)."""
+    h, w = image.shape[:2]
+    return cv2.resize(image, (max(1, int(w * r)), max(1, int(h * r))), interpolation=cv2.INTER_LINEAR)
+
+
 def letterbox(image: np.ndarray, size: tuple[int, int]) -> tuple[np.ndarray, float]:
     """Resize keeping aspect ratio, place at top-left of a padded canvas."""
     h, w = image.shape[:2]
     r = min(size[0] / h, size[1] / w)
     canvas = np.full((size[0], size[1], 3), PAD_VALUE, dtype=np.uint8)
-    resized = cv2.resize(image, (int(w * r), int(h * r)), interpolation=cv2.INTER_LINEAR)
+    resized = _shrink(image, r)
     canvas[: resized.shape[0], : resized.shape[1]] = resized
     return canvas, r
 
@@ -365,8 +371,7 @@ class MosaicDataset:
         image, boxes, labels, meta = self.dataset.load(idx)
         h, w = image.shape[:2]
         r = min(self.size[0] / h, self.size[1] / w)
-        image = cv2.resize(image, (int(w * r), int(h * r)), interpolation=cv2.INTER_LINEAR)
-        return image, boxes * r, labels, meta
+        return _shrink(image, r), boxes * r, labels, meta
 
     def _mosaic(self, idx: int):
         canvas, boxes, labels, meta = self._mosaic_canvas(idx)
@@ -420,7 +425,7 @@ class MosaicDataset:
         flip = random.random() < 0.5
         r = min(h_in / other.shape[0], w_in / other.shape[1])
         canvas = np.full((h_in, w_in, 3), PAD_VALUE, dtype=np.uint8)
-        resized = cv2.resize(other, (int(other.shape[1] * r), int(other.shape[0] * r)))
+        resized = _shrink(other, r)
         canvas[: resized.shape[0], : resized.shape[1]] = resized
         canvas = cv2.resize(canvas, (int(w_in * jit), int(h_in * jit)))
         o_boxes = o_boxes * r * jit

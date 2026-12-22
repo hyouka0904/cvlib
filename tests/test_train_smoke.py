@@ -189,7 +189,7 @@ def test_rtmdet_train_two_stages(synthetic_dataset, tmp_path):
 
 
 def test_steps_per_epoch_matches_the_loop():
-    from cvlib.engine.trainer import steps_per_epoch
+    from cvlib.engine.base import steps_per_epoch
 
     assert steps_per_epoch(64, 16, 1, 1) == 4
     assert steps_per_epoch(70, 16, 1, 1) == 4  # the partial last batch is dropped
@@ -214,3 +214,31 @@ def test_epoch_shorter_than_accumulation_still_trains(synthetic_dataset, tmp_pat
     assert t.step == 2
     assert any(not torch.equal(a, b) for a, b in zip(before, t.detector.parameters(), strict=True))
     assert all(p.grad is None for p in t.detector.parameters())  # nothing left over for a next epoch
+
+
+
+def test_best_checkpoint_of_an_earlier_run_is_not_reloaded(synthetic_dataset, tmp_path):
+    r = recipe(synthetic_dataset)
+    r["train"]["no_aug_reload_best"] = True
+    t = Trainer(r, tmp_path, device="cpu")
+    with torch.no_grad():
+        next(t.detector.parameters()).fill_(7.0)
+    t.save_checkpoint("best.pt")
+    fresh = Trainer(r, tmp_path, device="cpu")  # the same folder again, from the start
+    before = next(fresh.detector.parameters()).clone()
+    fresh._enter_no_aug_phase()
+    assert torch.equal(next(fresh.detector.parameters()), before)
+    fresh.best_ap = 0.1  # this run has written a best.pt
+    fresh._enter_no_aug_phase()
+    assert float(next(fresh.detector.parameters()).flatten()[0].detach()) == 7.0
+
+
+def test_resume_continues_the_numpy_random_stream(synthetic_dataset, tmp_path):
+    import numpy as np
+
+    t = Trainer(recipe(synthetic_dataset), tmp_path, device="cpu")
+    np.random.rand(10)
+    path = t.save_checkpoint("last.pt")
+    expected = np.random.rand(5)
+    Trainer(recipe(synthetic_dataset), tmp_path, device="cpu", resume=path)
+    assert np.array_equal(np.random.rand(5), expected)

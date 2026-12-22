@@ -213,7 +213,7 @@ def test_r50_converter_maps_every_key_and_backbone_is_frozen():
 
 
 def test_freeze_nodes():
-    from cvlib.engine.trainer import build_param_groups, freeze_nodes
+    from cvlib.engine.base import build_param_groups, freeze_nodes
 
     det = make_detector()
     assert freeze_nodes(det, ["stem"]) == ["stem"]

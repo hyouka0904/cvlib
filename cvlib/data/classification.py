@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import json
 import random
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -28,6 +29,7 @@ import cv2
 import numpy as np
 import torch
 
+from cvlib.data import loader
 from cvlib.data.transforms import augment_hsv, resize_image
 from cvlib.imageio import imread
 
@@ -268,16 +270,4 @@ def collate(batch: list[tuple[np.ndarray, int, dict[str, Any]]]):
     return images, targets, [b[2] for b in batch]
 
 
-def build_loader(dataset: Any, batch_size: int, shuffle: bool, num_workers: int = 2, distributed: bool = False,
-                 drop_last: bool = False, seed: int = 0):
-    from torch.utils.data import DataLoader, DistributedSampler
-
-    from cvlib.data.loader import _seed_worker
-
-    sampler = DistributedSampler(dataset, shuffle=shuffle, seed=seed) if distributed else None
-    g = torch.Generator()
-    g.manual_seed(seed)
-    return DataLoader(dataset, batch_size=batch_size, shuffle=shuffle and sampler is None, sampler=sampler,
-                      num_workers=num_workers, collate_fn=collate, drop_last=drop_last,
-                      pin_memory=torch.cuda.is_available(), worker_init_fn=_seed_worker, generator=g,
-                      persistent_workers=num_workers > 0)
+build_loader = partial(loader.build_loader, collate_fn=collate)

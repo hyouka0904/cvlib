@@ -35,8 +35,8 @@ from cvlib.data.segmentation import (
     SegTrainTransform,
     SegValTransform,
     build_dataset,
-    build_loader,
     check_class_map,
+    collate,
     index_to_id,
     seg_resize,
     unresize_probs,
@@ -191,6 +191,7 @@ class SegmentationTrainer(ClassificationTrainer):
     TASK = "semantic_seg"
     REPORT = REPORT_NAME
     BEST_METRIC = "mIoU"
+    COLLATE = staticmethod(collate)
 
     def _setup_data(self, recipe: dict[str, Any]) -> None:
         dcfg = recipe["data"]
@@ -229,17 +230,12 @@ class SegmentationTrainer(ClassificationTrainer):
         self.max_saved = int((recipe.get("train") or {}).get("seg_samples", 200))
 
     def evaluate(self) -> dict[str, Any]:
-        loader = build_loader(self.val_set, self.device_batch, shuffle=False, num_workers=self.num_workers,
-                              distributed=self.world > 1)
         pred_dir = self.work_dir / PRED_DIR if dist.is_main() else None
-        return evaluate_segmenter(self.eval_model(), loader, self.device, self.classes, self.amp_dtype, pred_dir,
-                                  self.max_saved)
+        return evaluate_segmenter(self.eval_model(), self._val_loader(), self.device, self.classes, self.amp_dtype,
+                                  pred_dir, self.max_saved)
 
     def _format(self, report: dict[str, Any]) -> str:
         return format_report(report)
-
-    def _loader(self, dataset: Any, batch: int, **kw: Any) -> Any:
-        return build_loader(dataset, batch, **kw)
 
     def _write_report(self, report: dict[str, Any]) -> None:
         report["val_scan"] = self.val_set.scan.to_dict() if self.val_set else None

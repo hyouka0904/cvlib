@@ -80,10 +80,10 @@ flowchart LR
 
 ## Training
 
-`cvlib train` → `Trainer`: data and augmentation from the recipe, effective batch planning, AMP, EMA, schedule,
+`cvlib train` → `Trainer` (every task's trainer derives from `BaseTrainer` in `engine/base.py`): data and augmentation from the recipe, effective batch planning, AMP, EMA, schedule,
 periodic `COCOEvaluator` → `metrics.jsonl`, `last.pt` / `best.pt`, `run_info.json`, `errors.json` in the
 work directory. DDP runs through `torch.distributed.run` on Linux. A graph with the `classify` task trains with
-`ClassificationTrainer` instead (same optimiser, schedule and checkpoint layout; validation writes top-1,
+`ClassificationTrainer` instead (same loop, optimiser, schedule and checkpoint layout; validation writes top-1,
 macro F1, the confusion matrix and `classification.json`). The class map travels with the checkpoint; see
 [Image classification](features/classification.md). A `semantic_seg` graph trains with `SegmentationTrainer`
 (a subclass of it): validation runs on the original image size and writes mIoU, pixel accuracy, per-class IoU,

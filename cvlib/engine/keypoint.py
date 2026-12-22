@@ -42,8 +42,8 @@ from cvlib.data.keypoints import (
     Skeleton,
     box_norm,
     build_dataset,
-    build_loader,
     check_skeleton,
+    collate,
     decode_heatmaps,
     invert_affine,
     keypoint_errors,
@@ -276,6 +276,7 @@ class KeypointTrainer(ClassificationTrainer):
     TASK = "keypoint"
     REPORT = REPORT_NAME
     BEST_METRIC = "PCK"
+    COLLATE = staticmethod(collate)
 
     def _setup_data(self, recipe: dict[str, Any]) -> None:
         dcfg = recipe["data"]
@@ -327,23 +328,17 @@ class KeypointTrainer(ClassificationTrainer):
         state["keypoint_config"] = self.kcfg.to_dict()
         return state
 
-    def load_checkpoint(self, path: str | Path) -> None:
-        ckpt = torch.load(path, map_location="cpu", weights_only=True)
+    def _restore(self, ckpt: dict[str, Any], name: str) -> None:
         if ckpt.get("skeleton"):
-            check_skeleton(ckpt["skeleton"], self.skeleton, f"checkpoint {Path(path).name}", "the training set")
-        super().load_checkpoint(path)
+            check_skeleton(ckpt["skeleton"], self.skeleton, f"checkpoint {name}", "the training set")
+        super()._restore(ckpt, name)
 
     def evaluate(self) -> dict[str, Any]:
-        loader = build_loader(self.val_set, self.device_batch, shuffle=False, num_workers=self.num_workers,
-                              distributed=self.world > 1)
-        return evaluate_keypoints(self.eval_model(), loader, self.device, self.skeleton, self.pck_thr,
+        return evaluate_keypoints(self.eval_model(), self._val_loader(), self.device, self.skeleton, self.pck_thr,
                                   self.kcfg.use_occluded, self.amp_dtype)
 
     def _format(self, report: dict[str, Any]) -> str:
         return format_report(report)
-
-    def _loader(self, dataset: Any, batch: int, **kw: Any) -> Any:
-        return build_loader(dataset, batch, **kw)
 
     def _write_report(self, report: dict[str, Any]) -> None:
         report["keypoint_config"] = self.kcfg.to_dict()

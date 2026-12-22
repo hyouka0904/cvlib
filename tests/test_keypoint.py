@@ -383,3 +383,22 @@ def test_cli_eval_predict(kpt_trained, synthetic_kpt, tmp_path):
     n = sum(1 for a in data["annotations"] if a["image_id"] == data["images"][0]["id"])
     assert len(out["results"][0]["instances"]) == n and (tmp_path / "o.png").is_file()
     assert main(["predict", str(KPT_SMOKE), str(img), "--weights", w, "--device", "cpu"]) == 2
+
+
+def test_decode_heatmaps_shifts_towards_the_higher_neighbour():
+    """The vectorised decoder against the rule written out per keypoint (borders get no shift)."""
+    rng = np.random.default_rng(0)
+    heat = rng.random((6, 5, 7, 9)).astype(np.float32)
+    heat[0, 0, 0, 0] = heat[0, 1, 6, 8] = heat[0, 2, 0, 4] = heat[0, 3, 3, 0] = 2.0  # corners and edges
+    pts, conf = decode_heatmaps(heat, 4.0)
+    assert pts.dtype == np.float64 and conf.max() <= 1.0
+    for b in range(6):
+        for j in range(5):
+            hm = heat[b, j]
+            y, x = np.unravel_index(hm.argmax(), hm.shape)
+            u, v = float(x), float(y)
+            if 0 < x < 8:
+                u += 0.25 * np.sign(hm[y, x + 1] - hm[y, x - 1])
+            if 0 < y < 6:
+                v += 0.25 * np.sign(hm[y + 1, x] - hm[y - 1, x])
+            assert pts[b, j].tolist() == [(u + 0.5) * 4, (v + 0.5) * 4]

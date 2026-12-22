@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Any
 
 import numpy as np
@@ -49,17 +50,19 @@ def _seed_worker(worker_id: int) -> None:
 
 
 def build_loader(dataset: Any, batch_size: int, shuffle: bool, num_workers: int = 2,
-                 distributed: bool = False, drop_last: bool = False, seed: int = 0) -> DataLoader:
+                 distributed: bool = False, drop_last: bool = False, seed: int = 0,
+                 collate_fn: Callable[[list[Any]], Any] = collate) -> DataLoader:
+    """Loader of any task's dataset (``collate_fn``: the task module's ``collate``)."""
     sampler = DistributedSampler(dataset, shuffle=shuffle, seed=seed) if distributed else None
-    g = torch.Generator()
-    g.manual_seed(seed)
+    g = torch.Generator()  # shuffling (one process) and the workers' augmentation seeds: each process has its own
+    g.manual_seed(seed + (sampler.rank * 1_000_003 if sampler is not None else 0))
     return DataLoader(
         dataset,
         batch_size=batch_size,
         shuffle=shuffle and sampler is None,
         sampler=sampler,
         num_workers=num_workers,
-        collate_fn=collate,
+        collate_fn=collate_fn,
         drop_last=drop_last,
         pin_memory=torch.cuda.is_available(),
         worker_init_fn=_seed_worker,

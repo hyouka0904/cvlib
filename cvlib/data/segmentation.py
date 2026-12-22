@@ -31,6 +31,7 @@ from __future__ import annotations
 import json
 import random
 from dataclasses import dataclass, field
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -38,6 +39,7 @@ import cv2
 import numpy as np
 import torch
 
+from cvlib.data import loader
 from cvlib.data.classification import IMAGE_SUFFIXES, ClassMapError, check_class_map  # noqa: F401
 from cvlib.data.transforms import PAD_VALUE, augment_hsv
 from cvlib.imageio import imread, imwrite
@@ -205,9 +207,10 @@ class MaskScan:
     pixels: int = 0
     class_pixels: list[int] = field(default_factory=list)
     examples: dict[str, list[str]] = field(default_factory=dict)
+    labelled: list[bool] = field(default_factory=list)  # per mask: has a labelled pixel (not in the report)
 
     def to_dict(self) -> dict[str, Any]:
-        return self.__dict__.copy()
+        return {k: v for k, v in self.__dict__.items() if k != "labelled"}
 
 
 def scan_masks(items: list[tuple[str, Path | None, tuple[int, int] | None]],
@@ -224,6 +227,7 @@ def scan_masks(items: list[tuple[str, Path | None, tuple[int, int] | None]],
 
     for name, path, size in items:
         st.images += 1
+        st.labelled.append(False)
         if path is None or not Path(path).is_file():
             st.missing += 1
             note("missing", name)
@@ -251,6 +255,7 @@ def scan_masks(items: list[tuple[str, Path | None, tuple[int, int] | None]],
             st.class_pixels[i] += int(hist[int(c["id"])])
         if lab:
             st.valid += 1
+            st.labelled[-1] = True
         else:
             st.all_ignore += 1
             note("all_ignore", name)
@@ -296,18 +301,9 @@ class SegmentationDataset:
             raise ValueError(f"{self.scan.missing} masks are missing or unreadable (e.g. {examples}); every image "
                              "needs a mask of its size")
         if not keep_all_ignore:
-            labelled = self._labelled()
+            labelled = [it for it, ok in zip(self.items, self.scan.labelled, strict=True) if ok]
             self.skipped["all_ignore"] = len(self.items) - len(labelled)
             self.items = labelled
-
-    def _labelled(self) -> list[dict[str, Any]]:
-        out = []
-        known = self.lut != IGNORE_INDEX
-        for it in self.items:
-            m = read_mask(it["mask"])
-            if known[m].any():
-                out.append(it)
-        return out
 
     def _from_file(self, ann_file: Path, img_dir: Path, mask_dir: Path) -> None:
         data = json.loads(ann_file.read_text(encoding="utf-8"))
@@ -501,16 +497,4 @@ def collate(batch: list[tuple[np.ndarray, np.ndarray, dict[str, Any]]]):
     return images, targets, [b[2] for b in batch]
 
 
-def build_loader(dataset: Any, batch_size: int, shuffle: bool, num_workers: int = 2, distributed: bool = False,
-                 drop_last: bool = False, seed: int = 0):
-    from torch.utils.data import DataLoader, DistributedSampler
-
-    from cvlib.data.loader import _seed_worker
-
-    sampler = DistributedSampler(dataset, shuffle=shuffle, seed=seed) if distributed else None
-    g = torch.Generator()
-    g.manual_seed(seed)
-    return DataLoader(dataset, batch_size=batch_size, shuffle=shuffle and sampler is None, sampler=sampler,
-                      num_workers=num_workers, collate_fn=collate, drop_last=drop_last,
-                      pin_memory=torch.cuda.is_available(), worker_init_fn=_seed_worker, generator=g,
-                      persistent_workers=num_workers > 0)
+build_loader = partial(loader.build_loader, collate_fn=collate)

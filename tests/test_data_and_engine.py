@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import pickle
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -8,8 +9,8 @@ import pytest
 from cvlib.core.config import load_recipe, parse_overrides
 from cvlib.data import AugmentConfig, COCODetection, MosaicDataset, TrainTransform, ValTransform, build_loader
 from cvlib.data.transforms import letterbox
+from cvlib.engine.base import plan_batches
 from cvlib.engine.schedule import WarmupCosine
-from cvlib.engine.trainer import plan_batches
 
 
 def test_letterbox_keeps_aspect_ratio():
@@ -94,3 +95,34 @@ def test_warmup_constant():
 
     s = WarmupConstant(1e-4, warmup_steps=4)
     assert s(0) == pytest.approx(2.5e-5) and s(3) == pytest.approx(1e-4) and s(1000) == pytest.approx(1e-4)
+
+
+def test_exponent_numbers_and_segmentation_paths(tmp_path):
+    f = tmp_path / "r.yaml"
+    f.write_text("optim: {lr: 1e-4}\ndata: {train: {mask_dir: masks, root: data}}\n")
+    r = load_recipe(f, ["optim.weight_decay=5e-4", "name=1e4x"])
+    assert r["optim"] == {"lr": 1e-4, "weight_decay": 5e-4} and r["name"] == "1e4x"
+    assert r["data"]["train"] == {"mask_dir": str(tmp_path / "masks"), "root": str(tmp_path / "data")}
+
+
+def test_small_dataset_over_several_processes_keeps_its_batch():
+    from cvlib.engine.base import drops_last, steps_per_epoch
+
+    assert drops_last(16, 8, 1) and drops_last(16, 8, 2)
+    assert not drops_last(10, 8, 2)  # 5 images each: dropping the partial batch would leave none
+    assert steps_per_epoch(10, 8, 2, 1) == 1 and steps_per_epoch(40, 8, 2, 1) == 2
+
+
+def test_unknown_amp_mode_is_refused_on_cpu():
+    import torch
+
+    from cvlib.engine.precision import resolve_amp
+
+    assert resolve_amp("auto", torch.device("cpu")) is None
+    with pytest.raises(ValueError, match="unknown amp mode"):
+        resolve_amp("fp61", torch.device("cpu"))
+
+
+def test_letterbox_of_an_extremely_long_image():
+    out, r = letterbox(np.zeros((1, 5000, 3), np.uint8), (64, 64))
+    assert out.shape[:2] == (64, 64) and r == pytest.approx(64 / 5000)
