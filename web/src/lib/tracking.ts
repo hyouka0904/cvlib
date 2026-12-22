@@ -75,6 +75,14 @@ export function stepFrame(frames: number[], f: number, dir: 1 | -1): number {
   return frames[0];
 }
 
+/** The first processed frame from ``f`` on (the last one after the end): a link, a segment's start or the slider may
+ * name a frame that a video read with a stride skips. */
+export function processedFrame(frames: number[], f: number): number {
+  let lo = 0, hi = frames.length; // first index with a frame >= f
+  while (lo < hi) { const m = (lo + hi) >> 1; if (frames[m] >= f) hi = m; else lo = m + 1; }
+  return frames[Math.min(lo, frames.length - 1)] ?? f;
+}
+
 export interface DrawOpts { ids: boolean; scores: boolean; trails: boolean; trailLength: number; lost: boolean; gt: boolean; highlight: Set<number>; highlightGt: Set<number>; tags?: Map<number, string> }
 
 /** Draw tracks (and ground truth) of frame ``f`` in image coordinates scaled by ``s``. */

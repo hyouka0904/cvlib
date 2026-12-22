@@ -8,7 +8,7 @@ import type { ActionResults, ActionRun, ActionSegment } from "../lib/actions";
 import type { ClassificationReport } from "../lib/api";
 import { ActionDataset } from "../pages/ActionDataset";
 import { fitsProject } from "../pages/Dataset";
-import { ActionPanel, LabelPanel, useActionLabels } from "./ActionPanels";
+import { ActionPanel, LabelPanel, RecogniseDialog, useActionLabels } from "./ActionPanels";
 import { ClassificationReportView } from "./ClassificationReport";
 
 const project = { id: 1, name: "moves", task: "action", labels: [{ id: 1, name: "wave", color: "#f00", attributes: [] }, { id: 2, name: "sit", color: "#0f0", attributes: [] }], tags: [], created_at: 1, datasets: [{ id: 3, project_id: 1, name: "default", created_at: 1 }] };
@@ -138,5 +138,24 @@ describe("action dataset", () => {
     expect(fitsProject("action", "action")).toBe(true);
     expect(fitsProject("keypoint", "action", true)).toBe(false);
     expect(fitsProject("action", "detect")).toBe(false);
+  });
+});
+
+describe("recognise dialog", () => {
+  it("can queue again after it was closed with its button", async () => {
+    const ok = (b: unknown) => new Response(JSON.stringify(b), { headers: { "content-type": "application/json" } });
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+      const path = url.split("?")[0];
+      return ok(path === "/api/recipes" ? [{ id: "r", task: "action" }] : path === "/api/jobs" ? { jobs: [{ id: 4, name: "m", kind: "train", status: "done", recipe_id: "r" }], next: null }
+        : path.endsWith("/run") ? { jobs: [{ id: 9 }] } : { spec: {} });
+    }));
+    const onQueued = vi.fn();
+    show(<RecogniseDialog open onClose={() => undefined} onQueued={onQueued} job={5} seq="a" node="json" several={false} />);
+    await waitFor(() => expect(screen.getByTestId("act-queue")).toBeEnabled());
+    fireEvent.click(screen.getByTestId("act-queue"));
+    expect(await screen.findByText("#9")).toBeInTheDocument();
+    expect(onQueued).toHaveBeenCalledOnce();
+    fireEvent.click(screen.getAllByRole("button", { name: "Close" }).at(-1)!);
+    await waitFor(() => expect(screen.getByTestId("act-queue")).toBeEnabled());
   });
 });

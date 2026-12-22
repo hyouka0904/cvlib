@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { PoseRow, TrackFrame } from "./api";
-import { drawPoses, stepFrame, summarize, trackAt, trackColor, TrackIndex } from "./tracking";
+import { drawPoses, processedFrame, stepFrame, summarize, trackAt, trackColor, TrackIndex } from "./tracking";
 
 const rows: TrackFrame[] = [
   { f: 0, t: [[1, 0, 0, 10, 10, 0.9, 0, "t", 0]] },
@@ -32,6 +32,11 @@ describe("tracking results", () => {
     expect(stepFrame(ix.frames, 3, -1)).toBe(2);
     expect(stepFrame(ix.frames, 6, 1)).toBe(6);
     expect(stepFrame(ix.frames, 0, -1)).toBe(0);
+  });
+
+  it("shows the processed frame from a requested one on", () => {
+    expect([0, 3, 4, 5, 6, 99].map((f) => processedFrame([3, 6, 9], f))).toEqual([3, 3, 6, 6, 6, 9]);
+    expect(processedFrame([], 7)).toBe(7); // not loaded yet
   });
 
   it("gives every id a stable colour", () => {

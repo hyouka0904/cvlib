@@ -15,7 +15,7 @@ import { Bar, Button, Card, Empty, ErrorBox, Field, Loading, PageHeader, StatusB
 import { actionTags, classColor, reasonKey, trackingLink } from "../lib/actions";
 import { ann } from "../lib/annotate";
 import { ACTIVE, UNFINISHED, api, pipelines, type Job, type PoseFrames, type PoseRow, type TrackError, type TrackingInfo } from "../lib/api";
-import { drawFrame, drawPoses, stepFrame, summarize, trackAt, TrackIndex, trackColor, type DrawOpts, type PoseDrawOpts } from "../lib/tracking";
+import { drawFrame, drawPoses, processedFrame, stepFrame, summarize, trackAt, TrackIndex, trackColor, type DrawOpts, type PoseDrawOpts } from "../lib/tracking";
 import { useJobMetrics } from "../lib/useJobMetrics";
 
 // metric keys as TrackEval names them; FP / FN are the CLEAR counts
@@ -148,7 +148,8 @@ function Viewer({ job, info, seq, node, hasGt }: { job: number; info: TrackingIn
   const [params] = useSearchParams();
   const given = (k: string) => (params.get(k) == null || Number.isNaN(Number(params.get(k))) ? null : Number(params.get(k)));
   const opened: Range | null = given("start") != null && given("end") != null ? { start: given("start")!, end: given("end")! } : null;
-  const [frame, setFrame] = useState(given("frame") ?? record.start ?? 0);
+  const [wanted, setFrame] = useState(given("frame") ?? record.start ?? 0);
+  const frame = processedFrame(index.frames, wanted);
   const [playing, setPlaying] = useState(false);
   const [opts, setOpts] = useState<Omit<DrawOpts, "highlight" | "highlightGt">>({ ids: true, scores: false, trails: true, trailLength: 30, lost: false, gt: hasGt });
   const [focus, setFocus] = useState<{ ids: number[]; gt: number[] }>({ ids: given("track") != null ? [given("track")!] : [], gt: [] });
@@ -260,7 +261,7 @@ function Viewer({ job, info, seq, node, hasGt }: { job: number; info: TrackingIn
         {poseNode && <PosePanel job={job} seq={seq} node={poseNode} poses={pd} error={poses.error} frame={frame} track={focus.ids[0] ?? null} names={names} index={index} />}
         {hasGt && <ErrorList events={errors.data?.events} error={errors.error} onPick={(e) => jump(e.frame, [e.pred_id, e.prev_pred_id].filter((v): v is number => v != null), e.gt_id != null ? [e.gt_id] : [])} />}
       </div>
-      {poseNode && <RecogniseDialog open={recognise} onClose={() => setRecognise(false)} job={job} seq={seq} node={poseNode} several={info.sequences.length > 1} />}
+      {poseNode && <RecogniseDialog open={recognise} onClose={() => setRecognise(false)} onQueued={() => setChosenRun(null)} job={job} seq={seq} node={poseNode} several={info.sequences.length > 1} />}
       <SendDialog open={send} onClose={() => setSend(false)} job={job} seq={seq} node={node} />
     </div>
   );

@@ -190,7 +190,7 @@ export function useActionRuns(job: number, seq: string, node: string | undefined
   return { runs: runs.data ?? [], usable, run, results: results.data, error: runs.error ?? results.error };
 }
 
-export function RecogniseDialog({ open, onClose, job, seq, node, several }: { open: boolean; onClose: () => void; job: number; seq: string; node: string; several: boolean }) {
+export function RecogniseDialog({ open, onClose, onQueued, job, seq, node, several }: { open: boolean; onClose: () => void; onQueued?: () => void; job: number; seq: string; node: string; several: boolean }) {
   const { t } = useTranslation();
   const qc = useQueryClient();
   const recipes = useQuery({ queryKey: ["recipes"], queryFn: api.recipes, enabled: open });
@@ -205,10 +205,11 @@ export function RecogniseDialog({ open, onClose, job, seq, node, several }: { op
       const f = await pipelines.fromTemplate("recognize-actions", { pose_job: job, pose_node: node, action_job: pick, threshold, ...(all ? {} : { pose_sequence: seq }) });
       return pipelines.run({ spec: f.spec, job_name: `actions-${job}` });
     },
-    onSuccess: () => { void qc.invalidateQueries({ queryKey: ["action-runs", job] }); void qc.invalidateQueries({ queryKey: ["jobs"] }); },
+    onSuccess: () => { onQueued?.(); void qc.invalidateQueries({ queryKey: ["action-runs", job] }); void qc.invalidateQueries({ queryKey: ["jobs"] }); },
   });
+  const close = () => { run.reset(); onClose(); }; // the next time it can queue again
   return (
-    <Modal open={open} onOpenChange={(o) => { if (!o) { run.reset(); onClose(); } }} title={t("act.recognise")}>
+    <Modal open={open} onOpenChange={(o) => { if (!o) close(); }} title={t("act.recognise")}>
       <form className="flex flex-col gap-4" onSubmit={(e) => { e.preventDefault(); run.mutate(); }}>
         <p className="m-0 text-[13px] text-muted">{t("act.recognise_hint")}</p>
         <Field label={t("act.model")} htmlFor="act-model" hint={t("act.model_hint")}>
@@ -223,7 +224,7 @@ export function RecogniseDialog({ open, onClose, job, seq, node, several }: { op
         {several && <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={all} onChange={(e) => setAll(e.target.checked)} />{t("act.all_videos")}</label>}
         {run.data && <p role="status" className="m-0 text-sm text-accent">{t("data.queued")} <Link to={`/experiments/${run.data.jobs[0].id}`}>#{run.data.jobs[0].id}</Link></p>}
         {run.error != null && <ErrorBox error={run.error} />}
-        <div className="flex justify-end gap-2"><Button type="button" variant="ghost" onClick={onClose}>{t("common.close")}</Button>
+        <div className="flex justify-end gap-2"><Button type="button" variant="ghost" onClick={close}>{t("common.close")}</Button>
           <Button type="submit" variant="primary" disabled={pick == null || run.isPending || run.isSuccess} data-testid="act-queue">{t("data.queue")}</Button></div>
       </form>
     </Modal>
