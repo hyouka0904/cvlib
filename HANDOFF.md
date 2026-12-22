@@ -160,6 +160,33 @@ pixel coordinates, skeleton order as label format) and D17 (PCK normaliser, OKS 
 - Images are read / written through bytes (`cvlib/imageio.py`), so non-ASCII paths work on Windows; thumbnail and
   frame caches write their own temporary files.
 
+## Video pose tracking (on `claude`, not merged into main yet)
+Keypoints per track over a video. Design and conventions: [docs/features/video-pose-tracking.md](docs/features/video-pose-tracking.md).
+The task spec asked for branch `feat/video-pose-tracking` and a PR; per CLAUDE.md the work is on `claude`, no PR.
+
+- Done:
+  - `crop` takes `tracks` (only tracks matched on the frame; box = matched detection, or `track_box: track`);
+  - `KeypointResult` records per track, with `skip_reason` for lost / skipped tracks; the visualization draws
+    skeletons in track colours; `json_output` writes `<file>.meta.json` through the new `Node.finish` hook;
+  - template `track-keypoints`; checks for mismatched trackers / sources;
+  - `cvlib/pipeline/pose.py` (series reader, NaN array, CSV, `evaluate_pose`);
+  - server `/tracking/poses`, `/poses/series`, `/poses/export`;
+  - result page: skeletons, picking a track on the canvas, a keypoint panel read from the JSONL, CSV / zip
+    downloads, a skeleton toggle and a threshold; frame stepping keeps the selected track;
+  - synthetic pose videos (`cvlib/tracking/synthetic_pose.py`, `scripts/make_synthetic_pose.py`) and the
+    `yolox_tiny_pose_synthetic` recipe; `pipeline template --ground-truth`.
+- Found while verifying: lost tracks repeated the predicted box as `det_box` (now `null`); the GUI cleared the
+  selected track on every frame step.
+- ID behaviour (documented in the feature doc):
+  - kept after 3 hidden frames;
+  - new ID after a gap longer than the buffer;
+  - kept when leaving through the border;
+  - an object entering through the top edge can switch ID once (Kalman aspect overshoot, exact boxes);
+  - with the trained detector, a merged box at the crossing made an extra track, and a partial occlusion gave a
+    new ID.
+- Not done (roadmap): video keypoint editing, temporal smoothing, skeleton-assisted association, 3D pose,
+  action recognition; real video data; GPU timings.
+
 ## Developer documentation (branch `docs/development-docs`)
 - Added `AGENTS.md` (documentation rules, responsibilities, definition of done) and `@AGENTS.md` in `CLAUDE.md`.
 - Added `docs/DEVELOPMENT.md` (entry point), `docs/architecture.md`, `docs/design/decisions.md`,
@@ -170,7 +197,7 @@ pixel coordinates, skeleton order as label format) and D17 (PCK normaliser, OKS 
 
 ## Unfinished / unverified
 - **Keypoint estimation:** verified on the synthetic kite set only (CPU). Not done: COCO keypoints (host blocked;
-  the ImageNet-initialised `resnet18_kpt` recipe needs download.pytorch.org); 3D pose, video skeleton tracking,
+  the ImageNet-initialised `resnet18_kpt` recipe needs download.pytorch.org); 3D pose,
   action recognition, bottom-up models, several skeletons per project, ONNX export of keypoint models; GPU timings.
   The Playwright flows are scripts against a local server, not part of CI.
 - **Semantic segmentation:** verified on the synthetic shapes set only (CPU). Not done: VOC / Cityscapes or another
@@ -228,6 +255,8 @@ product decisions: [docs/PLAN.md](docs/PLAN.md).
 | ResNet-18 keypoints, GUI-trained (kites: 230 imported + 5 hand-labelled instances, 15 epochs, CPU) | GT boxes: PCK@0.1 0.912, PCK@0.05 0.860, PCK@0.2 0.938, PCK_visible 0.961, 2.24 px; detector boxes (GUI-trained YOLOX smoke, AP 0.46 / AP50 0.80, 46 / 52 matched): PCK@0.1 0.850 |
 | Keypoint GUI flow (a) (Playwright) | kite5 template → project → 2 images hand-labelled (one occluded point) → reopen keeps them → COCO import 230 instances → reorder refused naming both points → rename + edge saved → readiness 235 usable → training queued → report and viewer → boxes only on 2 images → pre-label 5 pending → accept / reject / drag → rerun keeps reviews → accept all, done |
 | Keypoint GUI flow (b) (Playwright) | `detect-keypoints` → detector job + keypoint job → Check (no problems) → saved → reopened (both kept) → run on 4 images (multi-instance, 120×160, 200×100, blank): 9 detections each with index, box, skeleton, 5 points in original pixels and scores; blank image listed with 0 detections; boxes beyond the image edge handled |
+| Pose tracking, CPU, trained models (YOLOX-tiny 12 epochs, 4 min 53 s, val AP50 0.899; ResNet-18 keypoints 20 epochs, val PCK@0.1 0.995 on GT boxes; data seeds 100–111 / 200–202) on `pose-000` (seed 0, 90 frames, 9 s at 10 fps, 320×192, 4-core Xeon 2.1 GHz) | ByteTrack: IDF1 0.775, IDSW 4, HOTA 0.677, MOTA 0.842; coverage 0.898 (193 / 215), PCK@0.1 0.989 / PCK@0.05 0.960 on matched instances (det_box ↔ GT box IoU ≥ 0.5, normalised by max(w, h) of the GT box), 0.88 px; 15–20 fps end to end (detector 36 ms, keypoints 15 ms per frame). SORT: IDF1 0.581, IDSW 6, coverage 0.828, PCK@0.1 0.988 |
+| Pose tracking GUI flow (Playwright) | Pipelines → *Track objects and their keypoints* → video uploaded → detector + keypoint recipes and weights → ground truth → Check: "checked: ready to run" → saved → reopened (both weights kept) → queued → done (IDF1 0.775 as on the CLI) → frame 5 (3 kites): clicked track #2's box, panel = JSONL (largest difference 0.0005, rounding), overlay pixel at each keypoint = the track colour → skeleton toggle → frame 22: track #1 lost, panel "no detection matched", JSONL `keypoints: null`, `skip_reason: no_detection` → CSV (47 rows, frame 22 empty points) and zip downloaded; no failed API call |
 | GUI walkthrough (Playwright, synthetic data) | polygon drawn → `yolox_seg` template → edited (16 prototypes) → saved → recipe derived → snapshot training queued (30 epochs: mask AP 0.285, box AP 0.212) → charts labelled Mask AP / Box AP → pre-label job → 7 pending polygons → one accepted with a vertex moved, one rejected; no page errors |
 
 ## Gotchas
@@ -242,15 +271,16 @@ product decisions: [docs/PLAN.md](docs/PLAN.md).
 
 ## Test commands and results
 - `uvx ruff check .` — passes.
-- `uv run --no-sync pytest -n auto` — 492 passed on `claude` after the post-keypoint bug hunt; 483 passed after keypoints (keypoints: `tests/test_keypoint.py`, `tests/test_keypoint_annotate.py`, `tests/test_keypoint_api.py`, `tests/test_pipeline_keypoint.py`); 437 passed (semantic segmentation branch after the bug hunt, about 2 min on 4 cores; 427 before the hunt; before the branch: 399) (about 2.5 min on 4 cores, CPU; export tests skip without onnxruntime). Semantic segmentation: `tests/test_semantic_seg.py`, `tests/test_semseg_annotate.py`, `tests/test_semseg_api.py`, `tests/test_pipeline_semseg.py`. Classification: `tests/test_classification.py`, `tests/test_classification_annotate.py`, `tests/test_pipeline_classify.py`, one flow in `tests/test_annotate_api.py`.
-- `cd web && npm run typecheck && npm test && npm run build` — 156 passed on `claude` after the bug hunt; 151 after keypoints; 136 passed (131 before the bug hunt; before semantic segmentation: 106).
+- `uv run --no-sync pytest -n auto` — 502 passed on `claude` after video pose tracking (`tests/test_pose_tracking.py`); 492 passed after the post-keypoint bug hunt; 483 passed after keypoints (keypoints: `tests/test_keypoint.py`, `tests/test_keypoint_annotate.py`, `tests/test_keypoint_api.py`, `tests/test_pipeline_keypoint.py`); 437 passed (semantic segmentation branch after the bug hunt, about 2 min on 4 cores; 427 before the hunt; before the branch: 399) (about 2.5 min on 4 cores, CPU; export tests skip without onnxruntime). Semantic segmentation: `tests/test_semantic_seg.py`, `tests/test_semseg_annotate.py`, `tests/test_semseg_api.py`, `tests/test_pipeline_semseg.py`. Classification: `tests/test_classification.py`, `tests/test_classification_annotate.py`, `tests/test_pipeline_classify.py`, one flow in `tests/test_annotate_api.py`.
+- `cd web && npm run typecheck && npm test && npm run build` — 158 passed on `claude` after video pose tracking; 156 after the bug hunt; 151 after keypoints; 136 passed (131 before the bug hunt; before semantic segmentation: 106).
 - TrackEval cross-check (separate Python 3.10 venv with numpy < 1.24): `python scripts/check_trackeval.py --trackeval <TrackEval> --python <venv>/bin/python [--files name=gt,pred ...]` — matches.
 
 ## Next steps
 - Tracking: with MOT17 / MOT20 / DanceTrack reachable, evaluate SORT and ByteTrack on real data; GPU timings.
 - Image classification: with download.pytorch.org reachable, fetch `resnet18_imagenet_tv`, record its full SHA-256 and
   fine-tune `resnet18_cls` on a public set; then multi-label (sigmoid head, per-class thresholds) and video classification.
-- Keypoints: with COCO / download.pytorch.org reachable, train the ImageNet-initialised `resnet18_kpt` on COCO person keypoints and record OKS AP; then video skeleton tracking.
+- Keypoints: with COCO / download.pytorch.org reachable, train the ImageNet-initialised `resnet18_kpt` on COCO person keypoints and record OKS AP.
+- Video pose tracking: run on real video (e.g. PoseTrack-style data); then keypoint editing in video, temporal smoothing, skeleton-assisted association.
 - Merge `claude` into `main` when the user asks.
 - Semantic segmentation: with download.pytorch.org reachable, train the ImageNet-initialised `resnet18_seg` on VOC and
   record mIoU; then a brush tool / SAM-assisted masks, ONNX export of segmenters.
