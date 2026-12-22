@@ -17,7 +17,7 @@ export function Models() {
   const shown = (graphs.data ?? []).filter((g) => !task || (g.task ?? "detect") === task);
   return (
     <>
-      <PageHeader title={t("models.title")} subtitle={t("models.editor_soon")}>
+      <PageHeader title={t("models.title")} subtitle={t("models.subtitle")}>
         {tasks.length > 1 && (
           <label className="flex items-center gap-2 text-sm text-muted">{t("models.task_filter")}
             <select aria-label={t("models.task_filter")} className={compactCls} value={task} onChange={(e) => setTask(e.target.value)}>

@@ -8,6 +8,7 @@ import { IconUpload } from "../components/icons";
 import { NewJobDialog } from "../components/NewJobDialog";
 import { Bar, Button, Card, Empty, ErrorBox, GROUP_TONE, Loading, PageHeader, StatusBadge, Tag, compactCls } from "../components/ui";
 import { api, UNFINISHED, type Job, type LeaderRow } from "../lib/api";
+import { ann } from "../lib/annotate";
 import { eta, fmtBytes, fmtDuration, fmtParams } from "../lib/format";
 import { useLive } from "../lib/live";
 import { usePalette } from "../components/CommandPalette";
@@ -198,6 +199,28 @@ function ComponentsCard() {
   );
 }
 
+/** The newest labelling projects; a project opens at its first dataset. */
+export function ProjectsCard() {
+  const { t } = useTranslation();
+  const projects = useQuery({ queryKey: ["ann", "projects"], queryFn: ann.projects });
+  const rows = [...(projects.data ?? [])].sort((a, b) => b.created_at - a.created_at);
+  return (
+    <Card title={t("overview.projects")} extra={<Link to="/data">{t("overview.all_projects")}</Link>} className="flex min-w-0 flex-[2_1_560px] flex-col gap-3">
+      {projects.isLoading && <Loading />}
+      {projects.error && <ErrorBox error={projects.error} onRetry={() => projects.refetch()} />}
+      {projects.data && !rows.length && <Empty>{t("overview.projects_none")} <Link to="/data">{t("overview.projects_create")}</Link></Empty>}
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        {rows.slice(0, 6).map((p) => (
+          <Link key={p.id} to={p.datasets?.[0] ? `/data/${p.datasets[0].id}` : "/data"} className="flex min-w-0 flex-col gap-2 rounded-[10px] border border-line bg-inner p-3 text-text hover:border-line2">
+            <div className="flex items-center gap-2 text-sm"><span className="min-w-0 truncate font-medium">{p.name}</span><span className="ml-auto shrink-0"><Tag tone="accent">{t(`task.${p.task}`, { defaultValue: p.task })}</Tag></span></div>
+            <div className="text-xs text-muted">{t("overview.project_info", { datasets: p.datasets?.length ?? 0, items: p.items ?? 0 })}</div>
+          </Link>
+        ))}
+      </div>
+    </Card>
+  );
+}
+
 export function Overview() {
   const { t } = useTranslation();
   const queue = useQueue();
@@ -225,9 +248,7 @@ export function Overview() {
         <QueueCard jobs={jobs} onNew={() => setNewOpen(true)} />
       </div>
       <div className="flex flex-wrap gap-5">
-        <Card title={t("overview.projects")} extra={<Link to="/data">{t("nav.data")}</Link>} className="flex-[2_1_560px]">
-          <Empty>{t("overview.projects_soon")}</Empty>
-        </Card>
+        <ProjectsCard />
         <ComponentsCard />
       </div>
       <NewJobDialog open={newOpen} onOpenChange={setNewOpen} />

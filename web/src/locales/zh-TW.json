@@ -97,7 +97,10 @@
     "epoch": "epoch {{epoch}}",
     "eta": "剩約 {{t}}",
     "projects": "我的專案",
-    "projects_soon": "標註專案會在標註工具推出後出現在這裡。",
+    "projects_none": "還沒有標註專案。",
+    "projects_create": "建立一個",
+    "all_projects": "全部專案",
+    "project_info": "{{datasets}} 個資料集 · {{items}} 個項目",
     "components": "元件庫",
     "all_components": "全部元件",
     "ports": "{{in}} 入 · {{out}} 出"
@@ -327,7 +330,7 @@
     "issues": "問題",
     "valid": "圖結構正確",
     "count_params": "計算參數量",
-    "editor_soon": "視覺化編輯器會在之後的版本推出；這裡目前唯讀。",
+    "subtitle": "點開模型可看節點與參數，再進視覺化編輯器修改。",
     "task_filter": "任務"
   },
   "comp": {

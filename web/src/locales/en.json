@@ -97,7 +97,10 @@
     "epoch": "epoch {{epoch}}",
     "eta": "about {{t}} left",
     "projects": "My projects",
-    "projects_soon": "Labelling projects arrive with the annotation tool.",
+    "projects_none": "No labelling project yet.",
+    "projects_create": "Create one",
+    "all_projects": "All projects",
+    "project_info": "{{datasets}} datasets · {{items}} items",
     "components": "Component library",
     "all_components": "All components",
     "ports": "{{in}} in · {{out}} out"
@@ -330,7 +333,7 @@
     "issues": "Problems",
     "valid": "Valid graph",
     "count_params": "Count parameters",
-    "editor_soon": "The visual editor comes in a later version; this view is read-only.",
+    "subtitle": "Open a model to see its nodes and parameters, then change it in the visual editor.",
     "task_filter": "Task"
   },
   "comp": {
