@@ -309,3 +309,10 @@ def test_touching_windows_leave_no_frame_out(fps):
     assert all(b.start_frame <= a.end_frame + 1 for a, b in zip(ws, ws[1:]))
     with pytest.raises(SequenceConfigError, match=r"stride \(5\) must not be larger than window \(4\)"):
         SequenceConfig(window=4, stride=5)
+
+
+def test_eval_without_validation_data_is_an_error_message(capsys):
+    from cvlib.cli.main import main
+
+    assert main(["eval", str(SMOKE), "--weights", "x.pt", "--set", "data.val=null"]) == 2
+    assert "no data.val" in capsys.readouterr().err

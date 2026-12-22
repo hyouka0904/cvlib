@@ -81,6 +81,9 @@ def cmd_eval(args: argparse.Namespace) -> int:
     if errs:
         print("error: " + "; ".join(errs), file=sys.stderr)
         return 2
+    if not (recipe.get("data") or {}).get("val"):
+        print("error: the recipe has no data.val to evaluate on", file=sys.stderr)
+        return 2
     task = recipe_task(recipe)
     other = {"classify": _eval_classifier, "semantic_seg": _eval_segmenter, "keypoint": _eval_keypoints,
              "action": _eval_actions}.get(task.name)
