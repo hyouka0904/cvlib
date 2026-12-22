@@ -93,7 +93,8 @@ Per-pixel classes for still images, wired into annotation, training, the GUI and
 [docs/features/semantic-segmentation.md](docs/features/semantic-segmentation.md); decisions D14 (mask encoding,
 0 = ignore) and D15 (mIoU rule, `best.pt` = mIoU).
 
-- CI: pytest runs in two duration-balanced shards per OS (`CVLIB_SHARD=i/n`, `tests/durations.json`); pushes run CI
+- CI: pytest runs in duration-balanced shards (`CVLIB_SHARD=i/n`, `tests/durations.json`; two on Ubuntu, three on
+  Windows); CI wall time 3.1 min before this round, 2.2 min at 6fd1af9 (Ubuntu shards 1.3–1.7 min, Windows 1.4–2.1 min); pushes run CI
   only on `main` / `claude` (feature branches run through their PR); a slow pipeline test uses 40 frames.
 - Core: `semantic_seg` task, `SegHead` (FPN decoder), `SegmentationCriterion` (ignore 255, safe all-ignore batch),
   `SegmentationDataset` / joint resize (nearest masks, pad with ignore), `SegmentationTrainer` (mIoU, pixel acc,
