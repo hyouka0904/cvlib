@@ -282,3 +282,60 @@ def test_track_crops_use_the_matched_detection_and_skip_lost_tracks():
     res = track_crops(img, tr, CropParams(track_box="track", classes=[0]))
     assert [c.index for c in res.crops] == [0] and res.crops[0].box == (52.0, 22.0, 92.0, 72.0)
     assert {s["index"]: s["reason"] for s in res.skipped} == {1: "no_detection", 2: "class"}
+
+
+def test_api_serves_poses_series_and_export(kpt_trained, stub_keypoints, tmp_path, monkeypatch):
+    import io
+    import zipfile
+
+    pytest.importorskip("httpx")
+    from fastapi.testclient import TestClient
+
+    from cvlib.pipeline.runner import run_pipeline
+    from cvlib.scheduler.scheduler import SchedulerConfig
+    from cvlib.server import ServerConfig, create_app
+
+    work, _ = kpt_trained
+    videos = _videos(tmp_path, [0])
+    monkeypatch.setenv("CVLIB_HOME", str(tmp_path / "home"))
+    cfg = ServerConfig(db=str(tmp_path / "s.db"), scheduler=SchedulerConfig(gpus=[], runs_dir=tmp_path / "runs"),
+                       run_scheduler=False, static_dir=tmp_path / "no-gui", annotate_dir=tmp_path / "ann")
+    with TestClient(create_app(cfg)) as client:
+        r = client.post("/api/pipeline/templates/track-keypoints",
+                        json={"video": str(videos / "pose-000.mp4"), "keypoint_recipe": str(KPT_SMOKE),
+                              "keypoint_weights": str(work / "best.pt")})
+        assert r.status_code == 200, r.text
+        assert r.json()["spec"]["nodes"]["keypoints"]["params"]["weights"] == str(work / "best.pt")
+        spec = _spec(videos / "pose-000.mp4", work / "best.pt", {"pose-000": 0})
+        r = client.post("/api/pipeline/run", json={"spec": spec})
+        assert r.status_code == 201, r.text
+        job = r.json()["jobs"][0]
+        assert client.get(f"/api/jobs/{job['id']}/tracking/poses", params={"sequence": "pose-000"}).status_code == 404
+        run_pipeline(PipelineSpec.load(job["recipe"], job["overrides"]), Path(job["work_dir"]), device="cpu",
+                     log=lambda m: None)
+        jid = job["id"]
+        info = client.get(f"/api/jobs/{jid}/tracking").json()
+        assert info["poses"]["json"]["tracker"] == "tracker" and info["poses"]["json"]["min_score"] == 0.3
+        assert info["poses"]["json"]["skeleton"]["keypoints"][-1] == "centre"
+        poses = client.get(f"/api/jobs/{jid}/tracking/poses", params={"sequence": "pose-000"}).json()
+        assert len(poses["frames"]) == 90 and poses["frames"]["0"] == []
+        lines = {json.loads(x)["frame"]: json.loads(x) for x in
+                 (Path(job["work_dir"]) / "outputs" / "poses.jsonl").read_text().splitlines()}
+        row = next(r for r in poses["frames"]["20"] if r[2] is not None)
+        src = next(o for o in lines[20]["keypoints"] if o["track_id"] == row[0])
+        assert row[2] == [v for q in src["keypoints"] for v in (q["x"], q["y"], q["score"])]  # the file's values
+        part = client.get(f"/api/jobs/{jid}/tracking/poses", params={"sequence": "pose-000", "start": 10, "end": 15})
+        assert sorted(map(int, part.json()["frames"])) == list(range(10, 15))
+        tid = row[0]
+        s = client.get(f"/api/jobs/{jid}/tracking/poses/series", params={"sequence": "pose-000", "track": tid}).json()
+        n = s["frames"].index(20)
+        assert s["track_id"] == tid and s["keypoints"][n] == [[q["x"], q["y"], q["score"]] for q in src["keypoints"]]
+        csv = client.get(f"/api/jobs/{jid}/tracking/poses/series",
+                         params={"sequence": "pose-000", "track": tid, "format": "csv"})
+        assert csv.headers["content-type"].startswith("text/csv") and csv.text.startswith("frame,time,state")
+        assert client.get(f"/api/jobs/{jid}/tracking/poses/series",
+                          params={"sequence": "pose-000", "track": 999}).status_code == 404
+        z = zipfile.ZipFile(io.BytesIO(client.get(f"/api/jobs/{jid}/tracking/poses/export").content))
+        names = set(z.namelist())
+        assert {"poses.jsonl", "poses.meta.json", "series/pose-000.json", f"series/pose-000/track-{tid}.csv"} <= names
+        assert str(tid) in json.loads(z.read("series/pose-000.json"))["tracks"]

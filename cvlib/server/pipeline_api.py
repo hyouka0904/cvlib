@@ -54,6 +54,12 @@ class TemplateIn(BaseModel):
     job: int | None = None
     tracker: str | None = None
     ground_truth: str | None = None
+    keypoint_recipe: str | None = None  # templates with a keypoint model (detect-keypoints, track-keypoints)
+    keypoint_weights: str | None = None
+    keypoint_job: int | None = None
+    classifier_recipe: str | None = None  # detect-classify
+    classifier_weights: str | None = None
+    classifier_job: int | None = None
 
 
 class RunIn(SpecIn):
@@ -323,7 +329,110 @@ def pipeline_router(sch: Any, job_dict: Callable[[Any], dict[str, Any]], store: 
                     "tracks", "").split(".")[0]
             for seq, e in (s.get("errors") or {}).items():
                 out["errors"][seq] = {"node": nid, **e}
+        out["poses"] = {nid: {k: v for k, v in p.items() if k != "meta_data"}
+                        for nid, p in pose_outputs(res, wd).items()}
         return out
+
+    def pose_outputs(res: dict[str, Any], wd: Path) -> dict[str, dict[str, Any]]:
+        """JSON outputs that hold keypoints of tracks: file, meta file, tracker, keypoint node, skeleton."""
+        out: dict[str, dict[str, Any]] = {}
+        nodes = res["pipeline"]["nodes"]
+        for nid in nodes_of(res, "output"):
+            s = res["nodes"].get(nid) or {}
+            if s.get("keypoints") != "tracks" or not s.get("meta"):
+                continue
+            try:
+                meta = json.loads(safe(wd, s["meta"]).read_text(encoding="utf-8"))
+            except (HTTPException, OSError, ValueError):
+                continue
+            ins = nodes[nid].get("inputs") or {}
+            kp = str(ins.get("keypoints", "")).split(".")[0]
+            tracker = str(ins.get("tracks", "")).split(".")[0] or None
+            if tracker is None:  # the tracker the keypoints' crops came from
+                tracker = next((n for n, m in meta.get("nodes", {}).items()
+                                if m.get("provenance", {}).get("tracker")), None)
+            out[nid] = {"file": s["file"], "meta": s["meta"], "tracker": tracker, "keypoint_node": kp,
+                        "skeleton": meta.get("skeleton"),
+                        "min_score": (nodes.get(kp, {}).get("params") or {}).get("min_score", 0.0),
+                        "meta_data": meta}
+        return out
+
+    def pose_output(job_id: int, node: str | None) -> tuple[dict[str, Any], Path, str, dict[str, Any]]:
+        res, wd = result_of(job_id)
+        poses = pose_outputs(res, wd)
+        if not poses:
+            raise HTTPException(404, "this run wrote no keypoints of tracks (a JSON output fed by a keypoint model "
+                                     "whose crops come from a tracker)")
+        if node is None:
+            node = next(iter(poses))
+        if node not in poses:
+            raise HTTPException(404, f"no keypoint output '{node}'")
+        return res, wd, node, poses[node]
+
+    @r.get("/jobs/{job_id}/tracking/poses")
+    def poses_of(job_id: int, sequence_: Annotated[str, Query(alias="sequence")], node: str | None = None,
+                 start: int = 0, end: int | None = None) -> dict[str, Any]:
+        """The keypoints of every track per frame: ``frames[f] = [[track_id, state, [x, y, score, ...] or null,
+        skip_reason], ...]`` (all frames of the sequence in ``[start, end)``, also those without tracks)."""
+        from cvlib.pipeline.pose import iter_frames
+
+        res, wd, nid, p = pose_output(job_id, node)
+        sequence(res, sequence_)
+        frames: dict[str, list] = {}
+        for rec in iter_frames(safe(wd, p["file"]), sequence_):
+            f = int(rec["frame"])
+            if f < start or (end is not None and f >= end):
+                continue
+            frames[str(f)] = [[o.get("track_id"), o.get("state"),
+                               [v for q in o["keypoints"] for v in (q["x"], q["y"], q["score"])]
+                               if o.get("keypoints") is not None else None, o.get("skip_reason")]
+                              for o in rec.get("keypoints") or []]
+        return {"node": nid, "sequence": sequence_, "tracker": p["tracker"], "skeleton": p["skeleton"],
+                "min_score": p["min_score"], "file": p["file"], "frames": frames,
+                "columns": ["track_id", "state", "keypoints (x, y, score per point)", "skip_reason"]}
+
+    @r.get("/jobs/{job_id}/tracking/poses/series")
+    def pose_series(job_id: int, sequence_: Annotated[str, Query(alias="sequence")], track: int,
+                    node: str | None = None,
+                    fmt: Annotated[str, Query(alias="format", pattern="^(json|csv)$")] = "json") -> Any:
+        """One track's keypoints over time (the same values as the JSON Lines file), as JSON or CSV."""
+        from cvlib.pipeline.pose import read_pose_series, series_csv
+
+        res, wd, nid, p = pose_output(job_id, node)
+        sequence(res, sequence_)
+        s = read_pose_series(safe(wd, p["file"]), sequence_, [track]).get(sequence_, {}).get(track)
+        if s is None:
+            raise HTTPException(404, f"no track {track} in '{sequence_}'")
+        if fmt == "csv":
+            name = f"{sequence_}-track-{track}.csv"
+            return PlainTextResponse(series_csv(s, p["skeleton"]["keypoints"]), media_type="text/csv",
+                                     headers={"Content-Disposition": f'attachment; filename="{name}"'})
+        return {"node": nid, "sequence": sequence_, "skeleton": p["skeleton"], **s}
+
+    @r.get("/jobs/{job_id}/tracking/poses/export")
+    def pose_export(job_id: int, node: str | None = None) -> Response:
+        """A zip with the JSON Lines file, its meta file, and per sequence ``series/<sequence>.json`` (every track's
+        time series) and ``series/<sequence>/track-<id>.csv``."""
+        import io
+        import zipfile
+
+        from cvlib.pipeline.pose import read_pose_series, series_csv
+
+        res, wd, nid, p = pose_output(job_id, node)
+        jsonl = safe(wd, p["file"])
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+            z.write(jsonl, Path(p["file"]).name)
+            z.write(safe(wd, p["meta"]), Path(p["meta"]).name)
+            names = p["skeleton"]["keypoints"]
+            for seq_name, tracks_ in read_pose_series(jsonl).items():
+                z.writestr(f"series/{seq_name}.json", json.dumps({"sequence": seq_name, "skeleton": p["skeleton"],
+                                                                  "tracks": {str(k): v for k, v in tracks_.items()}}))
+                for tid, s in tracks_.items():
+                    z.writestr(f"series/{seq_name}/track-{tid}.csv", series_csv(s, names))
+        name = f"job-{job_id}-{Path(p['file']).stem}.zip"
+        return Response(buf.getvalue(), media_type="application/zip",
+                        headers={"Content-Disposition": f'attachment; filename="{name}"'})
 
     @r.get("/jobs/{job_id}/tracking/tracks")
     def tracks(job_id: int, sequence_: Annotated[str, Query(alias="sequence")], node: str | None = None,
