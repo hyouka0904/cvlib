@@ -204,6 +204,8 @@ class KeypointResult:
                        **({"name": d.names[lab]} if d.names and 0 <= lab < len(d.names) else {}),
                        "track_box": tb if all(math.isfinite(v) for v in tb) else None,
                        "det_index": int(t.det_index[k]), **rec}
+                if rec["det_index"] < 0:  # no detection on this frame: nothing was cropped
+                    rec["det_box"] = None
             it = by_index.get(k)
             if it is not None:
                 rec.update(box=it["box"], keypoints=it["keypoints"], score=it["score"])

@@ -148,6 +148,7 @@ def test_poses_per_frame_follow_tracks(kpt_trained, stub_keypoints, tmp_path):
             if o["keypoints"] is None:
                 assert o["box"] is None and o["score"] is None and o["skip_reason"] in ("no_detection", "outside")
                 assert (o["skip_reason"] == "no_detection") == (o["state"] == "lost")
+                assert (o["det_box"] is None) == (o["state"] == "lost")  # nothing cropped for a lost track
                 continue
             # cropped at the detection the track matched, keypoints in original pixels from that box
             assert o["state"] == "tracked" and o["det_index"] >= 0
