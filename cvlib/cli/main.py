@@ -425,7 +425,7 @@ def cmd_prelabel(args: argparse.Namespace) -> int:
     from cvlib.annotate import AnnotationStore
     from cvlib.annotate.prelabel import prelabel, progress_writer
 
-    store = AnnotationStore(args.db)
+    store = AnnotationStore(args.db, getattr(args, "files_dir", None))
     out = prelabel(store, args.dataset, args.recipe, args.weights, args.conf, args.mode, args.iou, args.device,
                    args.set, progress_writer(args.progress), video_step=args.video_step)
     text = json.dumps(out, indent=2)
@@ -956,6 +956,8 @@ def build_parser() -> argparse.ArgumentParser:
     pl.add_argument("recipe")
     pl.add_argument("--dataset", type=int, required=True)
     pl.add_argument("--db", help="database file or SQLAlchemy URL (default $CVLIB_HOME/cvlib.db)")
+    pl.add_argument("--files-dir", help="the annotation files folder (masks, uploads) of the server that queued the "
+                                        "job (default $CVLIB_HOME/annotate)")
     pl.add_argument("--weights")
     pl.add_argument("--conf", type=float, default=0.3)
     pl.add_argument("--mode", default="unlabeled", choices=["unlabeled", "all", "analyze"],

@@ -271,7 +271,7 @@ def annotate_router(store: AnnotationStore, scheduler: Any, recipe_path: Callabl
             raise HTTPException(422, "give a recipe or a job_id")
         _check_prelabel_model(ds["project"], recipe, overrides, weights)
         extra = ["--dataset", str(dataset_id), "--conf", str(body.conf), "--mode", body.mode,
-                 "--video-step", str(body.video_step)]
+                 "--video-step", str(body.video_step), "--files-dir", str(store.files_dir)]
         if weights:
             extra += ["--weights", weights]
         name = f"{'analyze' if body.mode == 'analyze' else 'prelabel'} dataset {dataset_id}"
