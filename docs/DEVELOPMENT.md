@@ -7,8 +7,8 @@ code works and how to change it.
 
 cvlib reproduces computer-vision papers in pure PyTorch and compares them with the published numbers. Its
 web GUI runs the whole loop in one place: edit a model graph, queue training, benchmark, annotate,
-pre-label, analyse errors and retrain. Supported tasks are object detection and instance segmentation, with
-multi-object tracking on top of detectors.
+pre-label, analyse errors and retrain. Supported tasks are object detection, instance segmentation and
+single-label image classification, with multi-object tracking on top of detectors.
 
 - Models are YAML graphs of named components plus a recipe for data, loss, optimiser and schedule.
 - Every run records its provenance; benchmarks never mix hardware.
@@ -43,6 +43,7 @@ Details: [architecture.md](architecture.md).
 | Annotation tool | `cvlib/annotate` | [features/annotation.md](features/annotation.md) |
 | Multi-object tracking | `cvlib/tracking` | [features/tracking.md](features/tracking.md) |
 | Inference pipelines | `cvlib/pipeline` | [features/pipelines.md](features/pipelines.md) |
+| Image classification (task, trainer, class map, crop / classify nodes) | `cvlib/engine/classify.py`, `cvlib/data/classification.py`, `cvlib/pipeline/classify_nodes.py` | [features/classification.md](features/classification.md) |
 
 ## Directory structure
 

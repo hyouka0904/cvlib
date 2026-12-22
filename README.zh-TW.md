@@ -110,6 +110,11 @@
 整個流程都能在 GUI 完成：polygon 標註 → 選模板 → 編輯模型圖 → 排入佇列 → 看 Mask AP →
 預標註 → 修正。說明見 [Instance segmentation](docs/USAGE.md#instance-segmentation)。
 
+**影像分類。** 單標籤分類的 ResNet-18（`resnet18_cls`，可載入 torchvision ImageNet 權重）：
+在分類專案中為整張圖選類別，從資料集頁排程訓練，查看 Top-1、macro F1、混淆矩陣與誤判影像，
+再用模型預標註並修正。Pipeline 可分類整張圖，或分類偵測器的每個框（偵測 → 裁切 → 分類）。
+說明見 [Image classification](docs/USAGE.md#image-classification)。
+
 **追蹤。** 在合成影片上以訓練好的 YOLOX-Tiny 權重實測（CPU，非官方基準）：
 ByteTrack HOTA 79.4 / IDF1 89.4，SORT 68.6 / 68.7。見
 [`benchmarks/tracking_synthetic.md`](benchmarks/tracking_synthetic.md) 與

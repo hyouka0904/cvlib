@@ -108,3 +108,28 @@ Add a new record at the end when a choice is made or changed; keep superseded re
 - **Trade-offs**: checkpoints must hold only tensors and plain containers; torchvision sources are checked by the hash prefix in
   their file names; the CSPNeXt ImageNet backbones have no registered source and are read from
   `$CVLIB_HOME/weights` unchecked.
+
+## D12. Classification uses one class map from data to pipeline
+
+- **Decision**: the class map is the dataset's categories sorted by id, and output index `k` is entry `k`.
+  It is written into the checkpoint, `recipe.yaml`, `run_info.json` and the classification report, and
+  `check_class_map` compares maps wherever two of them meet (resume, eval, pipeline nodes, pre-label). In a
+  classification project the classes are the project's image tags, so labelling, snapshots and pre-label
+  reuse the existing tag and snapshot machinery. See [Image classification](../features/classification.md).
+- **Alternatives**: infer classes from folder names at load time (breaks when a folder is empty or renamed);
+  a separate class table for classification projects (duplicates tags and their colours).
+- **Trade-offs**: a mismatch fails early with the first differing index instead of silently permuting
+  classes. Renaming a class after training makes the checkpoint incompatible until it is retrained or the
+  names match again; pre-label falls back to matching by name.
+
+## D13. Classification `best.pt` follows top-1; still images and single labels first
+
+- **Decision**: `best.pt` is the epoch with the highest validation top-1, ties broken by the lower validation
+  loss; macro F1 and the confusion matrix are reported but do not pick the checkpoint. An image is used for
+  training only when it is finished and has exactly one accepted class; pending predictions count only after
+  acceptance. Pipelines classify still images or detection crops; video, multi-label and joint multitask
+  models are deferred.
+- **Alternatives**: macro F1 as the selection metric (better for imbalanced sets, noisier on small
+  validation sets); training on images with several tags as soft labels.
+- **Trade-offs**: top-1 matches the published numbers of the baselines; on imbalanced data the user should
+  read macro F1 and the per-class table, which the Experiment page shows next to it.

@@ -58,12 +58,12 @@ lower layer never loads FastAPI.
 | `graph`, `modules`, `tasks` | Graph YAML → validated, shape-inferred `GraphModel`; components; task table | [Model graphs](features/model-graph.md) |
 | `detectors`, `ops` | Criterion + postprocess per family; box and mask operations | [Detectors](features/detectors.md) |
 | `data` | COCO datasets, augmentation pipelines, loaders | [Training](features/data-and-training.md) |
-| `engine` | Trainer, evaluator, error breakdown, bench, provenance, predictor | [Training](features/data-and-training.md), [Evaluation](features/evaluation-and-benchmarks.md) |
+| `engine` | Trainer, evaluator, error breakdown, bench, provenance, predictor; classification trainer and report | [Training](features/data-and-training.md), [Evaluation](features/evaluation-and-benchmarks.md), [Classification](features/classification.md) |
 | `weights`, `export`, `api` | Official checkpoints and converters, ONNX, recipe → detector | [Inference and export](features/inference-export-weights.md) |
 | `scheduler` | SQLite job queue, worker processes, GPUs | [Scheduler](features/scheduler.md) |
 | `annotate` | Annotation store, formats, pre-labelling, video tracks | [Annotation](features/annotation.md) |
 | `tracking` | Trackers, MOT files, metrics, synthetic videos | [Tracking](features/tracking.md) |
-| `pipeline` | Node graphs for video inference and tracking | [Pipelines](features/pipelines.md) |
+| `pipeline` | Node graphs for video inference and tracking; crop and classification nodes | [Pipelines](features/pipelines.md), [Classification](features/classification.md) |
 | `server`, `web/` | REST API, WebSocket, React GUI | [Server and GUI](features/server-and-gui.md) |
 | `cli` | `cvlib` command (`cvlib/cli/main.py`) | [USAGE.md](USAGE.md) |
 
@@ -82,7 +82,10 @@ flowchart LR
 
 `cvlib train` → `Trainer`: data and augmentation from the recipe, effective batch planning, AMP, EMA, schedule,
 periodic `COCOEvaluator` → `metrics.jsonl`, `last.pt` / `best.pt`, `run_info.json`, `errors.json` in the
-work directory. DDP runs through `torch.distributed.run` on Linux.
+work directory. DDP runs through `torch.distributed.run` on Linux. A graph with the `classify` task trains with
+`ClassificationTrainer` instead (same optimiser, schedule and checkpoint layout; validation writes top-1,
+macro F1, the confusion matrix and `classification.json`). The class map travels with the checkpoint; see
+[Image classification](features/classification.md).
 
 ## Queue and GUI
 
@@ -118,6 +121,17 @@ flowchart LR
   T --> MO[mot_output] & JO[json_output]
   MO --> E["track eval: HOTA / CLEAR / IDF1"]
   JO --> A["to-annotation: keyframe tracks"]
+```
+
+Still-image pipelines use the same runtime:
+
+```mermaid
+flowchart LR
+  I[image_input] --> D[detection_model] --> CR[crop] --> CL[classification_model]
+  I --> CR
+  I -. "classify-images" .-> CL
+  CL --> VZ[visualization] --> IO[image_output]
+  CL --> JO["json_output (objects: box ↔ class)"]
 ```
 
 ## Data on disk

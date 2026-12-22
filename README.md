@@ -117,6 +117,11 @@ and Box AP separately. The whole loop runs from the GUI: polygons → template �
 editor → queue → Mask AP → pre-label → fix. See
 [Instance segmentation](docs/USAGE.md#instance-segmentation).
 
+**Image classification.** ResNet-18 (`resnet18_cls`, torchvision ImageNet weights) for single-label
+classes: label whole images in a classification project, train from the Dataset page, read top-1 / macro F1 /
+the confusion matrix with the misclassified images, pre-label and fix. Pipelines classify whole images or
+each detector box (detect → crop → classify). See [Image classification](docs/USAGE.md#image-classification).
+
 **Tracking.** Measured on synthetic videos with trained YOLOX-Tiny weights (CPU, not an official benchmark):
 ByteTrack HOTA 79.4 / IDF1 89.4, SORT 68.6 / 68.7. See
 [`benchmarks/tracking_synthetic.md`](benchmarks/tracking_synthetic.md) and

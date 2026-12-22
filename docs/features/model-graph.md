@@ -89,7 +89,7 @@ class Conv(nn.Module):
 ```
 
 - `Shape` holds channels and stride relative to the input image, so validation does not depend on the
-  input resolution. Heads return shapes with another `kind` (e.g. `head_output`, `proto`).
+  input resolution. Heads return shapes with another `kind` (e.g. `head_output`, `proto`); `GlobalPool` returns a `vector`.
 - A class with `uses_targets = True` (the DETR decoders, for denoising queries) also receives `targets`
   and `image_size` in `forward`.
 - Components come from [`cvlib/modules/`](../../cvlib/modules/): `layers.py` (Conv, Focus, CSPLayer, SPP,
@@ -103,11 +103,13 @@ class Conv(nn.Module):
 |---|---|---|---|
 | `detect` | `bbox` | `AP` | any criterion / postprocess / head not claimed by another task |
 | `instance_seg` | `bbox`, `segm` | `mask_AP` | `YOLOXSegCriterion`, `YOLOXSegPostprocess`, augment pipeline `seg`, head `YOLOXSegHead` |
+| `classify` | none (image-level) | `top1` | `ClassificationCriterion`, `ClassificationPostprocess`, augment pipeline `classify`, head `ClassifierHead`; no ONNX export ([details](classification.md)) |
 
 - `check_graph(spec)` checks the graph's output node against its task.
 - `check_compatibility(task, recipe)` checks criterion, postprocess and augmentation.
-- `check_recipe(recipe, kind)` adds data checks (for example polygon coverage for instance segmentation)
-  and is what the scheduler runs before it queues a job.
+- `check_recipe(recipe, kind)` adds data checks (for example polygon coverage for instance segmentation, or a
+  detection dataset given to a classifier and the reverse) and is what the scheduler runs before it queues a
+  job.
 
 ## Recipes
 

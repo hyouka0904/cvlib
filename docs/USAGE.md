@@ -241,6 +241,36 @@ resize mode). `cvlib predict` and the inference API add a `polygon` (flat
 
 Videos are pre-labelled with boxes.
 
+## Image classification
+
+One class per image (single-label, multi-class). The baseline is ResNet-18 (`resnet18_cls`), initialised from
+torchvision ImageNet weights by `configs/recipes/resnet18_cls.yaml`; the smoke recipe trains from scratch on a
+synthetic colour set in seconds on CPU.
+
+```bash
+python scripts/make_synthetic_cls.py $CVLIB_HOME/datasets/synthetic_cls --scenes 160   # red / green / blue
+cvlib train configs/recipes/resnet18_cls_synthetic_smoke.yaml
+cvlib eval runs/<run>/recipe.yaml --weights runs/<run>/best.pt               # top-1, macro F1, confusion
+cvlib predict runs/<run>/recipe.yaml images/ --weights runs/<run>/best.pt     # one JSON line per image
+cvlib annotate new animals --labels cat dog bird --task classify              # classes = image tags
+cvlib prelabel runs/<run>/recipe.yaml --dataset 1 --weights runs/<run>/best.pt
+```
+
+- **Data.** A COCO-style file whose annotations only carry `category_id`, or one folder per class. Images
+  with no class or several classes are skipped and counted.
+- **Class map.** The classes (id and name, in category-id order) are stored in the checkpoint and the run's
+  recipe. Evaluating, resuming, pre-labelling or using a classifier in a pipeline with a different class list
+  stops with the first index that differs.
+- **best.pt** is the epoch with the highest validation top-1 (ties: lower validation loss).
+- **GUI.** Data → *New project* → *Image classification*. In the annotation tool 1–9 picks the class,
+  A / X accept or reject the model's suggestion, Enter finishes the image. Before training, the Dataset page
+  shows how many images are ready and why the others are left out (unlabeled, only a pending prediction,
+  several classes, not finished, video). The Experiment page shows top-1, macro F1, the confusion matrix
+  (click a cell to see its images), per-class counts and the misclassified images.
+- **Pipelines.** Templates `classify-images` (images → classifier) and `detect-classify` (images → detector →
+  crop → classifier). Each detection is listed with its class in `objects.jsonl` and on the result page.
+- **Not supported yet:** multi-label, video classification, ONNX export of classifiers.
+
 ## Multi-object tracking and pipelines
 
 Tracking is an inference step, not a training task. Any trained detector

@@ -48,7 +48,29 @@ Plan (phases): 1 tracker core + synthetic data · 2 tracking inference, CLI, eva
   - Known and left as is: ByteTrack keeps the height velocity of lost tracks (the reference zeroes it; the
     benchmark numbers depend on it); the detection cache key has no device.
 
-## Developer documentation (branch `docs/development-docs`)
+## Image classification (branch `claude`, not merged into main yet)
+Single-label, multi-class classification of still images, wired into annotation, training, the GUI and pipelines.
+Design: [docs/features/classification.md](docs/features/classification.md); decisions D12 (class map) and D13
+(`best.pt` = top-1, still images and single labels first).
+
+- Core: `classify` task, `GlobalPool` / `ClassifierHead`, `ClassificationCriterion` / `ClassificationPostprocess`,
+  `ClassificationDataset` (COCO-style tags or class folders), `ClassificationTrainer` (`classification.json`),
+  `ClassifierPredictor`; ResNet-18 baseline graph and recipes, torchvision converter (outputs equal torchvision).
+- Class map `[{id, name}]` in checkpoint, `recipe.yaml`, `run_info.json` and the report; `check_class_map`
+  fails with the first differing index (resume, eval exit 2, pipeline nodes, pre-label mapping).
+- Annotation: projects with task `classify` (classes = image tags); readiness counts (labeled / unlabeled /
+  pending / multiple / not done / videos); per-class snapshot split; `prelabel_classify` (pending tags, keeps
+  accepted classes, replaces earlier predictions; `analyze` refused). Item listings carry each image's tags.
+- Pipelines: `crop`, `classification_model` (image or crops), `image_output`; templates `classify-images`,
+  `detect-classify`; `objects` JSON links each detection (original coordinates) to its class or skip reason.
+- GUI: task choice and class chips (Data), readiness card and training dialog (Dataset), class panel with
+  1–9 / A / X / Enter (Annotate), Top-1 / macro F1 / val loss / clickable confusion matrix / per-class table /
+  misclassified samples with truth, prediction and confidence (Experiment), crop / classifier nodes and
+  pickers (Pipeline editor), still-image result page with box ↔ class table (Tracking route), image class on
+  the Inference page.
+- Commits: `git log --oneline main..claude` (from 957a3a4, the optimizer refactor, to the docs commit).
+
+
 - Added `AGENTS.md` (documentation rules, responsibilities, definition of done) and `@AGENTS.md` in `CLAUDE.md`.
 - Added `docs/DEVELOPMENT.md` (entry point), `docs/architecture.md`, `docs/design/decisions.md`,
   `docs/guides/{setup,testing}.md` and ten `docs/features/*.md`; README (en, zh-TW) link to them.
@@ -57,6 +79,11 @@ Plan (phases): 1 tracker core + synthetic data · 2 tracking inference, CLI, eva
   paths are checked with a script. No code changed.
 
 ## Unfinished / unverified
+- **Image classification:** verified on synthetic colour images only (CPU). Not done: ImageNet or another public
+  benchmark (the `resnet18_imagenet_tv` download from download.pytorch.org is blocked, so the ImageNet-initialised
+  recipe has not been trained here); multi-label, video classification, joint multitask models, ONNX export of
+  classifiers (refused with a message); GPU timings. The Playwright flows were run as scripts against a local
+  server and are not part of CI.
 - **Tracking:** verified only on synthetic videos (CPU). Not done: MOT17 / MOT20 / DanceTrack (downloads
   blocked); GPU timings; appearance-based trackers (DeepSORT, BoT-SORT); mask IoU matching (seg tracks match
   on boxes); resuming a pipeline half way (it restarts from frame 0 and says so); per-frame track edits in the
@@ -94,6 +121,10 @@ product decisions: [docs/PLAN.md](docs/PLAN.md).
 | Seg masks mapped to the original image | val images stretched to 400×240: median best mask IoU vs the scaled ground truth 0.735 (81 % ≥ 0.5) |
 | SORT vs ByteTrack, trained YOLOX-Tiny, 3 synthetic videos (CPU) | HOTA 68.6 / 79.4, MOTA 86.8 / 89.9, IDF1 68.7 / 89.4, IDSW 40 / 20; equal to TrackEval on 25 metrics; detector 28–42 ms/frame, tracker 0.5–1.2 ms/frame |
 | Tracking GUI walkthrough (Playwright, en and zh-TW) | upload synth-001 → template → detector recipe + weights → ByteTrack → Check → save → queue → tracked video (HOTA 78.5) → error list → ID switch at frame 50 → send to annotation (19 tracks) → ID changed to 50 → accept all → done → reopen (ID 50 kept, 0 pending) → export MOT (ID 50 in gt.txt; re-evaluated HOTA 78.9) → sweep SORT vs ByteTrack (68.9 / 78.5); no page errors, no failed requests |
+| ResNet-18 classifier, synthetic colours (240 train / 60 val, 64 px, CPU) | smoke recipe 6 epochs in about 12 s: top-1 1.0; `classify-images` pipeline 60 / 60 correct |
+| Detect → crop → classify, 40 synthetic scenes (YOLOX-tiny AP 0.90 / AP50 1.0 + the classifier above) | 91 / 91 ground-truth objects matched (IoU ≥ 0.5), colour correct 91 / 91, 3 extra detections; crop boxes equal the clipped detection boxes |
+| Classification GUI flow 1 (Playwright) | classify project → 36 images registered → 27 labelled by keyboard (3 deliberately wrong) → readiness 27 / 36 (9 unlabeled) → `resnet18_cls` template edited (head dropout 0.2) → saved → recipe derived → training queued from the Dataset page: 10 epochs top-1 0.40 (confusion cell "red → blue" opens 2 images with truth / prediction / confidence; 3 misclassified listed), 60 epochs top-1 1.0 → pre-label with job #2: 9 / 9 suggestions correct → accept, change, reject → second pre-label keeps all three reviews; no page errors |
+| Classification GUI flow 2 (Playwright) | `detect-classify` template → detector recipe + weights, classifier = training job #2 → Check (no issues) → saved → reopened (both weight choices kept) → queued → 40 overlays + `objects.jsonl`; table rows map to the numbered boxes; with this small GUI-trained classifier colour correct 65 / 91 (the 240-image classifier above: 91 / 91). `classify-images` template also run from the GUI |
 | GUI walkthrough (Playwright, synthetic data) | polygon drawn → `yolox_seg` template → edited (16 prototypes) → saved → recipe derived → snapshot training queued (30 epochs: mask AP 0.285, box AP 0.212) → charts labelled Mask AP / Box AP → pre-label job → 7 pending polygons → one accepted with a vertex moved, one rejected; no page errors |
 
 ## Gotchas
@@ -106,13 +137,15 @@ product decisions: [docs/PLAN.md](docs/PLAN.md).
 
 ## Test commands and results
 - `uvx ruff check .` — passes.
-- `uv run --no-sync pytest -n auto` — 354 passed (about 3 min on 4 cores; CPU, export tests skip without onnxruntime). Instance segmentation: `tests/test_instance_seg.py` plus one editor test.
-- `cd web && npm run typecheck && npm test && npm run build` — 93 passed.
+- `uv run --no-sync pytest -n auto` — 389 passed (about 2 min on 4 cores, CPU; export tests skip without onnxruntime). Classification: `tests/test_classification.py`, `tests/test_classification_annotate.py`, `tests/test_pipeline_classify.py`, one flow in `tests/test_annotate_api.py`.
+- `cd web && npm run typecheck && npm test && npm run build` — 104 passed.
 - TrackEval cross-check (separate Python 3.10 venv with numpy < 1.24): `python scripts/check_trackeval.py --trackeval <TrackEval> --python <venv>/bin/python [--files name=gt,pred ...]` — matches.
 
 ## Next steps
 - Tracking: with MOT17 / MOT20 / DanceTrack reachable, evaluate SORT and ByteTrack on real data; GPU timings.
-- Next task family suggested: image classification (see PLAN).
+- Image classification: with download.pytorch.org reachable, fetch `resnet18_imagenet_tv`, record its full SHA-256 and
+  fine-tune `resnet18_cls` on a public set; then multi-label (sigmoid head, per-class thresholds) and video classification.
+- Merge `claude` into `main` when the user asks.
 - Instance segmentation: with COCO reachable, train `yolox_s_seg_coco` and record box / mask AP.
 - With COCO reachable: `cvlib eval configs/recipes/<recipe>.yaml --weights <source>` for every model; targets in `benchmarks/paper.yaml` (accept |ΔAP| ≤ 0.3; RT-DETR-R18 compare with 46.4 from `rtdetr_pytorch`).
 - With download.pytorch.org / download.openmmlab.com reachable: fetch `fcos_r50_fpn_torchvision` and `rtmdet_*`, record full SHA-256, check that every tensor loads, evaluate (FCOS 39.2; RTMDet 41.1 / 44.6 / 49.4 / 51.5 / 52.8).

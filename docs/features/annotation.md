@@ -10,9 +10,12 @@ keyframes, import and export, model pre-labelling, error analysis and snapshots 
 - The same store serves the GUI (`/api/annotate/...`) and the CLI (`cvlib annotate`, `cvlib prelabel`).
 - Media files stay where they are; the database stores paths. Uploads, thumbnails, extracted frames and
   snapshots go under `$CVLIB_HOME/annotate`.
-- Status: the editor draws **boxes and polygons**. The database also accepts `mask`, `keypoints`,
-  `rotated_box`, `polyline` and `tag` shapes and a `sam` source, but **there are no editor tools for them
-  and no SAM integration yet**.
+- Projects have a task: `detect` (boxes and polygons, the default) or `classify` (one class per image; the
+  classes are the project's image tags). Classification projects are described in
+  [Image classification](classification.md).
+- Status: the editor draws **boxes and polygons** and picks **whole-image classes**. The database also accepts
+  `mask`, `keypoints`, `rotated_box` and `polyline` shapes and a `sam` source, but **there are no editor tools
+  for them and no SAM integration yet**.
 
 ## Source
 
@@ -76,13 +79,16 @@ Imports match files to existing items by file name; `mode` replaces or appends. 
 - `analyze`: runs on finished items and marks false positives (pending boxes flagged `fp`) and missed objects
   (accepted boxes flagged `fn`); for videos it compares on sampled frames and every keyframe.
 - Model classes map to project labels by name, else by position when the counts match.
+- Classification projects (`prelabel_classify`): one pending class per image with its confidence; images with
+  an accepted class are kept; `analyze` is refused. Classes map by id and name, then by name.
 - From the GUI it runs as a `prelabel` job in the [scheduler](scheduler.md); the job can use a finished
   training job's `best.pt`.
 
 ## Snapshots and training
 
 `AnnotationStore.snapshot(dataset_id, val_fraction=0.2, seed=0, frame_step=5)` writes `train.json` and
-`val.json` with absolute image paths. Frames of one video stay in the same split. `snapshot_overrides` gives the
+`val.json` with absolute image paths. Frames of one video stay in the same split. Classification snapshots
+take finished still images with exactly one accepted class, split per class, and record what they left out. `snapshot_overrides` gives the
 `--set` entries that point a recipe at the snapshot; `POST /api/annotate/snapshots/{id}/train` queues that
 training job.
 
