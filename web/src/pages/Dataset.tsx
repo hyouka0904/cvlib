@@ -9,7 +9,7 @@ import { Modal } from "../components/Modal";
 import { VirtualGrid } from "../components/VirtualGrid";
 import { Bar, Button, Card, Empty, ErrorBox, Field, Loading, PageHeader, StatusBadge, Tag, WarningList, compactCls, inputCls } from "../components/ui";
 import { api, type Job } from "../lib/api";
-import { ann, ITEM_STATUSES, parseNames, STATUS_TONE, type AttrDef, type ClassificationStats, type DatasetInfo, type Item, type ItemOrder, type Label, type Snapshot } from "../lib/annotate";
+import { ann, ITEM_STATUSES, parseNames, STATUS_TONE, type AttrDef, type ClassificationStats, type DatasetInfo, type Item, type ItemOrder, type Label, type Snapshot, type TagDef } from "../lib/annotate";
 import { useLive } from "../lib/live";
 
 type Filter = "all" | ItemOrder | (typeof ITEM_STATUSES)[number];
@@ -127,7 +127,7 @@ export function Dataset() {
               height="calc(100vh - 300px)"
               label={t("data.items")}
               onEnd={() => { if (items.hasNextPage && !items.isFetchingNextPage) void items.fetchNextPage(); }}
-              render={(it) => <Thumb item={it} onOpen={() => annotateFrom(it)} />}
+              render={(it) => <Thumb item={it} onOpen={() => annotateFrom(it)} classes={d.project.task === "classify" ? d.project.tags : undefined} />}
             />
           )}
         </Card>
@@ -162,8 +162,10 @@ export function Dataset() {
   );
 }
 
-function Thumb({ item, onOpen }: { item: Item; onOpen: () => void }) {
+function Thumb({ item, onOpen, classes }: { item: Item; onOpen: () => void; classes?: TagDef[] }) {
   const { t } = useTranslation();
+  const name = (id: number) => classes?.find((c) => c.id === id)?.name ?? `#${id}`;
+  const accepted = item.tags?.accepted ?? [], pending = item.tags?.pending ?? [];
   return (
     <button type="button" onClick={onOpen} title={item.name} className="group relative h-full w-full overflow-hidden rounded-lg border border-line bg-inner p-0 text-left">
       <img src={ann.imageUrl(item.id, 256)} alt={item.name} loading="lazy" className="h-full w-full object-cover opacity-90 group-hover:opacity-100" />
@@ -171,9 +173,15 @@ function Thumb({ item, onOpen }: { item: Item; onOpen: () => void }) {
       <div className="absolute inset-x-0 bottom-0 flex items-center gap-1 bg-gradient-to-t from-black/80 to-transparent px-1.5 pt-4 pb-1 text-[11px] text-white">
         <span className="truncate">{item.name.split("/").pop()}</span>
         <span className="ml-auto flex gap-1">
-          {item.n_pending > 0 && <Tag tone="blue">{item.n_pending}?</Tag>}
+          {!classes && item.n_pending > 0 && <Tag tone="blue">{item.n_pending}?</Tag>}
           {item.fp + item.fn > 0 && <Tag tone="red">{t("data.err", { fp: item.fp, fn: item.fn })}</Tag>}
-          <Tag tone={STATUS_TONE[item.status]}>{item.status === "done" && !item.n_ann ? t("data.negative") : t(`data.s_${item.status}`)}</Tag>
+          {classes ? (
+            <>
+              {accepted.map((c, i) => <Tag key={i} tone={accepted.length > 1 ? "red" : "accent"}>{name(c)}</Tag>)}
+              {!accepted.length && pending.map((c, i) => <Tag key={i} tone="blue">{name(c)}?</Tag>)}
+              {item.status !== "done" && <Tag tone={STATUS_TONE[item.status]}>{t(`data.s_${item.status}`)}</Tag>}
+            </>
+          ) : <Tag tone={STATUS_TONE[item.status]}>{item.status === "done" && !item.n_ann ? t("data.negative") : t(`data.s_${item.status}`)}</Tag>}
         </span>
       </div>
     </button>

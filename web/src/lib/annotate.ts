@@ -58,6 +58,7 @@ export interface Item {
   fp: number;
   fn: number;
   updated_at: number;
+  tags?: { accepted: number[]; pending: number[] }; // image-level tags (a classification image's class)
 }
 export interface Ann {
   id?: number;

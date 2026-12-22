@@ -57,6 +57,9 @@ def test_readiness_counts_and_stratified_snapshot(project):
                             "videos": 0}
     assert st["examples"]["multiple"] == [items["val_00006.jpg"]["id"]]
     assert [c["count"] for c in st["per_class"]] == [2, 2, 2] and st["empty_classes"] == []
+    listed = {it["name"]: it["tags"] for it in store.list_items(did)["items"]}  # each thumbnail's class
+    assert listed["val_00006.jpg"] == {"accepted": [ids["red"], ids["blue"]], "pending": []}
+    assert listed["val_00008.jpg"] == {"accepted": [], "pending": [ids["blue"]]}
     snap = store.snapshot(did, "s", val_fraction=0.5, seed=0)
     assert snap["counts"]["task"] == "classify"
     assert snap["counts"]["val"]["per_class"] == {"red": 1, "green": 1, "blue": 1}  # one per class

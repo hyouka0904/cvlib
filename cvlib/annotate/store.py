@@ -306,7 +306,18 @@ class AnnotationStore:
                 more = len(rows) > limit
                 rows = rows[:limit]
                 nxt = offset + limit if more else None
-            return {"items": [r.to_dict() for r in rows], "next": nxt}
+            items = [r.to_dict() for r in rows]
+            # image-level tags of the page (a classification image's class, accepted or suggested), one query
+            tags: dict[int, dict[str, list[int]]] = {}
+            if rows:
+                for item_id, label_id, st in s.execute(
+                        select(Annotation.item_id, Annotation.label_id, Annotation.status)
+                        .where(Annotation.item_id.in_([r.id for r in rows]), Annotation.shape_type == "tag")
+                        .order_by(Annotation.id)):
+                    tags.setdefault(item_id, {"accepted": [], "pending": []}).setdefault(st, []).append(label_id)
+            for it in items:
+                it["tags"] = tags.get(it["id"], {"accepted": [], "pending": []})
+            return {"items": items, "next": nxt}
 
     def get_item(self, item_id: int) -> dict[str, Any]:
         with self.Session() as s:
