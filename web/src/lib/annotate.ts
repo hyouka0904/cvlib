@@ -169,10 +169,17 @@ export function parseNames(text: string): string[] {
   return [...new Set(text.split(/[,\n]/).map((s) => s.trim()).filter(Boolean))];
 }
 
-/** The single class an image has (classification projects): accepted class, pending prediction, conflict. */
-export function imageClass(anns: Ann[]): { accepted: Ann[]; pending: Ann[] } {
-  const tags = anns.filter((a) => a.shape_type === "tag");
+/** The single class an image has (classification projects): accepted class, pending prediction, conflict.
+ * With ``classes``, tags of a class removed from the project are left out, as the server does. */
+export function imageClass(anns: Ann[], classes?: { id: number }[]): { accepted: Ann[]; pending: Ann[] } {
+  const known = classes ? new Set(classes.map((c) => c.id)) : null;
+  const tags = anns.filter((a) => a.shape_type === "tag" && (!known || known.has(a.label_id)));
   return { accepted: tags.filter((a) => a.status === "accepted"), pending: tags.filter((a) => a.status === "pending") };
+}
+
+/** Whether the image can be marked done: exactly one (known) accepted class. */
+export function classReady(anns: Ann[], classes?: { id: number }[]): boolean {
+  return imageClass(anns, classes).accepted.length === 1;
 }
 
 /** Annotations after choosing class ``labelId`` for the whole image: one accepted manual class, nothing pending. */

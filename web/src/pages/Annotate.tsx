@@ -6,7 +6,7 @@ import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom"
 
 import { usePageCommands, type PaletteItem } from "../components/CommandPalette";
 import { ErrorBox, Loading, Tag, compactCls } from "../components/ui";
-import { ann, chooseClass, imageClass, rejectPendingClass, STATUS_TONE, type Ann, type Item, type ItemStatus, type Label, type TagDef } from "../lib/annotate";
+import { ann, chooseClass, classReady, imageClass, rejectPendingClass, STATUS_TONE, type Ann, type Item, type ItemStatus, type Label, type TagDef } from "../lib/annotate";
 import {
   accept, commit, fromCorners, handlePoint, HANDLES, hitTest, initHistory, insertVertex, isShape, midpoints, MIN_BOX, moveBox, movePolygon,
   newBox, newPolygon, polygonArea, redo, removeVertex, resizeBox, setVertex, shapeBox, toggleTag, undo,
@@ -389,7 +389,7 @@ export function Annotate() {
       if (mod && k.toLowerCase() === "s") { e.preventDefault(); void flush(); return; }
       if (mod) return;
       if (classify) { // classification project: one class per image, no drawing
-        const pend = imageClass(anns).pending;
+        const pend = imageClass(anns, tags).pending;
         if (/^[1-9]$/.test(k) && tags[Number(k) - 1]) update((a) => chooseClass(a, tags[Number(k) - 1].id));
         else if ((k === "a" || k === "A") && pend.length) update((a) => chooseClass(a, pend[0].label_id));
         else if ((k === "x" || k === "X") && pend.length) update(rejectPendingClass);
@@ -397,7 +397,7 @@ export function Annotate() {
         else if (k === "f" || k === "F") fit();
         else if (k === "ArrowRight" || k === "PageDown") void go(next);
         else if (k === "ArrowLeft" || k === "PageUp") void go(prev);
-        else if (k === "Enter") finish(e.shiftKey ? "reviewed" : "done");
+        else if (k === "Enter" && classReady(anns, tags)) finish(e.shiftKey ? "reviewed" : "done"); // like the button
         return;
       }
       if (poly) { // placing polygon points
@@ -936,7 +936,7 @@ function ClassPanel({ classes, anns, showPending, datasetId, onEdit, onDone }: {
   onEdit: (fn: (a: Ann[]) => Ann[]) => void; onDone: () => void;
 }) {
   const { t } = useTranslation();
-  const { accepted, pending } = imageClass(anns);
+  const { accepted, pending } = imageClass(anns, classes);
   const byId = new Map(classes.map((c) => [c.id, c]));
   const chosen = new Set(accepted.map((a) => a.label_id));
   const suggestion = showPending ? pending[0] : undefined;

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { filterSamples } from "../components/ClassificationReport";
 import { imageFor, imageOutputs, parseJsonl } from "../components/ImageResults";
-import { chooseClass, imageClass, rejectPendingClass, type Ann } from "./annotate";
+import { chooseClass, classReady, imageClass, rejectPendingClass, type Ann } from "./annotate";
 import type { ClassificationReport, TrackingInfo } from "./api";
 import { addNode, connect, emptySpec, type NodeType } from "./pipeline";
 
@@ -10,6 +10,15 @@ const tag = (label_id: number, status: "accepted" | "pending", source = "manual"
   ({ shape_type: "tag", geometry: [], label_id, attributes: {}, flag: "", source, status, confidence }) as Ann;
 
 describe("image classes", () => {
+  it("ignores tags of removed classes and needs exactly one class to finish", () => {
+    const classes = [{ id: 1 }, { id: 2 }];
+    const anns = [tag(1, "accepted"), tag(9, "accepted"), tag(9, "pending", "model", 0.9)];
+    expect(imageClass(anns, classes).accepted.map((a) => a.label_id)).toEqual([1]);
+    expect(imageClass(anns, classes).pending).toEqual([]);
+    expect(classReady(anns, classes)).toBe(true);
+    expect(classReady(anns)).toBe(false); // without the class list both tags count
+    expect(classReady([], classes)).toBe(false);
+  });
   it("splits accepted and pending tags", () => {
     const { accepted, pending } = imageClass([tag(1, "accepted"), tag(2, "pending", "model:x", 0.8)]);
     expect(accepted.map((a) => a.label_id)).toEqual([1]);

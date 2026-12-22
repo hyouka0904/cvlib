@@ -165,7 +165,8 @@ export function Dataset() {
 function Thumb({ item, onOpen, classes }: { item: Item; onOpen: () => void; classes?: TagDef[] }) {
   const { t } = useTranslation();
   const name = (id: number) => classes?.find((c) => c.id === id)?.name ?? `#${id}`;
-  const accepted = item.tags?.accepted ?? [], pending = item.tags?.pending ?? [];
+  const known = (id: number) => !classes || classes.some((c) => c.id === id); // a removed class no longer counts
+  const accepted = (item.tags?.accepted ?? []).filter(known), pending = (item.tags?.pending ?? []).filter(known);
   return (
     <button type="button" onClick={onOpen} title={item.name} className="group relative h-full w-full overflow-hidden rounded-lg border border-line bg-inner p-0 text-left">
       <img src={ann.imageUrl(item.id, 256)} alt={item.name} loading="lazy" className="h-full w-full object-cover opacity-90 group-hover:opacity-100" />
