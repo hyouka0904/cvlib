@@ -15,7 +15,18 @@ import numpy as np
 from pydantic import Field
 
 from cvlib.core.schema import Args
-from cvlib.pipeline.nodes import ModelParams, Node, Port, RunContext, _err, _safe_name, register, resolve_model
+from cvlib.pipeline.nodes import (
+    ModelParams,
+    Node,
+    Port,
+    RecipeNode,
+    RunContext,
+    _err,
+    _safe_name,
+    register,
+    resolve_model,
+    unique_name,
+)
 from cvlib.pipeline.spec import CheckContext, Issue
 from cvlib.pipeline.types import (
     ClassificationResult,
@@ -224,8 +235,8 @@ class ClassifierParams(Args):
 
 
 @register
-class ClassificationModel(Node):
-    type, category, label = "classification_model", "model", "Classification Model"
+class ClassificationModel(RecipeNode):
+    type, label, task = "classification_model", "Classification Model", "classify"
     description = ("Classifies the whole image, or each crop of a Crop Detections node (then every class is "
                    "linked to its detection box).")
     Params = ClassifierParams
@@ -242,20 +253,16 @@ class ClassificationModel(Node):
 
     def __init__(self, node_id: str, params: Args, run: RunContext) -> None:
         super().__init__(node_id, params, run)
-        self.recipe_path, self.weights, self.overrides = resolve_model(self.p)  # type: ignore[arg-type]
-        self._pred = None
         self.images = self.crops = 0
 
-    def _predictor(self):
-        if self._pred is None:
-            from cvlib.engine.predictor import ClassifierPredictor
+    def _load(self, device: str | None) -> Any:
+        from cvlib.engine.predictor import ClassifierPredictor
 
-            p: ClassifierParams = self.p  # type: ignore[assignment]
-            device = p.device if p.device != "auto" else self.run.device
-            self._pred = ClassifierPredictor(self.recipe_path, self.weights, self.overrides, device, batch=p.batch)
-            self.run.log(f"[{self.id}] {self.recipe_path.stem} on {self._pred.device}: "
-                         f"weights {self._pred.report.summary()}; classes {', '.join(self._pred.names)}")
-        return self._pred
+        return ClassifierPredictor(self.recipe_path, self.weights, self.overrides, device,
+                                   batch=self.p.batch)  # type: ignore[attr-defined]
+
+    def _about(self) -> dict[str, Any]:
+        return {"classes": self._pred.classes}
 
     def process(self, frame: Frame, inputs: dict[str, Any]) -> dict[str, Any]:
         pred = self._predictor()
@@ -275,18 +282,6 @@ class ClassificationModel(Node):
 
     def close(self) -> dict[str, Any]:
         return {"images": self.images, "crops": self.crops}
-
-    def provenance(self) -> dict[str, Any]:
-        from cvlib.engine.predictor import weights_identity
-        from cvlib.engine.provenance import file_hash
-
-        out = {"recipe": str(self.recipe_path), "recipe_sha256": file_hash(self.recipe_path),
-               "overrides": self.overrides, "weights": weights_identity(self.weights), "task": "classify",
-               "job": self.p.job}  # type: ignore[attr-defined]
-        if self._pred is not None:
-            out.update(load_report=self._pred.report.summary(), model_signature=self._pred.signature,
-                       device=str(self._pred.device), classes=self._pred.classes)
-        return out
 
 
 class ImageOutputParams(Args):
@@ -320,11 +315,7 @@ class ImageOutput(Node):
         img = inputs["frames"]
         img = img.image if isinstance(img, Frame) else img
         stem = f"{self._video}-{frame.index:06d}" if self._video else Path(frame.source).stem
-        name, n = stem, 1
-        while name in self._used:  # two inputs with the same file name in different folders
-            n += 1
-            name = f"{stem}-{n}"
-        self._used.add(name)
+        name = unique_name(stem, self._used)
         rel = f"{self.p.folder}/{name}.{self.p.format}"  # type: ignore[attr-defined]
         if not imwrite(str(self.run.path(rel)), img):
             raise OSError(f"cannot write {rel}")

@@ -6,7 +6,13 @@ import argparse
 import json
 import math
 import sys
+import time
 from pathlib import Path
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from cvlib.scheduler import Scheduler
+    from cvlib.scheduler.scheduler import SchedulerConfig
 
 
 def cmd_graph(args: argparse.Namespace) -> int:
@@ -34,19 +40,21 @@ def cmd_graph(args: argparse.Namespace) -> int:
 
 
 def cmd_train(args: argparse.Namespace) -> int:
+    from importlib import import_module
+
     from cvlib.core.config import load_recipe
-    from cvlib.engine.trainer import Trainer
+    from cvlib.engine.predictor import weights_spec
     from cvlib.tasks import recipe_task
 
     recipe = load_recipe(args.recipe, args.set)
+    if args.weights:  # fine-tune from these instead of the recipe's pretrained weights
+        recipe["pretrained"] = weights_spec(args.weights)
     work_dir = Path(args.work_dir or Path("runs") / Path(args.recipe).stem)
-    if recipe_task(recipe).name == "classify":
-        from cvlib.engine.classify import ClassificationTrainer as Trainer  # noqa: N814
-    elif recipe_task(recipe).name == "semantic_seg":
-        from cvlib.engine.segment import SegmentationTrainer as Trainer  # noqa: N814
-    elif recipe_task(recipe).name == "keypoint":
-        from cvlib.engine.keypoint import KeypointTrainer as Trainer  # noqa: N814
-    trainer = Trainer(recipe, work_dir, device=args.device, resume=args.resume)
+    module, cls = {"classify": ("classify", "ClassificationTrainer"),
+                   "semantic_seg": ("segment", "SegmentationTrainer"),
+                   "keypoint": ("keypoint", "KeypointTrainer")}.get(recipe_task(recipe).name, ("trainer", "Trainer"))
+    trainer_cls = getattr(import_module(f"cvlib.engine.{module}"), cls)
+    trainer = trainer_cls(recipe, work_dir, device=args.device, resume=args.resume)
     metrics = trainer.train()
     if metrics:
         print(json.dumps(metrics, indent=2))
@@ -59,40 +67,35 @@ def cmd_eval(args: argparse.Namespace) -> int:
     from cvlib.api import detector_from_recipe, load_pretrained
     from cvlib.core.config import load_recipe
     from cvlib.data import COCODetection, ValTransform, build_loader
+    from cvlib.detectors.base import InputSpec
     from cvlib.engine.evaluator import COCOEvaluator
     from cvlib.engine.precision import resolve_amp
+    from cvlib.engine.predictor import weights_spec
+    from cvlib.tasks import check_recipe, recipe_task
 
     recipe = load_recipe(args.recipe, args.set)
-    from cvlib.tasks import recipe_task as _task
-
-    if _task(recipe).name == "classify":
-        return _eval_classifier(args, recipe)
-    if _task(recipe).name == "semantic_seg":
-        return _eval_segmenter(args, recipe)
-    if _task(recipe).name == "keypoint":
-        return _eval_keypoints(args, recipe)
+    errs, warns = check_recipe(recipe, "eval", scan_limit=None)  # before anything is loaded
+    for w in warns:
+        print(f"WARNING: {w}", file=sys.stderr)
+    if errs:
+        print("error: " + "; ".join(errs), file=sys.stderr)
+        return 2
+    task = recipe_task(recipe)
+    other = {"classify": _eval_classifier, "semantic_seg": _eval_segmenter, "keypoint": _eval_keypoints}.get(task.name)
+    if other:
+        return other(args, recipe)
     val = recipe["data"]["val"]
-    from cvlib.detectors.base import InputSpec
-
     spec = InputSpec.from_cfg(recipe.get("input"))
     dataset = COCODetection(val["ann_file"], val["img_dir"],
                             ValTransform(recipe["data"].get("img_size", 640), spec.resize, spec.resize_pad_value()))
     recipe.setdefault("num_classes", dataset.num_classes)
     device = torch.device(args.device or ("cuda" if torch.cuda.is_available() else "cpu"))
     det = detector_from_recipe(recipe, with_criterion=False).to(device)
-    report = load_pretrained(det, _weights_arg(args.weights))
+    report = load_pretrained(det, weights_spec(args.weights))
     print(f"weights: {report.summary()}")
     loader = build_loader(dataset, args.batch, shuffle=False, num_workers=args.workers)
     amp = resolve_amp(args.amp, device)
-    from cvlib.tasks import check_recipe, recipe_task
-
-    errs, warns = check_recipe(recipe, "eval", scan_limit=None)
-    for w in warns:
-        print(f"WARNING: {w}", file=sys.stderr)
-    if errs:
-        print("error: " + "; ".join(errs), file=sys.stderr)
-        return 2
-    evaluator = COCOEvaluator(str(val["ann_file"]), dataset.cat_ids, recipe_task(recipe).iou_types)
+    evaluator = COCOEvaluator(str(val["ann_file"]), dataset.cat_ids, task.iou_types)
     metrics = evaluator.evaluate(det, loader, device, amp)
     print(metrics.pop("_summary", ""))
     print(json.dumps(metrics, indent=2))
@@ -128,15 +131,8 @@ def _eval_classifier(args: argparse.Namespace, recipe: dict) -> int:
     from cvlib.data.classification import check_class_map as check_map
     from cvlib.engine.classify import REPORT_NAME, evaluate_classifier, format_report
     from cvlib.engine.precision import resolve_amp
-    from cvlib.engine.predictor import check_classifier_load, resolve_classes
-    from cvlib.tasks import check_recipe
+    from cvlib.engine.predictor import check_whole_load, resolve_classes, weights_spec
 
-    errs, warns = check_recipe(recipe, "eval", scan_limit=None)
-    for w in warns:
-        print(f"WARNING: {w}", file=sys.stderr)
-    if errs:
-        print("error: " + "; ".join(errs), file=sys.stderr)
-        return 2
     val = recipe["data"]["val"]
     resize = cls_resize(recipe)
     dataset = build_dataset(val, ClsValTransform(recipe["data"].get("img_size", 224), resize))
@@ -154,10 +150,10 @@ def _eval_classifier(args: argparse.Namespace, recipe: dict) -> int:
     recipe["num_classes"] = len(classes)
     device = torch.device(args.device or ("cuda" if torch.cuda.is_available() else "cpu"))
     det = detector_from_recipe(recipe, with_criterion=False).to(device)
-    rep = load_pretrained(det, _weights_arg(args.weights))  # --weights is required
+    rep = load_pretrained(det, weights_spec(args.weights))  # --weights is required
     print(f"weights: {rep.summary()}")
     try:
-        check_classifier_load(rep, Path(args.recipe).name)
+        check_whole_load(rep, Path(args.recipe).name, "classifier")
     except ValueError as e:
         print(f"error: {e}", file=sys.stderr)
         return 2
@@ -193,16 +189,9 @@ def _eval_segmenter(args: argparse.Namespace, recipe: dict) -> int:
     from cvlib.data.classification import ClassMapError
     from cvlib.data.segmentation import SegValTransform, build_dataset, build_loader, check_class_map, seg_resize
     from cvlib.engine.precision import resolve_amp
-    from cvlib.engine.predictor import resolve_classes
+    from cvlib.engine.predictor import check_whole_load, resolve_classes, weights_spec
     from cvlib.engine.segment import REPORT_NAME, evaluate_segmenter, format_report
-    from cvlib.tasks import check_recipe
 
-    errs, warns = check_recipe(recipe, "eval", scan_limit=None)
-    for w in warns:
-        print(f"WARNING: {w}", file=sys.stderr)
-    if errs:
-        print("error: " + "; ".join(errs), file=sys.stderr)
-        return 2
     val = recipe["data"]["val"]
     try:
         dataset = build_dataset(val, SegValTransform(recipe["data"].get("img_size", 256), seg_resize(recipe)))
@@ -223,11 +212,12 @@ def _eval_segmenter(args: argparse.Namespace, recipe: dict) -> int:
     recipe["num_classes"] = len(classes)
     device = torch.device(args.device or ("cuda" if torch.cuda.is_available() else "cpu"))
     det = detector_from_recipe(recipe, with_criterion=False).to(device)
-    rep = load_pretrained(det, _weights_arg(args.weights))
+    rep = load_pretrained(det, weights_spec(args.weights))
     print(f"weights: {rep.summary()}")
-    if rep.missing or rep.shape_mismatch or not rep.loaded:
-        print(f"error: the weights do not fit the segmenter built from {Path(args.recipe).name} ({rep.summary()})",
-              file=sys.stderr)
+    try:
+        check_whole_load(rep, Path(args.recipe).name, "segmenter")
+    except ValueError as e:
+        print(f"error: {e}", file=sys.stderr)
         return 2
     loader = build_loader(dataset, args.batch, shuffle=False, num_workers=args.workers)
     pred_dir = Path(args.save).parent / "seg_preds" if args.save else None
@@ -360,14 +350,7 @@ def _eval_keypoints(args: argparse.Namespace, recipe: dict) -> int:
     from cvlib.engine.keypoint import REPORT_NAME, evaluate_keypoints, format_report, match_detections
     from cvlib.engine.precision import resolve_amp
     from cvlib.engine.predictor import KeypointPredictor
-    from cvlib.tasks import check_recipe
 
-    errs, warns = check_recipe(recipe, "eval", scan_limit=None)
-    for w in warns:
-        print(f"WARNING: {w}", file=sys.stderr)
-    if errs:
-        print("error: " + "; ".join(errs), file=sys.stderr)
-        return 2
     val = recipe["data"]["val"]
     boxes, box_source = None, "gt"
     if getattr(args, "det_boxes", None):
@@ -520,6 +503,7 @@ def cmd_bench(args: argparse.Namespace) -> int:
     from cvlib.api import detector_from_recipe, load_pretrained
     from cvlib.core.config import load_recipe
     from cvlib.engine.bench import count_flops, count_params, measure_speed
+    from cvlib.engine.predictor import weights_spec
     from cvlib.engine.provenance import provenance
     from cvlib.engine.report import save_record
 
@@ -529,7 +513,7 @@ def cmd_bench(args: argparse.Namespace) -> int:
     device = torch.device(args.device or ("cuda" if torch.cuda.is_available() else "cpu"))
     det = detector_from_recipe(recipe, with_criterion=False).to(device).eval()
     if args.weights:  # weights do not change speed, but a real model makes score-dependent NMS realistic
-        print(f"weights: {load_pretrained(det, _weights_arg(args.weights)).summary()}", file=sys.stderr)
+        print(f"weights: {load_pretrained(det, weights_spec(args.weights)).summary()}", file=sys.stderr)
     size = args.size or (recipe.get("data") or {}).get("img_size", 640)
     stats = {"params": count_params(det.model), "gflops": round(count_flops(det, size) / 1e9, 2), "input": size}
     speed = measure_speed(det, size, args.warmup, args.iters, half=args.half).to_dict() if args.iters > 0 else None
@@ -544,13 +528,14 @@ def cmd_bench(args: argparse.Namespace) -> int:
 def cmd_export(args: argparse.Namespace) -> int:
     from cvlib.api import detector_from_recipe, load_pretrained
     from cvlib.core.config import load_recipe
+    from cvlib.engine.predictor import weights_spec
     from cvlib.export.onnx import check_onnx, export_onnx
 
     recipe = load_recipe(args.recipe, args.set)
     recipe.pop("pretrained", None)
     det = detector_from_recipe(recipe, with_criterion=False).eval()
     if args.weights:
-        print(f"weights: {load_pretrained(det, _weights_arg(args.weights)).summary()}", file=sys.stderr)
+        print(f"weights: {load_pretrained(det, weights_spec(args.weights)).summary()}", file=sys.stderr)
     else:
         print("warning: no --weights given, exporting random initialisation", file=sys.stderr)
     size = args.size or (recipe.get("data") or {}).get("img_size", 640)
@@ -574,19 +559,7 @@ def cmd_report(args: argparse.Namespace) -> int:
     return 0
 
 
-def _weights_arg(value: str) -> dict:
-    from cvlib.engine.predictor import weights_spec
-
-    return weights_spec(value)
-
-
 VIDEO_SUFFIXES = {".mp4", ".avi", ".mov", ".mkv", ".webm", ".m4v"}
-
-
-def _video_writer(path: Path, fps: float, size: tuple[int, int]):
-    from cvlib.viz import video_writer
-
-    return video_writer(path, fps, size)
 
 
 def cmd_prelabel(args: argparse.Namespace) -> int:
@@ -640,8 +613,6 @@ def cmd_annotate(args: argparse.Namespace) -> int:
 
 
 def cmd_predict(args: argparse.Namespace) -> int:
-    import time
-
     import cv2
     import torch
 
@@ -649,30 +620,27 @@ def cmd_predict(args: argparse.Namespace) -> int:
     from cvlib.core.config import load_recipe
     from cvlib.data.names import recipe_class_names
     from cvlib.data.transforms import resize_image
+    from cvlib.engine.predictor import input_size, weights_spec
     from cvlib.imageio import imread, imwrite
     from cvlib.server.inference import detection_polygons
-    from cvlib.viz import draw_detections
+    from cvlib.tasks import recipe_task
+    from cvlib.viz import draw_detections, video_writer
 
     recipe = load_recipe(args.recipe, args.set)
-    from cvlib.tasks import recipe_task
-
-    if recipe_task(recipe).name == "classify":
-        return _predict_classifier(args)
-    if recipe_task(recipe).name == "semantic_seg":
-        return _predict_segmenter(args)
-    if recipe_task(recipe).name == "keypoint":
-        return _predict_keypoints(args)
+    other = {"classify": _predict_classifier, "semantic_seg": _predict_segmenter,
+             "keypoint": _predict_keypoints}.get(recipe_task(recipe).name)
+    if other:
+        return other(args)
     recipe.setdefault("num_classes", args.num_classes)
     recipe["postprocess"] = {**recipe.get("postprocess", {}), "score_thr": args.conf}
     device = torch.device(args.device or ("cuda" if torch.cuda.is_available() else "cpu"))
     det = detector_from_recipe(recipe, with_criterion=False).to(device).eval()
     if args.weights:
-        print(f"weights: {load_pretrained(det, _weights_arg(args.weights)).summary()}", file=sys.stderr)
+        print(f"weights: {load_pretrained(det, weights_spec(args.weights)).summary()}", file=sys.stderr)
     else:
         print("warning: no --weights given, the model is randomly initialised", file=sys.stderr)
     names = recipe_class_names(recipe)
-    size = recipe["data"].get("img_size", 640) if "data" in recipe else 640
-    size = (size, size) if isinstance(size, int) else tuple(size)
+    size = input_size(recipe)
 
     @torch.inference_mode()
     def run(frame):
@@ -700,7 +668,7 @@ def cmd_predict(args: argparse.Namespace) -> int:
             d, polys = run(frame)
             if out:
                 if writer is None:
-                    writer = _video_writer(out, fps, (frame.shape[1], frame.shape[0]))
+                    writer = video_writer(out, fps, (frame.shape[1], frame.shape[0]))
                 writer.write(draw_detections(frame, d, names, polys))
             rec = {"frame": idx, "time": round(idx / fps, 3), "detections": _det_json(d, names, polys)}
             records.append(rec)
@@ -751,14 +719,15 @@ def cmd_weights(args: argparse.Namespace) -> int:
         for s in SOURCES.values():
             print(f"{s.name:<{width}} {s.license:<12} {s.url}")
         return 0
+    if args.name not in SOURCES:
+        print(f"error: unknown weights '{args.name or ''}'; `cvlib weights list` shows the names", file=sys.stderr)
+        return 2
     print(fetch(args.name))
     return 0
 
 
 def _fmt_time(t: float | None) -> str:
-    import time as _time
-
-    return _time.strftime("%m-%d %H:%M", _time.localtime(t)) if t else "-"
+    return time.strftime("%m-%d %H:%M", time.localtime(t)) if t else "-"
 
 
 def _parse_grid(entries: list[str]) -> dict[str, list[str]]:
@@ -772,14 +741,20 @@ def _parse_grid(entries: list[str]) -> dict[str, list[str]]:
 
 
 def cmd_queue(args: argparse.Namespace) -> int:
-    import time as _time
-
     from cvlib.scheduler import Scheduler
     from cvlib.scheduler.scheduler import SchedulerConfig, detect_gpus
 
     cfg = SchedulerConfig(gpus=detect_gpus(), reserved_gpus=[int(g) for g in (args.reserve or [])],
                           max_cpu_jobs=args.max_cpu_jobs)
     sch = Scheduler(args.db, cfg)
+    try:
+        return _queue_action(args, sch, cfg)
+    except (KeyError, ValueError, FileNotFoundError) as e:  # an unknown job, a refused job or grid
+        print(f"error: {e.args[0] if isinstance(e, KeyError) and e.args else e}", file=sys.stderr)
+        return 2
+
+
+def _queue_action(args: argparse.Namespace, sch: Scheduler, cfg: SchedulerConfig) -> int:
     act = args.action
     if act == "add":
         job = sch.add(args.recipe, kind=args.kind, name=args.name, gpus=args.gpus, priority=args.priority,
@@ -822,7 +797,7 @@ def cmd_queue(args: argparse.Namespace) -> int:
                     sch.tick()
                     if args.exit_when_idle and not sch.list(("queued", "running", "pausing", "cancelling")):
                         break
-                    _time.sleep(args.interval)
+                    time.sleep(args.interval)
         except KeyboardInterrupt:
             pass
     return 0
@@ -1067,6 +1042,8 @@ def build_parser() -> argparse.ArgumentParser:
     t = sub.add_parser("train", help="train from a recipe")
     t.add_argument("recipe")
     t.add_argument("--work-dir")
+    t.add_argument("--weights", help="fine-tune from these instead of the recipe's pretrained weights: source name, "
+                   "cvlib checkpoint, or path:converter")
     t.add_argument("--device")
     t.add_argument("--resume")
     t.add_argument("--set", nargs="*", help="override recipe values, e.g. train.batch=16")

@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import json
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
 
@@ -59,6 +59,35 @@ def match(preds: list[dict[str, Any]], gts: list[dict[str, Any]], iou_thr: float
     return fp, free
 
 
+def _current(store: AnnotationStore, item: dict[str, Any], statuses: tuple[str, ...]) -> dict[str, Any] | None:
+    """The item as it is now, or None when it was deleted or its status left ``statuses`` since the run listed it
+    (somebody finished it in the editor): a long run must not overwrite what people do meanwhile."""
+    try:
+        now = store.get_item(item["id"])
+    except KeyError:
+        return None
+    return now if now["status"] in statuses else None
+
+
+def _unchanged(store: AnnotationStore, item: dict[str, Any], statuses: tuple[str, ...],
+               before: list[dict[str, Any]]) -> bool:
+    """Whether the item may be saved: still in ``statuses`` and nobody edited it while the model ran."""
+    return _current(store, item, statuses) is not None and store.get_annotations(item["id"]) == before
+
+
+def _progressed(todo: list[dict[str, Any]], progress: Callable[[int, int], None] | None) -> Iterator[dict[str, Any]]:
+    """The items of ``todo``; ``progress(done, total)`` is called after each one was handled."""
+    for n, it in enumerate(todo):
+        yield it
+        if progress:
+            progress(n + 1, len(todo))
+
+
+def _without_predictions(anns: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """What a new run keeps: everything but the model predictions still waiting for review."""
+    return [a for a in anns if not (a["status"] == "pending" and a["source"] == "model")]
+
+
 def prelabel(store: AnnotationStore, dataset_id: int, recipe: str | Path, weights: str | None = None,
              conf: float = 0.3, mode: str = "unlabeled", iou_thr: float = 0.5, device: str | None = None,
              overrides: list[str] | None = None, progress: Callable[[int, int], None] | None = None,
@@ -93,7 +122,7 @@ def prelabel(store: AnnotationStore, dataset_id: int, recipe: str | Path, weight
     statuses = {"unlabeled": ("unlabeled",), "all": ("unlabeled", "in_progress"), "analyze": DONE}[mode]
     todo = [it for it, _ in store.iter_annotations(dataset_id, statuses)]
     totals = {"items": 0, "predictions": 0, "dropped_classes": 0, "fp": 0, "fn": 0, "unreadable": 0,
-              "videos": 0, "tracks": 0, "empty_masks": 0}
+              "videos": 0, "tracks": 0, "empty_masks": 0, "changed": 0}
 
     def detect(img: Any, polygons: bool = False) -> list[dict[str, Any]]:
         """Pending predictions. With ``polygons`` (still images), an instance segmentation model's
@@ -121,21 +150,20 @@ def prelabel(store: AnnotationStore, dataset_id: int, recipe: str | Path, weight
         return preds
 
     t0 = time.time()
-    for n, it in enumerate(todo):
+    for it in _progressed(todo, progress):
+        if _current(store, it, statuses) is None:
+            totals["changed"] += 1
+            continue
         if it["kind"] == "video" and mode == "analyze":
             res = _analyze_video(store, it, detect, max(1, int(video_step)), iou_thr)
-            if res is None:
-                totals["unreadable"] += 1
+            if isinstance(res, str):
+                totals[res] += 1
             else:
                 totals["videos"] += 1
                 totals["fp"] += res[0]
                 totals["fn"] += res[1]
-            if progress:
-                progress(n + 1, len(todo))
             continue
         if it["kind"] == "video":
-            kept = [a for a in store.get_annotations(it["id"])
-                    if not (a["status"] == "pending" and a["source"] == "model")]
             per_frame = []
             for f in range(0, max(it["frames"], 1), max(1, int(video_step))):
                 img = READER.read(it["path"], f)
@@ -144,24 +172,26 @@ def prelabel(store: AnnotationStore, dataset_id: int, recipe: str | Path, weight
                 per_frame.append((f, detect(img)))
             if not per_frame:
                 totals["unreadable"] += 1
+            elif _current(store, it, statuses) is None:
+                totals["changed"] += 1
             else:
+                kept = _without_predictions(store.get_annotations(it["id"]))
                 first = max((a["track_id"] for a in kept if a.get("track_id") is not None), default=0) + 1
                 preds = link_tracks(per_frame, first_id=first)
                 store.save_annotations(it["id"], kept + preds, status=it["status"])
                 totals["videos"] += 1
                 totals["tracks"] += len({p["track_id"] for p in preds})
                 totals["predictions"] += sum(1 for p in preds if not p["attributes"])
-            if progress:
-                progress(n + 1, len(todo))
             continue
         img = imread(it["path"], cv2.IMREAD_COLOR)
+        preds = detect(img, polygons=True) if img is not None else []
         if img is None:
             totals["unreadable"] += 1
+        elif _current(store, it, statuses) is None:  # finished or deleted while the model ran
+            totals["changed"] += 1
         else:
-            preds = detect(img, polygons=True)
             # keep what people made; replace earlier predictions and flags
-            kept = [dict(a, flag="") for a in store.get_annotations(it["id"])
-                    if not (a["status"] == "pending" and a["source"] == "model")]
+            kept = [dict(a, flag="") for a in _without_predictions(store.get_annotations(it["id"]))]
             if mode == "analyze":
                 gts = [a for a in kept if a["status"] == "accepted" and shape_box(a) is not None]
                 fp, fn = match([dict(p, geometry=shape_box(p)) for p in preds],
@@ -178,8 +208,6 @@ def prelabel(store: AnnotationStore, dataset_id: int, recipe: str | Path, weight
                 store.save_annotations(it["id"], kept + preds, status=it["status"])
             totals["items"] += 1
             totals["predictions"] += len(preds)
-        if progress:
-            progress(n + 1, len(todo))
     totals.update(mode=mode, conf=conf, seconds=round(time.time() - t0, 1), weights=loaded.weights,
                   total=len(todo), mapped_classes=len(mapping))
     return totals
@@ -233,16 +261,24 @@ def prelabel_classify(store: AnnotationStore, dataset_id: int, recipe: str | Pat
     mapping = classifier_mapping(pred.classes, pred.names, classes)
     known = {c["id"] for c in classes}  # an accepted tag of a removed class does not label the image any more
     statuses = {"unlabeled": ("unlabeled",), "all": ("unlabeled", "in_progress")}[mode]
-    todo = [(it, anns) for it, anns in store.iter_annotations(dataset_id, statuses, include_pending=True)]
-    totals = {"items": 0, "predictions": 0, "kept_labeled": 0, "low_confidence": 0, "unreadable": 0, "videos": 0}
+    todo = [it for it, _ in store.iter_annotations(dataset_id, statuses)]
+    totals = {"items": 0, "predictions": 0, "kept_labeled": 0, "low_confidence": 0, "unreadable": 0, "videos": 0,
+              "changed": 0}
     t0 = time.time()
-    queue: list[tuple[dict[str, Any], list[dict[str, Any]], Any]] = []
+    queue: list[tuple[dict[str, Any], Any]] = []
+
+    def labeled(anns: list[dict[str, Any]]) -> bool:  # a person decided this image's class: leave it
+        return any(a["shape_type"] == "tag" and a["status"] == "accepted" and a["label_id"] in known for a in anns)
 
     def flush() -> None:
         if not queue:
             return
-        scores = pred.classify([img for *_, img in queue])
-        for (it, kept, _), sc in zip(queue, scores):
+        scores = pred.classify([img for _, img in queue])
+        for (it, _), sc in zip(queue, scores):
+            anns = store.get_annotations(it["id"]) if _current(store, it, statuses) else None
+            if anns is None or labeled(anns):  # decided in the editor while the batch filled up
+                totals["changed"] += 1
+                continue
             totals["items"] += 1
             new = []
             if sc.score >= conf:
@@ -253,25 +289,24 @@ def prelabel_classify(store: AnnotationStore, dataset_id: int, recipe: str | Pat
                 totals["predictions"] += 1
             else:
                 totals["low_confidence"] += 1
-            store.save_annotations(it["id"], kept + new, status=it["status"])
+            store.save_annotations(it["id"], _without_predictions(anns) + new, status=it["status"])
         queue.clear()
 
-    for n, (it, anns) in enumerate(todo):
+    for it in _progressed(todo, progress):
         if it["kind"] == "video":
             totals["videos"] += 1
-        elif any(a["shape_type"] == "tag" and a["status"] == "accepted" and a["label_id"] in known for a in anns):
-            totals["kept_labeled"] += 1  # a person decided this image's class: leave it
+        elif _current(store, it, statuses) is None:
+            totals["changed"] += 1
+        elif labeled(store.get_annotations(it["id"])):
+            totals["kept_labeled"] += 1
         else:
             img = imread(it["path"], cv2.IMREAD_COLOR)
             if img is None:
                 totals["unreadable"] += 1
             else:
-                kept = [a for a in anns if not (a["status"] == "pending" and a["source"] == "model")]
-                queue.append((it, kept, img))
+                queue.append((it, img))
                 if len(queue) >= batch:
                     flush()
-        if progress:
-            progress(n + 1, len(todo))
     flush()
     totals.update(mode=mode, conf=conf, seconds=round(time.time() - t0, 1), weights=weights, total=len(todo),
                   mapped_classes=len(mapping), task="classify")
@@ -316,11 +351,13 @@ def prelabel_segment(store: AnnotationStore, dataset_id: int, recipe: str | Path
     statuses = {"unlabeled": ("unlabeled",), "all": ("unlabeled", "in_progress")}[mode]
     todo = [it for it, _ in store.iter_annotations(dataset_id, statuses)]
     totals = {"items": 0, "predicted_pixels": 0, "kept_pixels": 0, "low_confidence_pixels": 0, "unreadable": 0,
-              "size_changed": 0, "videos": 0}
+              "size_changed": 0, "videos": 0, "changed": 0}
     t0 = time.time()
-    for n, it in enumerate(todo):
+    for it in _progressed(todo, progress):
         if it["kind"] == "video":
             totals["videos"] += 1
+        elif _current(store, it, statuses) is None:
+            totals["changed"] += 1
         else:
             img = imread(it["path"], cv2.IMREAD_COLOR)
             if img is None or not it["width"]:
@@ -329,6 +366,9 @@ def prelabel_segment(store: AnnotationStore, dataset_id: int, recipe: str | Path
                 totals["size_changed"] += 1  # the file was replaced since it was added: its masks would not fit
             else:
                 idx, confidence = pred.segment(img)
+                if _current(store, it, statuses) is None:  # finished or deleted while the model ran
+                    totals["changed"] += 1
+                    continue
                 ids = lut[idx]
                 low = confidence < conf
                 label = store.read_item_mask(it["id"])
@@ -339,8 +379,6 @@ def prelabel_segment(store: AnnotationStore, dataset_id: int, recipe: str | Path
                 totals["kept_pixels"] += int((~free).sum())
                 totals["low_confidence_pixels"] += int((free & low).sum())
                 store.save_item_mask(it["id"], pending, layer="pending", status=it["status"])
-        if progress:
-            progress(n + 1, len(todo))
     totals.update(mode=mode, conf=conf, seconds=round(time.time() - t0, 1), weights=weights, total=len(todo),
                   mapped_classes=len(mapping), task="semantic_seg")
     return totals
@@ -378,15 +416,21 @@ def prelabel_keypoints(store: AnnotationStore, dataset_id: int, recipe: str | Pa
     k = sk.num_keypoints
     pred = KeypointPredictor(recipe, weights, overrides, device, expected_skeleton=sk)
     statuses = {"unlabeled": ("unlabeled",), "all": ("unlabeled", "in_progress")}[mode]
-    todo = [(it, anns) for it, anns in store.iter_annotations(dataset_id, statuses, include_pending=True)]
+    todo = [it for it, _ in store.iter_annotations(dataset_id, statuses)]
     totals = {"items": 0, "instances": 0, "predicted_points": 0, "kept_points": 0, "rejected_points": 0,
-              "low_confidence_points": 0, "no_instances": 0, "unreadable": 0, "videos": 0}
+              "low_confidence_points": 0, "no_instances": 0, "unreadable": 0, "videos": 0,
+              "changed": 0}
     t0 = time.time()
-    for n, (it, anns) in enumerate(todo):
-        inst = [a for a in anns if a["shape_type"] == "keypoints"]
+    for it in _progressed(todo, progress):
         if it["kind"] == "video":
             totals["videos"] += 1
-        elif not inst:
+            continue
+        if _current(store, it, statuses) is None:
+            totals["changed"] += 1
+            continue
+        anns = store.get_annotations(it["id"])
+        inst = [a for a in anns if a["shape_type"] == "keypoints"]
+        if not inst:
             totals["no_instances"] += 1
         else:
             img = imread(it["path"], cv2.IMREAD_COLOR)
@@ -394,6 +438,9 @@ def prelabel_keypoints(store: AnnotationStore, dataset_id: int, recipe: str | Pa
                 totals["unreadable"] += 1
             else:
                 out = pred.predict(img, [a["geometry"] for a in inst])
+                if not _unchanged(store, it, statuses, anns):  # edited while the model ran: a later run fills it in
+                    totals["changed"] += 1
+                    continue
                 for a, kp in zip(inst, out):
                     attrs = normalise_instance(a.get("attributes") or {}, k)
                     vals, state, confs = attrs["keypoints"], attrs["kp_state"], attrs["kp_conf"]
@@ -416,21 +463,20 @@ def prelabel_keypoints(store: AnnotationStore, dataset_id: int, recipe: str | Pa
                     totals["instances"] += 1
                 store.save_annotations(it["id"], anns, status=it["status"])
                 totals["items"] += 1
-        if progress:
-            progress(n + 1, len(todo))
     totals.update(mode=mode, conf=conf, seconds=round(time.time() - t0, 1), weights=weights, total=len(todo),
                   task="keypoint", warnings=pred.warnings)
     return totals
 
 
 def _analyze_video(store: AnnotationStore, it: dict[str, Any], detect: Callable[[Any], list[dict[str, Any]]],
-                   step: int, iou_thr: float) -> tuple[int, int] | None:
+                   step: int, iou_thr: float) -> tuple[int, int] | str:
     """Error analysis of one finished video. Predictions no box explains become pending ``fp`` boxes on
     their frame; a missed box is flagged ``fn`` on its keyframe, and a missed interpolated box gets a
     keyframe of its own at the same place (linear interpolation through it is unchanged) to carry the flag.
-    Returns ``(fp, fn)``, or None when no frame could be read."""
-    kept = [dict(a, flag="") for a in store.get_annotations(it["id"])
-            if not (a["status"] == "pending" and a["source"] == "model")]
+    Returns ``(fp, fn)``, or the total to count the video in when nothing was saved: ``"unreadable"`` (no frame
+    could be read) or ``"changed"`` (somebody edited it meanwhile)."""
+    before = store.get_annotations(it["id"])
+    kept = [dict(a, flag="") for a in _without_predictions(before)]
     kept = _drop_redundant_pins(kept)
     accepted = [a for a in kept if a["status"] == "accepted" and a["shape_type"] != "tag"]
     by_track = tracks(accepted)
@@ -457,7 +503,9 @@ def _analyze_video(store: AnnotationStore, it: dict[str, Any], detect: Callable[
                 added.append({k: v for k, v in g.items() if k != "id"} | {"source": "analysis", "flag": "fn"})
         n_fn += len(fn)
     if not read:
-        return None
+        return "unreadable"
+    if not _unchanged(store, it, DONE, before):
+        return "changed"
     store.save_annotations(it["id"], kept + added + fps, status=it["status"])
     with store.Session.begin() as s:
         s.execute(update(Item).where(Item.id == it["id"]).values({"fp": len(fps), "fn": n_fn}))

@@ -15,7 +15,7 @@ from typing import Any
 from pydantic import Field
 
 from cvlib.core.schema import Args
-from cvlib.pipeline.nodes import ModelParams, Node, Port, RunContext, _safe_name, register, resolve_model
+from cvlib.pipeline.nodes import ModelParams, Node, Port, RecipeNode, RunContext, _safe_name, register, unique_name
 from cvlib.pipeline.spec import CheckContext, Issue
 from cvlib.pipeline.types import Frame, SegmentationResult, SequenceInfo
 
@@ -32,8 +32,8 @@ class SegmenterParams(Args):
 
 
 @register
-class SegmentationModel(Node):
-    type, category, label = "segmentation_model", "model", "Segmentation Model"
+class SegmentationModel(RecipeNode):
+    type, label, task = "segmentation_model", "Segmentation Model", "semantic_seg"
     description = ("Semantic segmentation: a class for every pixel, as a mask the size of the input image "
                    "(class ids of the checkpoint's class map).")
     Params = SegmenterParams
@@ -49,21 +49,16 @@ class SegmentationModel(Node):
 
     def __init__(self, node_id: str, params: Args, run: RunContext) -> None:
         super().__init__(node_id, params, run)
-        self.recipe_path, self.weights, self.overrides = resolve_model(self.p)  # type: ignore[arg-type]
-        self._pred = None
         self.images = 0
         self.pixels: dict[int, int] = {}
 
-    def _predictor(self):
-        if self._pred is None:
-            from cvlib.engine.predictor import SegmentationPredictor
+    def _load(self, device: str | None) -> Any:
+        from cvlib.engine.predictor import SegmentationPredictor
 
-            p: SegmenterParams = self.p  # type: ignore[assignment]
-            device = p.device if p.device != "auto" else self.run.device
-            self._pred = SegmentationPredictor(self.recipe_path, self.weights, self.overrides, device)
-            self.run.log(f"[{self.id}] {self.recipe_path.stem} on {self._pred.device}: "
-                         f"weights {self._pred.report.summary()}; classes {', '.join(self._pred.names)}")
-        return self._pred
+        return SegmentationPredictor(self.recipe_path, self.weights, self.overrides, device)
+
+    def _about(self) -> dict[str, Any]:
+        return {"classes": self._pred.classes}
 
     def process(self, frame: Frame, inputs: dict[str, Any]) -> dict[str, Any]:
         import numpy as np
@@ -85,16 +80,7 @@ class SegmentationModel(Node):
                 "pixels": {names.get(k, "unlabelled" if k == 0 else str(k)): v for k, v in sorted(self.pixels.items())}}
 
     def provenance(self) -> dict[str, Any]:
-        from cvlib.engine.predictor import weights_identity
-        from cvlib.engine.provenance import file_hash
-
-        out = {"recipe": str(self.recipe_path), "recipe_sha256": file_hash(self.recipe_path),
-               "overrides": self.overrides, "weights": weights_identity(self.weights), "task": "semantic_seg",
-               "job": self.p.job, "conf": self.p.conf}  # type: ignore[attr-defined]
-        if self._pred is not None:
-            out.update(load_report=self._pred.report.summary(), model_signature=self._pred.signature,
-                       device=str(self._pred.device), classes=self._pred.classes)
-        return out
+        return {**super().provenance(), "conf": self.p.conf}  # type: ignore[attr-defined]
 
 
 class MaskOutputParams(Args):
@@ -147,11 +133,7 @@ class MaskOutput(Node):
         res: SegmentationResult = inputs["mask"]
         self._classes = res.classes
         stem = f"{self._video}-{frame.index:06d}" if self._video else Path(frame.source).stem
-        name, n = stem, 1
-        while name in self._used:
-            n += 1
-            name = f"{stem}-{n}"
-        self._used.add(name)
+        name = unique_name(stem, self._used)
         rel = f"{p.folder}/{name}.png"
         if not imwrite(str(self.run.path(rel)), res.mask):
             raise OSError(f"cannot write {rel}")

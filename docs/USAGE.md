@@ -59,6 +59,7 @@ dataset in seconds on a CPU.
 cvlib train configs/recipes/yolox_synthetic_smoke.yaml --work-dir runs/smoke
 cvlib train configs/recipes/yolox_s_coco.yaml --set train.batch=32 optim.lr=0.01   # override any key
 cvlib train ... --resume runs/x/last.pt
+cvlib train ... --weights runs/x/best.pt        # start from these weights in place of the recipe's `pretrained`
 
 # Linux, several GPUs
 torchrun --standalone --nproc_per_node=2 -m cvlib train configs/recipes/yolox_s_coco.yaml --work-dir runs/yolox_s

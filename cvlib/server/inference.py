@@ -30,6 +30,7 @@ def parse_boxes(boxes: Any) -> list[list[float]]:
         out.append(v)
     return out
 
+
 class _Loaded:
     def __init__(self, det: Any, size: tuple[int, int], names: list[str] | None, device: Any, weights: str) -> None:
         self.det, self.size, self.names, self.device, self.weights = det, size, names, device, weights
@@ -47,11 +48,6 @@ class InferenceService:
         self._cache: OrderedDict[tuple, _Loaded] = OrderedDict()
         self._lock = threading.Lock()
 
-    def _device(self):
-        import torch
-
-        return torch.device(self.device or ("cuda" if torch.cuda.is_available() else "cpu"))
-
     def load(self, recipe_path: Path, weights: str | None, overrides: list[str] | None = None) -> _Loaded:
         # a checkpoint path is rewritten during training (best.pt), so its mtime is part of the key
         wfile = Path(weights) if weights else None
@@ -62,59 +58,30 @@ class InferenceService:
                 self._cache.move_to_end(key)
                 return self._cache[key]
         from cvlib.api import detector_from_recipe, load_pretrained
-        from cvlib.cli.main import _weights_arg
         from cvlib.core.config import load_recipe
+        from cvlib.engine import predictor as P  # noqa: N812
         from cvlib.tasks import recipe_task
 
         recipe = load_recipe(recipe_path, overrides)
-        if recipe_task(recipe).name == "keypoint":
-            from cvlib.engine.predictor import KeypointPredictor
-
+        task, device = recipe_task(recipe).name, P.pick_device(self.device)
+        if task in ("keypoint", "semantic_seg", "classify"):  # their classes or skeleton are in the checkpoint
+            cls, attr, noun, held = {
+                "keypoint": (P.KeypointPredictor, "keypointer", "keypoint model", "skeleton comes"),
+                "semantic_seg": (P.SegmentationPredictor, "segmenter", "segmenter", "classes come"),
+                "classify": (P.ClassifierPredictor, "classifier", "classifier", "classes come")}[task]
             if not weights:
-                raise ValueError("a keypoint model needs weights: its skeleton comes from the checkpoint")
-            kp = KeypointPredictor(recipe_path, weights, overrides, str(self._device()))
-            loaded = _Loaded(kp.det, kp.cfg.input_size, kp.names, kp.device, kp.report.summary())
-            loaded.keypointer = kp
-            with self._lock:
-                self._cache[key] = loaded
-                while len(self._cache) > self.cache_size:
-                    self._cache.popitem(last=False)
-            return loaded
-        if recipe_task(recipe).name == "semantic_seg":
-            from cvlib.engine.predictor import SegmentationPredictor
-
-            if not weights:
-                raise ValueError("a segmenter needs weights: its classes come from the checkpoint")
-            seg = SegmentationPredictor(recipe_path, weights, overrides, str(self._device()))
-            loaded = _Loaded(seg.det, seg.size, seg.names, seg.device, seg.report.summary())
-            loaded.num_classes, loaded.segmenter = seg.num_classes, seg
-            with self._lock:
-                self._cache[key] = loaded
-                while len(self._cache) > self.cache_size:
-                    self._cache.popitem(last=False)
-            return loaded
-        if recipe_task(recipe).name == "classify":
-            from cvlib.engine.predictor import ClassifierPredictor
-
-            if not weights:
-                raise ValueError("a classifier needs weights: its classes come from the checkpoint")
-            pred = ClassifierPredictor(recipe_path, weights, overrides, str(self._device()))
-            loaded = _Loaded(pred.det, pred.size, pred.names, pred.device, pred.report.summary())
-            loaded.num_classes, loaded.classifier = pred.num_classes, pred
-            with self._lock:
-                self._cache[key] = loaded
-                while len(self._cache) > self.cache_size:
-                    self._cache.popitem(last=False)
-            return loaded
-        recipe.setdefault("num_classes", 80)
-        device = self._device()
-        det = detector_from_recipe(recipe, with_criterion=False)
-        report = load_pretrained(det, _weights_arg(weights)).summary() if weights else "random initialisation"
-        det = det.to(device).eval()
-        size = (recipe.get("data") or {}).get("img_size", 640)
-        size = (size, size) if isinstance(size, int) else tuple(size)
-        loaded = _Loaded(det, size, class_names(recipe), device, report)
-        loaded.num_classes = int(recipe["num_classes"])
+                raise ValueError(f"a {noun} needs weights: its {held} from the checkpoint")
+            pred = cls(recipe_path, weights, overrides, str(device))
+            size = pred.cfg.input_size if task == "keypoint" else pred.size
+            loaded = _Loaded(pred.det, size, pred.names, pred.device, pred.report.summary())
+            loaded.num_classes = None if task == "keypoint" else pred.num_classes
+            setattr(loaded, attr, pred)
+        else:
+            recipe.setdefault("num_classes", 80)
+            det = detector_from_recipe(recipe, with_criterion=False)
+            report = load_pretrained(det, P.weights_spec(weights)).summary() if weights else "random initialisation"
+            loaded = _Loaded(det.to(device).eval(), P.input_size(recipe), class_names(recipe), device, report)
+            loaded.num_classes = int(recipe["num_classes"])
         with self._lock:
             self._cache[key] = loaded
             while len(self._cache) > self.cache_size:

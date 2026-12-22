@@ -485,7 +485,13 @@ def create_app(cfg: ServerConfig | None = None) -> FastAPI:
 
         async def receive() -> None:
             while True:
-                msg = await socket.receive_json()
+                raw = await socket.receive()
+                if raw["type"] == "websocket.disconnect":
+                    return
+                try:
+                    msg = json.loads(raw.get("text") or "")
+                except ValueError:  # not JSON (or a binary frame): ignored, the updates go on
+                    continue
                 req = msg.get("watch") if isinstance(msg, dict) else None
                 try:
                     if isinstance(req, list):  # [ids], all from metric id `after`

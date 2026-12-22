@@ -144,6 +144,8 @@ def test_metrics_and_websocket(client):
         assert jobs_msg["jobs"][0]["id"] == job["id"]
         assert any(x["type"] == "gpus" for x in msgs)
         ws.send_json({"watch": {"not a number": 0}})  # ignored; the connection keeps going
+        ws.send_text("not json")
+        ws.send_bytes(b"\x00")
         ws.send_json({"watch": {str(job["id"]): 0}})
         msg = ws.receive_json()
         while msg["type"] != "metrics":

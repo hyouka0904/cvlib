@@ -19,7 +19,7 @@ before they run, process one frame at a time, and write a run record with timing
 |---|---|
 | [`cvlib/pipeline/spec.py`](../../cvlib/pipeline/spec.py) | `PipelineSpec` (YAML), `validate`, `Issue`, `topo_order`, `check_pipeline_file` |
 | [`cvlib/pipeline/types.py`](../../cvlib/pipeline/types.py) | Port types and values: `Frame`, `DetectionResult`, `TrackResult`, `compatible` |
-| [`cvlib/pipeline/nodes.py`](../../cvlib/pipeline/nodes.py) | `Node` base class and the built-in nodes; one node per registered tracker |
+| [`cvlib/pipeline/nodes.py`](../../cvlib/pipeline/nodes.py) | `Node` base class, `RecipeNode` (nodes that run a trained model: recipe, weights, provenance) and the built-in nodes; one node per registered tracker |
 | [`cvlib/pipeline/classify_nodes.py`](../../cvlib/pipeline/classify_nodes.py) | `crop`, `classification_model`, `image_output` |
 | [`cvlib/pipeline/seg_nodes.py`](../../cvlib/pipeline/seg_nodes.py) | `segmentation_model`, `mask_output` |
 | [`cvlib/pipeline/runner.py`](../../cvlib/pipeline/runner.py) | `run_pipeline`: streams frames, writes outputs and `result.json` |

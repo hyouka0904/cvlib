@@ -82,15 +82,38 @@ def weights_identity(value: str) -> dict[str, Any]:
 
 
 def model_signature(recipe: dict[str, Any]) -> str:
-    """Hash of what decides a model's predictions besides its weights: graph, classes, scale, input size,
-    resize mode and postprocess settings."""
+    """Hash of what decides a model's predictions besides its weights: graph (without the editor's layout),
+    classes, scale, input size, resize mode, normalisation, crop and postprocess settings."""
     from cvlib.api import graph_spec_from_recipe
 
-    spec = graph_spec_from_recipe(recipe)
-    keys = ("num_classes", "scale", "head_node", "graph_overrides", "postprocess")
+    spec = graph_spec_from_recipe(recipe).model_copy(update={"layout": {}})
+    keys = ("num_classes", "scale", "head_node", "graph_overrides", "input", "keypoints", "postprocess")
+    data = recipe.get("data") or {}
     blob = {"graph": repr(spec), "recipe": {k: recipe.get(k) for k in keys},
-            "img_size": (recipe.get("data") or {}).get("img_size")}
+            "img_size": data.get("img_size"), "input_size": data.get("input_size")}
     return hashlib.sha256(json.dumps(blob, sort_keys=True, default=str).encode()).hexdigest()
+
+
+def pick_device(device: str | None) -> Any:
+    """``torch.device`` of a name; ``None`` or ``"auto"`` means the GPU when there is one."""
+    import torch
+
+    return torch.device(device if device and device != "auto" else ("cuda" if torch.cuda.is_available() else "cpu"))
+
+
+def input_size(recipe: dict[str, Any], default: int = 640) -> tuple[int, int]:
+    """The recipe's ``data.img_size`` as ``(height, width)``."""
+    size = (recipe.get("data") or {}).get("img_size", default)
+    return (size, size) if isinstance(size, int) else tuple(size)
+
+
+def _load(recipe: dict[str, Any], weights: str, device: Any) -> tuple[Any, Any]:
+    """``(detector in eval mode on device, load report)``."""
+    from cvlib.api import detector_from_recipe, load_pretrained
+
+    det = detector_from_recipe(recipe, with_criterion=False)
+    report = load_pretrained(det, weights_spec(weights))
+    return det.to(device).eval(), report
 
 
 class Predictor:
@@ -98,9 +121,7 @@ class Predictor:
 
     def __init__(self, recipe_path: str | Path, weights: str, overrides: list[str] | None = None,
                  device: str | None = None, conf: float = 0.05, num_classes: int | None = None) -> None:
-        import torch
 
-        from cvlib.api import detector_from_recipe, load_pretrained
         from cvlib.core.config import load_recipe
         from cvlib.data.names import recipe_class_names
         from cvlib.tasks import recipe_task
@@ -112,13 +133,9 @@ class Predictor:
         recipe["postprocess"] = {**(recipe.get("postprocess") or {}), "score_thr": float(conf)}
         self.recipe = recipe
         self.task = recipe_task(recipe).name
-        self.device = torch.device(device if device and device != "auto" else
-                                   ("cuda" if torch.cuda.is_available() else "cpu"))
-        det = detector_from_recipe(recipe, with_criterion=False)
-        self.report = load_pretrained(det, weights_spec(weights))
-        self.det = det.to(self.device).eval()
-        size = (recipe.get("data") or {}).get("img_size", 640)
-        self.size = (size, size) if isinstance(size, int) else tuple(size)
+        self.device = pick_device(device)
+        self.det, self.report = _load(recipe, weights, self.device)
+        self.size = input_size(recipe)
         self.names = recipe_class_names(recipe)
         self.num_classes = int(recipe["num_classes"])
         self.signature = model_signature(recipe)
@@ -157,10 +174,10 @@ def resolve_classes(recipe: dict[str, Any], weights: str | None) -> list[dict[st
     return classes
 
 
-def check_classifier_load(report: Any, recipe_name: str) -> None:
-    """Refuse a checkpoint that leaves part of a classifier random: it would give confident nonsense."""
+def check_whole_load(report: Any, recipe_name: str, noun: str) -> None:
+    """Refuse a checkpoint that leaves part of the model random: it would give confident nonsense."""
     if report.missing or report.shape_mismatch or not report.loaded:
-        raise ValueError(f"the weights do not fit the classifier built from {recipe_name} ({report.summary()}); "
+        raise ValueError(f"the weights do not fit the {noun} built from {recipe_name} ({report.summary()}); "
                          "use the checkpoint trained with this recipe")
 
 
@@ -172,9 +189,7 @@ class ClassifierPredictor:
     def __init__(self, recipe_path: str | Path, weights: str, overrides: list[str] | None = None,
                  device: str | None = None, expected_classes: list[dict[str, Any]] | None = None,
                  batch: int = 32) -> None:
-        import torch
 
-        from cvlib.api import detector_from_recipe, load_pretrained
         from cvlib.core.config import load_recipe
         from cvlib.data.classification import check_class_map
         from cvlib.data.names import recipe_class_names
@@ -190,14 +205,10 @@ class ClassifierPredictor:
             raise ValueError("the classifier's classes are unknown: use a checkpoint from cvlib training or set "
                              "classes / num_classes in the recipe")
         self.recipe = recipe
-        self.device = torch.device(device if device and device != "auto" else
-                                   ("cuda" if torch.cuda.is_available() else "cpu"))
-        det = detector_from_recipe(recipe, with_criterion=False)
-        self.report = load_pretrained(det, weights_spec(weights))
-        check_classifier_load(self.report, Path(recipe_path).name)
-        self.det = det.to(self.device).eval()
-        size = (recipe.get("data") or {}).get("img_size", 224)
-        self.size = (size, size) if isinstance(size, int) else tuple(size)
+        self.device = pick_device(device)
+        self.det, self.report = _load(recipe, weights, self.device)
+        check_whole_load(self.report, Path(recipe_path).name, "classifier")
+        self.size = input_size(recipe, 224)
         self.names = recipe_class_names(recipe)
         self.num_classes = int(recipe["num_classes"])
         self.batch = max(1, int(batch))
@@ -238,9 +249,7 @@ class SegmentationPredictor:
 
     def __init__(self, recipe_path: str | Path, weights: str, overrides: list[str] | None = None,
                  device: str | None = None, expected_classes: list[dict[str, Any]] | None = None) -> None:
-        import torch
 
-        from cvlib.api import detector_from_recipe, load_pretrained
         from cvlib.core.config import load_recipe
         from cvlib.data.classification import check_class_map
         from cvlib.data.segmentation import seg_class_map, seg_resize
@@ -257,16 +266,10 @@ class SegmentationPredictor:
         if expected_classes is not None:
             check_class_map(self.classes, expected_classes, "the segmenter", "the project's classes")
         self.recipe = recipe
-        self.device = torch.device(device if device and device != "auto" else
-                                   ("cuda" if torch.cuda.is_available() else "cpu"))
-        det = detector_from_recipe(recipe, with_criterion=False)
-        self.report = load_pretrained(det, weights_spec(weights))
-        if self.report.missing or self.report.shape_mismatch or not self.report.loaded:
-            raise ValueError(f"the weights do not fit the segmenter built from {Path(recipe_path).name} "
-                             f"({self.report.summary()}); use the checkpoint trained with this recipe")
-        self.det = det.to(self.device).eval()
-        size = (recipe.get("data") or {}).get("img_size", 512)
-        self.size = (size, size) if isinstance(size, int) else tuple(size)
+        self.device = pick_device(device)
+        self.det, self.report = _load(recipe, weights, self.device)
+        check_whole_load(self.report, Path(recipe_path).name, "segmenter")
+        self.size = input_size(recipe, 512)
         self.resize = seg_resize(recipe)
         self.num_classes = len(self.classes)
         self.names = [c["name"] for c in self.classes]
@@ -314,7 +317,6 @@ class KeypointPredictor:
                  device: str | None = None, expected_skeleton: Any = None) -> None:
         import torch
 
-        from cvlib.api import detector_from_recipe, load_pretrained
         from cvlib.core.config import load_recipe
         from cvlib.data.keypoints import KptConfig, Skeleton, check_skeleton
         from cvlib.engine.keypoint import heatmap_size
@@ -324,7 +326,7 @@ class KeypointPredictor:
         if recipe_task(recipe).name != "keypoint":
             raise ValueError(f"{recipe_path} is a {recipe_task(recipe).label.lower()} recipe, not a keypoint model")
         ckpt: dict[str, Any] = {}
-        p = Path(str(weights))
+        p = Path(weights_spec(str(weights)).get("path", ""))
         if p.is_file():
             try:
                 loaded = torch.load(p, map_location="cpu", weights_only=True)
@@ -341,20 +343,16 @@ class KeypointPredictor:
             self.warnings = check_skeleton(self.skeleton, expected_skeleton, "the keypoint model", "the project")
         kc = ckpt.get("keypoint_config") or {}
         if kc:  # crop settings the model was trained with win over the recipe's
-            recipe.setdefault("data", {})["input_size"] = kc.get("input_size", recipe["data"].get("input_size"))
+            data = recipe.setdefault("data", {})
+            data["input_size"] = kc.get("input_size", data.get("input_size"))
             recipe.setdefault("keypoints", {}).update({k: kc[k] for k in ("padding", "sigma", "use_occluded")
                                                        if k in kc})
         recipe["num_keypoints"] = self.skeleton.num_keypoints
         self.cfg = KptConfig.from_recipe(recipe)
         self.recipe = recipe
-        self.device = torch.device(device if device and device != "auto" else
-                                   ("cuda" if torch.cuda.is_available() else "cpu"))
-        det = detector_from_recipe(recipe, with_criterion=False)
-        self.report = load_pretrained(det, weights_spec(weights))
-        if self.report.missing or self.report.shape_mismatch or not self.report.loaded:
-            raise ValueError(f"the weights do not fit the keypoint model built from {Path(recipe_path).name} "
-                             f"({self.report.summary()}); use the checkpoint trained with this recipe")
-        self.det = det.to(self.device).eval()
+        self.device = pick_device(device)
+        self.det, self.report = _load(recipe, weights, self.device)
+        check_whole_load(self.report, Path(recipe_path).name, "keypoint model")
         self.heat_size = heatmap_size(self.det, self.cfg)
         self.fill = self.det.input_spec.pad_pixel() or (124.0, 116.0, 104.0)
         self.names = list(self.skeleton.keypoints)

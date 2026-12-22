@@ -16,17 +16,12 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from cvlib.pipeline.spec import PipelineError, PipelineSpec, topo_order, validate
+from cvlib.pipeline.spec import PipelineError, PipelineSpec, _ref, topo_order, validate
 from cvlib.pipeline.types import SequenceInfo
 
 
 class Cancelled(RuntimeError):
     pass
-
-
-def _ref(ref: str) -> tuple[str, str]:
-    node, _, port = ref.rpartition(".")
-    return node, port
 
 
 def run_pipeline(spec: PipelineSpec, out_dir: str | Path, device: str | None = None,

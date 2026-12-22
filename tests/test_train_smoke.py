@@ -216,6 +216,26 @@ def test_epoch_shorter_than_accumulation_still_trains(synthetic_dataset, tmp_pat
     assert all(p.grad is None for p in t.detector.parameters())  # nothing left over for a next epoch
 
 
+def test_cli_train_starts_from_given_weights(synthetic_dataset, tmp_path, monkeypatch, capsys):
+    """``cvlib train --weights`` (the GUI's initial weights) replaces the recipe's pretrained weights."""
+    import yaml
+
+    from cvlib.cli.main import main
+
+    r = recipe(synthetic_dataset)
+    r["train"]["max_steps"] = 1
+    r["pretrained"] = {"path": str(tmp_path / "missing.pt")}
+    (tmp_path / "r.yaml").write_text(yaml.safe_dump(r))
+    r2 = {k: v for k, v in r.items() if k != "pretrained"}
+    start = Trainer(r2, tmp_path / "a", device="cpu").save_checkpoint("start.pt")
+    monkeypatch.setattr(Trainer, "train", lambda self: {"trained": True})
+    assert main(["train", str(tmp_path / "r.yaml"), "--work-dir", str(tmp_path / "b"), "--device", "cpu",
+                 "--weights", str(start)]) == 0
+    out = capsys.readouterr().out
+    assert "pretrained: " in out and "missing 0" in out
+    saved = yaml.safe_load((tmp_path / "b" / "recipe.yaml").read_text())
+    assert saved["pretrained"] == {"path": str(start)}
+
 
 def test_best_checkpoint_of_an_earlier_run_is_not_reloaded(synthetic_dataset, tmp_path):
     r = recipe(synthetic_dataset)

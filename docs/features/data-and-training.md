@@ -21,7 +21,8 @@ Datasets, augmentation pipelines and the `Trainer`: everything `cvlib train` doe
 | [`cvlib/data/transforms.py`](../../cvlib/data/transforms.py) | resizing (`letterbox`, `stretch`, `keep_ratio`, `resize_image`), the training transforms, `MosaicDataset`, `RTMDetTrainDataset` |
 | [`cvlib/data/loader.py`](../../cvlib/data/loader.py) | `build_loader`, `collate` |
 | [`cvlib/data/names.py`](../../cvlib/data/names.py) | `COCO80`, `VOC20`, `recipe_class_names` |
-| [`cvlib/engine/trainer.py`](../../cvlib/engine/trainer.py) | `Trainer`, `plan_batches`, `build_param_groups`, `freeze_nodes` |
+| [`cvlib/engine/base.py`](../../cvlib/engine/base.py) | `BaseTrainer`: setup, training loop, checkpoints and run records shared by the trainers of every task; `plan_batches`, `steps_per_epoch`, `build_param_groups`, `build_optimizer`, `build_lr_schedule`, `freeze_nodes` |
+| [`cvlib/engine/trainer.py`](../../cvlib/engine/trainer.py) | `Trainer`: detection and instance segmentation |
 | [`cvlib/engine/schedule.py`](../../cvlib/engine/schedule.py) | `WarmupCosine`, `WarmupConstant`, `WarmupMultiStep`, `WarmupFlatCosine` |
 | [`cvlib/engine/ema.py`](../../cvlib/engine/ema.py), [`precision.py`](../../cvlib/engine/precision.py), [`dist.py`](../../cvlib/engine/dist.py), [`logger.py`](../../cvlib/engine/logger.py) | EMA, AMP dtype selection, DDP helpers, metric loggers |
 
@@ -65,7 +66,7 @@ flowchart TD
   G --> I[errors.json after the final evaluation]
 ```
 
-Recipe keys read by the trainer (defaults in [`trainer.py`](../../cvlib/engine/trainer.py)):
+Recipe keys read by the trainer (defaults in [`trainer.py`](../../cvlib/engine/trainer.py) and [`base.py`](../../cvlib/engine/base.py)):
 
 | Section | Keys |
 |---|---|
@@ -76,6 +77,11 @@ Recipe keys read by the trainer (defaults in [`trainer.py`](../../cvlib/engine/t
 | top level | `pretrained` (official source name, or `{path, converter}`), `num_classes` (must match the training set) |
 
 - Norm layers and biases get no weight decay (`build_param_groups`).
+- The last partial batch of an epoch is dropped, unless a process would then have no batch at all.
+- Numbers may be written `1e-4` in recipes and `--set` (plain YAML 1.1 reads that as text). Paths (`ann_file`,
+  `img_dir`, `mask_dir`, `root`, …) are relative to the recipe file.
+- `cvlib train --weights <value>` replaces `pretrained`, in the forms of
+  [`weights_spec`](inference-export-weights.md#weights); the GUI's initial weights use it.
 - `amp: auto` picks bf16 where supported, fp16 on other CUDA devices, fp32 on CPU.
 - DDP starts from `torchrun`'s environment (`engine/dist.py`); on Windows training is single-GPU.
 
@@ -88,7 +94,8 @@ Recipe keys read by the trainer (defaults in [`trainer.py`](../../cvlib/engine/t
 | `run_info.json`, `recipe.yaml` | provenance (git commit, recipe hash, hardware, versions, seed, batch plan) and the resolved recipe |
 | `errors.json` | error breakdown of the final evaluation ([Evaluation](evaluation-and-benchmarks.md)) |
 
-Resuming (`--resume last.pt`) restores all of it, so the run continues where it stopped; the scheduler does
+Resuming (`--resume last.pt`) restores all of it, so the run continues where it stopped (with DDP the RNG
+states are rank 0's; the other ranks reseed from the epoch); the scheduler does
 this by itself for paused or crashed training jobs ([Scheduler](scheduler.md)).
 
 ## Example
@@ -111,7 +118,7 @@ print(metrics["AP"])
 ## Errors
 
 - `Trainer` raises `ValueError` before training for incompatible recipes (`check_recipe`), an unknown
-  augment pipeline, `num_classes` different from the training set, or a `seg` pipeline on a model
+  augment pipeline or `amp` mode, `num_classes` different from the training set, or a `seg` pipeline on a model
   without a mask branch.
 - Instance segmentation checks polygon coverage: box-only instances are allowed but warned about.
 
@@ -127,7 +134,9 @@ checkpoints), [`tests/test_train_smoke.py`](../../tests/test_train_smoke.py) (ev
   the output format above, chosen by a new `augment.pipeline` value in `Trainer.__init__`; claim it in
   `TASKS` if it only fits one task.
 - A new schedule: a class in `cvlib/engine/schedule.py` with `__call__(step) -> lr`, selected by
-  `schedule.type`.
+  `schedule.type` in `build_lr_schedule`.
+- A trainer for a new task: derive from `BaseTrainer` (see its docstring for the setup order) and override
+  `_losses`, `_prepare` or `_restore` where the task differs.
 
 ## Related
 

@@ -126,3 +126,17 @@ def test_unknown_amp_mode_is_refused_on_cpu():
 def test_letterbox_of_an_extremely_long_image():
     out, r = letterbox(np.zeros((1, 5000, 3), np.uint8), (64, 64))
     assert out.shape[:2] == (64, 64) and r == pytest.approx(64 / 5000)
+
+
+def test_model_signature_covers_the_input_but_not_the_layout(monkeypatch):
+    from cvlib.api import graph_spec_from_recipe
+    from cvlib.engine.predictor import model_signature
+
+    r = load_recipe(Path(__file__).resolve().parents[1] / "configs/recipes/yolox_synthetic_smoke.yaml")
+    r.setdefault("num_classes", 3)
+    base = model_signature(r)
+    assert model_signature({**r, "input": {"color": "rgb"}}) != base  # cached detections must not be reused
+    spec = graph_spec_from_recipe(r)
+    monkeypatch.setattr("cvlib.api.graph_spec_from_recipe",
+                        lambda rec: spec.model_copy(update={"layout": {spec.nodes[0].id: [1.0, 2.0]}}))
+    assert model_signature(r) == base  # moving nodes in the editor changes no prediction

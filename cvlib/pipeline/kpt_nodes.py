@@ -14,7 +14,7 @@ from typing import Any
 from pydantic import Field
 
 from cvlib.core.schema import Args
-from cvlib.pipeline.nodes import ModelParams, Node, Port, RunContext, register, resolve_model
+from cvlib.pipeline.nodes import ModelParams, Port, RecipeNode, RunContext, register, resolve_model
 from cvlib.pipeline.spec import CheckContext, Issue
 from cvlib.pipeline.types import CropResult, Frame, KeypointResult
 
@@ -77,8 +77,8 @@ def check_keypoint_sources(node_id: str, p: KeypointParams, ctx: CheckContext, d
 
 
 @register
-class KeypointModel(Node):
-    type, category, label = "keypoint_model", "model", "Keypoint Model"
+class KeypointModel(RecipeNode):
+    type, label, task = "keypoint_model", "Keypoint Model", "keypoint"
     description = ("Estimates the keypoints of each crop (detections, or tracks matched on this frame, from a Crop "
                    "node) on the original image; every skeleton keeps its detection's index, box and class, or its "
                    "track ID.")
@@ -97,20 +97,15 @@ class KeypointModel(Node):
 
     def __init__(self, node_id: str, params: Args, run: RunContext) -> None:
         super().__init__(node_id, params, run)
-        self.recipe_path, self.weights, self.overrides = resolve_model(self.p)  # type: ignore[arg-type]
-        self._pred = None
         self.instances = self.frames = 0
 
-    def _predictor(self):
-        if self._pred is None:
-            from cvlib.engine.predictor import KeypointPredictor
+    def _load(self, device: str | None) -> Any:
+        from cvlib.engine.predictor import KeypointPredictor
 
-            p: KeypointParams = self.p  # type: ignore[assignment]
-            device = p.device if p.device != "auto" else self.run.device
-            self._pred = KeypointPredictor(self.recipe_path, self.weights, self.overrides, device)
-            self.run.log(f"[{self.id}] {self.recipe_path.stem} on {self._pred.device}: weights "
-                         f"{self._pred.report.summary()}; skeleton {', '.join(self._pred.names)}")
-        return self._pred
+        return KeypointPredictor(self.recipe_path, self.weights, self.overrides, device)
+
+    def _about(self) -> dict[str, Any]:
+        return {"skeleton": self._pred.skeleton.to_dict(), "keypoint_config": self._pred.cfg.to_dict()}
 
     def process(self, frame: Frame, inputs: dict[str, Any]) -> dict[str, Any]:
         pred = self._predictor()
@@ -132,16 +127,3 @@ class KeypointModel(Node):
 
     def close(self) -> dict[str, Any]:
         return {"frames": self.frames, "instances": self.instances}
-
-    def provenance(self) -> dict[str, Any]:
-        from cvlib.engine.predictor import weights_identity
-        from cvlib.engine.provenance import file_hash
-
-        out = {"recipe": str(self.recipe_path), "recipe_sha256": file_hash(self.recipe_path),
-               "overrides": self.overrides, "weights": weights_identity(self.weights), "task": "keypoint",
-               "job": self.p.job}  # type: ignore[attr-defined]
-        if self._pred is not None:
-            out.update(load_report=self._pred.report.summary(), model_signature=self._pred.signature,
-                       device=str(self._pred.device), skeleton=self._pred.skeleton.to_dict(),
-                       keypoint_config=self._pred.cfg.to_dict())
-        return out

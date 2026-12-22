@@ -95,7 +95,7 @@ print(check_onnx(p.det, path, size=640))   # {'predictions': ~0.005}
 
 ## Errors
 
-- Unknown source name: `KeyError` from `SOURCES[name]`.
+- Unknown source name: `KeyError` from `SOURCES[name]`; `cvlib weights fetch` prints an error and exits with 2.
 - Hash mismatch after download: `RuntimeError("checksum mismatch …")`; the partial file is removed.
 - Export of a postprocess without `deploy`: `TypeError`; YOLOX-Seg: `NotImplementedError`.
 - `POST /api/predict` turns `KeyError`, `FileNotFoundError`, `RuntimeError` and `ValueError` into HTTP 422.
