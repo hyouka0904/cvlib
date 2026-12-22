@@ -402,3 +402,73 @@ def test_predict_source_and_cancel_while_pausing(tmp_path):
     with sch.Session.begin() as s:
         s.get(Job, job.id).status = "pausing"
     assert sch.cancel(job.id).status == "cancelling"  # the stop under way now ends as cancelled
+
+
+# ---------------------------------------------------------------------------- damaged input, races
+def test_grid_values_read_back_as_given():
+    from cvlib.core.config import parse_overrides
+
+    combos = expand_grid({"a": [None, True, 1e-4, [1, 2], "x"]})
+    assert [parse_overrides(c)[0][1] for c in combos] == [None, True, 1e-4, [1, 2], "x"]
+
+
+def test_sweep_is_queued_whole_or_not_at_all(tmp_path):
+    from cvlib.scheduler.db import Sweep
+
+    sch = make(tmp_path)
+    with pytest.raises(ValueError, match="gpus"):
+        sch.add(RECIPE, gpus=-1)
+    # the second combination is refused: nothing may be queued
+    real, calls = sch._checked_job, []
+
+    def second_fails(*a, **kw):
+        calls.append(kw)
+        if len(calls) == 2:
+            raise ValueError("does not run")
+        return real(*a, **kw)
+
+    sch._checked_job = second_fails
+    with pytest.raises(ValueError, match="does not run"):
+        sch.add_sweep(RECIPE, {"train.batch": [2, 4]}, gpus=0)
+    assert sch.list(None) == []
+    with sch.Session() as s:
+        assert s.query(Sweep).count() == 0
+
+
+def test_damaged_metric_lines_and_last_lines(tmp_path):
+    fl = FakeLauncher()
+    sch = make(tmp_path, launcher=fl)
+    job = sch.add(RECIPE, gpus=0)
+    sch.tick()
+    f = Path(sch.get(job.id).work_dir) / "metrics.jsonl"
+    f.write_text('{"step": 1, "loss": 2.0}\nnot json\n[1, 2]\n{"step": 2, "loss": NaN}\n'
+                 '{"step": Infinity, "loss": 1}\n')
+    sch.tick()
+    assert [(m.step, m.value) for m in sch.metrics(job.id, "loss")] == [(1, 2.0)]
+    # the lines written right before the process ended are read in the round that notices the end
+    with f.open("a") as fh:
+        fh.write('{"step": 3, "loss": 0.5}\n')
+    fl.started[0][3].code = 0
+    sch.tick()
+    assert sch.get(job.id).status == "done"
+    assert [m.value for m in sch.metrics(job.id, "loss")] == [2.0, 0.5]
+
+
+def test_job_that_finishes_while_being_paused_is_done(tmp_path):
+    fl = FakeLauncher()
+    sch = make(tmp_path, launcher=fl)
+    job = sch.add(RECIPE, gpus=0)
+    sch.tick()
+    with sch.Session.begin() as s:
+        s.get(type(job), job.id).status = "pausing"
+    fl.started[0][3].code = 0
+    sch.tick()
+    assert sch.get(job.id).status == "done"
+
+
+def test_cli_reports_unknown_jobs_and_weights(tmp_path, capsys):
+    assert cli_main(["queue", "--db", str(tmp_path / "q.db"), "show", "99"]) == 2
+    assert capsys.readouterr().err.strip() == "error: no job 99"
+    for argv in (["weights", "fetch"], ["weights", "fetch", "nope"]):
+        assert cli_main(argv) == 2
+        assert "unknown weights" in capsys.readouterr().err

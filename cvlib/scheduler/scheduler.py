@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import itertools
 import json
+import math
 import os
 import re
 import subprocess
@@ -34,8 +35,11 @@ FINAL = ("done", "failed", "cancelled")
 
 def expand_grid(grid: dict[str, list[Any]]) -> list[list[str]]:
     """``{"optim.lr": [0.01, 0.02], "train.batch": [16]}`` -> one ``--set`` list per combination."""
+    def text(v: Any) -> str:  # what `--set` reads back as the same value (None is `null`, not the string "None")
+        return v if isinstance(v, str) else json.dumps(v, ensure_ascii=False)
+
     keys = list(grid)
-    return [[f"{k}={v}" for k, v in zip(keys, combo)] for combo in itertools.product(*(grid[k] for k in keys))]
+    return [[f"{k}={text(v)}" for k, v in zip(keys, combo)] for combo in itertools.product(*(grid[k] for k in keys))]
 
 
 def detect_gpus() -> list[int]:
@@ -106,7 +110,22 @@ class Scheduler:
     @_locked
     def add(self, recipe: str | Path, kind: str = "train", name: str | None = None, gpus: int | None = None,
             priority: int | None = None, overrides: list[str] | None = None, extra_args: list[str] | None = None,
-            work_dir: str | Path | None = None, sweep_id: int | None = None) -> Job:
+            work_dir: str | Path | None = None) -> Job:
+        """Validate and queue one job; ``ValueError`` (and nothing queued) when it could not run."""
+        job = self._checked_job(recipe, kind, name, gpus, priority, overrides, extra_args)
+        with self.Session.begin() as s:
+            self._insert(s, job, work_dir)
+        return job
+
+    def _insert(self, s: Session, job: Job, work_dir: str | Path | None = None) -> None:
+        s.add(job)
+        s.flush()
+        job.work_dir = str(Path(work_dir) if work_dir else self.cfg.runs_dir / f"{job.id:05d}-{_slug(job.name)}")
+
+    def _checked_job(self, recipe: str | Path, kind: str = "train", name: str | None = None, gpus: int | None = None,
+                     priority: int | None = None, overrides: list[str] | None = None,
+                     extra_args: list[str] | None = None) -> Job:
+        """The validated job, not yet in the database."""
         if kind not in JOB_KINDS:
             raise ValueError(f"unknown job kind '{kind}' (expected one of {', '.join(JOB_KINDS)})")
         recipe = str(Path(recipe).resolve())
@@ -136,37 +155,41 @@ class Scheduler:
             errors, warnings = check_recipe_file(recipe, overrides, kind)
         if gpus is None:
             gpus = 1 if self.cfg.gpus else 0
+        if gpus < 0:
+            raise ValueError(f"gpus must be 0 or more, got {gpus}")
         if gpus > 1 and sys.platform == "win32":
             raise ValueError("multi-GPU jobs (DDP) are supported on Linux only")
         if gpus > 1 and kind != "train":
             raise ValueError(f"{kind} jobs use at most one GPU")
         if errors:
             raise ValueError("; ".join(errors))
-        with self.Session.begin() as s:
-            job = Job(name=name or f"{Path(recipe).stem}-{kind}", kind=kind, gpus=int(gpus),
-                      priority=DEFAULT_PRIORITY[kind] if priority is None else int(priority), recipe=recipe,
-                      overrides=list(overrides or []), extra_args=list(extra_args or []), sweep_id=sweep_id)
-            s.add(job)
-            s.flush()
-            job.work_dir = str(Path(work_dir) if work_dir else self.cfg.runs_dir / f"{job.id:05d}-{_slug(job.name)}")
+        job = Job(name=name or f"{Path(recipe).stem}-{kind}", kind=kind, gpus=int(gpus),
+                  priority=DEFAULT_PRIORITY[kind] if priority is None else int(priority), recipe=recipe,
+                  overrides=list(overrides or []), extra_args=list(extra_args or []))
         job.warnings = warnings  # not stored: returned to whoever queued the job (the run prints them again)
         return job
 
+    @_locked
     def add_sweep(self, recipe: str | Path, grid: dict[str, list[Any]], name: str | None = None,
                   **job_kwargs: Any) -> tuple[Sweep, list[Job]]:
+        """Queue one job per combination of ``grid``: all of them, or none when one could not run."""
         combos = expand_grid(grid)
         if not combos or not grid:
             raise ValueError("a sweep needs at least one parameter with at least one value")
-        with self.Session.begin() as s:
-            sweep = Sweep(name=name or f"{Path(recipe).stem}-sweep", recipe=str(Path(recipe).resolve()), grid=grid)
-            s.add(sweep)
-            s.flush()
+        name = name or f"{Path(recipe).stem}-sweep"
         base = list(job_kwargs.pop("overrides", None) or [])
         jobs = []
         for i, combo in enumerate(combos):
             label = ",".join(c.split("=", 1)[0].split(".")[-1] + "=" + c.split("=", 1)[1] for c in combo)
-            jobs.append(self.add(recipe, name=f"{sweep.name}-{i:03d}-{label}", overrides=base + combo,
-                                 sweep_id=sweep.id, **job_kwargs))
+            jobs.append(self._checked_job(recipe, name=f"{name}-{i:03d}-{label}", overrides=base + combo,
+                                          **job_kwargs))
+        with self.Session.begin() as s:
+            sweep = Sweep(name=name, recipe=str(Path(recipe).resolve()), grid=grid)
+            s.add(sweep)
+            s.flush()
+            for job in jobs:
+                job.sweep_id = sweep.id
+                self._insert(s, job)
         return sweep, jobs
 
     def get(self, job_id: int) -> Job:
@@ -233,7 +256,7 @@ class Scheduler:
             if job.status not in ("paused", "failed", "cancelled"):
                 raise ValueError(f"job {job_id} is {job.status}; only paused, failed or cancelled jobs resume")
             job.status, job.error, job.exit_code, job.finished_at = "queued", "", None, None
-            job.resume = job.kind == "train"
+            job.resume, job.restarts = job.kind == "train", 0  # a fresh allowance of automatic restarts
             return job
 
     @_locked
@@ -260,11 +283,11 @@ class Scheduler:
     # ------------------------------------------------------------------ scheduling
     @_locked
     def tick(self) -> None:
-        """One scheduling round: reap finished jobs, ingest metrics, escalate stuck stops, start jobs."""
+        """One scheduling round: reap finished jobs, escalate stuck stops, ingest metrics, start jobs."""
         with self.Session.begin() as s:
             for job in s.scalars(select(Job).where(Job.status.in_(ACTIVE))):
-                self._ingest(s, job)
                 self._reap(job)
+                self._ingest(s, job)  # after the reap: a job that just ended has written its last lines by now
             self._start_jobs(s)
 
     def run_forever(self, interval: float = 5.0, stop: Callable[[], bool] | None = None) -> None:
@@ -300,15 +323,16 @@ class Scheduler:
                 terminate_tree(job.pid, force=True)
             return
         job.pid, job.gpu_ids = None, []
+        if code == 0:  # also when it finished while it was being stopped
+            job.status, job.exit_code, job.finished_at = "done", 0, time.time()
+            return
         if job.status == "pausing":
             job.status, job.resume = "paused", job.kind == "train"
             return
         if job.status == "cancelling":
             job.status, job.finished_at = "cancelled", time.time()
             return
-        if code == 0:
-            job.status, job.exit_code, job.finished_at = "done", 0, time.time()
-        elif code is not None:
+        if code is not None:
             job.status, job.exit_code, job.finished_at = "failed", code, time.time()
             job.error = f"exit code {code}; see {Path(job.work_dir) / 'job.log'}"
         elif job.restarts < self.cfg.max_restarts:  # the process vanished (crash, reboot): resume it
@@ -386,6 +410,9 @@ class Scheduler:
         wd = Path(job.work_dir)
         wd.mkdir(parents=True, exist_ok=True)
         (wd / EXIT_NAME).unlink(missing_ok=True)
+        if job.kind != "train":  # starts over, so its progress file does too (training appends to it)
+            (wd / "metrics.jsonl").unlink(missing_ok=True)
+            job.metrics_offset = 0
         env = dict(os.environ)
         env["CUDA_VISIBLE_DEVICES"] = ",".join(map(str, gpu_ids))
         env["CVLIB_JOB_ID"] = str(job.id)
@@ -411,24 +438,23 @@ class Scheduler:
 
     # ------------------------------------------------------------------ metrics
     def _ingest(self, s: Session, job: Job) -> None:
-        """Read new complete lines of ``metrics.jsonl`` into the metrics table."""
-        path = Path(job.work_dir) / "metrics.jsonl"
-        if not path.exists():
+        """Read new complete lines of ``metrics.jsonl`` into the metrics table. Damaged lines and values that
+        are not finite (a diverged loss) are left out: one job's file must not stop the others' round."""
+        try:
+            with (Path(job.work_dir) / "metrics.jsonl").open("rb") as f:
+                f.seek(job.metrics_offset or 0)
+                data = f.read()
+        except OSError:  # not written yet, or not readable right now
             return
-        with path.open("rb") as f:
-            f.seek(job.metrics_offset or 0)
-            data = f.read()
         end = data.rfind(b"\n") + 1
-        if end == 0:
-            return
         for line in data[:end].splitlines():
             try:
                 rec = json.loads(line)
-            except json.JSONDecodeError:
+                step, phase, t = int(rec.pop("step", 0)), str(rec.pop("phase", "train")), float(rec.pop("time", 0.0))
+            except (ValueError, TypeError, AttributeError, OverflowError):
                 continue
-            step, phase, t = int(rec.pop("step", 0)), str(rec.pop("phase", "train")), float(rec.pop("time", 0.0))
             for k, v in rec.items():
-                if isinstance(v, (int, float)) and not isinstance(v, bool):
+                if isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v):
                     s.add(Metric(job_id=job.id, step=step, phase=phase, name=k, value=float(v), time=t))
         job.metrics_offset = (job.metrics_offset or 0) + end
 

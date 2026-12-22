@@ -41,12 +41,15 @@ stateDiagram-v2
 ```
 
 - `add` validates before queuing: `check_recipe_file` for model jobs (graph, task, annotations),
-  `check_pipeline_file` for pipelines, file existence for `track_eval`. Errors raise `ValueError`; warnings
+  `check_pipeline_file` for pipelines, file existence for `track_eval`, `gpus` not negative. Errors raise `ValueError`; warnings
   are returned on the job.
-- `tick()` is one round: ingest metrics, reap finished jobs, escalate stuck stops (SIGKILL after
-  `kill_grace`, 30 s), then start queued jobs by priority (higher first) and id.
+- `tick()` is one round: reap finished jobs, ingest metrics (after the reap, so a job's last lines are read
+  too), escalate stuck stops (SIGKILL after `kill_grace`, 30 s), then start queued jobs by priority (higher first) and id.
 - A job that needs more GPUs than the machine offers fails at once. A job that does not fit yet waits, and
   smaller jobs behind it may start (backfilling). Jobs without a GPU are limited by `max_cpu_jobs` (1).
+
+- A job that exits with 0 is `done` even when it was being paused or cancelled at that moment. `resume` gives a
+  job a fresh allowance of automatic restarts.
 
 ## Processes and files
 
@@ -58,7 +61,7 @@ Each job gets a work directory, by default `$CVLIB_HOME/runs/<id>-<name>/`:
 | `job.log` | job | stdout and stderr |
 | `.job.lock` | worker | held while the job runs; lets a restarted scheduler adopt a live job |
 | `.job_exit` | worker | the command's exit code |
-| `metrics.jsonl` | job | read incrementally into the `metrics` table (by byte offset) |
+| `metrics.jsonl` | job | read incrementally into the `metrics` table (by byte offset); damaged lines and values that are not finite are left out. Kinds other than `train` start it anew when they restart |
 | `result.json`, checkpoints, outputs | job | depends on the kind |
 
 The scheduler starts `python -m cvlib.scheduler.worker <work_dir> -- <cvlib command>` in its own process group,
@@ -91,7 +94,8 @@ CPU jobs get `--device cpu`. Extra arguments and `--set` overrides are appended.
 ## Sweeps
 
 `add_sweep(recipe, grid)` queues one job per point of the Cartesian product; `expand_grid` turns
-`{"optim.lr": [0.01, 0.02], "train.batch": [16]}` into `--set` lists.
+`{"optim.lr": [0.01, 0.02], "train.batch": [16]}` into `--set` lists. All jobs are checked first and queued in one
+transaction: when one combination could not run, nothing is queued.
 
 ## Usage
 
