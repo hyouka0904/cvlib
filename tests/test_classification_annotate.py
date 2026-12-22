@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 
 import pytest
 
 from cvlib.annotate import AnnotationStore
 from cvlib.annotate.prelabel import classifier_mapping, prelabel
-from tests.conftest import CLS_SMOKE
+
+CLS_SMOKE = Path(__file__).resolve().parents[1] / "configs" / "recipes" / "resnet18_cls_synthetic_smoke.yaml"
 
 
 @pytest.fixture

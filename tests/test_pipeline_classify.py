@@ -16,7 +16,8 @@ from cvlib.pipeline.spec import PipelineSpec, validate
 from cvlib.pipeline.templates import template
 from cvlib.pipeline.types import ClassificationResult, DetectionResult, compatible
 from cvlib.tracking.base import FrameDetections
-from tests.conftest import CLS_SMOKE
+
+CLS_SMOKE = Path(__file__).resolve().parents[1] / "configs" / "recipes" / "resnet18_cls_synthetic_smoke.yaml"
 
 
 def dets(boxes, scores=None, labels=None, names=("square", "circle", "triangle")):
