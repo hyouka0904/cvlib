@@ -848,10 +848,12 @@ class AnnotationStore(SegmentationStore, KeypointStore):
             n = len(project.tags if project.task == "classify" else project.labels)
         p = Path(snap.path)
         if (snap.counts or {}).get("task") == "keypoint":  # the skeleton frozen with the snapshot
-            cat = json.loads((p / "train.json").read_text(encoding="utf-8"))["categories"][0]
+            cats = json.loads((p / "train.json").read_text(encoding="utf-8"))["categories"]
+            # num_classes too: a detector trained on the instance boxes (keypoint heads ignore it) records its
+            # class count in the job, so pipelines and pre-labelling build the same head
             return [f"data.train.ann_file={(p / 'train.json').as_posix()}", "data.train.img_dir=/",
                     f"data.val.ann_file={(p / 'val.json').as_posix()}", "data.val.img_dir=/",
-                    f"num_keypoints={len(cat['keypoints'])}"]
+                    f"num_keypoints={len(cats[0]['keypoints'])}", f"num_classes={len(cats)}"]
         if (snap.counts or {}).get("task") in ("classify", "semantic_seg"):  # classes frozen with the snapshot
             n = len(json.loads((p / "train.json").read_text(encoding="utf-8"))["categories"])
         return [f"data.train.ann_file={(p / 'train.json').as_posix()}", "data.train.img_dir=/",

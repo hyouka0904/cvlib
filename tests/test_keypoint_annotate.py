@@ -113,7 +113,8 @@ def test_readiness_snapshot_and_pending_points(kpt_project):
     assert train["categories"][0]["keypoints"] == TEMPLATES["kite5"]["keypoints"]
     assert train["categories"][0]["flip_pairs"] == [[2, 3]]  # 1-based like COCO's skeleton
     assert snap["counts"]["skipped"]["pending_only"] == 1
-    assert store.snapshot_overrides(snap["id"])[-1] == "num_keypoints=5"
+    # num_classes too, so a detector trained on the same boxes records its class count
+    assert store.snapshot_overrides(snap["id"])[-2:] == ["num_keypoints=5", "num_classes=1"]
     # accept the pending point: it now counts
     assert store.resolve_keypoint_pending(ds["id"], accept=True) == 1
     assert store.stats(ds["id"])["keypoints"]["instances"]["usable"] == 2
