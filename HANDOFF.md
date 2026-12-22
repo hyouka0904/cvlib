@@ -69,8 +69,26 @@ Design: [docs/features/classification.md](docs/features/classification.md); deci
   pickers (Pipeline editor), still-image result page with box ↔ class table (Tracking route), image class on
   the Inference page.
 - Commits: `git log --oneline main..claude` (from 957a3a4, the optimizer refactor, to the docs commit).
+- Bug hunt after the feature (each fix with a test that failed before it, unless noted):
+  - training: `last.pt` was written before the epoch's evaluation, so a resumed run (detection too) could
+    overwrite `best.pt` with a worse epoch; an empty validation set failed after a whole epoch; one class failed
+    inside graph building; detection keys under `augment` gave a TypeError; hidden folders became classes.
+  - inference: checkpoints that do not fit the recipe's graph were loaded partially (random head) in predict,
+    pre-label, GUI inference and `cvlib eval`; a classify recipe without `input.resize` predicted with
+    letterbox but trained / evaluated with center_crop; `check_recipe` now refuses keep_ratio for classifiers
+    and center_crop for box models; `cvlib predict` overwrote overlays of same-named files in sub-folders.
+  - pipelines: NaN / infinite boxes crashed the overlay and wrote invalid JSON; same-named images showed the
+    first image twice on the result page (web); video runs without a tracker fell into the still-image view.
+  - annotation: tags of a removed class counted as labelled in readiness but not in snapshots; COCO export of a
+    classification project lost every class (now the classification layout, import maps classes by name);
+    Enter finished images without exactly one class; pre-label jobs with a model of the wrong task, without
+    weights or with unknown classes are refused when queued; job pickers list only jobs of the right task.
+  - server: `GET /jobs/{id}` carries the recipe's `task`, so the experiment page stops polling reports a job
+    never writes (404s for errors.json / classification.json).
+  - Left as is (by design, same as detection): with nothing held out, the snapshot validates on the training
+    images.
 
-
+## Developer documentation (branch `docs/development-docs`)
 - Added `AGENTS.md` (documentation rules, responsibilities, definition of done) and `@AGENTS.md` in `CLAUDE.md`.
 - Added `docs/DEVELOPMENT.md` (entry point), `docs/architecture.md`, `docs/design/decisions.md`,
   `docs/guides/{setup,testing}.md` and ten `docs/features/*.md`; README (en, zh-TW) link to them.
@@ -137,8 +155,8 @@ product decisions: [docs/PLAN.md](docs/PLAN.md).
 
 ## Test commands and results
 - `uvx ruff check .` — passes.
-- `uv run --no-sync pytest -n auto` — 389 passed (about 2 min on 4 cores, CPU; export tests skip without onnxruntime). Classification: `tests/test_classification.py`, `tests/test_classification_annotate.py`, `tests/test_pipeline_classify.py`, one flow in `tests/test_annotate_api.py`.
-- `cd web && npm run typecheck && npm test && npm run build` — 104 passed.
+- `uv run --no-sync pytest -n auto` — 399 passed (about 2.5 min on 4 cores, CPU; export tests skip without onnxruntime). Classification: `tests/test_classification.py`, `tests/test_classification_annotate.py`, `tests/test_pipeline_classify.py`, one flow in `tests/test_annotate_api.py`.
+- `cd web && npm run typecheck && npm test && npm run build` — 106 passed.
 - TrackEval cross-check (separate Python 3.10 venv with numpy < 1.24): `python scripts/check_trackeval.py --trackeval <TrackEval> --python <venv>/bin/python [--files name=gt,pred ...]` — matches.
 
 ## Next steps
