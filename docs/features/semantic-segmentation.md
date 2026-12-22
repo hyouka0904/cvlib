@@ -46,11 +46,16 @@ A label mask is a single-channel 8-bit PNG the size of its image. The value of a
 | Mask value (files, annotation store, export) | `1`…`254` = class id; `0` = not labelled (ignored); `255` reserved |
 | Model output index | `0`…`C-1` = position of the class in the class map (ascending id) |
 | Inside the model and loss | `IGNORE_INDEX = 255` for ignored, padded or invalid pixels |
-| Palette | each class's `color` (`#rrggbb`); ignored pixels are transparent or black |
+| Palette | each class's `color` (`#rrggbb` or `#rgb`; anything else gets a fallback colour); ignored pixels are transparent or black |
 
 "Background" is an ordinary class that the annotator paints. An unlabelled pixel is not background; it is
-left out of the loss and the metrics. On import, a VOC-style `255` becomes `0`. Any other value that is not a
-class of the project counts as *invalid*: it is ignored and reported.
+left out of the loss and the metrics. A VOC-style `255` ("void", object borders) is read like `0`: import
+turns it into `0`, and training and the mask scan ignore it. Any other value that is not a class of the project
+counts as *invalid*: it is ignored and reported.
+
+A mask may be 8-bit grey, a palette PNG (mode `P`, as VOC ships: the palette index is the class id), grey with
+alpha (the grey channel is read) or 16-bit grey with values up to 255. Colour PNGs (RGB/RGBA) are refused: they
+are previews, not class ids.
 
 The class map `[{id, name, color}]` is written in five places:
 
@@ -133,7 +138,10 @@ up to two masks under `<files_dir>/masks/`:
 - `<item_id>.pending.png`: model predictions, only on unlabelled pixels.
 
 Saving labels clears the pending pixels they cover. Accepting copies pending pixels into unlabelled ones,
-and rejecting deletes them.
+and rejecting deletes them. Accepting drops pending pixels of a class deleted since pre-labelling.
+
+A deleted class's id is never given to a new class while any mask still holds it, so its old pixels stay
+*invalid* instead of turning into the new class.
 
 **Mask editor.** Pick a class (1–9), then draw a polygon. Closing the polygon opens a preview that counts the
 pixels it would change and shows them in white; you then apply or cancel. Tools and settings:
@@ -174,10 +182,12 @@ It also shows the pixels per class and warns about classes with no pixels.
 **Import and export.** The format is `masks`: a ZIP with `classes.json` (classes, `ignore_value`, encoding,
 image list), `masks/<image name>.png` and colour previews under `color/`. Import checks:
 
-- every PNG must be 8-bit, single-channel and the size of its image, or it is refused;
+- every PNG must be a class-id mask (see above) the size of its image, or it is refused;
 - `255` reads as `0`;
+- class ids in `classes.json` must be `1`…`254`;
 - classes are matched by name, so imported ids are remapped to project ids;
-- unknown values are reported.
+- values missing from `classes.json` are refused;
+- every mask is checked before anything is written, so a refused import changes nothing.
 
 ## Inference and pipelines
 
