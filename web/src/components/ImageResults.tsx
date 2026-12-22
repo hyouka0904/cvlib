@@ -85,7 +85,7 @@ export function ImageResults({ job, info }: { job: number; info: TrackingInfo })
       <div className="flex min-w-0 flex-col gap-5">
         <Card title={stem(rec.source)} extra={img ? <a href={api.fileUrl(job, `outputs/${img}`)} download>{t("inf.download")}</a> : undefined}>
           {img ? (
-            <div className="relative w-full max-w-[760px]">
+            <div className="relative w-full" style={{ maxWidth: size ? Math.min(760, size[0] * 3) : 760 }}>
               <img src={api.fileUrl(job, `outputs/${img}`)} alt={stem(rec.source)} className="block w-full rounded-lg" style={{ imageRendering: size && size[0] < 400 ? "pixelated" : undefined }}
                 onLoad={(e) => setSize([e.currentTarget.naturalWidth, e.currentTarget.naturalHeight])} />
               {size && objects.length > 0 && (
