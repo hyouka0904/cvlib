@@ -160,7 +160,7 @@ def test_export_import_round_trip_keeps_pixels_and_maps_classes(seg_project, syn
     ok, enc = cv2.imencode(".png", voc)
     import_annotations(store, ds2["id"], "masks", {**files, k: enc.tobytes()})
     assert (store.read_item_mask(it2["id"])[:3] == 0).all()
-    for bad, msg in ((np.zeros((4, 4, 3), np.uint8), "single-channel"), (np.zeros((4, 4), np.uint8), "mask is 4x4"),
+    for bad, msg in ((np.zeros((4, 4, 3), np.uint8), "one channel"), (np.zeros((4, 4), np.uint8), "mask is 4x4"),
                      (np.full(m.shape, 9, np.uint8), r"values \[9\]")):
         ok, enc = cv2.imencode(".png", bad)
         with pytest.raises(ValueError, match=msg):
@@ -228,3 +228,79 @@ def test_cli_creates_imports_and_exports_mask_projects(tmp_path, synthetic_seg):
     assert [c["name"] for c in info["classes"]] == ["background", "square", "disc"]
     assert [c["id"] for c in info["classes"]] == [1, 2, 3]  # ids 1, 2, 5 of the file were mapped by name
     assert masks and info["ignore_value"] == 0
+
+
+def _png(m: np.ndarray, mode: str | None = None) -> bytes:
+    """``m`` as a PNG through PIL (mode ``P`` gets a VOC-like palette)."""
+    from PIL import Image
+
+    im = Image.fromarray(m) if mode is None else Image.fromarray(m, mode)
+    if im.mode == "P":
+        im.putpalette([v for i in range(256) for v in ((i * 37) % 256, (i * 91) % 256, (i * 53) % 256)])
+    buf = io.BytesIO()
+    im.save(buf, format="PNG")
+    return buf.getvalue()
+
+
+def test_palette_and_grey_alpha_masks_read_as_class_ids(tmp_path):
+    from PIL import Image
+
+    from cvlib.data.segmentation import decode_mask
+
+    m = np.zeros((6, 8), np.uint8)
+    m[:2] = 2
+    m[4:, 4:] = 255
+    pal = _png(m, "P")
+    assert Image.open(io.BytesIO(pal)).mode == "P"
+    assert np.array_equal(decode_mask(pal), m)  # the palette indices, not the colours
+    (tmp_path / "voc.png").write_bytes(pal)
+    assert np.array_equal(read_mask(tmp_path / "voc.png", (6, 8)), m)
+    la = np.dstack([m, np.full_like(m, 255)])
+    assert np.array_equal(decode_mask(_png(la, "LA")), m)
+    assert np.array_equal(decode_mask(_png(m.astype(np.uint16))), m)
+    with pytest.raises(ValueError, match="one channel"):
+        decode_mask(_png(np.dstack([m, m, m])))
+    with pytest.raises(ValueError, match="does not fit"):
+        decode_mask(_png(np.full((2, 2), 300, np.uint16)))
+    with pytest.raises(ValueError, match="not an image"):
+        decode_mask(b"not a png")
+    with pytest.raises(FileNotFoundError):
+        read_mask(tmp_path / "missing.png")
+
+
+def test_import_takes_voc_palette_masks(seg_project, synthetic_seg):
+    store, p, ds = seg_project
+    files = _bundle(synthetic_seg)
+    k = sorted(f for f in files if f.startswith("masks/"))[0]
+    m = cv2.imdecode(np.frombuffer(files[k], np.uint8), cv2.IMREAD_UNCHANGED)
+    voc = m.copy()
+    voc[:2] = 255
+    import_annotations(store, ds["id"], "masks", {**files, k: _png(voc, "P")}, status="done")
+    it = next(i for i in store.list_items(ds["id"])["items"] if Path(i["name"]).stem == Path(k).stem)
+    got = store.read_item_mask(it["id"])
+    assert (got[:2] == 0).all() and np.array_equal(got[2:] > 0, m[2:] > 0)
+
+
+def test_failed_import_writes_nothing(seg_project, synthetic_seg):
+    store, p, ds = seg_project
+    files = _bundle(synthetic_seg)
+    info = json.loads(files["classes.json"])
+    info["classes"].append({"id": 9, "name": "brand-new"})
+    keys = sorted(f for f in files if f.startswith("masks/"))
+    bad = {**files, "classes.json": json.dumps(info).encode(), keys[-1]: _png(np.zeros((3, 3), np.uint8))}
+    with pytest.raises(ValueError, match="mask is 3x3"):
+        import_annotations(store, ds["id"], "masks", bad, status="done")
+    items = store.list_items(ds["id"])["items"]
+    assert all(it["status"] != "done" for it in items)
+    assert not any(store.mask_path(it["id"]).exists() for it in items)
+    assert [lb["name"] for lb in store.get_project(p["id"])["labels"]] == ["background", "square", "disc"]
+
+
+def test_import_refuses_class_id_255(seg_project, synthetic_seg):
+    store, p, ds = seg_project
+    files = _bundle(synthetic_seg)
+    info = json.loads(files["classes.json"])
+    info["classes"].append({"id": 255, "name": "void-as-class"})
+    with pytest.raises(ValueError, match="outside 1..254"):
+        import_annotations(store, ds["id"], "masks", {**files, "classes.json": json.dumps(info).encode()})
+    assert len(store.get_project(p["id"])["labels"]) == 3

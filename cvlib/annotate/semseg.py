@@ -30,7 +30,7 @@ from typing import Any
 
 import numpy as np
 
-from cvlib.data.segmentation import IGNORE_VALUE, MAX_CLASS_ID, colorize, read_mask, write_mask
+from cvlib.data.segmentation import IGNORE_VALUE, MAX_CLASS_ID, colorize, decode_mask, read_mask, write_mask
 
 DONE = ("done", "reviewed")
 LAYERS = ("label", "pending")
@@ -331,8 +331,6 @@ class SegmentationStore:
         """Import class masks (``classes.json`` + ``masks/<image name>.png``, as :meth:`export_masks` writes).
         Classes are matched by name (new names are added to the project); 255 (VOC "void") reads as not
         labelled. Each mask must have its image's size. Returns counts and unmatched file names."""
-        import cv2
-
         from cvlib.annotate.formats import _labels_by_name, _Matcher
 
         ds = self.get_dataset(dataset_id)  # type: ignore[attr-defined]
@@ -346,38 +344,40 @@ class SegmentationStore:
             raise ValueError(f"ignore_value {info['ignore_value']} is not supported; cvlib masks use 0")
         file_classes = info.get("classes") or []
         for c in file_classes:
-            if not 1 <= int(c["id"]) <= 255:
-                raise ValueError(f"class id {c['id']} of {c.get('name')} is outside 1..254")
-        ids = _labels_by_name(self, dataset_id, [str(c["name"]) for c in file_classes])  # type: ignore[arg-type]
-        lut = np.full(256, -1, np.int64)
-        lut[IGNORE_VALUE] = IGNORE_VALUE
-        lut[255] = IGNORE_VALUE
+            if not 1 <= int(c["id"]) <= MAX_CLASS_ID:
+                raise ValueError(f"class id {c['id']} of {c.get('name')} is outside 1..{MAX_CLASS_ID}")
+        known = np.zeros(256, bool)
+        known[[IGNORE_VALUE, 255]] = True
         for c in file_classes:
-            lut[int(c["id"])] = ids[str(c["name"])]
+            known[int(c["id"])] = True
         root = PurePosixPath(cfile).parent / "masks"  # masks/ next to classes.json
         match = _Matcher(self, dataset_id)  # type: ignore[arg-type]
-        done, unmatched = 0, []
+        unmatched: list[str] = []
+        todo: list[tuple[dict[str, Any], np.ndarray]] = []
         masks = [k for k in files if k.lower().endswith(".png") and PurePosixPath(k).is_relative_to(root)]
+        # check every mask before writing any, so a bad file leaves the dataset as it was
         for k in sorted(masks):
             it = match.stem(PurePosixPath(k).relative_to(root).as_posix())
             if it is None:
                 unmatched.append(k)
                 continue
-            m = cv2.imdecode(np.frombuffer(files[k], np.uint8), cv2.IMREAD_UNCHANGED)
-            if m is None or m.ndim != 2:
-                raise ValueError(f"{k}: not a single-channel class-id PNG (is it a colour preview?)")
-            if m.dtype != np.uint8:
-                if int(m.max(initial=0)) > 255:
-                    raise ValueError(f"{k}: value {int(m.max())} does not fit; class ids are 1..254")
-                m = m.astype(np.uint8)
+            if it.get("kind") == "video":
+                raise ValueError(f"{k}: {it['name']} is a video; class masks are for images")
+            m = decode_mask(files[k], k)
             if tuple(m.shape) != (it["height"], it["width"]):
                 raise ValueError(f"{k}: the mask is {m.shape[1]}x{m.shape[0]} but {it['name']} is "
                                  f"{it['width']}x{it['height']}")
-            mapped = lut[m]
-            if (mapped < 0).any():
-                bad = sorted({int(v) for v in np.unique(m[mapped < 0])})
+            if not known[m].all():
+                bad = sorted({int(v) for v in np.unique(m[~known[m]])})
                 raise ValueError(f"{k}: values {bad} are not in classes.json")
-            self.save_item_mask(it["id"], mapped.astype(np.uint8), status=status)
+            todo.append((it, m))
+        ids = _labels_by_name(self, dataset_id, [str(c["name"]) for c in file_classes])  # type: ignore[arg-type]
+        lut = np.zeros(256, np.uint8)  # 0 and 255 (VOC void) read as not labelled
+        for c in file_classes:
+            lut[int(c["id"])] = ids[str(c["name"])]
+        done = 0
+        for it, m in todo:
+            self.save_item_mask(it["id"], lut[m], status=status)
             done += 1
             if progress:
                 progress(done)

@@ -114,19 +114,48 @@ def overlay(image: np.ndarray, mask_ids: np.ndarray, classes: list[dict[str, Any
     return out
 
 
-def read_mask(path: str | Path, size: tuple[int, int] | None = None) -> np.ndarray:
-    """A label PNG as ``uint8 [H, W]``. Refuses colour, 16-bit values above 255 and a size other than
-    ``size`` (``(H, W)``)."""
-    m = cv2.imread(str(path), cv2.IMREAD_UNCHANGED)
-    if m is None:
-        raise FileNotFoundError(f"cannot read mask {path}")
-    if m.ndim == 3:
-        raise ValueError(f"{path}: a label mask has one channel (class ids), this one has {m.shape[2]} (a colour "
-                         "preview?); export the class-id mask")
+def decode_mask(src: str | Path | bytes, name: str | None = None) -> np.ndarray:
+    """Class ids of a mask file (a path, or the file's bytes) as ``uint8 [H, W]``.
+
+    Reads 8-bit grey, palette (``P``, as VOC ships: the palette indices are the class ids), grey with alpha (the
+    grey channel) and 16-bit grey whose values fit in a byte. Refuses colour (RGB/RGBA: a colour preview, not
+    class ids) and 16-bit values above 255.
+    """
+    import io
+
+    from PIL import Image, UnidentifiedImageError
+
+    label = name or ("mask" if isinstance(src, bytes) else str(src))
+    try:
+        with Image.open(io.BytesIO(src) if isinstance(src, bytes) else str(src)) as im:
+            mode = im.mode
+            if mode in ("RGB", "RGBA", "CMYK", "YCbCr", "LAB", "HSV", "RGBX", "RGBa", "PA"):
+                bands = len(im.getbands())
+                raise ValueError(f"{label}: a label mask has one channel (class ids), this one has {bands} (a colour "
+                                 "preview?); export the class-id mask")
+            if mode == "LA":
+                im = im.getchannel("L")
+            elif mode == "1":
+                im = im.convert("L").point(lambda v: 1 if v else 0)
+            m = np.asarray(im)
+    except FileNotFoundError:
+        raise FileNotFoundError(f"cannot read mask {label}") from None
+    except (UnidentifiedImageError, OSError) as e:
+        raise ValueError(f"{label}: not an image ({e})") from None
+    if m.ndim != 2:
+        raise ValueError(f"{label}: a label mask has one channel (class ids), this one has {m.shape[-1]}")
     if m.dtype != np.uint8:
-        if int(m.max(initial=0)) > 255:
-            raise ValueError(f"{path}: value {int(m.max())} does not fit; class ids are 1..{MAX_CLASS_ID}")
+        if m.dtype.kind not in "iu" or int(m.min(initial=0)) < 0 or int(m.max(initial=0)) > 255:
+            raise ValueError(f"{label}: value {int(m.max(initial=0))} does not fit; class ids are 1..{MAX_CLASS_ID}")
         m = m.astype(np.uint8)
+    return np.ascontiguousarray(m)
+
+
+def read_mask(path: str | Path, size: tuple[int, int] | None = None) -> np.ndarray:
+    """A label PNG as ``uint8 [H, W]`` (see :func:`decode_mask`). Refuses a size other than ``size`` (``(H, W)``)."""
+    if not Path(path).is_file():
+        raise FileNotFoundError(f"cannot read mask {path}")
+    m = decode_mask(Path(path))
     if size is not None and tuple(m.shape[:2]) != tuple(size):
         raise ValueError(f"{path}: the mask is {m.shape[1]}x{m.shape[0]} but the image is {size[1]}x{size[0]}; a "
                          "mask must have the image's size")
