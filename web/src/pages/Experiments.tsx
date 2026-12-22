@@ -69,7 +69,7 @@ export function Experiments() {
         {q.error && <ErrorBox error={q.error} onRetry={() => q.refetch()} />}
         {!q.isLoading && jobs.length === 0 && <Empty>{t("exp.empty")}</Empty>}
         {jobs.length > 0 && (
-          <div className="overflow-x-auto">
+          <div className="relative overflow-x-auto">
             <table className="w-full min-w-[720px] border-separate border-spacing-0 text-sm">
               <thead>
                 <tr className="text-left text-xs tracking-wider text-muted">

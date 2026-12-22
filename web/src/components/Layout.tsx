@@ -1,10 +1,11 @@
 import clsx from "clsx";
 import type { ComponentType } from "react";
 import { useTranslation } from "react-i18next";
-import { NavLink, Outlet } from "react-router-dom";
+import { NavLink, Outlet, useLocation } from "react-router-dom";
 
 import { useLive } from "../lib/live";
 import { CommandPalette, usePalette } from "./CommandPalette";
+import { ErrorBoundary } from "./ErrorBoundary";
 import { IconSearch, IconSettings } from "./icons";
 import { NAV } from "./nav";
 import { Tour } from "./Tour";
@@ -31,6 +32,7 @@ export function Layout({ full = false }: { full?: boolean }) {
   const { t } = useTranslation();
   const open = usePalette((s) => s.setOpen);
   const connected = useLive((s) => s.connected);
+  const at = useLocation().pathname;
   return (
     <div className="flex min-h-full">
       <nav aria-label={t("nav.main")} className="sticky top-0 hidden h-screen w-[72px] shrink-0 flex-col items-center gap-2 border-r border-hover bg-rail py-[18px] md:flex">
@@ -46,9 +48,9 @@ export function Layout({ full = false }: { full?: boolean }) {
         {!connected && (
           <div role="status" className={clsx("rounded-[10px] bg-gold-soft px-4 py-2 text-sm text-gold", full ? "absolute top-2 left-1/2 z-10 -translate-x-1/2" : "mx-auto mb-4 max-w-[1320px]")}>{t("common.offline")}</div>
         )}
-        {full ? <Outlet /> : (
+        {full ? <ErrorBoundary at={at}><Outlet /></ErrorBoundary> : (
           <div className="mx-auto flex max-w-[1320px] flex-col gap-5">
-            <Outlet />
+            <ErrorBoundary at={at}><Outlet /></ErrorBoundary>
           </div>
         )}
       </main>

@@ -114,6 +114,7 @@ export function MaskAnnotate({ id, status, dataset }: { id: number; status?: str
     if (it.kind === "video") return;
     Promise.all([ann.mask(it.id, "label"), ann.mask(it.id, "pending")]).then(([l, p]) => {
       if (!live) return;
+      if (!l.width || !l.height) throw new Error(t("mask.no_size", { name: it.name })); // the file cannot be read
       setSize({ w: l.width, h: l.height });
       setLayers({ label: l.data, pending: p.data });
     }).catch((e) => live && setLoadError(e));

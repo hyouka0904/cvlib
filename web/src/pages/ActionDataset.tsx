@@ -38,7 +38,7 @@ export function ActionDataset({ d }: { d: DatasetInfo }) {
       {!o && !over.error && <Loading />}
       {o && (
         <div className="grid gap-5 xl:grid-cols-[1fr_340px]">
-          <div className="flex flex-col gap-5">
+          <div className="flex min-w-0 flex-col gap-5">
             {o.warnings.length > 0 && (
               <Card title={t("trk.warnings")}>
                 <ul className="m-0 flex flex-col gap-1 pl-5 text-sm text-gold" data-testid="act-warnings">{o.warnings.map((w, i) => <li key={i}>{t(`act.warn_${w.kind}`, { ...w, job: w.job, sequence: w.sequence })}</li>)}</ul>
@@ -69,7 +69,7 @@ export function ActionDataset({ d }: { d: DatasetInfo }) {
               )}
             </Card>
           </div>
-          <div className="flex flex-col gap-5">
+          <div className="flex min-w-0 flex-col gap-5">
             <Card title={t("act.per_class")}>
               <table className="w-full text-sm" data-testid="act-classes-table">
                 <thead><tr className="text-left text-xs text-muted">{[t("act.class"), t("act.n_segments"), t("act.seconds"), t("act.recordings")].map((h, i) => <th key={h} className={clsx("py-1 font-medium", i && "text-right")}>{h}</th>)}</tr></thead>

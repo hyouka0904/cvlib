@@ -122,4 +122,12 @@ describe("mask editor saving", () => {
     await act(async () => calls[0].done(itemRow(1)));
     expect(leave()).toBe(false);
   });
+
+  it("says so when the image cannot be read, instead of failing to draw it", async () => {
+    setLang("en");
+    vi.spyOn(ann, "item").mockImplementation(async (id) => ({ item: { ...itemRow(id), width: 0, height: 0 }, annotations: [], prev: null, next: null }));
+    vi.spyOn(ann, "mask").mockImplementation(async () => ({ width: 0, height: 0, data: new Uint8Array(0), exists: false }));
+    render(<QueryClientProvider client={new QueryClient()}><MemoryRouter><MaskAnnotate id={9} dataset={dataset} /></MemoryRouter></QueryClientProvider>);
+    await waitFor(() => expect(screen.getByText(/9\.jpg cannot be read as an image/)).toBeTruthy());
+  });
 });

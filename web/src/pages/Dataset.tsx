@@ -144,7 +144,7 @@ function MediaDataset({ id }: { id: number }) {
             />
           )}
         </Card>
-        <div className="flex flex-col gap-5">
+        <div className="flex min-w-0 flex-col gap-5">
           <ProgressCard d={d} />
           {mine.length > 0 && <JobsCard jobs={mine} />}
           {d.project.task === "classify" ? <ClassReadinessCard id={id} d={d} /> : d.project.task === "semantic_seg" ? <SegReadinessCard id={id} d={d} /> : d.project.task === "keypoint" ? <KptReadinessCard id={id} d={d} /> : <StatsCard id={id} items={d.items} />}

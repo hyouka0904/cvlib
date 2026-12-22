@@ -1025,6 +1025,7 @@
     "kpt_coords_hint": "Points are in original image pixels; each row keeps the detection's index, class, score and box. Detections without a valid crop are listed with the reason."
   },
   "mask": {
+    "no_size": "{{name}} cannot be read as an image, so there is nothing to label. Fix or replace the file.",
     "classes": "Classes",
     "unlabelled": "Unlabelled",
     "unlabelled_hint": "Unlabelled pixels are ignored in training and evaluation. Paint background explicitly.",

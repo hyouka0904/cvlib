@@ -133,7 +133,7 @@ function Details({ job }: { job: Job }) {
       <dl className="m-0 grid grid-cols-[auto_1fr] gap-x-6 gap-y-2 text-sm">
         {rows.map(([k, v]) => (<Fragment key={k}><dt className="text-muted">{k}</dt><dd className="m-0 min-w-0">{v}</dd></Fragment>))}
       </dl>
-      {job.overrides.length > 0 && <div className="mt-3 text-sm"><div className="mb-1 text-muted">{t("exp.overrides")}</div><code className="text-xs">{job.overrides.join("  ")}</code></div>}
+      {job.overrides.length > 0 && <div className="mt-3 text-sm"><div className="mb-1 text-muted">{t("exp.overrides")}</div><code className="text-xs break-all">{job.overrides.join("  ")}</code></div>}
       {job.command && <div className="mt-3 text-sm"><div className="mb-1 text-muted">{t("exp.command")}</div><code className="block rounded-lg bg-inner p-2 text-xs break-all">{job.command.join(" ")}</code></div>}
     </Card>
   );
