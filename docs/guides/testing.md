@@ -40,10 +40,20 @@ uses exists in both `en.json` and `zh-TW.json`.
 |---|---|---|
 | `changes` | always | decides which parts changed (`dorny/paths-filter`) |
 | `lint` | Python changed | `uvx ruff check .` |
-| `test` | Python changed | pytest on Ubuntu (Python 3.12 and 3.10) and Windows (3.12), CPU PyTorch, extras `dev,export,server` |
+| `test` | Python changed | pytest on Ubuntu (Python 3.12 and 3.10) and Windows (3.12), CPU PyTorch, extras `dev,export,server`; each in two shards |
 | `web` | `web/` changed | `npm ci`, typecheck, test, build (Node 22) |
 
-Pushes that change only Markdown, `docs/` or `LICENSE` do not run CI.
+Pushes that change only Markdown, `docs/` or `LICENSE` do not run CI. Pushes run CI on `main` and `claude`;
+other branches are tested by their pull request, so a commit is tested once.
+
+**Shards.** `CVLIB_SHARD=i/n` runs the i-th of n shards: tests are dealt out longest first to the shard with
+the least time so far, from the times in [`tests/durations.json`](../../tests/durations.json) (a test missing
+there counts 1 s). Refresh the file after adding slow tests:
+
+```bash
+CVLIB_RECORD_DURATIONS=1 uv run --no-sync pytest -n auto   # rewrites tests/durations.json (setup + call)
+CVLIB_SHARD=1/2 uv run --no-sync pytest -n auto            # run one shard locally
+```
 
 ## Cross-checks with reference implementations
 

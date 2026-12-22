@@ -16,6 +16,57 @@ if os.environ.get("PYTEST_XDIST_WORKER"):
         sys.modules["torch"].set_num_threads(1)
 
 ROOT = Path(__file__).resolve().parents[1]
+DURATIONS = Path(__file__).with_name("durations.json")
+
+
+# ---------------------------------------------------------------- CI shards
+# CVLIB_SHARD=i/n runs the i-th of n shards (1-based). Tests are dealt out longest first to the shard with
+# the least time so far, using the times in tests/durations.json (tests not listed there count 1 s), so the
+# shards take about as long. CVLIB_RECORD_DURATIONS=1 rewrites that file from a full run (setup + call).
+def _shard() -> tuple[int, int] | None:
+    raw = os.environ.get("CVLIB_SHARD", "").strip()
+    if not raw:
+        return None
+    i, n = (int(x) for x in raw.split("/"))
+    if not 1 <= i <= n:
+        raise pytest.UsageError(f"CVLIB_SHARD={raw}: expected i/n with 1 <= i <= n")
+    return i, n
+
+
+def pytest_collection_modifyitems(config, items):
+    shard = _shard()
+    if shard is None:
+        return
+    import json
+
+    times = json.loads(DURATIONS.read_text(encoding="utf-8")) if DURATIONS.exists() else {}
+    i, n = shard
+    load = [0.0] * n
+    keep = []
+    for item in sorted(items, key=lambda it: (-times.get(it.nodeid, 1.0), it.nodeid)):
+        k = min(range(n), key=lambda j: (load[j], j))
+        load[k] += times.get(item.nodeid, 1.0)
+        if k == i - 1:
+            keep.append(item)
+    kept = {id(it) for it in keep}
+    deselected = [it for it in items if id(it) not in kept]
+    items[:] = [it for it in items if id(it) in kept]  # keep collection order
+    config.hook.pytest_deselected(items=deselected)
+
+
+_recorded: dict[str, float] = {}
+
+
+def pytest_runtest_logreport(report):
+    if os.environ.get("CVLIB_RECORD_DURATIONS") and report.when in ("setup", "call"):
+        _recorded[report.nodeid] = round(_recorded.get(report.nodeid, 0.0) + report.duration, 2)
+
+
+def pytest_sessionfinish(session, exitstatus):
+    if os.environ.get("CVLIB_RECORD_DURATIONS") and not os.environ.get("PYTEST_XDIST_WORKER") and _recorded:
+        import json
+
+        DURATIONS.write_text(json.dumps(dict(sorted(_recorded.items())), indent=0) + "\n", encoding="utf-8")
 
 
 def _load_script(name: str):
