@@ -13,6 +13,7 @@ import { Bar, Button, Card, Empty, ErrorBox, Field, Loading, PageHeader, StatusB
 import { ann } from "../lib/annotate";
 import { ACTIVE, UNFINISHED, api, pipelines, type Job, type PoseFrames, type PoseRow, type TrackError, type TrackingInfo } from "../lib/api";
 import { drawFrame, drawPoses, stepFrame, summarize, trackAt, TrackIndex, trackColor, type DrawOpts, type PoseDrawOpts } from "../lib/tracking";
+import { useJobMetrics } from "../lib/useJobMetrics";
 
 // metric keys as TrackEval names them; FP / FN are the CLEAR counts
 const MAIN = ["HOTA", "DetA", "AssA", "MOTA", "MOTP", "IDF1", "IDSW", "CLR_FP", "CLR_FN", "Frag"];
@@ -58,10 +59,10 @@ function Progress({ job }: { job: Job }) {
     const h = window.setInterval(() => setTick((v) => v + 1), 2000);
     return () => window.clearInterval(h);
   }, [running]);
-  const metrics = useQuery({ queryKey: ["job-metrics-tail", job.id, tick], queryFn: () => api.metrics(job.id), enabled: running || job.status === "failed", placeholderData: (p) => p });
-  const last = metrics.data?.points.filter((p) => p.name === "progress").at(-1);
-  const fps = metrics.data?.points.filter((p) => p.name === "fps").at(-1);
-  const hasPreview = metrics.data?.points.some((p) => p.name === "preview") ?? false;
+  const { points } = useJobMetrics(job.id);
+  const last = points.filter((p) => p.name === "progress").at(-1);
+  const fps = points.filter((p) => p.name === "fps").at(-1);
+  const hasPreview = points.some((p) => p.name === "preview");
   const log = useQuery({ queryKey: ["job-log-tail", job.id], queryFn: () => api.log(job.id, -4000), enabled: job.status === "failed" || job.status === "cancelled" });
   return (
     <Card title={t("trk.progress")}>

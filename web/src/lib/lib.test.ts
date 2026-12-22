@@ -2,8 +2,8 @@ import { describe, expect, it } from "vitest";
 
 import en from "../locales/en.json";
 import zh from "../locales/zh-TW.json";
-import { parseGrid, splitArgs } from "./api";
-import { eta, fmtBytes, fmtParams } from "./format";
+import { api, parseGrid, splitArgs } from "./api";
+import { eta, fmtBytes, fmtDuration, fmtParams } from "./format";
 import { seriesOf } from "./useJobMetrics";
 
 describe("parseGrid", () => {
@@ -96,5 +96,17 @@ describe("matchTags", () => {
     expect(matchTags(old, ["night", "rainy", "fog"])).toEqual([{ id: 5, name: "night" }, { id: 6, name: "rainy" }, { id: undefined, name: "fog" }]);
     expect(matchTags(old, ["rain", "dusk"])).toEqual([{ id: 6, name: "rain" }, { id: undefined, name: "dusk" }]);
     expect(matchTags(old, [])).toEqual([]);
+  });
+});
+
+describe("durations and file links", () => {
+  const t = ((k: string, o: { n: number }) => `${o.n}${k.slice(5)}`) as never;
+  it("never shows sixty minutes", () => {
+    expect(fmtDuration(7199, t)).toBe("2h 0m");
+    expect(fmtDuration(3599, t)).toBe("1h 0m");
+    expect(fmtDuration(3540, t)).toBe("59m");
+  });
+  it("escapes file names but keeps the folders", () => {
+    expect(api.fileUrl(3, "outputs/images/a #1 50%.jpg")).toBe("/api/jobs/3/files/outputs/images/a%20%231%2050%25.jpg");
   });
 });

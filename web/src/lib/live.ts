@@ -74,8 +74,10 @@ export function connectLive(queryClient: QueryClient): () => void {
       }
     };
     ws.onclose = () => {
-      useLive.setState({ connected: false });
-      if (socket === ws) socket = null;
+      if (socket === ws) { // else a newer connection already took over
+        socket = null;
+        useLive.setState({ connected: false });
+      }
       if (!closed) {
         timer = setTimeout(open, retry);
         retry = Math.min(retry * 2, 15000);

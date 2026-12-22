@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import clsx from "clsx";
-import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as RPointerEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type PointerEvent as RPointerEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate } from "react-router-dom";
 
@@ -21,7 +21,7 @@ type Mode = "point" | "box";
 type Drag =
   | { kind: "draw"; x: number; y: number; cx: number; cy: number }
   | { kind: "point"; inst: number; i: number; moved: boolean }
-  | { kind: "corner"; inst: number; corner: number; geom: number[] }
+  | { kind: "corner"; inst: number; corner: number; geom: number[]; moved: boolean }
   | { kind: "move"; inst: number; x: number; y: number; geom: number[]; moved: boolean };
 
 /** Where a moved box may start: inside the image, or (a box larger than the image, e.g. imported) still covering it. */
@@ -202,7 +202,7 @@ export function KeypointAnnotate({ id, status, dataset }: { id: number; status?:
     e.stopPropagation();
     svgRef.current?.setPointerCapture(e.pointerId);
     setPast((p) => [...p.slice(-(HISTORY - 1)), insts]); setFuture([]);
-    setDrag({ kind: "corner", inst, corner, geom: [...insts[inst].ann.geometry] });
+    setDrag({ kind: "corner", inst, corner, geom: [...insts[inst].ann.geometry], moved: false });
   };
   const startMove = (e: RPointerEvent, inst: number) => {
     if (e.button !== 0 || mode !== "box") return; // in point mode a click inside a box places the point
@@ -228,6 +228,7 @@ export function KeypointAnnotate({ id, status, dataset }: { id: number; status?:
       const g = [Math.min(...xs), Math.min(...ys), Math.max(Math.abs(xs[1] - xs[0]), MIN_BOX), Math.max(Math.abs(ys[1] - ys[0]), MIN_BOX)]
         .map((v) => Math.round(v * 100) / 100);
       edit(insts.map((it, j) => (j === drag.inst ? { ...it, ann: { ...it.ann, geometry: g } } : it)), false);
+      if (!drag.moved) setDrag({ ...drag, moved: true });
     } else if (drag.kind === "move") {
       const [gx, gy, gw, gh] = drag.geom;
       const dx = x - drag.x, dy = y - drag.y;
@@ -249,8 +250,8 @@ export function KeypointAnnotate({ id, status, dataset }: { id: number; status?:
         edit([...insts, { ann: a, attrs: blankAttrs(K) }]);
         setSel(insts.length); setActive(0); setMode("point");
       }
-    } else if (drag.kind === "point" && !drag.moved) {
-      setPast((p) => p.slice(0, -1)); // a click selects the point; nothing changed
+    } else if (!drag.moved) {
+      setPast((p) => p.slice(0, -1)); // a click only selects; nothing changed
     }
     setDrag(null);
   };
@@ -294,15 +295,13 @@ export function KeypointAnnotate({ id, status, dataset }: { id: number; status?:
     return () => window.removeEventListener("keydown", h);
   }, []);
 
-  const commands = useMemo<PaletteItem[]>(() => {
-    const g = t("annotate.title");
-    return [
-      { id: "kp:done", group: g, label: t("annotate.mark_done"), hint: "Enter", run: () => void go(data.data?.next, "done") },
-      { id: "kp:accept", group: g, label: t("kpt.accept_all"), hint: "Shift+A", run: () => acceptAll(true) },
-      { id: "kp:reject", group: g, label: t("kpt.reject_all"), run: () => acceptAll(false) },
-      { id: "kp:back", group: g, label: t("annotate.back"), run: () => void flush().then(() => navigate(`/data/${dataset.id}`)) },
-    ];
-  }, [t, data.data, insts]); // eslint-disable-line react-hooks/exhaustive-deps
+  const g = t("annotate.title");
+  const commands: PaletteItem[] = [
+    { id: "kp:done", group: g, label: t("annotate.mark_done"), hint: "Enter", run: () => void go(data.data?.next, "done") },
+    { id: "kp:accept", group: g, label: t("kpt.accept_all"), hint: "Shift+A", run: () => acceptAll(true) },
+    { id: "kp:reject", group: g, label: t("kpt.reject_all"), run: () => acceptAll(false) },
+    { id: "kp:back", group: g, label: t("annotate.back"), run: () => void flush().then(() => navigate(`/data/${dataset.id}`)) },
+  ];
   usePageCommands("annotate", commands);
 
   if (data.error) return <div className="p-6"><ErrorBox error={data.error} onRetry={() => data.refetch()} /></div>;

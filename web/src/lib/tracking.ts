@@ -35,7 +35,11 @@ export class TrackIndex {
   /** Path points of a track up to frame ``f``, at most ``length`` frames back. */
   trail(id: number, f: number, length: number): [number, number][] {
     const p = this.paths.get(id) ?? [];
-    return p.filter(([g]) => g <= f && g > f - length).map(([, x, y]) => [x, y]);
+    let lo = 0, hi = p.length; // p is in frame order: find the last point of the trail, then walk back
+    while (lo < hi) { const m = (lo + hi) >> 1; if (p[m][0] <= f) lo = m + 1; else hi = m; }
+    let from = lo;
+    while (from > 0 && p[from - 1][0] > f - length) from--;
+    return p.slice(from, lo).map(([, x, y]) => [x, y]);
   }
 }
 

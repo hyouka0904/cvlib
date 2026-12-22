@@ -693,6 +693,7 @@ function SaveDialog({ open, onClose, doc, yaml, source, onSaved }: { open: boole
   useEffect(() => {
     if (open) setName(source?.startsWith("user/models/") ? source.slice(12).replace(/\.yaml$/, "") : safeName(`${doc.name}_edit`));
     if (open) setOverwrite(!!source?.startsWith("user/models/"));
+    if (open) save.reset(); // the result of an earlier save would hide the save button
   }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
   const qc = useQueryClient();
   const save = useMutation({

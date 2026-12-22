@@ -66,20 +66,18 @@ export function Dataset() {
     if (target) navigate(`/annotate/${target.id}${status ? `?status=${status}` : ""}`);
   };
 
-  const commands = useMemo<PaletteItem[]>(() => {
-    const g = t("data.dataset");
-    const open = (d: DialogName) => () => setDialog(d);
-    return [
-      { id: "ds:add", group: g, label: t("data.add_images"), run: open("add") },
-      { id: "ds:import", group: g, label: t("data.import"), run: open("import") },
-      { id: "ds:export", group: g, label: t("data.export"), run: open("export") },
-      { id: "ds:prelabel", group: g, label: t("data.prelabel"), run: open("prelabel") },
-      { id: "ds:train", group: g, label: t("data.snapshot_train"), run: open("train") },
-      { id: "ds:labels", group: g, label: t("data.edit_labels"), run: open("labels") },
-      { id: "ds:accept", group: g, label: t("data.accept_all"), run: () => ann.pending(id, true).then(refresh) },
-      { id: "ds:reject", group: g, label: t("data.reject_all"), run: () => ann.pending(id, false).then(refresh) },
-    ];
-  }, [t, id]); // eslint-disable-line react-hooks/exhaustive-deps
+  const g = t("data.dataset");
+  const open = (d: DialogName) => () => setDialog(d);
+  const commands: PaletteItem[] = [
+    { id: "ds:add", group: g, label: t("data.add_images"), run: open("add") },
+    { id: "ds:import", group: g, label: t("data.import"), run: open("import") },
+    { id: "ds:export", group: g, label: t("data.export"), run: open("export") },
+    { id: "ds:prelabel", group: g, label: t("data.prelabel"), run: open("prelabel") },
+    { id: "ds:train", group: g, label: t("data.snapshot_train"), run: open("train") },
+    { id: "ds:labels", group: g, label: t("data.edit_labels"), run: open("labels") },
+    { id: "ds:accept", group: g, label: t("data.accept_all"), run: () => ann.pending(id, true).then(refresh) },
+    { id: "ds:reject", group: g, label: t("data.reject_all"), run: () => ann.pending(id, false).then(refresh) },
+  ];
   usePageCommands("dataset", commands);
 
   if (info.isLoading) return <Loading />;
@@ -458,11 +456,11 @@ function AddImagesDialog({ open, onClose, id }: { open: boolean; onClose: () => 
       <div className="flex flex-col gap-5">
         <div>
           <h3 className="mt-0 mb-2 text-sm font-bold">{t("data.from_browser")}</h3>
-          <input ref={input} type="file" accept="image/*,video/*,.mp4,.avi,.mov,.mkv,.webm" multiple hidden onChange={(e) => { const f = [...(e.target.files ?? [])]; e.target.value = ""; if (f.length) upload.mutate(f); }} />
+          <input ref={input} type="file" accept="image/*,video/*,.mp4,.avi,.mov,.mkv,.webm" multiple hidden onChange={(e) => { const f = [...(e.target.files ?? [])]; e.target.value = ""; if (f.length) { fromFolder.reset(); upload.mutate(f); } }} />
           <Button variant="primary" onClick={() => input.current?.click()} disabled={upload.isPending}>{upload.isPending ? t("inf.uploading") : t("data.choose_files")}</Button>
           <p className="mb-0 text-xs text-muted">{t("data.from_browser_hint")}</p>
         </div>
-        <form onSubmit={(e) => { e.preventDefault(); if (folder.trim()) fromFolder.mutate(); }}>
+        <form onSubmit={(e) => { e.preventDefault(); if (folder.trim()) { upload.reset(); fromFolder.mutate(); } }}>
           <h3 className="mt-0 mb-2 text-sm font-bold">{t("data.from_server")}</h3>
           <div className="flex gap-2">
             <input value={folder} onChange={(e) => setFolder(e.target.value)} placeholder="/data/images" aria-label={t("data.folder")} className={inputCls} />

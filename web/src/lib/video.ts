@@ -129,8 +129,8 @@ export function pinKey(anns: Ann[], track: number, frame: number): Ann[] {
 }
 
 /** Frames a track covers: from each visible keyframe to the next keyframe (its last keyframe covers only itself). */
-export function coverage(anns: Ann[], track: number): Set<number> {
-  const ids = tracks(anns).get(track) ?? [];
+export function coverage(anns: Ann[], track: number, byTrack = tracks(anns)): Set<number> {
+  const ids = byTrack.get(track) ?? [];
   const out = new Set<number>();
   ids.forEach((i, k) => {
     if (isOutside(anns[i])) return;
@@ -224,7 +224,7 @@ export function reviewTrack(anns: Ann[], track: number, accept: boolean): Ann[] 
   return kept.some((a) => a.track_id === track && !isOutside(a)) ? kept : kept.filter((a) => a.track_id !== track);
 }
 
-/** Path of a track's box centres over the last `length` frames up to `frame`, from its keyframes. */
+/** Path of a track's bottom centres (where the object stands) over the last `length` frames up to `frame`, from its keyframes. */
 export function trackTrail(anns: Ann[], track: number, frame: number, length: number, byTrack = tracks(anns)): [number, number][] {
   const ids = byTrack.get(track) ?? [];
   const pts: [number, number][] = [];

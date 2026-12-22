@@ -280,7 +280,14 @@ export const api = {
     form.append("file", file, name);
     return request<{ path: string; size: number; name: string }>("/uploads", { method: "POST", body: form });
   },
-  fileUrl: (id: number, name: string) => `/api/jobs/${id}/files/${name}`,
+  // file names come from the user's images: "#", "?" and "%" must not end up as URL syntax
+  fileUrl: (id: number, name: string) => `/api/jobs/${id}/files/${name.split("/").map(encodeURIComponent).join("/")}`,
+  /** A text file of a job's folder; an ApiError when the server does not have it. */
+  fileText: async (id: number, name: string) => {
+    const res = await fetch(api.fileUrl(id, name));
+    if (!res.ok) throw new ApiError(res.status, `${name}: ${res.statusText || res.status}`);
+    return res.text();
+  },
   result: (id: number) => request<Record<string, unknown>>(`/jobs/${id}/result`),
   classification: (id: number) => request<ClassificationReport>(`/jobs/${id}/classification`),
   sampleUrl: (id: number, index: number) => `/api/jobs/${id}/classification/samples/${index}`,

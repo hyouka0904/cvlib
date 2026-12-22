@@ -97,7 +97,7 @@ export function Pipelines() {
           </ul>
         )}
       </Card>
-      <DuplicateDialog of={copyOf} onClose={() => setCopyOf(null)} onDone={(n) => { refresh(); navigate(`/pipelines/edit/${encodeURIComponent(n)}`); }} />
+      <DuplicateDialog key={copyOf?.name ?? ""} of={copyOf} onClose={() => setCopyOf(null)} onDone={(n) => { refresh(); navigate(`/pipelines/edit/${encodeURIComponent(n)}`); }} />
     </>
   );
 }

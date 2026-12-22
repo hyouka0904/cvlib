@@ -5,7 +5,7 @@ import { Link, useSearchParams } from "react-router-dom";
 
 import { LineChartView, type Series } from "../components/Chart";
 import { Card, Empty, ErrorBox, Loading, PageHeader, Tag, compactCls } from "../components/ui";
-import { api } from "../lib/api";
+import { api, UNFINISHED } from "../lib/api";
 import { fmtParams } from "../lib/format";
 import { HIDDEN_METRICS, loadAll, seriesOf } from "../lib/useJobMetrics";
 
@@ -49,7 +49,9 @@ function FullBoard() {
 function RunCompare({ ids }: { ids: number[] }) {
   const { t } = useTranslation();
   const jobs = useQueries({ queries: ids.map((id) => ({ queryKey: ["job", id], queryFn: () => api.job(id) })) });
-  const metrics = useQueries({ queries: ids.map((id) => ({ queryKey: ["metrics-all", id], queryFn: () => loadAll(id, () => false), refetchInterval: 15000 })) });
+  const metrics = useQueries({ queries: ids.map((id, i) => ({
+    queryKey: ["metrics-all", id], queryFn: () => loadAll(id, () => false), refetchInterval: UNFINISHED.includes(jobs[i].data?.status ?? "running") ? 15000 : false,
+  })) });
   const names = useMemo(() => {
     const all = new Set<string>();
     metrics.forEach((m) => m.data?.points.forEach((p) => !HIDDEN_METRICS.has(p.name) && all.add(p.name)));

@@ -127,8 +127,13 @@ function Inner() {
       return commit(h, next);
     });
   }, []);
-  const undo = useCallback(() => { setHist((h) => (h ? undoH(h) : h)); setDirty(true); }, []);
-  const redo = useCallback(() => { setHist((h) => (h ? redoH(h) : h)); setDirty(true); }, []);
+  const step = useCallback((fn: typeof undoH) => setHist((h) => {
+    const next = h && fn(h);
+    if (next !== h) setDirty(true);
+    return next;
+  }), []);
+  const undo = useCallback(() => step(undoH), [step]);
+  const redo = useCallback(() => step(redoH), [step]);
 
   useEffect(() => {
     const warn = (e: BeforeUnloadEvent) => { if (dirty) e.preventDefault(); };
@@ -148,7 +153,9 @@ function Inner() {
   const issues = deepCurrent?.issues ?? check.data?.issues ?? [];
   const { byNode, global } = useMemo(() => groupIssues(issues, spec ?? emptySpec()), [issues, spec]);
   const nErrors = issues.filter((i) => i.level === "error").length;
-  const runDeep = useMutation({ mutationFn: () => pipelines.validate(spec!, true), onSuccess: (r) => setDeep({ ...r, at: yamlText }) });
+  const runDeep = useMutation({ // the result belongs to the spec that was sent, not to edits made meanwhile
+    mutationFn: (s: PSpec) => pipelines.validate(s, true), onSuccess: (r, s) => setDeep({ ...r, at: toYaml(s) }),
+  });
 
   // ------------------------------------------------------------------ canvas
   const pos = useCallback((id: string) => drag[id] ?? { x: spec?.nodes[id]?.position?.[0] ?? 0, y: spec?.nodes[id]?.position?.[1] ?? 0 }, [spec, drag]);
@@ -279,7 +286,7 @@ function Inner() {
         <button type="button" onClick={redo} disabled={!hist?.future.length} title="Ctrl Shift Z" className={clsx(compactCls, "disabled:opacity-40")}>{t("annotate.redo")}</button>
         <button type="button" onClick={() => edit((s) => autoLayout({ ...s, nodes: Object.fromEntries(Object.entries(s.nodes).map(([k, n]) => [k, { ...n, position: undefined }])) }))} className={compactCls}>{t("editor.auto_layout")}</button>
         <button type="button" onClick={() => setYamlOpen((v) => !v)} aria-pressed={yamlOpen} className={clsx(compactCls, yamlOpen && "border-accent text-accent")}>YAML</button>
-        <button type="button" onClick={() => runDeep.mutate()} disabled={runDeep.isPending} className={compactCls} title={t("pipe.check_hint")}>{runDeep.isPending ? t("pipe.checking") : t("pipe.check")}</button>
+        <button type="button" onClick={() => runDeep.mutate(spec)} disabled={runDeep.isPending} className={compactCls} title={t("pipe.check_hint")}>{runDeep.isPending ? t("pipe.checking") : t("pipe.check")}</button>
         <button type="button" onClick={() => setDialog("save")} className={compactCls}>{t("editor.save")}</button>
         <button type="button" onClick={() => setDialog("run")} className="h-9 rounded-lg bg-accent px-3 text-sm font-bold text-accent-ink hover:bg-accent-hi">{t("pipe.run")}</button>
       </header>

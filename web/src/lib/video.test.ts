@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { Ann } from "./annotate";
-import { endTrack, flagFrames, keyFrames, nextFlag, nextTrackId, relabelTrack, removeKey, removeTrack, setKey, shapesAt, trackSpans } from "./video";
+import { coverage, endTrack, flagFrames, keyFrames, nextFlag, nextTrackId, relabelTrack, removeKey, removeTrack, setKey, shapesAt, trackSpans } from "./video";
 
 const key = (track: number, frame: number, x: number, extra: Partial<Ann> = {}): Ann => ({
   shape_type: "bbox", geometry: [x, 0, 10, 10], label_id: 1, attributes: {}, source: "manual", status: "accepted",
@@ -56,5 +56,13 @@ describe("error flags", () => {
     expect(nextFlag(anns, 5)).toBe(20);
     expect(nextFlag(anns, 20)).toBe(5);
     expect(nextFlag([key(1, 0, 0)], 0)).toBeNull();
+  });
+});
+
+describe("coverage", () => {
+  it("lists frames in order, so a long track's ends are its first and last entry", () => {
+    const key = (frame: number) => ({ shape_type: "bbox", geometry: [0, 0, 5, 5], label_id: 1, attributes: {}, status: "accepted", source: "manual", track_id: 1, frame }) as unknown as Ann;
+    const cover = [...coverage([key(200000), key(3)], 1)]; // too many frames to spread into Math.min
+    expect([cover[0], cover[cover.length - 1], cover.length]).toEqual([3, 200000, 199998]);
   });
 });

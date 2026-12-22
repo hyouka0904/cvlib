@@ -22,8 +22,9 @@ export function fmtBytes(n: number | null | undefined): string {
 export function fmtDuration(seconds: number, t: TFunction): string {
   const s = Math.max(0, Math.round(seconds));
   if (s < 60) return t("time.s", { n: s });
-  if (s < 3600) return t("time.m", { n: Math.round(s / 60) });
-  if (s < 86400) return `${t("time.h", { n: Math.floor(s / 3600) })} ${t("time.m", { n: Math.round((s % 3600) / 60) })}`;
+  const m = Math.round(s / 60); // rounded first: 7199 s is 2 h 0 m, not 1 h 60 m
+  if (m < 60) return t("time.m", { n: m });
+  if (s < 86400) return `${t("time.h", { n: Math.floor(m / 60) })} ${t("time.m", { n: m % 60 })}`;
   return t("time.d", { n: (s / 86400).toFixed(1) });
 }
 

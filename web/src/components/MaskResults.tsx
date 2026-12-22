@@ -31,7 +31,7 @@ export function MaskResults({ job, out }: { job: number; out: MaskOutput }) {
   const [view, setView] = useState<"overlay" | "color" | "mask">(out.overlays.length ? "overlay" : out.colors.length ? "color" : "mask");
   const classes = useQuery({
     queryKey: ["pipeline-classes", job, out.classes],
-    queryFn: async () => (await (await fetch(api.fileUrl(job, `outputs/${out.classes}`))).json()) as { classes: { id: number; name: string; color: string }[]; ignore_value: number },
+    queryFn: async () => JSON.parse(await api.fileText(job, `outputs/${out.classes}`)) as { classes: { id: number; name: string; color: string }[]; ignore_value: number },
     enabled: !!out.classes, staleTime: Infinity,
   });
   if (!out.files.length) return <Card><Empty>{t("pres.nothing")}</Empty></Card>;

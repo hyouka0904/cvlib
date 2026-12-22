@@ -3,8 +3,7 @@ import { useEffect, useState } from "react";
 import { api, type MetricPoint } from "./api";
 import { watchMetrics } from "./live";
 
-/** Every point logged so far: the server answers in pages (in logging order), so follow the cursor. */
-/** Every metric point of a job, paging through the API. */
+/** Every metric point logged so far: the server answers in pages (in logging order), so follow the cursor. */
 export async function loadAll(jobId: number, cancelled: () => boolean): Promise<{ points: MetricPoint[]; last: number }> {
   let points: MetricPoint[] = [];
   let last = 0;
@@ -27,6 +26,7 @@ export function useJobMetrics(jobId: number | null, live = true) {
     let stop: (() => void) | undefined;
     let cancelled = false;
     setPoints([]);
+    setError(null);
     setLoading(true);
     loadAll(jobId, () => cancelled).then(
       (res) => {

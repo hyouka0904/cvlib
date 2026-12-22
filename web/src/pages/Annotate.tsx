@@ -93,6 +93,8 @@ function ShapeAnnotate() {
   // load the item into the editor (once per item)
   useEffect(() => {
     if (data.data && loadedFor.current !== data.data.item.id) {
+      // another item opened without go() (browser back / forward): save the edit of the one it replaces
+      if (pendingSave.current) void flushRef.current();
       loadedFor.current = data.data.item.id;
       setHist(initHistory(data.data.annotations));
       setItem(data.data.item);
@@ -191,8 +193,9 @@ function ShapeAnnotate() {
   const video = item?.kind === "video";
   const frames = item?.frames ?? 0;
   // what the canvas shows: an image's shapes, or a video frame's (keyframes and interpolated ones)
-  const shown = useMemo<Shown[]>(() => (video ? shapesAt(anns, frame)
-    : anns.map((a, i) => ({ ann: a, index: i, key: `i:${i}` })).filter((x) => x.ann.shape_type !== "tag")), [anns, frame, video]);
+  const byTrack = useMemo(() => tracks(anns), [anns]);
+  const shown = useMemo<Shown[]>(() => (video ? shapesAt(anns, frame, byTrack)
+    : anns.map((a, i) => ({ ann: a, index: i, key: `i:${i}` })).filter((x) => x.ann.shape_type !== "tag")), [anns, frame, video, byTrack]);
   const sel = shown.findIndex((x) => x.key === selKey);
   const setSel = (i: number) => setSelKey(i >= 0 ? shown[i]?.key ?? null : null);
   const shownAnns = useMemo(() => shown.map((x) => x.ann), [shown]);
@@ -467,18 +470,16 @@ function ShapeAnnotate() {
     return () => { window.removeEventListener("keydown", onKey); window.removeEventListener("keyup", onKeyUp); };
   });
 
-  const commands = useMemo<PaletteItem[]>(() => {
-    const g = t("annotate.title");
-    return [
-      { id: "an:done", group: g, label: t("annotate.mark_done"), hint: "Enter", run: () => finish("done") },
-      { id: "an:reviewed", group: g, label: t("annotate.mark_reviewed"), hint: "Shift Enter", run: () => finish("reviewed") },
-      { id: "an:accept", group: g, label: t("annotate.accept_all"), hint: "Shift A", run: () => acceptAt() },
-      { id: "an:reject", group: g, label: t("annotate.reject_all"), hint: "Shift X", run: rejectPending },
-      { id: "an:clear", group: g, label: t("annotate.clear"), run: () => update(() => []) },
-      { id: "an:pending", group: g, label: t("annotate.toggle_pending"), hint: "H", run: () => setShowPending((v) => !v) },
-      { id: "an:back", group: g, label: t("annotate.back"), run: () => void flush().then(() => navigate(`/data/${dsId}`)) },
-    ];
-  }, [t, dsId, next]); // eslint-disable-line react-hooks/exhaustive-deps
+  const g = t("annotate.title");
+  const commands: PaletteItem[] = [
+    { id: "an:done", group: g, label: t("annotate.mark_done"), hint: "Enter", run: () => finish("done") },
+    { id: "an:reviewed", group: g, label: t("annotate.mark_reviewed"), hint: "Shift Enter", run: () => finish("reviewed") },
+    { id: "an:accept", group: g, label: t("annotate.accept_all"), hint: "Shift A", run: () => acceptAt() },
+    { id: "an:reject", group: g, label: t("annotate.reject_all"), hint: "Shift X", run: rejectPending },
+    { id: "an:clear", group: g, label: t("annotate.clear"), run: () => update(() => []) },
+    { id: "an:pending", group: g, label: t("annotate.toggle_pending"), hint: "H", run: () => setShowPending((v) => !v) },
+    { id: "an:back", group: g, label: t("annotate.back"), run: () => void flush().then(() => navigate(`/data/${dsId}`)) },
+  ];
   usePageCommands("annotate", commands);
 
   if (data.error) return <div className="p-6"><ErrorBox error={data.error} onRetry={() => data.refetch()} /></div>;
@@ -487,7 +488,7 @@ function ShapeAnnotate() {
   const selected = sel >= 0 ? shown[sel].ann : undefined;
   const selLabel = selected ? labelById.get(selected.label_id) : undefined;
   const boxes = shownAnns.map((a, i) => [a, i] as const).filter(([a]) => isShape(a));
-  const objectCount = video ? tracks(anns).size : boxes.length;
+  const objectCount = video ? byTrack.size : boxes.length;
   const pendingCount = anns.filter((a) => a.status === "pending").length;
   const tagIds = new Set(anns.filter((a) => a.shape_type === "tag").map((a) => a.label_id));
   const stroke = 2 / view.s;
@@ -537,7 +538,7 @@ function ShapeAnnotate() {
               <image href={video ? loaded || frameUrl(frame) : ann.imageUrl(item.id)} width={W} height={H} preserveAspectRatio="none" pointerEvents="none" />
               {video && trackView.trails && boxes.map(([a]) => {
                 if (!boxVisible(a) || a.track_id == null) return null;
-                const pts = trackTrail(anns, a.track_id, frame, trackView.trail);
+                const pts = trackTrail(anns, a.track_id, frame, trackView.trail, byTrack);
                 if (pts.length < 2) return null;
                 const color = trackView.byTrack ? trackColor(a.track_id) : labelById.get(a.label_id)?.color ?? "#999";
                 return <polyline key={`trail${a.track_id}`} data-testid={`trail-${a.track_id}`} points={pts.map((p) => p.join(",")).join(" ")} fill="none" stroke={color}
@@ -878,16 +879,16 @@ function TrackList({ anns, frame, frames, labelById, selected, onPick, onReview 
   onPick: (track: number, firstFrame: number) => void; onReview: (track: number, accept: boolean) => void;
 }) {
   const { t } = useTranslation();
-  const byTrack = tracks(anns);
+  const byTrack = useMemo(() => tracks(anns), [anns]);
   const visible = new Set(shapesAt(anns, frame, byTrack).map((x) => x.ann.track_id));
-  const rows = [...byTrack].map(([tid, ids]) => {
+  // the coverage of every track is only worked out again after an edit, not on every mouse move or frame
+  const rows = useMemo(() => [...byTrack].map(([tid, ids]) => {
     const keys = ids.map((i) => anns[i]);
-    const cover = [...coverage(anns, tid)].filter((f) => f < Math.max(frames, 1));
-    const first = cover.length ? Math.min(...cover) : keys[0].frame ?? 0;
-    const end = cover.length ? Math.max(...cover) : first;
+    const cover = [...coverage(anns, tid, byTrack)].filter((f) => f < Math.max(frames, 1)); // in frame order
+    const first = cover[0] ?? keys[0].frame ?? 0, end = cover[cover.length - 1] ?? first;
     const body = keys.find((a) => !isOutside(a)) ?? keys[0];
     return { tid, label: body.label_id, length: cover.length, first, end, pending: keys.some((a) => a.status === "pending") };
-  });
+  }), [anns, byTrack, frames]);
   return (
     <ul className="m-0 flex list-none flex-col gap-0.5 p-0" data-testid="track-list">
       {rows.map((r) => {

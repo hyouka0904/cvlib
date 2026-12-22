@@ -30,7 +30,10 @@ function LogView({ job }: { job: Job }) {
 
   useEffect(() => {
     let stop = false;
+    let busy = false;
     const pull = async () => {
+      if (busy) return; // a slow answer: asking for the same offset again would show its text twice
+      busy = true;
       try {
         const res = await api.log(job.id, offset.current);
         if (stop) return;
@@ -38,6 +41,8 @@ function LogView({ job }: { job: Job }) {
         if (res.text) setText((old) => (old + res.text).slice(-LOG_LIMIT));
       } catch {
         /* the next poll retries */
+      } finally {
+        busy = false;
       }
     };
     void pull();

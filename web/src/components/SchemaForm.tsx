@@ -9,15 +9,17 @@ import { compactCls } from "./ui";
 
 export interface ObjectSchema { properties?: Record<string, SchemaProp>; required?: string[] }
 
-export function propType(p: SchemaProp): { type: string; nullable: boolean; options?: unknown[] } {
+export function propType(p: SchemaProp): { type: string; nullable: boolean; options?: unknown[]; textual: boolean } {
   const alts = p.anyOf ?? [p];
   const nullable = alts.some((a) => a.type === "null");
   const main = alts.find((a) => a.type !== "null") ?? p;
-  return { type: main.enum ? "enum" : main.type ?? "any", nullable, options: main.enum };
+  // takes text and no number or flag: "123" typed there stays text
+  const textual = alts.some((a) => a.type === "string") && !alts.some((a) => ["integer", "number", "boolean"].includes(a.type ?? ""));
+  return { textual, type: main.enum ? "enum" : main.type ?? "any", nullable, options: main.enum };
 }
 
 /** A text box that commits a YAML value (number, list, string) on blur or Enter; empty means the default. */
-export function ValueInput({ id, value, placeholder, numeric, onCommit }: { id: string; value: unknown; placeholder: string; numeric: boolean; onCommit: (v: unknown) => void }) {
+export function ValueInput({ id, value, placeholder, numeric, textual = false, onCommit }: { id: string; value: unknown; placeholder: string; numeric: boolean; textual?: boolean; onCommit: (v: unknown) => void }) {
   const show = value === undefined ? "" : typeof value === "string" ? value : JSON.stringify(value);
   const [text, setText] = useState(show);
   const [bad, setBad] = useState(false);
@@ -31,6 +33,7 @@ export function ValueInput({ id, value, placeholder, numeric, onCommit }: { id: 
     } catch {
       if (numeric) { setBad(true); return; }
     }
+    if (textual && (v === null || typeof v !== "object") && typeof v !== "string") v = text;
     if (numeric && typeof v !== "number") { setBad(true); return; }
     setBad(false);
     onCommit(v);
@@ -55,7 +58,7 @@ export function SchemaFields({ schema, values, onChange, idPrefix, custom, tag, 
   return (
     <div className="flex flex-col gap-2.5">
       {Object.entries(props).map(([k, p]) => {
-        const { type, options } = propType(p);
+        const { type, options, textual } = propType(p);
         const has = k in values;
         const v = values[k];
         const id = `${idPrefix}-${k}`;
@@ -79,7 +82,7 @@ export function SchemaFields({ schema, values, onChange, idPrefix, custom, tag, 
               </select>
             ) : (
               <ValueInput id={id} value={has ? v : undefined} placeholder={p.default !== undefined && p.default !== null ? JSON.stringify(p.default) : ""}
-                numeric={type === "integer" || type === "number"} onCommit={(nv) => onChange(k, nv)} />
+                numeric={type === "integer" || type === "number"} textual={textual} onCommit={(nv) => onChange(k, nv)} />
             ))}
             {p.description && <span className="text-[11px] text-muted">{p.description}</span>}
             {help && <span className="text-[11px] text-muted">{help}</span>}

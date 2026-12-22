@@ -1,7 +1,7 @@
 import * as Dialog from "@radix-ui/react-dialog";
 import { useQuery } from "@tanstack/react-query";
 import clsx from "clsx";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router-dom";
 import { create } from "zustand";
@@ -28,11 +28,16 @@ const usePageItems = create<{ items: Record<string, Item[]>; set: (key: string, 
   }),
 }));
 
+/** Offer ``items`` in the palette while the page is shown. A command always runs the version of the page's last
+ * render, so ``items`` needs no memo; the palette itself only updates when what it lists changes. */
 export function usePageCommands(key: string, items: Item[]) {
   const set = usePageItems((s) => s.set);
+  const latest = useRef(items);
+  latest.current = items;
+  const listed = JSON.stringify(items.map((c) => [c.id, c.group, c.label, c.hint]));
   useEffect(() => {
-    set(key, items);
-  }, [key, items, set]);
+    set(key, latest.current.map((c) => ({ ...c, run: () => latest.current.find((x) => x.id === c.id)?.run() })));
+  }, [key, listed, set]);
   useEffect(() => () => set(key, null), [key, set]);
 }
 

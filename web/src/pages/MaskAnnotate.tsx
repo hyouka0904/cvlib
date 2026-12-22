@@ -134,6 +134,7 @@ export function MaskAnnotate({ id, status, dataset }: { id: number; status?: str
   }, []);
 
   const go = useCallback(async (target: number | null | undefined, statusChange?: ItemStatus) => {
+    if (statusChange && !latest.current.layers) return; // still loading: moving on now would not set the status
     const ok = await flush(statusChange);
     if (!ok) return;
     if (target != null) navigate(`/annotate/${target}${status ? `?status=${status}` : ""}`);
@@ -213,7 +214,6 @@ export function MaskAnnotate({ id, status, dataset }: { id: number; status?: str
     if (px) ctx.putImageData(new ImageData(px as Uint8ClampedArray<ArrayBuffer>, size.w, size.h), 0, 0);
   };
   useEffect(() => { if (layers) paint(labelCanvas.current, maskRgba(layers.label, colors)); }, [layers, colors]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { if (layers) paint(pendingCanvas.current, maskRgba(visiblePending(layers.label, layers.pending), colors)); }, [layers, colors]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { paint(previewCanvas.current, changes ? maskRgba(changes, new Map(), changes) : null); }, [changes]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const toImage = (e: RPointerEvent<SVGSVGElement>): [number, number] => {
@@ -260,26 +260,28 @@ export function MaskAnnotate({ id, status, dataset }: { id: number; status?: str
     return () => window.removeEventListener("keydown", h);
   }, []);
 
-  const commands = useMemo<PaletteItem[]>(() => {
-    const g = t("annotate.title");
-    return [
-      { id: "mk:done", group: g, label: t("annotate.mark_done"), hint: "Enter", run: () => void go(data.data?.next, "done") },
-      { id: "mk:accept", group: g, label: t("mask.accept_all"), run: acceptAll },
-      { id: "mk:reject", group: g, label: t("mask.reject_all"), run: rejectAll },
-      { id: "mk:clear", group: g, label: t("mask.clear_all"), run: clearAll },
-      { id: "mk:back", group: g, label: t("annotate.back"), run: () => void flush().then(() => navigate(`/data/${dataset.id}`)) },
-    ];
-  }, [t, data.data, layers]); // eslint-disable-line react-hooks/exhaustive-deps
+  const g = t("annotate.title");
+  const commands: PaletteItem[] = [
+    { id: "mk:done", group: g, label: t("annotate.mark_done"), hint: "Enter", run: () => void go(data.data?.next, "done") },
+    { id: "mk:accept", group: g, label: t("mask.accept_all"), run: acceptAll },
+    { id: "mk:reject", group: g, label: t("mask.reject_all"), run: rejectAll },
+    { id: "mk:clear", group: g, label: t("mask.clear_all"), run: clearAll },
+    { id: "mk:back", group: g, label: t("annotate.back"), run: () => void flush().then(() => navigate(`/data/${dataset.id}`)) },
+  ];
   usePageCommands("annotate", commands);
+
+  // counted per edit, not per render: every mouse move renders, and an image has millions of pixels
+  const hist = useMemo(() => (layers ? histogram(layers.label) : null), [layers]);
+  const visible = useMemo(() => (layers ? visiblePending(layers.label, layers.pending) : null), [layers]);
+  const pendingHist = useMemo(() => (visible ? histogram(visible) : null), [visible]);
+  const unknown = useMemo(() => (layers ? unknownValues(layers.label, classes.map((c) => c.id)) : []), [layers, classes]);
+  useEffect(() => { if (visible) paint(pendingCanvas.current, maskRgba(visible, colors)); }, [visible, colors]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (data.error) return <div className="p-6"><ErrorBox error={data.error} onRetry={() => data.refetch()} /></div>;
   if (!item) return <div className="p-6"><Loading /></div>;
 
-  const hist = layers ? histogram(layers.label) : null;
-  const pendingHist = layers ? histogram(visiblePending(layers.label, layers.pending)) : null;
   const total = size ? size.w * size.h : 1;
   const pendingCount = pendingHist ? total - pendingHist[0] : 0;
-  const unknown = layers ? unknownValues(layers.label, classes.map((c) => c.id)) : [];
   const curClass = classes.find((c) => c.id === current);
   const stroke = 2 / s;
   const polyColor = tool === "fill" ? curClass?.color ?? "#ffffff" : tool === "erase" ? "#ff5b5b" : tool === "accept" ? "#5bd1ff" : "#ffb020";

@@ -7,7 +7,7 @@ import { useTranslation } from "react-i18next";
 
 import { api, type TrackingInfo } from "../lib/api";
 import { MaskResults, maskOutputs } from "./MaskResults";
-import { Card, Empty, Loading } from "./ui";
+import { Card, Empty, ErrorBox, Loading } from "./ui";
 
 export interface PipelineObject {
   index: number; box: number[] | null; det_label: number; det_score: number; det_name?: string;
@@ -66,7 +66,7 @@ export function ImageResults({ job, info }: { job: number; info: TrackingInfo })
   const file = json[0];
   const res = useQuery({
     queryKey: ["pipeline-jsonl", job, file],
-    queryFn: async () => parseJsonl(await (await fetch(api.fileUrl(job, `outputs/${file}`))).text()),
+    queryFn: async () => parseJsonl(await api.fileText(job, `outputs/${file}`)),
     enabled: !!file, staleTime: Infinity,
   });
   const [pick, setPick] = useState(0);
@@ -75,6 +75,7 @@ export function ImageResults({ job, info }: { job: number; info: TrackingInfo })
   if (!file && masks.length) return <MaskResults job={job} out={masks[0]} />;
   if (!file) return images.length ? <Gallery job={job} images={images} /> : <Card><Empty>{t("pres.nothing")}</Empty></Card>;
   if (res.isLoading) return <Loading />;
+  if (res.error) return <ErrorBox error={res.error} onRetry={() => res.refetch()} />;
   const recs = res.data ?? [];
   if (!recs.length) return <Card><Empty>{t("pres.nothing")}</Empty></Card>;
   const at = Math.min(pick, recs.length - 1);
