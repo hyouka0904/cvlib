@@ -279,3 +279,59 @@ def test_counters_follow_bulk_accept_and_reject(store, ds):
     item2 = store.get_item(it2["id"])
     assert item2["fp"] == 0 and item2["n_ann"] == 1
     assert store.get_annotations(it2["id"])[0]["flag"] == ""
+
+
+# ---------------------------------------------------------------------------- snapshots, edits during a run
+def test_split_keeps_an_image_for_training():
+    import random
+
+    from cvlib.annotate.snapshot import split_val
+
+    assert split_val([1], 0.5, random.Random(0)) == set() == split_val([1, 2], 0.0, random.Random(0))
+    assert len(split_val([1, 2], 0.99, random.Random(0))) == 1
+    assert len(split_val(range(10), 0.01, random.Random(0))) == 1
+
+
+def test_snapshot_never_writes_into_an_older_folder(store, ds):
+    for it in store.list_items(ds, limit=4)["items"]:
+        store.save_annotations(it["id"], [box(1, 1, 1, 9, 9)], status="done")
+    first = store.snapshot(ds, "a", 0.5)
+    kept = (Path(first["path"]) / "train.json").read_text()
+    from cvlib.annotate.db import Snapshot
+
+    with store.Session.begin() as s:  # SQLite gives the id of a deleted row to the next one
+        s.delete(s.get(Snapshot, first["id"]))
+    second = store.snapshot(ds, "b", 0.25, seed=3)
+    assert second["path"] != first["path"] and (Path(first["path"]) / "train.json").read_text() == kept
+
+
+def test_non_finite_geometry_is_refused(store, ds):
+    it = store.list_items(ds, limit=1)["items"][0]
+    with pytest.raises(ValueError):
+        store.save_annotations(it["id"], [box(1, float("nan"), 1, 9, 9)])
+    assert store.get_annotations(it["id"]) == []
+
+
+def test_prelabel_leaves_items_finished_during_the_run(store, ds, monkeypatch):
+    from cvlib.server.inference import InferenceService
+
+    first, second, third = (it["id"] for it in store.list_items(ds, limit=3)["items"])
+    real, calls = InferenceService.predict, []
+
+    def predict(self, *a, **kw):  # while the model looks at the first image, people finish the first and the third
+        if not calls:
+            store.save_annotations(first, [box(1, 3, 3, 9, 9)], status="done")
+            store.save_annotations(third, [box(2, 4, 4, 9, 9)], status="done")
+        calls.append(1)
+        return real(self, *a, **kw)
+
+    monkeypatch.setattr(InferenceService, "predict", predict)
+    seen = []
+    out = prelabel(store, ds, ROOT / "configs/recipes/yolox_synthetic_smoke.yaml", None, conf=0.0, device="cpu",
+                   overrides=["num_classes=3", "data.img_size=64", "postprocess.score_thr=1.0e-6"],
+                   progress=lambda n, total: seen.append((n, total)))
+    assert out["changed"] == 2 and out["items"] == 10 and len(calls) == 11
+    assert seen == [(n, 12) for n in range(1, 13)]
+    for iid in (first, third):
+        assert store.get_item(iid)["status"] == "done" and len(store.get_annotations(iid)) == 1
+    assert store.get_annotations(second)

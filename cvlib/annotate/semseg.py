@@ -30,6 +30,7 @@ from typing import Any
 
 import numpy as np
 
+from cvlib.annotate.snapshot import split_val, write_snapshot
 from cvlib.data.segmentation import IGNORE_VALUE, MAX_CLASS_ID, colorize, decode_mask, read_mask, write_mask
 
 DONE = ("done", "reviewed")
@@ -263,8 +264,6 @@ class SegmentationStore:
     # ------------------------------------------------------------------ snapshot
     def _segmentation_snapshot(self, dataset_id: int, name: str | None, val_fraction: float, seed: int,
                                include_partial: bool = False) -> dict[str, Any]:
-        from cvlib.annotate.db import Snapshot
-
         ds = self.get_dataset(dataset_id)  # type: ignore[attr-defined]
         classes = ds["project"]["labels"]
         if len(classes) < 2:
@@ -289,45 +288,28 @@ class SegmentationStore:
             raise ValueError(f"no image is ready: {c['all_ignore']} finished images have no labelled pixel, "
                              f"{c['partial']} are partly labelled but not done (take the snapshot with partial "
                              f"images to use them), {c['unlabeled']} are not labelled")
-        order = [it["id"] for it, _ in usable]
-        rng = random.Random(seed)
-        rng.shuffle(order)
-        n_val = max(1, round(len(order) * val_fraction)) if val_fraction > 0 and len(order) > 1 else 0
-        val_ids = set(order[:n_val])
-        with self.Session.begin() as s:  # type: ignore[attr-defined]
-            snap = Snapshot(dataset_id=dataset_id, name=name or "", path="", val_fraction=val_fraction, seed=seed)
-            s.add(snap)
-            s.flush()
-            sid = snap.id
-        out = self.files_dir / "snapshots" / f"{sid:05d}"
-        (out / "masks").mkdir(parents=True, exist_ok=True)
+        val_ids = split_val([it["id"] for it, _ in usable], val_fraction, random.Random(seed))
         cats = [{"id": int(c["id"]), "name": c["name"], "color": c.get("color")} for c in classes]
-        entries = []
-        for it, m in usable:
-            clean = np.where(known[m] | (m == IGNORE_VALUE), m, IGNORE_VALUE).astype(np.uint8)  # invalid -> 0
-            write_mask(out / "masks" / f"{it['id']}.png", clean)
-            hist = np.bincount(clean.ravel(), minlength=256)
-            entries.append(({"id": it["id"], "file_name": it["path"], "width": it["width"], "height": it["height"],
-                             "mask_file": f"masks/{it['id']}.png", "status": it["status"]}, hist))
-        counts: dict[str, Any] = {"task": "semantic_seg", "include_partial": include_partial,
-                                  "skipped": {k: v for k, v in stats["counts"].items() if k not in ("total", "valid")}}
-        for split, keep in (("train", lambda i: i not in val_ids or not val_ids), ("val", lambda i: i in val_ids)):
-            part = [(im, h) for im, h in entries if keep(im["id"])]
+
+        def build(keep: Callable[[int], bool], out: Path) -> tuple[dict[str, Any], dict[str, Any]]:
+            images, hist = [], np.zeros(256, np.int64)
+            for it, m in usable:
+                if not keep(it["id"]):
+                    continue
+                clean = np.where(known[m], m, IGNORE_VALUE).astype(np.uint8)  # values that are not classes -> 0
+                write_mask(out / "masks" / f"{it['id']}.png", clean)
+                hist += np.bincount(clean.ravel(), minlength=256)
+                images.append({"id": it["id"], "file_name": it["path"], "width": it["width"], "height": it["height"],
+                               "mask_file": f"masks/{it['id']}.png", "status": it["status"]})
             data = {"task": "semantic_seg", "ignore_value": IGNORE_VALUE,
-                    "info": {"description": ds["project"]["name"]}, "categories": cats,
-                    "images": [im for im, _ in part]}
-            (out / f"{split}.json").write_text(json.dumps(data), encoding="utf-8")
-            hsum = sum((h for _, h in part), np.zeros(256, np.int64))
-            counts[split] = {"images": len(part), "labelled_pixels": int(hsum[known].sum()),
-                             "per_class": {c["name"]: int(hsum[int(c["id"])]) for c in cats}}
-        if not val_ids:
-            (out / "val.json").write_text((out / "train.json").read_text(encoding="utf-8"), encoding="utf-8")
-            counts["val"] = dict(counts["train"])
-        with self.Session.begin() as s:  # type: ignore[attr-defined]
-            snap = s.get(Snapshot, sid)
-            snap.path, snap.counts = str(out), counts
-            snap.name = snap.name or f"snapshot-{sid}"
-            return snap.to_dict()
+                    "info": {"description": ds["project"]["name"]}, "categories": cats, "images": images}
+            return data, {"images": len(images), "labelled_pixels": int(hist[known].sum()),
+                          "per_class": {c["name"]: int(hist[c["id"]]) for c in cats}}
+
+        counts = {"task": "semantic_seg", "include_partial": include_partial,
+                  "skipped": {k: v for k, v in stats["counts"].items() if k not in ("total", "valid")}}
+        return write_snapshot(self.Session, self.files_dir, dataset_id, name, val_fraction,  # type: ignore
+                              seed, val_ids, build, counts)
 
     # ------------------------------------------------------------------ export / import
     def mask_name(self, item: dict[str, Any]) -> str:

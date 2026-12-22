@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 import json
+import math
 import random
 import time
 from collections import Counter
-from collections.abc import Iterable, Sequence
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -23,6 +24,7 @@ from cvlib.annotate.keypoints import (
     project_skeleton,
 )
 from cvlib.annotate.semseg import SegmentationStore, check_class_ids
+from cvlib.annotate.snapshot import coco_part, split_val, write_snapshot
 from cvlib.annotate.video import READER, VIDEO_SUFFIXES, annotated_frames, is_outside, shapes_at, tracks, video_info
 from cvlib.scheduler.db import open_db
 
@@ -244,7 +246,11 @@ class AnnotationStore(SegmentationStore, KeypointStore):
 
     def delete_project(self, project_id: int) -> None:
         with self.Session.begin() as s:
-            s.delete(self._project(s, project_id))
+            p = self._project(s, project_id)
+            items = list(s.scalars(select(Item.id).join(Dataset, Dataset.id == Item.dataset_id)
+                                   .where(Dataset.project_id == project_id)))
+            s.delete(p)
+        self.drop_masks(items)  # their ids go to the next items, which must not find these masks
 
     # ------------------------------------------------------------------ datasets
     def create_dataset(self, project_id: int, name: str) -> dict[str, Any]:
@@ -274,7 +280,10 @@ class AnnotationStore(SegmentationStore, KeypointStore):
 
     def delete_dataset(self, dataset_id: int) -> None:
         with self.Session.begin() as s:
-            s.delete(self._dataset(s, dataset_id))
+            d = self._dataset(s, dataset_id)
+            items = list(s.scalars(select(Item.id).where(Item.dataset_id == dataset_id)))
+            s.delete(d)
+        self.drop_masks(items)  # their ids go to the next items, which must not find these masks
 
     # ------------------------------------------------------------------ items
     def add_files(self, dataset_id: int, paths: Iterable[str | Path], root: str | Path | None = None,
@@ -445,7 +454,12 @@ class AnnotationStore(SegmentationStore, KeypointStore):
                 label = int(a["label_id"])
                 if label not in valid["tag" if shape == "tag" else "box"]:
                     raise ValueError(f"label {label} is not defined in the project")
-                geom = [float(v) for v in a.get("geometry", [])]
+                try:
+                    geom = [float(v) for v in a.get("geometry") or []]
+                except (TypeError, ValueError):
+                    raise ValueError("a shape's geometry is a flat list of numbers") from None
+                if not all(math.isfinite(v) for v in geom):
+                    raise ValueError("a shape's geometry must be finite numbers")
                 if shape == "bbox" and (len(geom) != 4 or geom[2] <= 0 or geom[3] <= 0):
                     raise ValueError("a bbox needs [x, y, w, h] with positive width and height")
                 if shape == "polygon" and (len(geom) < 6 or len(geom) % 2 or polygon_area(geom) <= 0):
@@ -462,7 +476,7 @@ class AnnotationStore(SegmentationStore, KeypointStore):
                 if frame < 0 or (it.kind == "video" and it.frames and frame >= it.frames):
                     raise ValueError(f"frame {a.get('frame')} is outside the item")
                 rows.append(Annotation(
-                    item_id=item_id, frame=int(a.get("frame", 0)), shape_type=shape, geometry=geom, label_id=label,
+                    item_id=item_id, frame=frame, shape_type=shape, geometry=geom, label_id=label,
                     attributes=attrs, track_id=a.get("track_id"),
                     source=a.get("source", "manual"), status=a.get("status", "accepted"),
                     confidence=a.get("confidence"), flag=a.get("flag", "") or "",
@@ -508,17 +522,28 @@ class AnnotationStore(SegmentationStore, KeypointStore):
             it.updated_at = time.time()
 
     def iter_annotations(self, dataset_id: int, statuses: Sequence[str] | None = None,
-                         include_pending: bool = False):
-        """Yield ``(item_dict, [annotation dicts])`` for every item, in id order, without loading all at once."""
-        with self.Session() as s:
-            stmt = select(Item).where(Item.dataset_id == dataset_id).order_by(Item.id)
-            if statuses:
-                stmt = stmt.where(Item.status.in_(list(statuses)))
-            for it in s.scalars(stmt).yield_per(500):
-                q = select(Annotation).where(Annotation.item_id == it.id).order_by(Annotation.id)
+                         include_pending: bool = False,
+                         batch: int = 500) -> Iterator[tuple[dict[str, Any], list[dict[str, Any]]]]:
+        """Yield ``(item_dict, [annotation dicts])`` for every item, in id order, ``batch`` items at a time (two
+        queries per batch, not one per item)."""
+        after = 0
+        while True:
+            with self.Session() as s:
+                stmt = select(Item).where(Item.dataset_id == dataset_id, Item.id > after).order_by(Item.id).limit(batch)
+                if statuses:
+                    stmt = stmt.where(Item.status.in_(list(statuses)))
+                items = [it.to_dict() for it in s.scalars(stmt)]
+                if not items:
+                    return
+                after = items[-1]["id"]
+                q = select(Annotation).where(Annotation.item_id.in_([it["id"] for it in items])).order_by(Annotation.id)
                 if not include_pending:
                     q = q.where(Annotation.status == "accepted")
-                yield it.to_dict(), [a.to_dict() for a in s.scalars(q)]
+                rows: dict[int, list[dict[str, Any]]] = {}
+                for a in s.scalars(q):
+                    rows.setdefault(a.item_id, []).append(a.to_dict())
+            for it in items:
+                yield it, rows.get(it["id"], [])
 
     # ------------------------------------------------------------------ quality
     def stats(self, dataset_id: int) -> dict[str, Any]:
@@ -626,7 +651,7 @@ class AnnotationStore(SegmentationStore, KeypointStore):
                                "annotation_id": ann["id"] if ann else None, **extra})
 
         for it, anns in self.iter_annotations(dataset_id, include_pending=True):
-            boxes = []
+            groups: dict[tuple[Any, ...], list[dict[str, Any]]] = {}  # only boxes of one can be duplicates
             for a in anns:
                 known = tags if a["shape_type"] == "tag" else labels
                 if a["label_id"] not in known:
@@ -641,12 +666,12 @@ class AnnotationStore(SegmentationStore, KeypointStore):
                     add("tiny", it, a, size=[round(w, 1), round(h, 1)])
                 if it["width"] and (x < -1 or y < -1 or x + w > it["width"] + 1 or y + h > it["height"] + 1):
                     add("out_of_bounds", it, a)
-                boxes.append(dict(a, box=box))
-            for i, a in enumerate(boxes):
-                for b in boxes[i + 1:]:
-                    if a.get("frame", 0) == b.get("frame", 0) and a["label_id"] == b["label_id"] \
-                            and a["shape_type"] == b["shape_type"] and box_iou(a["box"], b["box"]) >= dup_iou:
-                        add("duplicate", it, b, other=a["id"])
+                groups.setdefault((a.get("frame", 0), a["label_id"], a["shape_type"]), []).append(dict(a, box=box))
+            for boxes in groups.values():
+                for i, a in enumerate(boxes):
+                    for b in boxes[i + 1:]:
+                        if box_iou(a["box"], b["box"]) >= dup_iou:
+                            add("duplicate", it, b, other=a["id"])
             if it["status"] in DONE and it["n_pending"]:
                 add("pending_in_done", it, count=it["n_pending"])
         return {"totals": dict(totals), "issues": issues, "truncated": sum(totals.values()) > len(issues)}
@@ -737,38 +762,18 @@ class AnnotationStore(SegmentationStore, KeypointStore):
         full = self.coco(dataset_id, frame_step=frame_step)
         # frames of one video stay in the same split, or val would hold near-copies of training frames
         group = {im["id"]: (im["video"] if "video" in im else im["id"]) for im in full["images"]}
-        ids = list(dict.fromkeys(group.values()))
-        if not ids:
+        groups = list(dict.fromkeys(group.values()))
+        if not groups:
             raise ValueError("no finished items: mark images as done before taking a snapshot")
-        rng = random.Random(seed)
-        rng.shuffle(ids)
-        n_val = max(1, round(len(ids) * val_fraction)) if val_fraction > 0 and len(ids) > 1 else 0
-        val_groups = set(ids[:n_val])
-        val_ids = {i for i, g in group.items() if g in val_groups}
-        with self.Session.begin() as s:
-            snap = Snapshot(dataset_id=dataset_id, name=name or "", path="", val_fraction=val_fraction, seed=seed)
-            s.add(snap)
-            s.flush()
-            sid = snap.id
-        out = self.files_dir / "snapshots" / f"{sid:05d}"
-        out.mkdir(parents=True, exist_ok=True)
-        counts: dict[str, Any] = {}
-        for split, keep in (("train", lambda i: i not in val_ids or not val_ids), ("val", lambda i: i in val_ids)):
-            part = dict(full, images=[im for im in full["images"] if keep(im["id"])])
-            img_set = {im["id"] for im in part["images"]}
-            part["annotations"] = [a for a in full["annotations"] if a["image_id"] in img_set]
-            (out / f"{split}.json").write_text(json.dumps(part), encoding="utf-8")
-            counts[split] = {"images": len(part["images"]), "boxes": len(part["annotations"]),
-                             "polygons": sum(1 for a in part["annotations"] if a.get("segmentation"))}
-        if not val_ids:  # nothing held out: validate on the training images
-            (out / "val.json").write_text((out / "train.json").read_text(encoding="utf-8"), encoding="utf-8")
-            counts["val"] = dict(counts["train"])
-        with self.Session.begin() as s:
-            snap = s.get(Snapshot, sid)
-            assert snap is not None
-            snap.path, snap.counts = str(out), counts
-            snap.name = snap.name or f"snapshot-{sid}"
-            return snap.to_dict()
+        val_groups = split_val(groups, val_fraction, random.Random(seed))
+
+        def build(keep: Callable[[int], bool], _: Path) -> tuple[dict[str, Any], dict[str, Any]]:
+            part = coco_part(full, keep)
+            return part, {"images": len(part["images"]), "boxes": len(part["annotations"]),
+                          "polygons": sum(1 for a in part["annotations"] if a.get("segmentation"))}
+
+        return write_snapshot(self.Session, self.files_dir, dataset_id, name, val_fraction, seed,
+                              {i for i, g in group.items() if g in val_groups}, build)
 
     def classification_coco(self, dataset_id: int) -> dict[str, Any]:
         """The usable images of a classification dataset (see :meth:`classification_stats`) as a classification
@@ -808,36 +813,18 @@ class AnnotationStore(SegmentationStore, KeypointStore):
         rng = random.Random(seed)
         val_ids: set[int] = set()
         for cid in sorted(by_class):
-            ids = sorted(by_class[cid])
-            rng.shuffle(ids)
-            n_val = max(1, round(len(ids) * val_fraction)) if val_fraction > 0 and len(ids) > 1 else 0
-            val_ids.update(ids[:n_val])
-        with self.Session.begin() as s:
-            snap = Snapshot(dataset_id=dataset_id, name=name or "", path="", val_fraction=val_fraction, seed=seed)
-            s.add(snap)
-            s.flush()
-            sid = snap.id
-        out = self.files_dir / "snapshots" / f"{sid:05d}"
-        out.mkdir(parents=True, exist_ok=True)
-        counts: dict[str, Any] = {"task": "classify", "skipped": {k: v for k, v in stats["counts"].items()
-                                                                  if k not in ("total", "labeled")}}
+            val_ids |= split_val(sorted(by_class[cid]), val_fraction, rng)
         names = {c["id"]: c["name"] for c in full["categories"]}
-        for split, keep in (("train", lambda i: i not in val_ids or not val_ids), ("val", lambda i: i in val_ids)):
-            part = dict(full, images=[im for im in full["images"] if keep(im["id"])])
-            img_set = {im["id"] for im in part["images"]}
-            part["annotations"] = [a for a in full["annotations"] if a["image_id"] in img_set]
-            (out / f"{split}.json").write_text(json.dumps(part), encoding="utf-8")
+
+        def build(keep: Callable[[int], bool], _: Path) -> tuple[dict[str, Any], dict[str, Any]]:
+            part = coco_part(full, keep)
             per = Counter(a["category_id"] for a in part["annotations"])
-            counts[split] = {"images": len(part["images"]), "per_class": {names[c]: per.get(c, 0) for c in names}}
-        if not val_ids:
-            (out / "val.json").write_text((out / "train.json").read_text(encoding="utf-8"), encoding="utf-8")
-            counts["val"] = dict(counts["train"])
-        with self.Session.begin() as s:
-            snap = s.get(Snapshot, sid)
-            assert snap is not None
-            snap.path, snap.counts = str(out), counts
-            snap.name = snap.name or f"snapshot-{sid}"
-            return snap.to_dict()
+            return part, {"images": len(part["images"]), "per_class": {n: per.get(c, 0) for c, n in names.items()}}
+
+        counts = {"task": "classify", "skipped": {k: v for k, v in stats["counts"].items()
+                                                  if k not in ("total", "labeled")}}
+        return write_snapshot(self.Session, self.files_dir, dataset_id, name, val_fraction, seed, val_ids, build,
+                              counts)
 
     def snapshot_overrides(self, snapshot_id: int) -> list[str]:
         """Recipe ``--set`` entries that train on a snapshot."""

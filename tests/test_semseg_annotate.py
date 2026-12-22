@@ -397,3 +397,13 @@ def test_masks_of_an_unreadable_image_are_refused(tmp_path):
     assert (it["width"], it["height"]) == (0, 0)
     with pytest.raises(ValueError, match="cannot read the image"):
         store.save_item_mask(it["id"], np.zeros((0, 0), np.uint8))
+
+
+def test_masks_go_with_their_dataset(seg_project):
+    store, p, ds = seg_project
+    it = store.list_items(ds["id"])["items"][0]
+    store.save_item_mask(it["id"], np.ones((it["height"], it["width"]), np.uint8))
+    path = store.mask_path(it["id"])
+    assert path.is_file()
+    store.delete_dataset(ds["id"])
+    assert not path.exists()  # SQLite may give the item's id to a new image

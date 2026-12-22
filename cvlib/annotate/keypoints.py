@@ -31,8 +31,10 @@ import math
 import random
 import time
 from collections.abc import Callable
+from pathlib import Path
 from typing import Any
 
+from cvlib.annotate.snapshot import coco_part, split_val, write_snapshot
 from cvlib.data.keypoints import TEMPLATES, Skeleton, SkeletonError, compare_skeletons
 
 DONE = ("done", "reviewed")
@@ -342,8 +344,6 @@ class KeypointStore:
 
     # ------------------------------------------------------------------ snapshot
     def _keypoint_snapshot(self, dataset_id: int, name: str | None, val_fraction: float, seed: int) -> dict[str, Any]:
-        from cvlib.annotate.db import Snapshot
-
         stats = self.keypoint_stats(dataset_id)
         full = self.keypoint_coco(dataset_id)
         used_images = sorted({a["image_id"] for a in full["annotations"]})
@@ -352,40 +352,19 @@ class KeypointStore:
             raise ValueError(f"no instance is ready: of {i['total']} instances on finished images, {i['no_box']} have "
                              f"no box, {i['no_keypoints']} no labelled point, {i['pending_only']} only unreviewed "
                              f"predictions; {stats['items']['not_done']} images are not marked done")
-        rng = random.Random(seed)
-        ids = list(used_images)
-        rng.shuffle(ids)
-        n_val = max(1, round(len(ids) * val_fraction)) if val_fraction > 0 and len(ids) > 1 else 0
-        val_ids = set(ids[:n_val])
-        with self.Session.begin() as s:  # type: ignore[attr-defined]
-            snap = Snapshot(dataset_id=dataset_id, name=name or "", path="", val_fraction=val_fraction, seed=seed)
-            s.add(snap)
-            s.flush()
-            sid = snap.id
-        out = self.files_dir / "snapshots" / f"{sid:05d}"  # type: ignore[attr-defined]
-        out.mkdir(parents=True, exist_ok=True)
-        counts: dict[str, Any] = {"task": "keypoint", "skeleton": stats["skeleton"],
-                                  "skipped": {key: v for key, v in stats["instances"].items()
-                                              if key not in ("total", "usable")},
-                                  "not_done": stats["items"]["not_done"], "videos": stats["items"]["videos"]}
         used = set(used_images)
-        for split, keep in (("train", lambda i: i in used and (i not in val_ids or not val_ids)),
-                            ("val", lambda i: i in val_ids)):
-            part = dict(full, images=[im for im in full["images"] if keep(im["id"])])
-            img_set = {im["id"] for im in part["images"]}
-            part["annotations"] = [a for a in full["annotations"] if a["image_id"] in img_set]
-            (out / f"{split}.json").write_text(json.dumps(part), encoding="utf-8")
-            counts[split] = {"images": len(part["images"]), "instances": len(part["annotations"]),
-                             "keypoints": sum(a["num_keypoints"] for a in part["annotations"])}
-        if not val_ids:
-            (out / "val.json").write_text((out / "train.json").read_text(encoding="utf-8"), encoding="utf-8")
-            counts["val"] = dict(counts["train"])
-        with self.Session.begin() as s:  # type: ignore[attr-defined]
-            snap = s.get(Snapshot, sid)
-            assert snap is not None
-            snap.path, snap.counts = str(out), counts
-            snap.name = snap.name or f"snapshot-{sid}"
-            return snap.to_dict()
+        full["images"] = [im for im in full["images"] if im["id"] in used]
+
+        def build(keep: Callable[[int], bool], _: Path) -> tuple[dict[str, Any], dict[str, Any]]:
+            part = coco_part(full, keep)
+            return part, {"images": len(part["images"]), "instances": len(part["annotations"]),
+                          "keypoints": sum(a["num_keypoints"] for a in part["annotations"])}
+
+        counts = {"task": "keypoint", "skeleton": stats["skeleton"],
+                  "skipped": {key: v for key, v in stats["instances"].items() if key not in ("total", "usable")},
+                  "not_done": stats["items"]["not_done"], "videos": stats["items"]["videos"]}
+        return write_snapshot(self.Session, self.files_dir, dataset_id, name, val_fraction,  # type: ignore
+                              seed, split_val(used_images, val_fraction, random.Random(seed)), build, counts)
 
     # ------------------------------------------------------------------ pending points
     def resolve_keypoint_pending(self, dataset_id: int, accept: bool, min_confidence: float = 0.0,

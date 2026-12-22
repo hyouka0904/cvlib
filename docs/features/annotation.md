@@ -28,6 +28,7 @@ keyframes, import and export, model pre-labelling, error analysis and snapshots 
 | [`cvlib/annotate/db.py`](../../cvlib/annotate/db.py) | Tables `ann_projects`, `ann_datasets`, `ann_items`, `ann_annotations`, `ann_snapshots` (same database as the scheduler) |
 | [`cvlib/annotate/store.py`](../../cvlib/annotate/store.py) | `AnnotationStore`: every operation the GUI and CLI share |
 | [`cvlib/annotate/formats.py`](../../cvlib/annotate/formats.py) | `import_annotations`, `export`; COCO, YOLO, VOC, MOT |
+| [`cvlib/annotate/snapshot.py`](../../cvlib/annotate/snapshot.py) | `split_val`, `write_snapshot`: train / val split and files of a snapshot, shared by every task |
 | [`cvlib/annotate/prelabel.py`](../../cvlib/annotate/prelabel.py) | `prelabel` (modes `unlabeled`, `all`, `analyze`), `class_mapping`, `match` |
 | [`cvlib/annotate/video.py`](../../cvlib/annotate/video.py) | Keyframe track model, `FrameReader`, `link_tracks` |
 | [`cvlib/server/annotate_api.py`](../../cvlib/server/annotate_api.py) | REST routes |
@@ -95,13 +96,15 @@ or appends. A malformed file raises
 - Keypoint projects (`prelabel_keypoints`): pending points inside the instance boxes already drawn; only free
   or still-pending points are written, so confirmed, corrected and rejected points survive reruns; `analyze` is
   refused.
+- An item that someone edits or finishes while the model runs on it is left alone and counted as `changed`.
 - From the GUI it runs as a `prelabel` job in the [scheduler](scheduler.md); the job can use a finished
   training job's `best.pt`.
 
 ## Snapshots and training
 
 `AnnotationStore.snapshot(dataset_id, val_fraction=0.2, seed=0, frame_step=5)` writes `train.json` and
-`val.json` with absolute image paths. Frames of one video stay in the same split. Classification snapshots
+`val.json` with absolute image paths. Frames of one video stay in the same split, and at least one image
+always stays in training. A snapshot never writes into the folder of an earlier one. Classification snapshots
 take finished still images with exactly one accepted class, split per class, and record what they left out.
 Semantic segmentation snapshots write a mask per image and take finished images with labelled pixels (and, with
 `include_partial`, unfinished ones, trained only on their labelled pixels). Keypoint snapshots write COCO
