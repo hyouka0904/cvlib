@@ -7,10 +7,13 @@ task: action
 inputs:
   - {id: pose, channels: 3}
 nodes:
+  # ---------------------------------------------------------------- backbone
   - {id: embed, type: SkeletonEmbed, in: [pose], args: {num_keypoints: 17, out_ch: 64, motion: true}, group: backbone}
   - {id: conv1, type: TemporalConv, in: [embed], args: {out_ch: 64, k: 5, s: 1}, group: backbone}
   - {id: conv2, type: TemporalConv, in: [conv1], args: {out_ch: 96, k: 5, s: 2}, group: backbone}
   - {id: conv3, type: TemporalConv, in: [conv2], args: {out_ch: 128, k: 3, s: 1, dilation: 2}, group: backbone}
+  # ---------------------------------------------------------------- neck
   - {id: pool, type: GlobalPool, in: [conv3], args: {pool: avg}, group: neck}
+  # ---------------------------------------------------------------- head
   - {id: head, type: ClassifierHead, in: [pool], args: {num_classes: 2, dropout: 0.2}, group: head}
 outputs: [head]
