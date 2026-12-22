@@ -32,6 +32,42 @@ def draw_detections(image: np.ndarray, det, class_names: list[str] | None = None
     return out
 
 
+def _label(out: np.ndarray, text: str, x: int, y: int, color: tuple[int, int, int], scale: float = 0.5) -> None:
+    """Text on a filled background, kept inside the image."""
+    (tw, th), base = cv2.getTextSize(text, cv2.FONT_HERSHEY_SIMPLEX, scale, 1)
+    h, w = out.shape[:2]
+    x = int(min(max(x, 0), max(w - tw - 2, 0)))
+    y = int(min(max(y, th + 2), h - base - 1))
+    cv2.rectangle(out, (x, y - th - 2), (x + tw + 2, y + base), color, -1)
+    cv2.putText(out, text, (x + 1, y - 1), cv2.FONT_HERSHEY_SIMPLEX, scale, (0, 0, 0), 1, cv2.LINE_AA)
+
+
+def draw_classification(image: np.ndarray, result: dict) -> np.ndarray:
+    """The whole-image class (``result["name"]``, ``result["score"]``) as a banner in the top-left corner."""
+    out = image.copy()
+    scale = max(0.4, min(out.shape[:2]) / 400)
+    text = f"{result.get('name', result.get('label'))} {float(result.get('score', 0)):.2f}"
+    _label(out, text, 2, 2 + int(20 * scale), _color(int(result.get("label", 0))), scale)
+    return out
+
+
+def draw_box_classifications(image: np.ndarray, items: list[dict]) -> np.ndarray:
+    """Detections with the class of their crop. Each item: ``box`` (original pixels), ``index`` (detection
+    number), ``det_name``, ``det_score`` and, unless the crop was skipped, ``cls_name``, ``cls_score``,
+    ``cls_label``. The label reads ``#index det score -> cls score``."""
+    out = image.copy()
+    for it in items:
+        x1, y1, x2, y2 = (int(round(v)) for v in it["box"])
+        cls = it.get("cls_label")
+        c = _color(int(cls)) if cls is not None else (160, 160, 160)
+        cv2.rectangle(out, (x1, y1), (x2, y2), c, 2)
+        text = f"#{it['index']} {it.get('det_name', '')} {float(it.get('det_score', 0)):.2f}"
+        text += (f" > {it['cls_name']} {float(it['cls_score']):.2f}" if cls is not None
+                 else f" > skipped ({it.get('skip_reason', '')})")
+        _label(out, text, x1, y1 - 2, c, 0.4)
+    return out
+
+
 def video_writer(path, fps: float, size: tuple[int, int]):
     """H.264 when OpenCV has it (plays in browsers), else MPEG-4 Part 2. ``size`` is (width, height)."""
     for codec in ("avc1", "mp4v"):

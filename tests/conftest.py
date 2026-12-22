@@ -38,3 +38,14 @@ def synthetic_dataset(tmp_path_factory) -> Path:
 @pytest.fixture
 def yolox_yaml() -> Path:
     return ROOT / "configs" / "models" / "yolox.yaml"
+
+
+@pytest.fixture(scope="session")
+def synthetic_cls(tmp_path_factory) -> Path:
+    """Colour classification set (red / green / blue, 32 px) plus a few detection scenes."""
+    out = tmp_path_factory.mktemp("synthetic_cls")
+    mod = _load_script("make_synthetic_cls")
+    mod.make_cls_split(out, "train", 24, 32, 0)
+    mod.make_cls_split(out, "val", 9, 32, 1)
+    mod.make_scene_split(out, "val", 3, 128, 3)
+    return out

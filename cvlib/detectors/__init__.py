@@ -1,4 +1,5 @@
 from cvlib.detectors import (  # noqa: F401  (registers criteria / postprocesses)
+    classifier,
     dfine,
     fcos,
     rtdetr,

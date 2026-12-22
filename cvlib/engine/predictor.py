@@ -136,3 +136,88 @@ class Predictor:
             x = torch.from_numpy(img).permute(2, 0, 1).float()[None].to(self.device)
             d = self.det.predict(x)[0].to("cpu").unresize(r)
         return d, detection_polygons(d, r, image.shape[:2])
+
+
+def resolve_classes(recipe: dict[str, Any], weights: str | None) -> list[dict[str, Any]] | None:
+    """A classifier's class map: the checkpoint's (written by training) checked against the recipe's
+    ``classes``; sets ``num_classes`` and ``class_names`` in ``recipe``. ``None`` if neither has one."""
+    from cvlib.data.classification import check_class_map, checkpoint_classes
+
+    ckpt = checkpoint_classes(weights_spec(weights).get("path", "")) if weights else None
+    rec = recipe.get("classes")
+    if ckpt and rec:
+        check_class_map(ckpt, rec, "the checkpoint", "the recipe")
+    classes = ckpt or rec
+    if classes:
+        if recipe.get("num_classes") not in (None, len(classes)):
+            raise ValueError(f"recipe num_classes={recipe['num_classes']} but the class map has {len(classes)} classes")
+        recipe["num_classes"] = len(classes)
+        recipe["classes"] = classes
+        recipe["class_names"] = [c["name"] for c in classes]
+    return classes
+
+
+class ClassifierPredictor:
+    """An image classifier loaded for inference on BGR images (whole images or crops)."""
+
+    task = "classify"
+
+    def __init__(self, recipe_path: str | Path, weights: str, overrides: list[str] | None = None,
+                 device: str | None = None, expected_classes: list[dict[str, Any]] | None = None,
+                 batch: int = 32) -> None:
+        import torch
+
+        from cvlib.api import detector_from_recipe, load_pretrained
+        from cvlib.core.config import load_recipe
+        from cvlib.data.classification import check_class_map
+        from cvlib.data.names import recipe_class_names
+        from cvlib.tasks import recipe_task
+
+        recipe = load_recipe(recipe_path, overrides)
+        if recipe_task(recipe).name != "classify":
+            raise ValueError(f"{recipe_path} is a {recipe_task(recipe).label.lower()} recipe, not a classifier")
+        self.classes = resolve_classes(recipe, weights)
+        if expected_classes is not None:
+            check_class_map(self.classes, expected_classes, "the classifier", "the project's classes")
+        if recipe.get("num_classes") is None:
+            raise ValueError("the classifier's classes are unknown: use a checkpoint from cvlib training or set "
+                             "classes / num_classes in the recipe")
+        self.recipe = recipe
+        self.device = torch.device(device if device and device != "auto" else
+                                   ("cuda" if torch.cuda.is_available() else "cpu"))
+        det = detector_from_recipe(recipe, with_criterion=False)
+        self.report = load_pretrained(det, weights_spec(weights))
+        self.det = det.to(self.device).eval()
+        size = (recipe.get("data") or {}).get("img_size", 224)
+        self.size = (size, size) if isinstance(size, int) else tuple(size)
+        self.names = recipe_class_names(recipe)
+        self.num_classes = int(recipe["num_classes"])
+        self.batch = max(1, int(batch))
+        self.signature = model_signature(recipe)
+
+    def classify(self, images: list[np.ndarray]) -> list[Any]:
+        """``ClassScores`` (on the CPU) for each BGR image, in order."""
+        import torch
+
+        from cvlib.data.classification import prepare
+
+        out: list[Any] = []
+        with torch.inference_mode():
+            for i in range(0, len(images), self.batch):
+                x = torch.cat([prepare(im, self.size, self.det.input_spec.resize)
+                               for im in images[i:i + self.batch]]).to(self.device)
+                out += [s.to("cpu") for s in self.det.predict(x)]
+        return out
+
+    def describe(self, scores: Any, k: int = 3) -> dict[str, Any]:
+        """JSON record of one result: ``label`` (output index), ``id``, ``name``, ``score`` and the top ``k``."""
+        top = scores.topk(min(k, self.num_classes))
+        rec = {"label": scores.label, "score": round(scores.score, 5),
+               "top": [{"label": i, "name": self.name(i), "score": round(s, 5)} for i, s in top]}
+        rec["name"] = self.name(scores.label)
+        if self.classes:
+            rec["class_id"] = self.classes[scores.label]["id"]
+        return rec
+
+    def name(self, label: int) -> str:
+        return self.names[label] if 0 <= label < len(self.names) else str(label)

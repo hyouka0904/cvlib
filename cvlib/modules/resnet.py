@@ -203,6 +203,8 @@ class ResStageArgs(Args):
     variant: Literal["a", "b", "d"] = "d"
     act: NormAct = "relu"
     freeze_norm: bool = Field(False, description="Use frozen BatchNorm (fixed statistics and affine)")
+    identity_first: bool = Field(False, description="Identity shortcut in the first block when its input and "
+                                 "output shapes match (torchvision ResNet); off: a 1x1 projection (RT-DETR PResNet)")
 
 
 @MODULES.register("ResStage", category="backbone")
@@ -223,7 +225,8 @@ class ResStage(nn.Module):
         c_in = in_shapes[0].channels
         self.blocks = nn.ModuleList()
         for i in range(args.n):
-            self.blocks.append(block(c_in, args.width, args.s if i == 0 else 1, i != 0, args.act, args.variant,
+            identity = i != 0 or (args.identity_first and args.s == 1 and c_in == args.width * block.expansion)
+            self.blocks.append(block(c_in, args.width, args.s if i == 0 else 1, identity, args.act, args.variant,
                                      args.freeze_norm))
             c_in = args.width * block.expansion
 

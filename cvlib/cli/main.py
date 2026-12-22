@@ -35,9 +35,12 @@ def cmd_graph(args: argparse.Namespace) -> int:
 def cmd_train(args: argparse.Namespace) -> int:
     from cvlib.core.config import load_recipe
     from cvlib.engine.trainer import Trainer
+    from cvlib.tasks import recipe_task
 
     recipe = load_recipe(args.recipe, args.set)
     work_dir = Path(args.work_dir or Path("runs") / Path(args.recipe).stem)
+    if recipe_task(recipe).name == "classify":
+        from cvlib.engine.classify import ClassificationTrainer as Trainer  # noqa: N814
     trainer = Trainer(recipe, work_dir, device=args.device, resume=args.resume)
     metrics = trainer.train()
     if metrics:
@@ -55,6 +58,10 @@ def cmd_eval(args: argparse.Namespace) -> int:
     from cvlib.engine.precision import resolve_amp
 
     recipe = load_recipe(args.recipe, args.set)
+    from cvlib.tasks import recipe_task as _task
+
+    if _task(recipe).name == "classify":
+        return _eval_classifier(args, recipe)
     val = recipe["data"]["val"]
     from cvlib.detectors.base import InputSpec
 
@@ -101,6 +108,108 @@ def cmd_eval(args: argparse.Namespace) -> int:
             **({"errors": errors} if errors else {}),
         }
         print(f"saved {save_record(args.save, record)}", file=sys.stderr)
+    return 0
+
+
+def _eval_classifier(args: argparse.Namespace, recipe: dict) -> int:
+    import torch
+
+    from cvlib.api import detector_from_recipe, load_pretrained
+    from cvlib.data.classification import ClassMapError, ClsValTransform, build_dataset, build_loader
+    from cvlib.data.classification import check_class_map as check_map
+    from cvlib.engine.classify import REPORT_NAME, evaluate_classifier, format_report
+    from cvlib.engine.precision import resolve_amp
+    from cvlib.engine.predictor import resolve_classes
+    from cvlib.tasks import check_recipe
+
+    errs, warns = check_recipe(recipe, "eval", scan_limit=None)
+    for w in warns:
+        print(f"WARNING: {w}", file=sys.stderr)
+    if errs:
+        print("error: " + "; ".join(errs), file=sys.stderr)
+        return 2
+    val = recipe["data"]["val"]
+    resize = (recipe.get("input") or {}).get("resize", "center_crop")
+    dataset = build_dataset(val, ClsValTransform(recipe["data"].get("img_size", 224), resize))
+    try:
+        classes = resolve_classes(recipe, args.weights) if args.weights else None
+        source = Path(str(val.get("ann_file") or val.get("root"))).name
+        check_map(classes, dataset.classes, "the model", f"the evaluation set ({source})")
+    except ClassMapError as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 2
+    classes = classes or dataset.classes
+    recipe["num_classes"] = len(classes)
+    device = torch.device(args.device or ("cuda" if torch.cuda.is_available() else "cpu"))
+    det = detector_from_recipe(recipe, with_criterion=False).to(device)
+    print(f"weights: {load_pretrained(det, _weights_arg(args.weights)).summary()}")
+    loader = build_loader(dataset, args.batch, shuffle=False, num_workers=args.workers)
+    report = evaluate_classifier(det, loader, device, classes, resolve_amp(args.amp, device))
+    report["val_counts"] = dataset.counts()
+    report["skipped"] = dataset.skipped
+    print(format_report(report))
+    metrics = report["metrics"]
+    print(json.dumps(metrics, indent=2))
+    if args.save:
+        from cvlib.engine.bench import count_flops, count_params
+        from cvlib.engine.provenance import provenance
+        from cvlib.engine.report import save_record
+
+        size = recipe["data"].get("img_size", 224)
+        record = {"kind": "eval", "task": "classify", "name": args.name or Path(args.recipe).stem,
+                  "recipe": str(args.recipe), "weights": args.weights,
+                  "dataset": Path(str(val.get("ann_file") or val.get("root"))).stem, "metrics": metrics,
+                  "size": {"params": count_params(det.model), "gflops": round(count_flops(det, size) / 1e9, 2),
+                           "input": size},
+                  "provenance": provenance(recipe, args.recipe), "classification": report}
+        saved = save_record(args.save, record)
+        Path(saved).with_name(REPORT_NAME).write_text(json.dumps(report), encoding="utf-8")
+        print(f"saved {saved}", file=sys.stderr)
+    return 0
+
+
+def _predict_classifier(args: argparse.Namespace) -> int:
+    import cv2
+
+    from cvlib.data.classification import IMAGE_SUFFIXES
+    from cvlib.engine.predictor import ClassifierPredictor
+
+    if not args.weights:
+        print("error: a classifier needs --weights (its class map comes from the checkpoint)", file=sys.stderr)
+        return 2
+    pred = ClassifierPredictor(args.recipe, args.weights, args.set, args.device)
+    print(f"weights: {pred.report.summary()}", file=sys.stderr)
+    src = Path(args.source)
+    if src.suffix.lower() in VIDEO_SUFFIXES:
+        print("error: video classification is not supported (static images only); use a pipeline with "
+              "image input", file=sys.stderr)
+        return 2
+    files = sorted(f for f in src.rglob("*") if f.suffix.lower() in IMAGE_SUFFIXES) if src.is_dir() else [src]
+    out = Path(args.output) if args.output else None
+    if out and src.is_dir():
+        out.mkdir(parents=True, exist_ok=True)
+    records = []
+    for f in files:
+        frame = cv2.imread(str(f))
+        if frame is None:
+            print(f"cannot read {f}", file=sys.stderr)
+            return 1
+        rec = {"file": str(f), **pred.describe(pred.classify([frame])[0])}
+        records.append(rec)
+        if out:
+            from cvlib.viz import draw_classification
+
+            target = out / f.name if src.is_dir() else out
+            if not cv2.imwrite(str(target), draw_classification(frame, rec)):
+                print(f"cannot write {target}", file=sys.stderr)
+                return 1
+        if not args.save:
+            print(json.dumps(rec))
+    if args.save:
+        Path(args.save).parent.mkdir(parents=True, exist_ok=True)
+        Path(args.save).write_text(json.dumps({"source": str(src), "task": "classify", "classes": pred.classes,
+                                               "results": records}), encoding="utf-8")
+        print(f"saved {args.save}", file=sys.stderr)
     return 0
 
 
@@ -239,6 +348,10 @@ def cmd_predict(args: argparse.Namespace) -> int:
     from cvlib.viz import draw_detections
 
     recipe = load_recipe(args.recipe, args.set)
+    from cvlib.tasks import recipe_task
+
+    if recipe_task(recipe).name == "classify":
+        return _predict_classifier(args)
     recipe.setdefault("num_classes", args.num_classes)
     recipe["postprocess"] = {**recipe.get("postprocess", {}), "score_thr": args.conf}
     device = torch.device(args.device or ("cuda" if torch.cuda.is_available() else "cpu"))

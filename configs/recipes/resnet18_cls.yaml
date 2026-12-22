@@ -1,0 +1,17 @@
+# ResNet-18 classification baseline: ImageNet-style training of a single-label classifier on your own
+# data (an annotation snapshot, or class folders with `root:`). The torchvision ImageNet backbone is used
+# as the starting point; without it (download blocked) remove `pretrained` and train longer.
+model: ../models/resnet18_cls.yaml
+input: {color: rgb, scale: 0.00392156862745098, mean: [0.485, 0.456, 0.406], std: [0.229, 0.224, 0.225], resize: center_crop}
+criterion: {type: ClassificationCriterion, label_smoothing: 0.1}
+postprocess: {type: ClassificationPostprocess}
+pretrained: {source: resnet18_imagenet_tv}
+data:
+  img_size: 224
+  num_workers: 4
+  train: {ann_file: "${CVLIB_HOME}/datasets/classify/train.json", img_dir: /}
+  val: {ann_file: "${CVLIB_HOME}/datasets/classify/val.json", img_dir: /}
+augment: {pipeline: classify, scale: [0.08, 1.0], hflip: 0.5, hsv: true}
+optim: {type: SGD, lr: 0.1, base_batch: 256, weight_decay: 1.0e-4, nesterov: false}
+schedule: {type: cosine, epochs: 30, warmup_epochs: 1, min_lr_ratio: 0.01}
+train: {batch: 128, amp: auto, ema: false, eval_interval: 1, save_interval: 0, log_interval: 20}

@@ -132,6 +132,16 @@ SOURCES: dict[str, WeightSource] = {
         "fcos_torchvision",
         "BSD-3-Clause",
     ),
+    # torchvision ResNet-18 (BSD-3-Clause), backbone only (the 1000-class fc is dropped) for the
+    # resnet18_cls classifier. download.pytorch.org was unreachable when this was added: the conversion is
+    # checked against torchvision's own model with random weights (tests/test_classification.py).
+    "resnet18_imagenet_tv": WeightSource(
+        "resnet18_imagenet_tv",
+        "https://download.pytorch.org/models/resnet18-f37072fd.pth",
+        "f37072fd",
+        "torchvision_resnet",
+        "BSD-3-Clause",
+    ),
     "resnet50_imagenet_tv": WeightSource(
         "resnet50_imagenet_tv",
         "https://download.pytorch.org/models/resnet50-0676ba61.pth",

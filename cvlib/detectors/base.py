@@ -77,6 +77,7 @@ class InputSpec:
     mean: tuple[float, float, float] | None = None  # applied after scale
     std: tuple[float, float, float] | None = None
     resize: str = "letterbox"  # "letterbox" (keep aspect, pad) | "stretch" (DETR-style) | "keep_ratio" (FCOS-style)
+    # | "center_crop" (classification evaluation)
 
     @staticmethod
     def from_cfg(cfg: dict[str, Any] | None) -> InputSpec:

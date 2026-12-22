@@ -158,6 +158,17 @@ def torchvision_resnet(sd: dict[str, torch.Tensor]) -> dict[str, torch.Tensor]:
     return out
 
 
+@register("torchvision_resnet_cls")
+def torchvision_resnet_cls(sd: dict[str, torch.Tensor]) -> dict[str, torch.Tensor]:
+    """A whole torchvision ResNet classifier, ``fc`` included (as ``nodes.head.fc``): for a cvlib classifier
+    with the same number of classes (1000 for the ImageNet weights)."""
+    out = torchvision_resnet({k: v for k, v in sd.items() if not k.startswith("fc.")})
+    for k, v in sd.items():
+        if k.startswith("fc."):
+            out["nodes.head.fc." + k[3:]] = v
+    return out
+
+
 _TV_FPN = re.compile(r"backbone\.fpn\.(inner|layer)_blocks\.(\d)\.(?:0\.)?(weight|bias)")
 
 

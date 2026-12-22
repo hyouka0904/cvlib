@@ -30,6 +30,7 @@ class Task:
     pipelines: tuple[str, ...] = ()  # augment pipelines (empty: any not claimed by a task)
     heads: tuple[str, ...] = ()  # component types allowed as the graph's output (empty: any not claimed)
     needs_masks: bool = False
+    image_level: bool = False  # one label per image (classification), no boxes
 
 
 TASKS: dict[str, Task] = {
@@ -37,6 +38,9 @@ TASKS: dict[str, Task] = {
     "instance_seg": Task("instance_seg", "Instance segmentation", ("bbox", "segm"), "mask_AP",
                          criteria=("YOLOXSegCriterion",), postprocesses=("YOLOXSegPostprocess",),
                          pipelines=("seg",), heads=("YOLOXSegHead",), needs_masks=True),
+    "classify": Task("classify", "Image classification", (), "top1",
+                     criteria=("ClassificationCriterion",), postprocesses=("ClassificationPostprocess",),
+                     pipelines=("classify",), heads=("ClassifierHead",), image_level=True),
 }
 
 _CLAIMED_CRITERIA = {c for t in TASKS.values() for c in t.criteria}
@@ -167,6 +171,61 @@ def _scan(ann_file: Any, split: str, limit: int | None) -> tuple[list[str], list
     return mask_messages(mask_stats(data), split)
 
 
+def _peek_task(ann_file: Any) -> str | None:
+    """The ``"task"`` a dataset file declares near its start (snapshots write it first), without parsing it."""
+    if not ann_file:
+        return None
+    try:
+        with open(str(ann_file), encoding="utf-8") as f:
+            head = f.read(256)
+    except OSError:
+        return None
+    import re
+
+    m = re.match(r'\s*\{\s*"task"\s*:\s*"(\w+)"', head)
+    return m.group(1) if m else None
+
+
+def class_stats(data: dict[str, Any]) -> dict[str, int]:
+    """Images of a classification file by labelling state: ``labelled`` (one class), ``unlabeled``,
+    ``multiple`` (several different classes), and ``boxes`` (annotations with a bbox)."""
+    per_image: dict[Any, set[Any]] = {}
+    boxes = 0
+    for a in data.get("annotations", []):
+        per_image.setdefault(a.get("image_id"), set()).add(a.get("category_id"))
+        boxes += "bbox" in a
+    n = {"labelled": 0, "unlabeled": 0, "multiple": 0, "boxes": boxes}
+    for im in data.get("images", []):
+        k = len(per_image.get(im.get("id"), ()))
+        n["labelled" if k == 1 else "unlabeled" if k == 0 else "multiple"] += 1
+    return n
+
+
+def _scan_classes(ann_file: Any, split: str, limit: int | None) -> tuple[list[str], list[str]]:
+    path = Path(str(ann_file))
+    try:
+        if limit is not None and path.stat().st_size > limit:
+            return [], []
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return [], []
+    if data.get("task") not in (None, "classify"):
+        return [f"the {split} file is a '{data['task']}' dataset; a classification model needs a classification "
+                "snapshot (one class per image)"], []
+    n = class_stats(data)
+    if n["boxes"] and data.get("task") != "classify":
+        return [f"the {split} file has box annotations (a detection dataset); a classification model needs one "
+                "image-level class per image"], []
+    errors: list[str] = []
+    warnings: list[str] = []
+    if n["labelled"] == 0:
+        errors.append(f"the {split} set has no image with exactly one class")
+    if n["unlabeled"] or n["multiple"]:
+        warnings.append(f"{split}: {n['labelled']} images are used; left out: {n['unlabeled']} without a class, "
+                        f"{n['multiple']} with several classes")
+    return errors, warnings
+
+
 def check_recipe(recipe: dict[str, Any], kind: str = "train", scan_limit: int | None = SCAN_LIMIT_BYTES,
                  scan_data: bool = True) -> tuple[list[str], list[str]]:
     """``(errors, warnings)`` for running ``kind`` (train / eval / predict / ...) with ``recipe``."""
@@ -181,6 +240,19 @@ def check_recipe(recipe: dict[str, Any], kind: str = "train", scan_limit: int | 
     warnings: list[str] = []
     if kind == "export" and task.name != "detect":
         errors.append(f"ONNX export of {task.label.lower()} models is not supported yet")
+    if task.image_level and scan_data and kind in ("train", "eval"):
+        data = recipe.get("data") or {}
+        for split in (["train"] if kind == "train" else []) + ["val"]:
+            if isinstance(data.get(split), dict) and data[split].get("ann_file"):
+                e, w = _scan_classes(data[split]["ann_file"], split, scan_limit)
+                errors += e
+                warnings += w
+    if not task.image_level and scan_data and kind in ("train", "eval"):
+        data = recipe.get("data") or {}
+        for split in (["train"] if kind == "train" else []) + ["val"]:
+            if isinstance(data.get(split), dict) and _peek_task(data[split].get("ann_file")) == "classify":
+                errors.append(f"the {split} file is a classification dataset (one class per image, no boxes); a "
+                              f"{task.label.lower()} model needs box annotations; pick a classification model")
     if task.needs_masks and scan_data and kind in ("train", "eval"):
         data = recipe.get("data") or {}
         splits = (["train"] if kind == "train" else []) + ["val"]

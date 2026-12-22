@@ -80,7 +80,18 @@ def keep_ratio(image: np.ndarray, size: tuple[int, int], pad_value: Any = 0,
     return resized, (nw / w, nh / h)
 
 
-ResizeMode = Literal["letterbox", "stretch", "keep_ratio"]
+def center_crop(image: np.ndarray, size: tuple[int, int], crop_ratio: float = 0.875) -> tuple[np.ndarray, float]:
+    """Classification evaluation resize: scale the short side to ``min(size) / crop_ratio`` and cut the centre
+    ``size`` (H, W) out (the ImageNet "resize 256, crop 224" rule)."""
+    h, w = image.shape[:2]
+    r = (min(size) / crop_ratio) / min(h, w)
+    nw, nh = max(size[1], int(round(w * r))), max(size[0], int(round(h * r)))
+    resized = cv2.resize(image, (nw, nh), interpolation=cv2.INTER_LINEAR)
+    y0, x0 = (nh - size[0]) // 2, (nw - size[1]) // 2
+    return np.ascontiguousarray(resized[y0:y0 + size[0], x0:x0 + size[1]]), r
+
+
+ResizeMode = Literal["letterbox", "stretch", "keep_ratio", "center_crop"]
 
 
 def resize_image(image: np.ndarray, size: tuple[int, int], mode: str = "letterbox",
@@ -97,7 +108,11 @@ def resize_image(image: np.ndarray, size: tuple[int, int], mode: str = "letterbo
         return stretch(image, size)
     if mode == "keep_ratio":
         return keep_ratio(image, size, 0 if pad_value is None else pad_value)
-    raise ValueError(f"unknown resize mode '{mode}' (expected 'letterbox', 'stretch' or 'keep_ratio')")
+    if mode == "center_crop":  # classification only: the ratio does not map boxes (the crop has an offset)
+        out, r = center_crop(image, size)
+        return out, (r, r)
+    raise ValueError(f"unknown resize mode '{mode}' (expected 'letterbox', 'stretch', 'keep_ratio' or "
+                     "'center_crop')")
 
 
 def _scale_boxes(boxes: np.ndarray, ratio: tuple[float, float]) -> np.ndarray:

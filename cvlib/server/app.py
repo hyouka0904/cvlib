@@ -317,6 +317,32 @@ def create_app(cfg: ServerConfig | None = None) -> FastAPI:
             raise HTTPException(404, "no result yet")
         return json.loads(path.read_text(encoding="utf-8"))
 
+    @api.get("/jobs/{job_id}/classification")
+    def job_classification(job_id: int, include_predictions: bool = True) -> Any:
+        """The classification report of a training or evaluation job (confusion matrix, per-class counts,
+        every validation image's prediction)."""
+        path = Path(_get_job(job_id).work_dir) / "classification.json"
+        if not path.exists():
+            raise HTTPException(404, "no classification report (not a classification job, or no evaluation yet)")
+        report = json.loads(path.read_text(encoding="utf-8"))
+        if not include_predictions:
+            report.pop("predictions", None)
+        return report
+
+    @api.get("/jobs/{job_id}/classification/samples/{index}")
+    def job_classification_sample(job_id: int, index: int) -> FileResponse:
+        """The image of prediction ``index`` of the job's classification report (only files the report lists)."""
+        path = Path(_get_job(job_id).work_dir) / "classification.json"
+        if not path.exists():
+            raise HTTPException(404, "no classification report")
+        preds = json.loads(path.read_text(encoding="utf-8")).get("predictions") or []
+        if not 0 <= index < len(preds) or not preds[index].get("file"):
+            raise HTTPException(404, f"no sample {index}")
+        img = Path(preds[index]["file"])
+        if not img.is_file():
+            raise HTTPException(404, f"image {img.name} is gone")
+        return FileResponse(img)
+
     @api.get("/jobs/{job_id}/files/{name:path}")
     def job_file(job_id: int, name: str) -> FileResponse:
         wd = Path(_get_job(job_id).work_dir).resolve()
