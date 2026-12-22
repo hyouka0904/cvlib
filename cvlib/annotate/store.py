@@ -162,7 +162,11 @@ class AnnotationStore(SegmentationStore):
             if name is not None:
                 p.name = name.strip() or p.name
             if labels is not None:
-                p.labels = _with_ids(labels, colours=True, floor=self._max_id(s, p, tags=False))
+                labels = [dict(e) for e in labels]
+                floor = self._max_id(s, p, tags=False)
+                if p.task == "semantic_seg" and any(e.get("id") is None for e in labels):
+                    floor = max(floor, self._mask_max_value(s, p))  # a deleted class's pixels stay in the masks
+                p.labels = _with_ids(labels, colours=True, floor=floor)
                 if p.task == "semantic_seg":
                     check_class_ids(p.labels)
             if tags is not None:

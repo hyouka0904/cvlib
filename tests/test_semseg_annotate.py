@@ -304,3 +304,21 @@ def test_import_refuses_class_id_255(seg_project, synthetic_seg):
     with pytest.raises(ValueError, match="outside 1..254"):
         import_annotations(store, ds["id"], "masks", {**files, "classes.json": json.dumps(info).encode()})
     assert len(store.get_project(p["id"])["labels"]) == 3
+
+
+def test_a_new_class_never_takes_the_pixels_of_a_deleted_one(seg_project):
+    store, p, ds = seg_project
+    it, it2 = store.list_items(ds["id"])["items"][:2]
+    m = np.zeros((it["height"], it["width"]), np.uint8)
+    m[:4] = 3  # disc
+    store.save_item_mask(it["id"], m)
+    pend = np.zeros((it2["height"], it2["width"]), np.uint8)
+    pend[:2] = 3
+    store.save_item_mask(it2["id"], pend, layer="pending")
+    keep = [lb for lb in p["labels"] if lb["name"] != "disc"]
+    store.update_project(p["id"], labels=keep)
+    labels = store.update_project(p["id"], labels=keep + [{"name": "car"}])["labels"]
+    car = next(lb["id"] for lb in labels if lb["name"] == "car")
+    assert car == 4  # not 3: the old disc pixels must not turn into cars
+    hist = store.segmentation_stats(ds["id"])
+    assert hist["counts"]["invalid"] >= 1

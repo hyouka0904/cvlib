@@ -59,6 +59,28 @@ class SegmentationStore:
             raise ValueError(f"mask layer must be label or pending, not {layer!r}")
         return self.files_dir / "masks" / (f"{item_id}.png" if layer == "label" else f"{item_id}.pending.png")
 
+    def _mask_max_value(self, s: Any, project: Any) -> int:
+        """The largest class id still in a mask file (label or pending) of ``project``, so a new class never takes
+        the id, and with it the pixels, of a deleted one. ``s`` is an open session."""
+        from sqlalchemy import select
+
+        from cvlib.annotate.db import Dataset, Item
+
+        top = 0
+        ids = s.scalars(select(Item.id).join(Dataset, Dataset.id == Item.dataset_id)
+                        .where(Dataset.project_id == project.id))
+        for item_id in ids:
+            for layer in LAYERS:
+                p = self.mask_path(item_id, layer)
+                if p.is_file():
+                    try:
+                        m = decode_mask(p)
+                    except ValueError:
+                        continue
+                    v = int(m.max(initial=0))
+                    top = max(top, v if v != 255 else 0)
+        return top
+
     def read_item_mask(self, item_id: int, layer: str = "label") -> np.ndarray | None:
         """The item's mask (``uint8 [H, W]``) or ``None`` when there is none yet."""
         it = self.get_item(item_id)  # type: ignore[attr-defined]
