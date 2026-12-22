@@ -118,7 +118,8 @@ def cmd_eval(args: argparse.Namespace) -> int:
         size = recipe["data"].get("img_size", 640)
         record = {
             "kind": "eval", "name": args.name or Path(args.recipe).stem, "recipe": str(args.recipe),
-            "weights": args.weights, "dataset": Path(str(val["ann_file"])).stem, "metrics": metrics,
+            "weights": args.weights, "dataset": Path(str(val["ann_file"])).stem, "images": len(dataset),
+            "metrics": metrics,
             "size": {"params": count_params(det.model), "gflops": round(count_flops(det, size) / 1e9, 2),
                      "input": size},
             "provenance": provenance(recipe, args.recipe),

@@ -293,8 +293,12 @@ def weights() -> list[dict[str, Any]]:
     return out
 
 
+PAPER_DATASET = ("instances_val2017", 5000)  # what the published box AP is measured on
+
+
 def leaderboard(results_dir: Path | None, paper_file: Path | None) -> list[dict[str, Any]]:
-    """Published AP per model, joined with cvlib's own records (size / speed from bench, AP from eval)."""
+    """Published AP per model, joined with cvlib's own records (size / speed from bench, AP from eval).
+    A record of another dataset or of a part of COCO val2017 (a trial run) says nothing about the published AP."""
     if paper_file is None or not Path(paper_file).is_file():
         return []
     models = (yaml.safe_load(Path(paper_file).read_text(encoding="utf-8")) or {}).get("models") or []
@@ -303,7 +307,8 @@ def leaderboard(results_dir: Path | None, paper_file: Path | None) -> list[dict[
     for m in models:
         mine = [r for r in records if Path(str(r.get("recipe", ""))).stem == m["recipe"]]
         bench = next((r for r in reversed(mine) if r["kind"] == "bench"), None)
-        evals = [r for r in mine if r["kind"] == "eval" and (r.get("metrics") or {}).get("AP") is not None]
+        evals = [r for r in mine if r["kind"] == "eval" and (r.get("metrics") or {}).get("AP") is not None
+                 and (r.get("dataset"), r.get("images")) == PAPER_DATASET]
         best = max(evals, key=lambda r: r["metrics"]["AP"], default=None)
         speed = [r["speed"] for r in mine if r["kind"] == "bench" and r.get("speed")]
         size = (bench or {}).get("size", {})

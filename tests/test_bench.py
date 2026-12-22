@@ -145,3 +145,24 @@ def test_cli_bench_uses_the_models_own_input(tmp_path, capsys):
 def test_cli_export_of_a_keypoint_model_says_it_cannot(tmp_path):
     with pytest.raises(SystemExit, match="cannot be exported to ONNX"):
         main(["export", str(ROOT / "configs/recipes/simplepose_r18_coco.yaml"), "-o", str(tmp_path / "x.onnx")])
+
+
+def test_a_trial_run_on_a_few_images_does_not_verify_a_paper_number(tmp_path):
+    """A subset of COCO val2017 keeps the file name of the full set: the table says how many images it had, and the
+    leaderboard compares only the full set with the paper."""
+    from cvlib.server.catalog import leaderboard
+
+    paper = tmp_path / "paper.yaml"
+    paper.write_text("models:\n  - {name: M, family: yolo, recipe: m_coco, weights: m, ap: 40.5, input: 640}\n")
+    rec = {"kind": "eval", "name": "m_coco", "recipe": "configs/recipes/m_coco.yaml", "dataset": "instances_val2017",
+           "metrics": {"AP": 0.405}}
+    results = tmp_path / "results"
+    for images in ({"images": 24}, {}, {"images": 5000, "dataset": "instances_val"}):
+        save_record(results / "m.json", {**rec, **images})
+        row = leaderboard(results, paper)[0]
+        assert row["cvlib_ap"] is None and not row["verified"], images
+    save_record(results / "m.json", {**rec, "images": 24})
+    assert "instances_val2017 (24 images)" in build_tables(load_records([results]))
+    save_record(results / "m.json", {**rec, "images": 5000})
+    row = leaderboard(results, paper)[0]
+    assert row["cvlib_ap"] == 40.5 and row["verified"]

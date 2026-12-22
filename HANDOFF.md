@@ -312,6 +312,10 @@ Order of work: [docs/PLAN.md](docs/PLAN.md), "開發計畫". Everything that nee
   seen from the front and on people walking straight away: a known limit, see `benchmarks/real_action/RESULTS.md`.
 - The overview's project card and the model page's subtitle no longer say "comes later".
 
+- Benchmark trial run (24 COCO images, CPU): every model whose weights can be downloaded here evaluates, every family trains
+  one epoch; table in the GPU guide. It showed that a record of a subset looked like full val2017 and could count as
+  "verified" on the leaderboard: records now carry the image count.
+
 ## Key decisions
 Technical decisions with reasons and trade-offs: [docs/design/decisions.md](docs/design/decisions.md);
 product decisions: [docs/PLAN.md](docs/PLAN.md).
@@ -370,3 +374,5 @@ into `main` when the user asks.
 - With `download.pytorch.org` / `download.openmmlab.com` reachable: fetch `fcos_r50_fpn_torchvision`, `resnet18_imagenet_tv`
   and `rtmdet_*`, record the full SHA-256 and check that every tensor loads.
 - RT-DETR-R18: compare with 46.4 from `rtdetr_pytorch`, not 46.5 from the paper.
+- **Release reminder (tell the user when this comes up):** once COCO AP is verified, suggest tagging `v0.1.0` (GitHub Release with the wheel, GUI prebuilt; no PyPI or standalone installer yet; `0.x` = no compatibility promise). Before that, check how the annotation database handles schema changes (add migrations if needed); recipe / graph YAML and `nodes.<id>.*` names also bind users.
+- Doable at any time: export a graph as standalone PyTorch code, an annotation review workflow, KITTI / CVAT XML export, a licence check in CI.

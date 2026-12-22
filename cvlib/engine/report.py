@@ -85,7 +85,8 @@ def build_tables(records: list[dict[str, Any]]) -> str:
             row["size"] = rec["size"]
         if rec["kind"] == "eval" and rec.get("metrics"):
             row["metrics"] = rec["metrics"]
-            row["dataset"] = rec.get("dataset", "-")
+            n = rec.get("images")  # the same file name can hold a subset
+            row["dataset"] = rec.get("dataset", "-") + (f" ({n} images)" if n is not None else "")
         if rec["kind"] == "bench" and rec.get("speed"):
             dev = f"{rec['speed']['device']} / {rec['speed']['dtype']}"
             speed.setdefault(dev, []).append({"name": rec["name"], **rec["speed"]})

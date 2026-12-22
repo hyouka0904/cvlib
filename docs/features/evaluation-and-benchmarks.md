@@ -61,7 +61,9 @@ flowchart LR
 ```
 
 A record holds `kind` (`eval` / `bench`), `name`, the metrics and a `provenance` block. `build_tables`
-groups them into accuracy, size and per-device speed tables.
+groups them into accuracy, size and per-device speed tables. A detection `eval` record also holds `images`, the number of
+images evaluated; the table shows it, and the leaderboard compares a record with the paper only when it covers all 5000
+images of COCO val2017, so a trial run on a subset never counts as verified.
 
 `cvlib bench` measures a model at its own input: `data.img_size` (square), `data.input_size` for a keypoint model
 (`[width, height]` in the record) or `[keypoints, samples]` for an action model. `--size` asks for another square.

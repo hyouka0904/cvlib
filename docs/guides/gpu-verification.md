@@ -32,6 +32,15 @@ curl -O https://s3.amazonaws.com/images.cocodataset.org/zips/train2017.zip      
 unzip -q val2017.zip && unzip -q annotations_trainval2017.zip
 ```
 
+Trial run on the CPU with 24 images of COCO val2017 (it only shows that everything runs; the AP means nothing):
+
+| Checked | Result |
+|---|---|
+| Download official weights, evaluate, save a record | 18 of 24 models: YOLOX 6, RT-DETR 5, D-FINE 5, SimplePose 2 |
+| Same, weights host blocked here | RTMDet 5 and FCOS 1: model, data and evaluation run with weights trained for one epoch (RTMDet tiny and S, FCOS); loading the official file is not checked |
+| One epoch of training from the COCO recipe, then evaluate the checkpoint | YOLOX-Nano, RTMDet-Tiny, RTMDet-S, RT-DETR-R18, D-FINE-N, FCOS (4 images), YOLOX-S-Seg, SimplePose-R18 |
+| `cvlib bench` and `cvlib report` | the same recipes except FCOS; the table is written |
+
 ## List
 
 Every item needs Linux with an NVIDIA GPU, a CUDA build of PyTorch (`nvidia-smi` works and
