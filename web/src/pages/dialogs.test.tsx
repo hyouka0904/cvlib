@@ -1,0 +1,116 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import "../i18n";
+import { setLang } from "../i18n";
+import { AppRoutes } from "../App";
+
+type Answer = { status?: number; body: unknown } | Promise<{ status?: number; body: unknown }>;
+let routes: Record<string, (body: unknown) => Answer>; // "METHOD /path" -> answer; anything else is []
+
+beforeEach(() => {
+  setLang("en");
+  routes = {};
+  vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+    const body = typeof init?.body === "string" ? JSON.parse(init.body) : undefined;
+    const r = await (routes[`${init?.method ?? "GET"} ${url.split("?")[0]}`]?.(body) ?? { body: [] });
+    return new Response(JSON.stringify(r.body), { status: r.status ?? 200, headers: { "content-type": "application/json" } });
+  }));
+  vi.stubGlobal("WebSocket", class { close() {} });
+  vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
+});
+
+function open(path: string) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(<QueryClientProvider client={client}><MemoryRouter initialEntries={[path]}><AppRoutes /></MemoryRouter></QueryClientProvider>);
+}
+const dialog = async () => within(await screen.findByRole("dialog"));
+
+describe("dialogs start fresh", () => {
+  it("offers to save a graph again after an earlier save", async () => {
+    routes["POST /api/graph/validate"] = () => ({ body: { name: "new_model", task: "detect", valid: true, issues: [], nodes: [], outputs: [], groups: {}, scales: [], scale: null, layout: {} } });
+    routes["POST /api/graphs"] = () => ({ body: { id: "user/models/m.yaml", valid: true } });
+    open("/editor");
+    await screen.findByText("Unsaved new graph");
+    for (let round = 0; round < 2; round++) {
+      fireEvent.click(screen.getAllByRole("button", { name: "Save" })[0]);
+      const d = await dialog();
+      fireEvent.click(d.getByRole("button", { name: "Save" })); // absent in round 2 when the old result stays
+      await d.findByText(/Saved as user\/models\/m\.yaml/);
+      fireEvent.click(d.getAllByRole("button", { name: "Close" }).at(-1)!);
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    }
+  });
+
+  it("shows only the latest result when images are added in two ways", async () => {
+    const counts = { unlabeled: 1, in_progress: 0, done: 0, reviewed: 0 };
+    routes["GET /api/annotate/datasets/3"] = () => ({ body: { id: 3, project_id: 1, name: "day", created_at: 1, project: { id: 1, name: "traffic", task: "detect", labels: [], tags: [], created_at: 1 }, status_counts: counts, items: 1, pending: 0, errors: 0, snapshots: [] } });
+    routes["GET /api/annotate/datasets/3/items"] = () => ({ body: { items: [], next: null } });
+    routes["GET /api/annotate/datasets/3/stats"] = () => ({ body: { labels: [], tags: [], boxes: 0, sizes: { small: 0, medium: 0, large: 0 }, size_hist: [], imbalance: null, status_counts: counts } });
+    routes["GET /api/annotate/datasets/3/checks"] = () => ({ body: { totals: {}, issues: [], truncated: false } });
+    routes["GET /api/jobs"] = () => ({ body: { jobs: [], next: null } });
+    routes["GET /api/system"] = () => ({ body: { scheduler: { gpus: [] }, gpus: [] } });
+    routes["POST /api/annotate/datasets/3/folder"] = () => ({ status: 422, body: { detail: "no such folder" } });
+    routes["POST /api/annotate/datasets/3/upload"] = () => ({ body: { added: 2, skipped: 0 } });
+    open("/data/3");
+    fireEvent.click((await screen.findAllByRole("button", { name: "Add images or videos" }))[0]);
+    const d = await dialog();
+    fireEvent.change(d.getByRole("textbox"), { target: { value: "/nope" } });
+    fireEvent.click(d.getByRole("button", { name: "Add folder" }));
+    await d.findByText(/no such folder/);
+    fireEvent.change(document.querySelector('[role="dialog"] input[type="file"]')!, { target: { files: [new File(["x"], "a.jpg")] } });
+    expect(await d.findByRole("status")).toHaveTextContent("2");
+    expect(d.queryByText(/no such folder/)).toBeNull(); // the folder's error is not this upload's
+    fireEvent.click(d.getByRole("button", { name: "Add folder" }));
+    await d.findByText(/no such folder/);
+    expect(d.queryByRole("status")).toBeNull();
+  });
+
+  it("forgets the name and error of a cancelled pipeline copy", async () => {
+    routes["GET /api/pipelines"] = () => ({ body: ["a", "b"].map((name) => ({ name, modified: 1, path: name, nodes: {} })) });
+    routes["GET /api/jobs"] = () => ({ body: { jobs: [], next: null } });
+    routes["POST /api/pipelines/a/duplicate"] = () => ({ status: 409, body: { detail: "it is taken" } });
+    open("/pipelines");
+    const copy = async (row: number) => { fireEvent.click((await screen.findAllByRole("button", { name: "Duplicate" }))[row]); return dialog(); };
+    let d = await copy(0);
+    fireEvent.change(d.getByRole("textbox"), { target: { value: "b" } });
+    fireEvent.click(d.getByRole("button", { name: "Duplicate" }));
+    await d.findByText(/it is taken/);
+    fireEvent.click(d.getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    d = await copy(1);
+    expect(d.getByRole("textbox")).toHaveValue("");
+    expect(d.queryByText(/it is taken/)).toBeNull();
+  });
+});
+
+describe("pipeline editor", () => {
+  it("does not take a check of the earlier pipeline for one of the edited pipeline", async () => {
+    let answer!: (r: { body: unknown }) => void;
+    const sent: unknown[] = [];
+    const node = (type: string) => ({ type, category: "input", label: type, description: "", schema: {}, inputs: {}, outputs: {}, one_of_inputs: [] });
+    routes["GET /api/pipeline/nodes"] = () => ({ body: { nodes: [node("video_input")], accepts: {} } });
+    routes["POST /api/pipeline/validate"] = (b) => {
+      const { spec, deep } = b as { spec: unknown; deep: boolean };
+      if (!deep) return { body: { valid: true, issues: [] } };
+      sent.push(spec);
+      return new Promise((r) => { answer = r; });
+    };
+    open("/pipelines/edit/new");
+    const status = await screen.findByTestId("pipeline-status");
+    const check = async () => { fireEvent.click(screen.getByRole("button", { name: "Check" })); };
+    await check();
+    await waitFor(() => expect(sent).toHaveLength(1));
+    fireEvent.click(screen.getByRole("button", { name: /video.input/i })); // edited while the check runs
+    await waitFor(() => expect(screen.getByTestId("pipeline-name")).toHaveTextContent("•"));
+    await act(async () => answer({ body: { valid: true, issues: [] } }));
+    await screen.findByRole("button", { name: "Check" });
+    expect(status).toHaveTextContent("structure OK");
+    await check();
+    await waitFor(() => expect(sent).toHaveLength(2));
+    await act(async () => answer({ body: { valid: true, issues: [] } }));
+    await waitFor(() => expect(status).toHaveTextContent("checked: ready to run"));
+  });
+});
