@@ -309,11 +309,12 @@ def cmd_annotate(args: argparse.Namespace) -> int:
     store = AnnotationStore(args.db)
     if args.action == "ls":
         for p in store.list_projects():
-            print(f"project {p['id']}: {p['name']} ({len(p['labels'])} labels, {p['items']} items)")
+            what = f"{len(p['tags'])} classes" if p.get("task") == "classify" else f"{len(p['labels'])} labels"
+            print(f"project {p['id']}: {p['name']} [{p.get('task', 'detect')}] ({what}, {p['items']} items)")
             for d in p["datasets"]:
                 print(f"  dataset {d['id']}: {d['name']}")
     elif args.action == "new":
-        p = store.create_project(args.name, args.labels)
+        p = store.create_project(args.name, args.labels, task=args.task)
         d = store.create_dataset(p["id"], args.dataset)
         print(f"project {p['id']}, dataset {d['id']}")
     elif args.action == "add-images":
@@ -837,7 +838,9 @@ def build_parser() -> argparse.ArgumentParser:
     ans.add_parser("ls", help="list projects and datasets")
     a = ans.add_parser("new", help="create a project with a first dataset")
     a.add_argument("name")
-    a.add_argument("--labels", nargs="+", required=True)
+    a.add_argument("--labels", nargs="+", required=True, help="box labels, or the classes with --task classify")
+    a.add_argument("--task", choices=["detect", "classify"], default="detect",
+                   help="classify: one class per image (the labels become the project's image classes)")
     a.add_argument("--dataset", default="default")
     a = ans.add_parser("add-images", help="register the images and videos of a folder (files are not copied)")
     a.add_argument("dataset", type=int)

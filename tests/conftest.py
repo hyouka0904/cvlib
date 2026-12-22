@@ -49,3 +49,25 @@ def synthetic_cls(tmp_path_factory) -> Path:
     mod.make_cls_split(out, "val", 9, 32, 1)
     mod.make_scene_split(out, "val", 3, 128, 3)
     return out
+
+
+CLS_SMOKE = ROOT / "configs" / "recipes" / "resnet18_cls_synthetic_smoke.yaml"
+
+
+def cls_sets(data: Path) -> list[str]:
+    """``--set`` entries pointing the classification smoke recipe at a synthetic_cls folder (32 px)."""
+    return [f"data.train.ann_file={data / 'train.json'}", f"data.train.img_dir={data}",
+            f"data.val.ann_file={data / 'val.json'}", f"data.val.img_dir={data}", "data.img_size=32"]
+
+
+@pytest.fixture(scope="session")
+def cls_trained(synthetic_cls, tmp_path_factory):
+    """A ResNet-18 classifier trained for two epochs on ``synthetic_cls``: ``(work dir, last metrics)``."""
+    from cvlib.core.config import load_recipe
+    from cvlib.engine.classify import ClassificationTrainer
+
+    work = tmp_path_factory.mktemp("cls_run")
+    recipe = load_recipe(CLS_SMOKE, cls_sets(synthetic_cls) + ["schedule.epochs=2", "train.batch=8",
+                                                                "train.log_interval=1"])
+    metrics = ClassificationTrainer(recipe, work, device="cpu").train()
+    return work, metrics

@@ -21,6 +21,9 @@ IMAGE_SUFFIXES = (".jpg", ".jpeg", ".png", ".bmp", ".webp", ".tif", ".tiff")
 PALETTE = ("#4fd1c5", "#f6ad55", "#63b3ed", "#fc8181", "#b794f4", "#68d391", "#f687b3", "#faf089",
            "#76e4f7", "#fbb6ce", "#9ae6b4", "#d6bcfa")
 DONE = ("done", "reviewed")
+# annotation project kinds: "detect" (boxes and polygons, also used for instance segmentation and tracking)
+# and "classify" (one image-level class per image; the classes are the project's tags)
+PROJECT_TASKS = ("detect", "classify")
 MEDIA_SUFFIXES = IMAGE_SUFFIXES + VIDEO_SUFFIXES
 VIDEO_IMAGE_ID = 1 << 40  # COCO image ids of video frames: VIDEO_IMAGE_ID + item_id * 10**7 + frame
 
@@ -134,10 +137,14 @@ class AnnotationStore:
     # ------------------------------------------------------------------ projects
     def create_project(self, name: str, labels: Iterable[dict[str, Any] | str] = (),
                        tags: Iterable[dict[str, Any] | str] = (), task: str = "detect") -> dict[str, Any]:
-        if task != "detect":
-            raise ValueError("only detection projects are supported for now")
-        labels = _with_ids([{"name": x} if isinstance(x, str) else x for x in labels], colours=True)
-        tags = _with_ids([{"name": x} if isinstance(x, str) else x for x in tags], colours=False)
+        if task not in PROJECT_TASKS:
+            raise ValueError(f"project task must be one of {', '.join(PROJECT_TASKS)}, not {task!r}")
+        labels = [{"name": x} if isinstance(x, str) else x for x in labels]
+        tags = [{"name": x} if isinstance(x, str) else x for x in tags]
+        if task == "classify":  # the classes are image tags; labels given for a classification project become them
+            tags, labels = (tags or labels), []
+        labels = _with_ids(labels, colours=True)
+        tags = _with_ids(tags, colours=task == "classify")
         with self.Session.begin() as s:
             p = Project(name=name.strip() or "project", task=task, labels=labels, tags=tags)
             s.add(p)
@@ -153,7 +160,7 @@ class AnnotationStore:
             if labels is not None:
                 p.labels = _with_ids(labels, colours=True, floor=self._max_id(s, p, tags=False))
             if tags is not None:
-                p.tags = _with_ids(tags, colours=False, floor=self._max_id(s, p, tags=True))
+                p.tags = _with_ids(tags, colours=p.task == "classify", floor=self._max_id(s, p, tags=True))
             return p.to_dict()
 
     @staticmethod
@@ -358,6 +365,9 @@ class AnnotationStore:
                 shape = a.get("shape_type", "bbox")
                 if shape not in SHAPE_TYPES:
                     raise ValueError(f"unknown shape_type {shape!r}")
+                if project.task == "classify" and shape != "tag":
+                    raise ValueError("a classification project labels whole images: only image classes (tags), "
+                                     "no boxes or polygons")
                 label = int(a["label_id"])
                 if label not in valid["tag" if shape == "tag" else "box"]:
                     raise ValueError(f"label {label} is not defined in the project")
@@ -458,10 +468,57 @@ class AnnotationStore:
             lo = min(counts, key=lambda c: c["count"] if c["count"] else float("inf"))
             hi = max(counts, key=lambda c: c["count"])
             warn = {"most": hi["name"], "least": lo["name"], "ratio": round(hi["count"] / lo["count"], 1)}
-        return {"labels": counts, "tags": [{"label_id": k, "name": v, "count": per_tag.get(k, 0)}
-                                           for k, v in tags.items()],
-                "boxes": sum(per_label.values()), "sizes": sizes, "size_hist": hist, "imbalance": warn,
-                "status_counts": ds["status_counts"]}
+        out = {"labels": counts, "tags": [{"label_id": k, "name": v, "count": per_tag.get(k, 0)}
+                                          for k, v in tags.items()],
+               "boxes": sum(per_label.values()), "sizes": sizes, "size_hist": hist, "imbalance": warn,
+               "status_counts": ds["status_counts"]}
+        if ds["project"].get("task") == "classify":
+            out["classification"] = self.classification_stats(dataset_id)
+        return out
+
+    def classification_stats(self, dataset_id: int, examples: int = 20) -> dict[str, Any]:
+        """Readiness of a classification dataset: which images a snapshot will use, and why the others are left out.
+
+        * ``labeled``: finished (done / reviewed) still images with exactly one accepted class: used.
+        * ``unlabeled``: no accepted class (pending predictions alone do not count).
+        * ``pending``: of those, images with a model prediction waiting for review.
+        * ``multiple``: finished images with more than one accepted class (single-label: left out).
+        * ``not_done``: one accepted class but not marked done or reviewed yet: left out.
+        * ``videos``: video items (classification works on still images): left out.
+
+        ``per_class`` counts the used images per class; ``examples`` lists a few item ids per reason."""
+        ds = self.get_dataset(dataset_id)
+        classes = ds["project"]["tags"]
+        counts = {"total": 0, "labeled": 0, "unlabeled": 0, "pending": 0, "multiple": 0, "not_done": 0, "videos": 0}
+        per_class: Counter[int] = Counter()
+        ex: dict[str, list[int]] = {k: [] for k in ("unlabeled", "pending", "multiple", "not_done", "videos")}
+
+        def note(kind: str, item_id: int) -> None:
+            counts[kind] += 1
+            if len(ex[kind]) < examples:
+                ex[kind].append(item_id)
+
+        for it, anns in self.iter_annotations(dataset_id, include_pending=True):
+            counts["total"] += 1
+            if it["kind"] == "video":
+                note("videos", it["id"])
+                continue
+            accepted = {a["label_id"] for a in anns if a["shape_type"] == "tag" and a["status"] == "accepted"}
+            if not accepted:
+                note("unlabeled", it["id"])
+                if any(a["shape_type"] == "tag" and a["status"] == "pending" for a in anns):
+                    note("pending", it["id"])
+            elif it["status"] not in DONE:
+                note("not_done", it["id"])
+            elif len(accepted) > 1:
+                note("multiple", it["id"])
+            else:
+                counts["labeled"] += 1
+                per_class[next(iter(accepted))] += 1
+        return {"counts": counts, "examples": ex,
+                "per_class": [{"label_id": c["id"], "name": c["name"], "count": per_class.get(c["id"], 0)}
+                              for c in classes],
+                "empty_classes": [c["name"] for c in classes if not per_class.get(c["id"])]}
 
     def checks(self, dataset_id: int, min_size: float = 4.0, dup_iou: float = 0.9,
                limit: int = 1000) -> dict[str, Any]:
@@ -577,6 +634,8 @@ class AnnotationStore:
         """Freeze the finished items into ``train.json`` / ``val.json`` (absolute paths; ``img_dir`` "/" keeps them)."""
         if not 0.0 <= val_fraction < 1.0:
             raise ValueError("val_fraction must be in [0, 1)")
+        if self.get_dataset(dataset_id)["project"].get("task") == "classify":
+            return self._classification_snapshot(dataset_id, name, val_fraction, seed)
         full = self.coco(dataset_id, frame_step=frame_step)
         # frames of one video stay in the same split, or val would hold near-copies of training frames
         group = {im["id"]: (im["video"] if "video" in im else im["id"]) for im in full["images"]}
@@ -613,14 +672,86 @@ class AnnotationStore:
             snap.name = snap.name or f"snapshot-{sid}"
             return snap.to_dict()
 
+    def classification_coco(self, dataset_id: int) -> dict[str, Any]:
+        """The usable images of a classification dataset (see :meth:`classification_stats`) as a classification
+        file: categories are the project's classes (tag ids), one annotation per image."""
+        ds = self.get_dataset(dataset_id)
+        classes = ds["project"]["tags"]
+        known = {c["id"] for c in classes}
+        images, annotations = [], []
+        for it, anns in self.iter_annotations(dataset_id, DONE):
+            accepted = {a["label_id"] for a in anns if a["shape_type"] == "tag"}
+            if it["kind"] == "video" or len(accepted) != 1 or not accepted <= known:
+                continue
+            images.append({"id": it["id"], "file_name": it["path"], "width": it["width"], "height": it["height"],
+                           "status": it["status"]})
+            annotations.append({"id": len(annotations) + 1, "image_id": it["id"], "category_id": accepted.pop()})
+        return {"task": "classify", "info": {"description": ds["project"]["name"]},
+                "categories": [{"id": c["id"], "name": c["name"]} for c in classes],
+                "images": images, "annotations": annotations}
+
+    def _classification_snapshot(self, dataset_id: int, name: str | None, val_fraction: float,
+                                 seed: int) -> dict[str, Any]:
+        """Stratified split: each class gives ``val_fraction`` of its images (at least one when it has two)."""
+        stats = self.classification_stats(dataset_id)
+        full = self.classification_coco(dataset_id)
+        if not full["categories"]:
+            raise ValueError("the project has no classes: add classes before taking a snapshot")
+        if len(full["categories"]) < 2:
+            raise ValueError("a classifier needs at least two classes")
+        if not full["images"]:
+            c = stats["counts"]
+            raise ValueError(f"no image is ready: {c['unlabeled']} have no accepted class ({c['pending']} with "
+                             f"pending predictions), {c['not_done']} are not marked done, {c['multiple']} have "
+                             "several classes")
+        by_class: dict[int, list[int]] = {}
+        for a in full["annotations"]:
+            by_class.setdefault(a["category_id"], []).append(a["image_id"])
+        rng = random.Random(seed)
+        val_ids: set[int] = set()
+        for cid in sorted(by_class):
+            ids = sorted(by_class[cid])
+            rng.shuffle(ids)
+            n_val = max(1, round(len(ids) * val_fraction)) if val_fraction > 0 and len(ids) > 1 else 0
+            val_ids.update(ids[:n_val])
+        with self.Session.begin() as s:
+            snap = Snapshot(dataset_id=dataset_id, name=name or "", path="", val_fraction=val_fraction, seed=seed)
+            s.add(snap)
+            s.flush()
+            sid = snap.id
+        out = self.files_dir / "snapshots" / f"{sid:05d}"
+        out.mkdir(parents=True, exist_ok=True)
+        counts: dict[str, Any] = {"task": "classify", "skipped": {k: v for k, v in stats["counts"].items()
+                                                                  if k not in ("total", "labeled")}}
+        names = {c["id"]: c["name"] for c in full["categories"]}
+        for split, keep in (("train", lambda i: i not in val_ids or not val_ids), ("val", lambda i: i in val_ids)):
+            part = dict(full, images=[im for im in full["images"] if keep(im["id"])])
+            img_set = {im["id"] for im in part["images"]}
+            part["annotations"] = [a for a in full["annotations"] if a["image_id"] in img_set]
+            (out / f"{split}.json").write_text(json.dumps(part), encoding="utf-8")
+            per = Counter(a["category_id"] for a in part["annotations"])
+            counts[split] = {"images": len(part["images"]), "per_class": {names[c]: per.get(c, 0) for c in names}}
+        if not val_ids:
+            (out / "val.json").write_text((out / "train.json").read_text(encoding="utf-8"), encoding="utf-8")
+            counts["val"] = dict(counts["train"])
+        with self.Session.begin() as s:
+            snap = s.get(Snapshot, sid)
+            assert snap is not None
+            snap.path, snap.counts = str(out), counts
+            snap.name = snap.name or f"snapshot-{sid}"
+            return snap.to_dict()
+
     def snapshot_overrides(self, snapshot_id: int) -> list[str]:
         """Recipe ``--set`` entries that train on a snapshot."""
         with self.Session() as s:
             snap = s.get(Snapshot, snapshot_id)
             if snap is None:
                 raise KeyError(f"no snapshot {snapshot_id}")
-            n = len(self._project(s, self._dataset(s, snap.dataset_id).project_id).labels)
+            project = self._project(s, self._dataset(s, snap.dataset_id).project_id)
+            n = len(project.tags if project.task == "classify" else project.labels)
         p = Path(snap.path)
+        if (snap.counts or {}).get("task") == "classify":  # the classes frozen with the snapshot, not today's
+            n = len(json.loads((p / "train.json").read_text(encoding="utf-8"))["categories"])
         return [f"data.train.ann_file={(p / 'train.json').as_posix()}", "data.train.img_dir=/",
                 f"data.val.ann_file={(p / 'val.json').as_posix()}", "data.val.img_dir=/", f"num_classes={n}"]
 

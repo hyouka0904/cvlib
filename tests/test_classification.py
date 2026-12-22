@@ -177,15 +177,9 @@ def test_classifier_head_and_pool_shapes():
 # ---------------------------------------------------------------- training, eval, predict
 
 
-@pytest.fixture(scope="module")
-def trained(synthetic_cls, tmp_path_factory):
-    from cvlib.engine.classify import ClassificationTrainer
-
-    work = tmp_path_factory.mktemp("cls_run")
-    recipe = _recipe(synthetic_cls, **{"schedule.epochs": 2, "train.batch": 8, "train.log_interval": 1})
-    trainer = ClassificationTrainer(recipe, work, device="cpu")
-    metrics = trainer.train()
-    return work, metrics
+@pytest.fixture
+def trained(cls_trained):
+    return cls_trained
 
 
 def test_training_writes_class_map_report_and_best(trained):

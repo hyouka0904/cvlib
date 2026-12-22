@@ -133,3 +133,53 @@ def test_label_train_prelabel_loop(client, synthetic_dataset):
     assert client.get(f"/api/jobs/{an['id']}/result").json()["items"] == 12
     assert client.post(f"/api/annotate/datasets/{ds}/prelabel", json={"mode": "x", "recipe": SMOKE}).status_code == 422
     assert client.post(f"/api/annotate/datasets/{ds}/prelabel", json={"job_id": 999}).status_code == 404
+
+
+def test_classification_project_snapshot_train_report_and_prelabel(client, synthetic_cls):
+    """The GUI flow through the API: classify project, label images, snapshot, queue training on it, read
+    the confusion matrix and a misclassified sample, then pre-label the rest from the training job."""
+    p = client.post("/api/annotate/projects", json={"name": "colours", "tags": ["red", "green", "blue"],
+                                                    "task": "classify"}).json()
+    ds = p["datasets"][0]["id"]
+    files = sorted((synthetic_cls / "images").glob("train_*.jpg"))
+    added = client.post(f"/api/annotate/datasets/{ds}/folder", json={"path": str(synthetic_cls / "images")}).json()
+    assert added["added"] == len(files) + 9
+    items = {it["name"]: it for it in client.get(f"/api/annotate/datasets/{ds}/items",
+                                                 params={"limit": 500}).json()["items"]}
+    tag_ids = [t["id"] for t in p["tags"]]
+    for k, f in enumerate(files):  # train_0000k has class k % 3
+        r = client.put(f"/api/annotate/items/{items[f.name]['id']}/annotations",
+                       json={"annotations": [{"shape_type": "tag", "geometry": [], "label_id": tag_ids[k % 3]}],
+                             "status": "done"})
+        assert r.status_code == 200, r.text
+    st = client.get(f"/api/annotate/datasets/{ds}/stats").json()["classification"]
+    assert st["counts"]["labeled"] == len(files) and st["counts"]["unlabeled"] == 9
+    snap = client.post(f"/api/annotate/datasets/{ds}/snapshots", json={"name": "s1", "val_fraction": 0.25}).json()
+    assert snap["counts"]["task"] == "classify"
+    detector = client.post(f"/api/annotate/snapshots/{snap['id']}/train", json={"recipe": SMOKE})
+    assert detector.status_code == 422 and "classification dataset" in detector.text  # a detector cannot train on it
+    job = client.post(f"/api/annotate/snapshots/{snap['id']}/train",
+                      json={"recipe": "builtin/recipes/resnet18_cls_synthetic_smoke.yaml",
+                            "overrides": ["data.img_size=32", "schedule.epochs=2", "train.batch=8"]})
+    assert job.status_code == 201, job.text
+    run_job(client, job.json()["id"])
+    jid = job.json()["id"]
+    rep = client.get(f"/api/jobs/{jid}/classification").json()
+    assert [c["name"] for c in rep["classes"]] == ["red", "green", "blue"]
+    assert [c["id"] for c in rep["classes"]] == tag_ids
+    assert sum(map(sum, rep["confusion"])) == rep["num_samples"] == sum(c["support"] for c in rep["per_class"])
+    assert client.get(f"/api/jobs/{jid}/classification/samples/0").status_code == 200
+    assert client.get(f"/api/jobs/{jid}/classification/samples/999").status_code == 404
+    assert "predictions" not in client.get(f"/api/jobs/{jid}/classification",
+                                           params={"include_predictions": False}).json()
+    assert {"top1", "macro_f1", "val_loss"} <= set(client.get(f"/api/jobs/{jid}/metrics").json()["names"])
+    bad = client.post(f"/api/annotate/datasets/{ds}/prelabel", json={"job_id": jid, "mode": "analyze"})
+    assert bad.status_code == 422
+    pre = client.post(f"/api/annotate/datasets/{ds}/prelabel", json={"job_id": jid, "mode": "unlabeled", "conf": 0})
+    assert pre.status_code == 201, pre.text
+    run_job(client, pre.json()["id"])
+    pending = [client.get(f"/api/annotate/items/{items[f'val_{k:05d}.jpg']['id']}").json()["annotations"]
+               for k in range(9)]
+    assert all(len(a) == 1 and a[0]["status"] == "pending" and a[0]["shape_type"] == "tag" for a in pending)
+    done = client.get(f"/api/annotate/items/{items[files[0].name]['id']}").json()["annotations"]
+    assert [a["status"] for a in done] == ["accepted"]  # labelled images untouched

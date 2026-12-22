@@ -26,6 +26,7 @@ class ProjectIn(BaseModel):
     name: str
     labels: list[dict[str, Any] | str] = Field(default_factory=list)
     tags: list[dict[str, Any] | str] = Field(default_factory=list)
+    task: str = "detect"  # "detect" (boxes, polygons, tracks) or "classify" (one class per image; classes = tags)
     dataset: str | None = "default"  # create a first dataset with this name
 
 
@@ -112,7 +113,7 @@ def annotate_router(store: AnnotationStore, scheduler: Any, recipe_path: Callabl
 
     @r.post("/projects", status_code=201)
     def create_project(body: ProjectIn) -> dict[str, Any]:
-        p = guard(lambda: store.create_project(body.name, body.labels, body.tags))
+        p = guard(lambda: store.create_project(body.name, body.labels, body.tags, body.task))
         p["datasets"] = [store.create_dataset(p["id"], body.dataset)] if body.dataset else []
         return p
 
@@ -220,7 +221,10 @@ def annotate_router(store: AnnotationStore, scheduler: Any, recipe_path: Callabl
         """Queue a pre-labelling (or error analysis) job."""
         if body.mode not in MODES:
             raise HTTPException(422, f"mode must be one of {', '.join(MODES)}")
-        guard(lambda: store.get_dataset(dataset_id))
+        ds = guard(lambda: store.get_dataset(dataset_id))
+        if ds["project"].get("task") == "classify" and body.mode == "analyze":
+            raise HTTPException(422, "error analysis compares boxes; a classification dataset is checked with the "
+                                     "experiment's confusion matrix and misclassified images")
         overrides: list[str] = []
         weights = body.weights
         if body.job_id is not None:

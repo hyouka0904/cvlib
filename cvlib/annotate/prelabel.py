@@ -72,6 +72,8 @@ def prelabel(store: AnnotationStore, dataset_id: int, recipe: str | Path, weight
     if mode not in MODES:
         raise ValueError(f"mode must be one of {', '.join(MODES)}")
     ds = store.get_dataset(dataset_id)
+    if ds["project"].get("task") == "classify":
+        return prelabel_classify(store, dataset_id, recipe, weights, conf, mode, device, overrides, progress)
     labels = ds["project"]["labels"]
     if not labels:
         raise ValueError("the project has no labels")
@@ -174,6 +176,97 @@ def prelabel(store: AnnotationStore, dataset_id: int, recipe: str | Path, weight
             progress(n + 1, len(todo))
     totals.update(mode=mode, conf=conf, seconds=round(time.time() - t0, 1), weights=loaded.weights,
                   total=len(todo), mapped_classes=len(mapping))
+    return totals
+
+
+def classifier_mapping(model_classes: list[dict[str, Any]] | None, model_names: list[str],
+                       project_classes: list[dict[str, Any]]) -> dict[int, int]:
+    """Model output index -> project class (tag) id.
+
+    A model trained on a snapshot of this project has the same class map (ids and names) and maps one to
+    one. Another model maps by class name (case-insensitive). Any model class without a project class is
+    an error that names it: predictions of an unknown class cannot become a label."""
+    by_id = {c["id"]: c for c in project_classes}
+    if model_classes and all(by_id.get(c["id"], {}).get("name") == c["name"] for c in model_classes):
+        return {i: c["id"] for i, c in enumerate(model_classes)}
+    by_name = {c["name"].lower(): c["id"] for c in project_classes}
+    names = [c["name"] for c in model_classes] if model_classes else model_names
+    missing = [n for n in names if n.lower() not in by_name]
+    if missing:
+        raise ValueError(f"the classifier's classes {missing} are not classes of this project "
+                         f"({', '.join(c['name'] for c in project_classes)}); add them to the project or use a "
+                         "classifier trained on it")
+    return {i: by_name[n.lower()] for i, n in enumerate(names)}
+
+
+def prelabel_classify(store: AnnotationStore, dataset_id: int, recipe: str | Path, weights: str | None,
+                      conf: float = 0.0, mode: str = "unlabeled", device: str | None = None,
+                      overrides: list[str] | None = None, progress: Callable[[int, int], None] | None = None,
+                      batch: int = 16) -> dict[str, Any]:
+    """Pre-label a classification dataset with a classifier: each image gets its predicted class as a
+    *pending* image tag (``source: model``) with the confidence and the top-3 classes (``_top``).
+
+    Images that already have an accepted class (manual or reviewed) are never touched; earlier model
+    predictions are replaced. ``mode``: ``unlabeled`` (status unlabeled) or ``all`` (unlabeled and in
+    progress). A prediction under ``conf`` is not stored (counted as ``low_confidence``). Videos are skipped."""
+    import cv2
+
+    from cvlib.engine.predictor import ClassifierPredictor
+
+    if mode == "analyze":
+        raise ValueError("error analysis compares boxes; for a classification dataset train and look at the "
+                         "experiment's confusion matrix and misclassified images instead")
+    if not weights:
+        raise ValueError("pre-labelling needs trained classifier weights")
+    project = store.get_dataset(dataset_id)["project"]
+    classes = project["tags"]
+    if len(classes) < 2:
+        raise ValueError("the project needs at least two classes")
+    pred = ClassifierPredictor(recipe, weights, overrides, device)
+    mapping = classifier_mapping(pred.classes, pred.names, classes)
+    statuses = {"unlabeled": ("unlabeled",), "all": ("unlabeled", "in_progress")}[mode]
+    todo = [(it, anns) for it, anns in store.iter_annotations(dataset_id, statuses, include_pending=True)]
+    totals = {"items": 0, "predictions": 0, "kept_labeled": 0, "low_confidence": 0, "unreadable": 0, "videos": 0}
+    t0 = time.time()
+    queue: list[tuple[dict[str, Any], list[dict[str, Any]], Any]] = []
+
+    def flush() -> None:
+        if not queue:
+            return
+        scores = pred.classify([img for *_, img in queue])
+        for (it, kept, _), sc in zip(queue, scores):
+            totals["items"] += 1
+            new = []
+            if sc.score >= conf:
+                top = [[mapping[i], round(v, 5)] for i, v in sc.topk(3)]
+                new = [{"shape_type": "tag", "geometry": [], "label_id": mapping[sc.label],
+                        "attributes": {"_top": top}, "confidence": round(sc.score, 5), "source": "model",
+                        "status": "pending"}]
+                totals["predictions"] += 1
+            else:
+                totals["low_confidence"] += 1
+            store.save_annotations(it["id"], kept + new, status=it["status"])
+        queue.clear()
+
+    for n, (it, anns) in enumerate(todo):
+        if it["kind"] == "video":
+            totals["videos"] += 1
+        elif any(a["shape_type"] == "tag" and a["status"] == "accepted" for a in anns):
+            totals["kept_labeled"] += 1  # a person decided this image's class: leave it
+        else:
+            img = cv2.imread(it["path"], cv2.IMREAD_COLOR)
+            if img is None:
+                totals["unreadable"] += 1
+            else:
+                kept = [a for a in anns if not (a["status"] == "pending" and a["source"] == "model")]
+                queue.append((it, kept, img))
+                if len(queue) >= batch:
+                    flush()
+        if progress:
+            progress(n + 1, len(todo))
+    flush()
+    totals.update(mode=mode, conf=conf, seconds=round(time.time() - t0, 1), weights=weights, total=len(todo),
+                  mapped_classes=len(mapping), task="classify")
     return totals
 
 
