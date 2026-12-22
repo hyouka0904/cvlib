@@ -94,6 +94,37 @@ def _safe_name(name: str | None) -> str:
     return re.sub(r"[^A-Za-z0-9_.-]+", "_", Path(name or "file").name)[-80:] or "file"
 
 
+def _check_prelabel_model(project: dict[str, Any], recipe: Path, overrides: list[str], weights: str | None) -> None:
+    """Refuse, before queueing, a model that cannot pre-label this project: a detector for a classification
+    project or the reverse, a classifier without weights, or a classifier whose classes the project lacks."""
+    from cvlib.annotate.prelabel import classifier_mapping
+    from cvlib.core.config import load_recipe
+    from cvlib.data.classification import ClassMapError
+    from cvlib.engine.predictor import resolve_classes
+    from cvlib.tasks import recipe_task
+
+    try:
+        rec = load_recipe(recipe, overrides)
+        task = recipe_task(rec)
+    except Exception as e:  # noqa: BLE001  (the job would fail the same way: say it now)
+        raise HTTPException(422, f"cannot read recipe {recipe}: {e}") from None
+    classify = project.get("task") == "classify"
+    if classify and task.name != "classify":
+        raise HTTPException(422, f"'{recipe.stem}' is a {task.label.lower()} model; a classification project is "
+                                 "pre-labelled with an image classifier")
+    if not classify and task.name == "classify":
+        raise HTTPException(422, f"'{recipe.stem}' is an image classifier; this project labels boxes: use a "
+                                 "detection or instance segmentation model")
+    if classify:
+        if not weights:
+            raise HTTPException(422, "pre-labelling needs trained classifier weights (choose a training job)")
+        try:
+            classes = resolve_classes(rec, weights)
+            classifier_mapping(classes, [c["name"] for c in classes or []], project["tags"]) if classes else None
+        except (ClassMapError, ValueError) as e:
+            raise HTTPException(422, str(e)) from None
+
+
 def annotate_router(store: AnnotationStore, scheduler: Any, recipe_path: Callable[[str], Path],
                     job_view: Callable[[Any], dict[str, Any]]) -> APIRouter:
     r = APIRouter(prefix="/annotate")
@@ -238,6 +269,7 @@ def annotate_router(store: AnnotationStore, scheduler: Any, recipe_path: Callabl
             recipe = recipe_path(body.recipe)
         else:
             raise HTTPException(422, "give a recipe or a job_id")
+        _check_prelabel_model(ds["project"], recipe, overrides, weights)
         extra = ["--dataset", str(dataset_id), "--conf", str(body.conf), "--mode", body.mode,
                  "--video-step", str(body.video_step)]
         if weights:

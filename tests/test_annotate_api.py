@@ -175,6 +175,19 @@ def test_classification_project_snapshot_train_report_and_prelabel(client, synth
     assert {"top1", "macro_f1", "val_loss"} <= set(client.get(f"/api/jobs/{jid}/metrics").json()["names"])
     bad = client.post(f"/api/annotate/datasets/{ds}/prelabel", json={"job_id": jid, "mode": "analyze"})
     assert bad.status_code == 422
+    # refused when queued, not when the job runs: a detector, a classifier without weights, unknown classes
+    det = client.post(f"/api/annotate/datasets/{ds}/prelabel", json={"recipe": SMOKE})
+    assert det.status_code == 422 and "image classifier" in det.text
+    cls_recipe = "builtin/recipes/resnet18_cls_synthetic_smoke.yaml"
+    nw = client.post(f"/api/annotate/datasets/{ds}/prelabel", json={"recipe": cls_recipe})
+    assert nw.status_code == 422 and "weights" in nw.text
+    other = client.post("/api/annotate/projects", json={"name": "o", "tags": ["cat", "dog", "bird"],
+                                                        "task": "classify"}).json()
+    unk = client.post(f"/api/annotate/datasets/{other['datasets'][0]['id']}/prelabel", json={"job_id": jid})
+    assert unk.status_code == 422 and "not classes of this project" in unk.text
+    boxes = client.post("/api/annotate/projects", json={"name": "b", "labels": ["red"]}).json()
+    wrong = client.post(f"/api/annotate/datasets/{boxes['datasets'][0]['id']}/prelabel", json={"job_id": jid})
+    assert wrong.status_code == 422 and "labels boxes" in wrong.text
     pre = client.post(f"/api/annotate/datasets/{ds}/prelabel", json={"job_id": jid, "mode": "unlabeled", "conf": 0})
     assert pre.status_code == 201, pre.text
     run_job(client, pre.json()["id"])
