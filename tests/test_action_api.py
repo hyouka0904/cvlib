@@ -244,3 +244,40 @@ def test_recognised_actions_are_found_from_the_pose_job(client, tmp_path, action
     poses = Path(sch.get(jid).work_dir) / "outputs" / "poses.jsonl"
     poses.write_text(poses.read_text() + "\n")
     assert client.get(f"/api/jobs/{jid}/tracking/actions").json()[0]["stale"] is True
+
+
+def test_accepting_a_new_result_takes_over_the_new_video(client, tmp_path):
+    jid, seqs = add_job(client, tmp_path, [300, 301])
+    ds, ids = new_dataset(client)
+    label_all(client, ds, ids, jid, seqs)
+    # the second video became a copy of the first one and the job ran again
+    names = [tmp_path / "videos" / f"{q.name}.mp4" for q in seqs]
+    names[1].write_bytes(names[0].read_bytes())
+    poses = Path(client.app.state.scheduler.get(jid).work_dir) / "outputs" / "poses.jsonl"
+    poses.write_text(poses.read_text() + "\n")
+    over = client.get(f"/api/annotate/datasets/{ds}/actions").json()
+    assert over["recordings"] == 2
+    for s in over["sources"]:
+        assert client.patch(f"/api/annotate/actions/sources/{s['id']}", json={"accept": True}).status_code == 200
+    assert client.get(f"/api/annotate/datasets/{ds}/actions").json()["recordings"] == 1
+
+
+def test_recordings_have_the_same_name_in_every_snapshot(client, tmp_path):
+    jid, seqs = add_job(client, tmp_path, [300, 301, 302])
+    names = []
+    for part in (seqs, seqs[1:]):
+        ds, ids = new_dataset(client)
+        label_all(client, ds, ids, jid, part)
+        snap = client.post(f"/api/annotate/datasets/{ds}/snapshots", json={"val_fraction": 0.5}).json()
+        names.append({s["video"]: s["group"] for f in ("train", "val")
+                      for s in json.loads((Path(snap["path"]) / f"{f}.json").read_text())["sources"]})
+    assert len(set(names[0].values())) == 3 and names[1].items() <= names[0].items()
+
+
+def test_a_refused_first_segment_keeps_what_was_saved_meanwhile(client, tmp_path):
+    jid, (q,) = add_job(client, tmp_path, [300])
+    ds, ids = new_dataset(client)
+    label_all(client, ds, ids, jid, [q])
+    over = client.get(f"/api/annotate/datasets/{ds}/actions").json()
+    client.app.state.annotations.drop_empty_source(over["sources"][0]["id"])
+    assert client.get(f"/api/annotate/datasets/{ds}/actions").json()["segments"] == over["segments"] > 0

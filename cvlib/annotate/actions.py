@@ -180,12 +180,21 @@ class ActionStore:
             return src.to_dict()
 
     def accept_source(self, source_id: int) -> dict[str, Any]:
-        """Keep the labels of a changed source on the job's present result. Refused when a labelled track is gone or
-        too short there."""
+        """Keep the labels of a changed source on the job's present result, and take over what else changed (the
+        video's content and frame rate, the frames read). Refused when a labelled track is gone or too short there,
+        or when the skeleton is another one."""
+        from cvlib.data.keypoints import check_skeleton
         from cvlib.engine.predictor import file_sha256
+        from cvlib.pipeline.pose import open_poses
 
         with _LOCK, self.Session.begin() as s:
             src = self._source(s, source_id)
+            sha = file_sha256(src.poses_path)
+            run = open_poses(src.poses_path)
+            rec = run.sequence(src.sequence)
+            check_skeleton(src.skeleton, run.skeleton, "this dataset", f"job {src.job_id}")
+            if not rec.get("fps"):
+                raise ValueError(f"the frame rate of '{src.sequence}' is unknown: actions need time")
             ranges = self._track_ranges(src)
             bad = [f"track {g.track_id}, frames {g.start_frame}-{g.end_frame}" for g in s.scalars(
                 select(ActionSegment).where(ActionSegment.source_id == source_id))
@@ -194,8 +203,21 @@ class ActionStore:
             if bad:
                 raise ValueError(f"the new result does not hold these labelled segments: {'; '.join(bad[:5])}"
                                  f"{f' and {len(bad) - 5} more' if len(bad) > 5 else ''}; delete them first")
-            src.poses_sha256 = file_sha256(src.poses_path)
+            src.poses_sha256, src.video_path = sha, str(rec["path"])
+            src.fps, src.frames, src.step = float(rec["fps"]), int(rec["frames"]), int(rec.get("stride", 1))
+            try:
+                src.video_sha256 = file_sha256(src.video_path)
+            except OSError:
+                src.video_sha256 = ""
             return {**src.to_dict(), "state": "ok"}
+
+    def drop_empty_source(self, source_id: int) -> None:
+        """Remove a source that has no segment (its first one was refused); one saved meanwhile keeps it."""
+        with _LOCK, self.Session.begin() as s:
+            src = s.get(PoseSource, source_id)
+            if src is not None and s.scalar(select(ActionSegment.id).where(
+                    ActionSegment.source_id == source_id).limit(1)) is None:
+                s.delete(src)
 
     def delete_source(self, source_id: int) -> None:
         with self.Session.begin() as s:
@@ -333,6 +355,9 @@ class ActionStore:
             self._usable(rows[i])
         # every source of the dataset counts for the grouping, so a chain a - b - c holds without labels on b
         rec = recordings([r.to_dict() for r in rows.values()])
+        # what a recording is called in the files: its video's hash (or path), so that the files of two snapshots can
+        # be compared
+        group = {n: min(r.video_sha256 or r.video_path for r in rows.values() if rec[r.id] == n) for n in rec.values()}
         per_rec: dict[int, Counter[int]] = {}
         for g in segs:
             per_rec.setdefault(rec[g.source_id], Counter())[g.label_id] += 1
@@ -359,7 +384,7 @@ class ActionStore:
                 write_tracks(out / rel, tracks[i])
                 sources.append({"id": i, "job": r.job_id, "node": r.node, "sequence": r.sequence, "video": r.video_path,
                                 "video_sha256": r.video_sha256, "poses_sha256": r.poses_sha256,
-                                "group": f"recording {rec[i]}", "fps": r.fps, "frames": r.frames, "step": r.step,
+                                "group": group[rec[i]], "fps": r.fps, "frames": r.frames, "step": r.step,
                                 "poses": rel})
             part = [g for g in segs if g.source_id in ids]
             per = Counter(g.label_id for g in part)

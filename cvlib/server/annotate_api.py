@@ -263,7 +263,7 @@ def annotate_router(store: AnnotationStore, scheduler: Any, recipe_path: Callabl
                                                     body.label_id))
         except HTTPException:
             if known is None:  # a refused first segment leaves no empty source behind
-                store.delete_source(src["id"])
+                store.drop_empty_source(src["id"])
             raise
 
     @r.put("/actions/segments/{segment_id}")
