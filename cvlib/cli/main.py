@@ -879,7 +879,7 @@ def cmd_pipeline(args: argparse.Namespace) -> int:
         spec = template(args.name, video=args.video, images=args.images, recipe=args.recipe, weights=args.weights,
                         classifier_recipe=args.classifier_recipe, classifier_weights=args.classifier_weights,
                         keypoint_recipe=args.keypoint_recipe, keypoint_weights=args.keypoint_weights,
-                        tracker=args.tracker)
+                        tracker=args.tracker, ground_truth=args.ground_truth)
         text = spec.to_yaml()
         if args.output:
             Path(args.output).write_text(text, encoding="utf-8")
@@ -1255,6 +1255,7 @@ def build_parser() -> argparse.ArgumentParser:
     a.add_argument("--keypoint-recipe", help="detect-keypoints, track-keypoints: the keypoint model's recipe")
     a.add_argument("--keypoint-weights", help="detect-keypoints, track-keypoints: the keypoint model's checkpoint")
     a.add_argument("--tracker", help="video templates: the tracker node type (bytetrack, sort)")
+    a.add_argument("--ground-truth", help="video templates: a MOTChallenge gt.txt for the MOT output's metrics")
     pps.add_parser("nodes", help="list node types with their ports")
     pp.set_defaults(func=cmd_pipeline)
 

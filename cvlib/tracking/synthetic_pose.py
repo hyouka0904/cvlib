@@ -77,30 +77,36 @@ class SyntheticPoseSequence:
         objs: list[PoseObject] = []
 
         def add(size: float, *pieces: Piece) -> PoseObject:
-            o = PoseObject(len(objs) + 1, size, float(rng.uniform(-0.4, 0.4)), list(pieces))
+            o = PoseObject(len(objs) + 1, size + float(rng.uniform(-2, 2)), float(rng.uniform(-0.4, 0.4)),
+                           list(pieces))
             objs.append(o)
             return o
 
-        def across(f0: int, f1: int, x0: float, y0: float, x1: float, y1: float) -> Piece:
-            return Piece(f0, f1, x0, y0, (x1 - x0) / (f1 - f0), (y1 - y0) / (f1 - f0))
+        def across(f0: int, f1: int, x0: float, y0: float, x1: float, y1: float, dy: float = 0.0) -> Piece:
+            return Piece(f0, f1, x0, y0 + dy, (x1 - x0) / (f1 - f0), (y1 - y0) / (f1 - f0))
+
+        def jitter(scale: float = 0.06) -> float:  # every seed places the kites a little differently
+            return float(rng.uniform(-scale, scale) * H)
 
         a0, a1 = e0, mid0
         # two kites crossing (boxes overlap around the middle of the first half)
-        add(20, across(a0, a1, W * 0.08, H * 0.30, W * 0.60, H * 0.36))
-        add(19, across(a0, a1, W * 0.60, H * 0.40, W * 0.08, H * 0.32))
+        d = jitter()  # the crossing pair moves together, so its boxes still overlap
+        add(20, across(a0, a1, W * 0.08, H * 0.30, W * 0.60, H * 0.36, d))
+        add(19, across(a0, a1, W * 0.60, H * 0.40, W * 0.08, H * 0.32, d))
         # behind the occluder: small enough to vanish completely for a few frames
         ox0, _, ox1, _ = self.occluder
-        add(12, across(a0, a1, ox0 - 70, H * 0.75, ox1 + 40, H * 0.72))
+        add(12, across(a0, a1, ox0 - 70, H * 0.75, ox1 + 40, H * 0.72, jitter(0.04)))
         b0, b1 = mid1, n
         # leaves through the right border
-        add(20, across(b0, b1, W * 0.45, H * 0.22, W + 30, H * 0.26))
+        add(20, across(b0, b1, W * 0.45, H * 0.22, W + 30, H * 0.26, jitter(0.04)))
         # enters from the top
-        add(18, across(b0 + 3, b1, W * 0.25, -20, W * 0.30, H * 0.55))
+        add(18, across(b0 + 3, b1, W * 0.25 + jitter(), -20, W * 0.30, H * 0.55))
         # vanishes for longer than ByteTrack's buffer (30 frames at 30 fps = 10 frames here), comes back
         span = b1 - b0
         out_at, back_at = b0 + span // 3, b0 + span // 3 + max(16, span // 3)
-        add(19, across(b0, out_at, W * 0.12, H * 0.78, W * 0.22, H * 0.76),
-            across(back_at, b1, W * 0.22, H * 0.76, W * 0.30, H * 0.74))
+        d = jitter(0.04)
+        add(19, across(b0, out_at, W * 0.12, H * 0.78, W * 0.22, H * 0.76, d),
+            across(back_at, b1, W * 0.22, H * 0.76, W * 0.30, H * 0.74, d))
         self.empty_frames = sorted(set(range(0, e0)) | set(range(mid0, mid1)))
         self.long_gap = (out_at, back_at)
         return objs
