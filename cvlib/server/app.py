@@ -498,9 +498,10 @@ def create_app(cfg: ServerConfig | None = None) -> FastAPI:
     def predict(file: Annotated[UploadFile, File()], recipe: Annotated[str, Form()],
                 weights: Annotated[str | None, Form()] = None, conf: Annotated[float, Form()] = 0.3,
                 boxes: Annotated[str | None, Form()] = None,
-                second: Annotated[UploadFile | None, File()] = None) -> dict[str, Any]:
+                second: Annotated[UploadFile | None, File()] = None,
+                overrides: Annotated[str | None, Form()] = None) -> dict[str, Any]:
         """``boxes`` (keypoint models): JSON list of instance boxes ``[x, y, w, h]``. ``second``: the second image of
-        a model that compares two (optical flow)."""
+        a model that compares two (optical flow). ``overrides``: recipe overrides, one per line."""
         import cv2
 
         def decode(f: UploadFile) -> np.ndarray:
@@ -513,7 +514,8 @@ def create_app(cfg: ServerConfig | None = None) -> FastAPI:
         image, other = decode(file), decode(second) if second is not None else None
         try:
             box_list = json.loads(boxes) if boxes else None
-            return infer.predict(image, _recipe_path(recipe), weights or None, conf, boxes=box_list, second=other)
+            return infer.predict(image, _recipe_path(recipe), weights or None, conf, boxes=box_list, second=other,
+                                 overrides=[o.strip() for o in (overrides or "").splitlines() if o.strip()])
         except (KeyError, FileNotFoundError, RuntimeError, ValueError) as e:
             raise HTTPException(422, str(e)) from None
 

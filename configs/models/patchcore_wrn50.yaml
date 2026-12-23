@@ -1,0 +1,15 @@
+# PatchCore (Roth et al., CVPR 2022) on Wide ResNet-50-2: patch features of the second and third stage, compared with a memory
+# bank of normal patches.
+name: patchcore_wrn50
+task: anomaly
+inputs:
+  - {id: image, channels: 3}
+nodes:
+  # ---------------------------------------------------------------- backbone
+  - {id: stem, type: ResNetStem, in: [image], args: {out_ch: 64, deep: false}, group: backbone}
+  - {id: res2, type: ResStage, in: [stem], args: {block: bottleneck, width: 64, n: 3, s: 1, variant: b, widen: 2, identity_first: true}, group: backbone}
+  - {id: res3, type: ResStage, in: [res2], args: {block: bottleneck, width: 128, n: 4, s: 2, variant: b, widen: 2}, group: backbone}
+  - {id: res4, type: ResStage, in: [res3], args: {block: bottleneck, width: 256, n: 6, s: 2, variant: b, widen: 2}, group: backbone}
+  # ---------------------------------------------------------------- head
+  - {id: head, type: PatchCoreHead, in: [res3, res4], args: {dim: 1024, patch: 3}, group: head}
+outputs: [head]

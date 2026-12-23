@@ -57,7 +57,8 @@ def build_param_groups(model: nn.Module, weight_decay: float,
 
 
 def node_group_lr_mult(detector: nn.Module, group_mult: dict[str, float]) -> dict[int, float]:
-    """Learning-rate multipliers per graph node group (e.g. ``{"backbone": 0.1}``)."""
+    """Learning-rate multipliers per graph node group (e.g. ``{"backbone": 0.1}``), and for the parameters of the
+    criterion (``{"criterion": 100}``, e.g. the class proxies of a metric-learning loss)."""
     if not group_mult:
         return {}
     graph = detector.model
@@ -66,6 +67,8 @@ def node_group_lr_mult(detector: nn.Module, group_mult: dict[str, float]) -> dic
         if node.group in group_mult:
             for p in graph.nodes[node.id].parameters():
                 out[id(p)] = float(group_mult[node.group])
+    if "criterion" in group_mult and getattr(detector, "criterion", None) is not None:
+        out.update({id(p): float(group_mult["criterion"]) for p in detector.criterion.parameters()})
     return out
 
 

@@ -1,0 +1,16 @@
+# ResNet-18 image embedding for retrieval (Proxy-Anchor, Kim et al., CVPR 2020): average + max pooling and one linear
+# layer; the embedding has length 1.
+name: resnet18_embed
+task: retrieval
+inputs:
+  - {id: image, channels: 3}
+nodes:
+  # ---------------------------------------------------------------- backbone
+  - {id: stem, type: ResNetStem, in: [image], args: {out_ch: 64, deep: false}, group: backbone}
+  - {id: res2, type: ResStage, in: [stem], args: {block: basic, width: 64, n: 2, s: 1, variant: b, identity_first: true}, group: backbone}
+  - {id: res3, type: ResStage, in: [res2], args: {block: basic, width: 128, n: 2, s: 2, variant: b}, group: backbone}
+  - {id: res4, type: ResStage, in: [res3], args: {block: basic, width: 256, n: 2, s: 2, variant: b}, group: backbone}
+  - {id: res5, type: ResStage, in: [res4], args: {block: basic, width: 512, n: 2, s: 2, variant: b}, group: backbone}
+  # ---------------------------------------------------------------- head
+  - {id: head, type: EmbeddingHead, in: [res5], args: {dim: 128, pool: avg+max}, group: head}
+outputs: [head]

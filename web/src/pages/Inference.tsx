@@ -9,7 +9,7 @@ import { KeypointOverlay } from "../components/KeypointOverlay";
 import { RecipeOptions } from "../components/RecipeOptions";
 import { TableCard } from "../components/TaskReport";
 import { IconUpload } from "../components/icons";
-import { Button, Card, Empty, ErrorBox, Field, PageHeader, inputCls } from "../components/ui";
+import { Button, Card, Empty, ErrorBox, Field, PageHeader, inputCls, textareaCls } from "../components/ui";
 import { api } from "../lib/api";
 
 export function Inference() {
@@ -30,8 +30,9 @@ export function Inference() {
   const isKpt = task === "keypoint";
   const tasks = useQuery({ queryKey: ["tasks"], queryFn: api.tasks, staleTime: Infinity });
   const reads = tasks.data?.find((x) => x.name === task)?.inputs ?? "image";
+  const [overrides, setOverrides] = useState("");
   const [second, setSecond] = useState<File | null>(null); // optical flow: the later image; video objects: the first frame's mask
-  const run = useMutation({ mutationFn: (f: File) => api.predict(f, recipe, weights, conf, isKpt && boxes.trim() ? boxes.trim() : undefined, reads === "pair" && second ? second : undefined) });
+  const run = useMutation({ mutationFn: (f: File) => api.predict(f, recipe, weights, conf, isKpt && boxes.trim() ? boxes.trim() : undefined, reads === "pair" && second ? second : undefined, overrides.trim() || undefined) });
   const navigate = useNavigate();
   const [mode, setMode] = useState<"image" | "video">("image");
   const videoInput = useRef<HTMLInputElement>(null);
@@ -40,7 +41,7 @@ export function Inference() {
       const up = await api.upload(f, f.name);
       const mask = reads === "video_mask" && second ? await api.upload(second, second.name) : null;
       const args = [up.path, "--conf", String(conf), ...(weights ? ["--weights", weights] : []), ...(mask ? ["--mask", mask.path] : [])];
-      return api.addJob({ recipe, kind: "predict", name: `predict ${up.name}`, overrides: [], extra_args: args });
+      return api.addJob({ recipe, kind: "predict", name: `predict ${up.name}`, overrides: overrides.split("\n").map((l) => l.trim()).filter(Boolean), extra_args: args });
     },
     onSuccess: (job) => navigate(`/experiments/${job.id}`),
   });
@@ -86,6 +87,11 @@ export function Inference() {
             <Field label={`${t("inf.conf")} ${conf.toFixed(2)}`} htmlFor="inf-conf">
               <input id="inf-conf" type="range" min={0.05} max={0.95} step={0.05} value={conf} onChange={(e) => setConf(Number(e.target.value))} className="accent-[var(--accent)]" />
             </Field>
+            <details className="text-sm">
+              <summary className="cursor-pointer text-muted">{t("exp.overrides")}</summary>
+              <textarea aria-label={t("exp.overrides")} className={`${textareaCls} mt-2`} value={overrides} onChange={(e) => setOverrides(e.target.value)} placeholder="data.gallery.root=/data/products" />
+              <p className="mt-1 mb-0 text-xs text-muted">{t("inf.overrides_hint")}</p>
+            </details>
             {isKpt && (
               <Field label={t("inf.kpt_boxes")} hint={t("inf.kpt_boxes_hint")} htmlFor="inf-boxes">
                 <input id="inf-boxes" className={`${inputCls} font-mono`} value={boxes} onChange={(e) => setBoxes(e.target.value)} placeholder="[[10, 20, 80, 120]]" />

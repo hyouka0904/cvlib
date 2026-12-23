@@ -1,0 +1,15 @@
+# Image retrieval on CUB-200-2011 with Proxy-Anchor (Kim et al., CVPR 2020), ResNet-50, 512-D: trains on the first 100
+# bird species and is evaluated on the other 100. Folders: train/<class>/*.jpg and test/<class>/*.jpg.
+model: ../models/resnet50_embed.yaml
+pretrained: {source: resnet50_a1_in1k_backbone}
+input: {color: rgb, scale: 0.00392156862745098, mean: [0.485, 0.456, 0.406], std: [0.229, 0.224, 0.225], resize: center_crop, crop_ratio: 0.875}
+criterion: {type: ProxyAnchorLoss, alpha: 32, margin: 0.1}
+data:
+  img_size: 224
+  num_workers: 8
+  train: {root: "${CVLIB_HOME}/datasets/cub200/train"}
+  val: {root: "${CVLIB_HOME}/datasets/cub200/test"}
+augment: {pipeline: retrieval, scale: [0.08, 1.0], hflip: 0.5, hsv: false}
+optim: {type: AdamW, lr: 1.0e-4, base_batch: 120, weight_decay: 1.0e-4, group_lr_mult: {criterion: 100}}
+schedule: {type: multistep, epochs: 40, milestones: [5, 10, 15, 20, 25, 30, 35], gamma: 0.5}
+train: {batch: 120, amp: auto, ema: false, clip_grad: 10, eval_interval: 1, save_interval: 0, log_interval: 20}

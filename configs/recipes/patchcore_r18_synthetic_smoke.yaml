@@ -1,0 +1,11 @@
+# CPU smoke run of PatchCore on the striped tiles of scripts/make_synthetic_kits.py, with ImageNet features of ResNet-18.
+model: ../models/patchcore_r18.yaml
+pretrained: {source: resnet18_a1_in1k_backbone}
+input: {color: rgb, scale: 0.00392156862745098, mean: [0.485, 0.456, 0.406], std: [0.229, 0.224, 0.225]}
+anomaly: {resize: 128, coreset: 0.05, sigma: 4.0}
+data:
+  img_size: 128
+  num_workers: 0
+  train: {root: "${CVLIB_HOME}/datasets/synthetic_anomaly"}
+  val: {root: "${CVLIB_HOME}/datasets/synthetic_anomaly"}
+train: {batch: 8, amp: fp32, tensorboard: false}

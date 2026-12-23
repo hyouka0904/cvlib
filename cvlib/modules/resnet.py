@@ -137,12 +137,13 @@ class BottleNeck(nn.Module):
     expansion = 4
 
     def __init__(self, c_in: int, c_out: int, stride: int, shortcut: bool, act: str, variant: str,
-                 fn: bool = False, dilation: int = 1) -> None:
+                 fn: bool = False, dilation: int = 1, widen: int = 1) -> None:
         super().__init__()
         s1, s2 = (stride, 1) if variant == "a" else (1, stride)
-        self.branch2a = ConvNormLayer(c_in, c_out, 1, s1, act=act, frozen_norm=fn)
-        self.branch2b = ConvNormLayer(c_out, c_out, 3, s2, act=act, frozen_norm=fn, dilation=dilation)
-        self.branch2c = ConvNormLayer(c_out, c_out * self.expansion, 1, 1, frozen_norm=fn)
+        w = c_out * widen
+        self.branch2a = ConvNormLayer(c_in, w, 1, s1, act=act, frozen_norm=fn)
+        self.branch2b = ConvNormLayer(w, w, 3, s2, act=act, frozen_norm=fn, dilation=dilation)
+        self.branch2c = ConvNormLayer(w, c_out * self.expansion, 1, 1, frozen_norm=fn)
         self.shortcut = shortcut
         if not shortcut:
             self.short = _shortcut(c_in, c_out * self.expansion, stride, variant, fn)
@@ -210,6 +211,7 @@ class ResStageArgs(Args):
                                  "output shapes match (torchvision ResNet); off: a 1x1 projection (RT-DETR PResNet)")
     dilation: int = Field(1, ge=1, description="Dilation of the 3x3 convolutions (dilated ResNet for dense "
                           "prediction: stride 1 with dilation 2, 4); the first block uses half of it, at least 1")
+    widen: int = Field(1, ge=1, description="Width factor of a bottleneck's inner convolutions (2: Wide ResNet-50-2)")
 
 
 @MODULES.register("ResStage", category="backbone")
@@ -228,11 +230,14 @@ class ResStage(nn.Module):
         super().__init__()
         block = BLOCKS[args.block]
         c_in = in_shapes[0].channels
+        if args.widen != 1 and args.block != "bottleneck":
+            raise ValueError("widen applies to bottleneck blocks only")
+        extra = {"widen": args.widen} if args.widen != 1 else {}
         self.blocks = nn.ModuleList()
         for i in range(args.n):
             identity = i != 0 or (args.identity_first and args.s == 1 and c_in == args.width * block.expansion)
             self.blocks.append(block(c_in, args.width, args.s if i == 0 else 1, identity, args.act, args.variant,
-                                     args.freeze_norm, args.dilation if i else max(1, args.dilation // 2)))
+                                     args.freeze_norm, args.dilation if i else max(1, args.dilation // 2), **extra))
             c_in = args.width * block.expansion
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:

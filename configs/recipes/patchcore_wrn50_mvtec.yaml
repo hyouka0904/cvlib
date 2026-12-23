@@ -1,0 +1,12 @@
+# PatchCore-10% (Roth et al., CVPR 2022) on one MVTec AD category (here bottle): Wide ResNet-50-2, 256 px cut to 224.
+# The published number is the mean over the 15 categories; change data.train.root and data.val.root for the others.
+model: ../models/patchcore_wrn50.yaml
+pretrained: {source: wide_resnet50_2_imagenet_tv}
+input: {color: rgb, scale: 0.00392156862745098, mean: [0.485, 0.456, 0.406], std: [0.229, 0.224, 0.225]}
+anomaly: {resize: 256, coreset: 0.1, sigma: 4.0}
+data:
+  img_size: 224
+  num_workers: 4
+  train: {root: "${CVLIB_HOME}/datasets/mvtec/bottle"}
+  val: {root: "${CVLIB_HOME}/datasets/mvtec/bottle"}
+train: {batch: 16, amp: fp32}

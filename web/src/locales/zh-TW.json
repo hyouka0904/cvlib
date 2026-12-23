@@ -338,7 +338,8 @@
     "second_hint": "這個模型比較兩張同尺寸的圖片：先在這裡選較晚的那張，再開啟第一張。",
     "needs_video": "這個模型讀的是影片，請切換到影片模式。",
     "first_mask": "第一幀的遮罩",
-    "first_mask_hint": "與影片同尺寸的 PNG：0 是背景，1、2…是要跟隨的物件。請先選遮罩再選影片。"
+    "first_mask_hint": "與影片同尺寸的 PNG：0 是背景，1、2…是要跟隨的物件。請先選遮罩再選影片。",
+    "overrides_hint": "每行一項：例如模型訓練時用的資料路徑等設定。"
   },
   "models": {
     "title": "模型",
@@ -814,7 +815,9 @@
     "semantic_seg": "語意分割",
     "keypoint": "關鍵點估計",
     "action": "動作辨識",
-    "multilabel": "多標籤分類"
+    "multilabel": "多標籤分類",
+    "retrieval": "影像檢索",
+    "anomaly": "異常偵測"
   },
   "pipe": {
     "title": "Pipeline",
@@ -1271,6 +1274,11 @@
     "col_images": "圖片數",
     "col_score": "分數",
     "output": "結果",
-    "json": "所有數值（JSON）"
+    "json": "所有數值（JSON）",
+    "per_defect": "各缺陷類型",
+    "nearest": "最相近的圖片",
+    "col_image": "圖片",
+    "col_similarity": "相似度",
+    "col_accuracy": "準確率"
   }
 }

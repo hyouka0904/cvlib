@@ -319,13 +319,14 @@ export const api = {
   keypoints: (id: number) => request<KeypointReport>(`/jobs/${id}/keypoints`),
   kptSampleUrl: (id: number, index: number) => `/api/jobs/${id}/keypoints/samples/${index}/image`,
   segSampleUrl: (id: number, index: number, kind: SegSampleKind) => `/api/jobs/${id}/segmentation/samples/${index}/${kind}`,
-  predict: (file: Blob, recipe: string, weights: string, conf: number, boxes?: string, second?: Blob) => {
+  predict: (file: Blob, recipe: string, weights: string, conf: number, boxes?: string, second?: Blob, overrides?: string) => {
     const form = new FormData();
     form.append("file", file);
     form.append("recipe", recipe);
     if (weights) form.append("weights", weights);
     if (boxes) form.append("boxes", boxes); // keypoint models: JSON [[x, y, w, h], ...] (none: the whole image)
     if (second) form.append("second", second); // optical flow: the second image
+    if (overrides) form.append("overrides", overrides);
     form.append("conf", String(conf));
     return request<PredictResult>("/predict", { method: "POST", body: form });
   },

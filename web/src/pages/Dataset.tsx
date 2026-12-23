@@ -563,7 +563,7 @@ function ExportDialog({ open, onClose, id, task }: { open: boolean; onClose: () 
 
 // tasks a project's labels also serve in training: a keypoint project's instance boxes train the detector of a
 // detect → keypoints pipeline, the classes of a box project's images a multi-label classifier, ...
-const ALSO_TRAINS: Record<string, string[]> = { keypoint: ["detect"], detect: ["multilabel"] };
+const ALSO_TRAINS: Record<string, string[]> = { keypoint: ["detect"], detect: ["multilabel"], classify: ["retrieval"] };
 
 /** Whether a recipe of ``recipeTask`` can pre-label (or, with ``training``, train on) a project of ``projectTask``. */
 export function fitsProject(recipeTask: string | undefined | null, projectTask: string, training = false): boolean {

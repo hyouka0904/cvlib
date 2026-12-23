@@ -62,6 +62,10 @@ TASKS: dict[str, Task] = {
                    pipelines=("action",), heads=("ClassifierHead",), sequence=True),
     "multilabel": Task("multilabel", "Multi-label classification", (), "mAP", criteria=("AsymmetricLoss",),
                        heads=("ClassifierHead",), kit="multilabel:MultiLabelKit"),
+    "retrieval": Task("retrieval", "Image retrieval", (), "R@1", criteria=("ProxyAnchorLoss",),
+                      heads=("EmbeddingHead",), kit="retrieval:RetrievalKit"),
+    "anomaly": Task("anomaly", "Anomaly detection", (), "image_AUROC", heads=("PatchCoreHead",),
+                    kit="anomaly:AnomalyKit"),
 }
 
 _CLAIMED_CRITERIA = {c for t in TASKS.values() for c in t.criteria}

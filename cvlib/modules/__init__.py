@@ -3,10 +3,12 @@
 from cvlib.modules import (  # noqa: F401
     classify,
     dfine,
+    embed,
     fcos,
     keypoint,
     layers,
     mask_rcnn,
+    patchcore,
     resnet,
     rtdetr,
     rtmdet,

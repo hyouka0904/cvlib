@@ -52,6 +52,8 @@ Details: [architecture.md](architecture.md).
 | Skeleton action recognition (track segments, windows, temporal CNN, action nodes, end-to-end score) | `cvlib/data/action.py`, `cvlib/engine/action.py`, `cvlib/annotate/actions.py`, `cvlib/pipeline/action_nodes.py`, `cvlib/pipeline/action_eval.py` | [features/action-recognition.md](features/action-recognition.md) |
 | Task kits: the trainer, report, prediction and GUI pages shared by the tasks below | `cvlib/kits/base.py`, `cvlib/kits/run.py` | [features/task-kits.md](features/task-kits.md) |
 | Multi-label classification | `cvlib/kits/multilabel.py` | [features/multi-label.md](features/multi-label.md) |
+| Image retrieval (Proxy-Anchor) | `cvlib/kits/retrieval.py`, `cvlib/modules/embed.py` | [features/image-retrieval.md](features/image-retrieval.md) |
+| Anomaly detection (PatchCore) | `cvlib/kits/anomaly.py`, `cvlib/modules/patchcore.py` | [features/anomaly-detection.md](features/anomaly-detection.md) |
 
 ## Directory structure
 

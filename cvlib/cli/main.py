@@ -685,13 +685,14 @@ def cmd_bench(args: argparse.Namespace) -> int:
 
     recipe = load_recipe(args.recipe, args.set)
     recipe.pop("pretrained", None)
-    recipe.setdefault("num_classes", 80)
+    task = recipe_task(recipe)
+    if not task.kit:
+        recipe.setdefault("num_classes", 80)
     device = torch.device(args.device or ("cuda" if torch.cuda.is_available() else "cpu"))
     det = detector_from_recipe(recipe, with_criterion=False).to(device).eval()
     if args.weights:  # weights do not change speed, but a real model makes score-dependent NMS realistic
         print(f"weights: {load_pretrained(det, weights_spec(args.weights)).summary()}", file=sys.stderr)
     size: Any = _model_input(recipe, args.size)
-    task = recipe_task(recipe)
     if task.kit:  # its input may be a clip, a pair of images or keypoints
         from cvlib.kits.run import kit_of
 

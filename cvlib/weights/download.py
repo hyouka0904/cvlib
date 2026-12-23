@@ -217,6 +217,20 @@ SOURCES: dict[str, WeightSource] = {
         "torchvision_resnet",
         "Apache-2.0",
     ),
+    "wide_resnet50_2_imagenet_tv": WeightSource(  # the backbone of PatchCore (hash prefix from the file name)
+        "wide_resnet50_2_imagenet_tv",
+        "https://download.pytorch.org/models/wide_resnet50_2-95faca4d.pth",
+        "95faca4d",
+        "torchvision_resnet",
+        "BSD-3-Clause",
+    ),
+    "wide_resnet50_2_racm_in1k": WeightSource(
+        "wide_resnet50_2_racm_in1k",
+        "https://github.com/huggingface/pytorch-image-models/releases/download/v0.1-weights/wide_resnet50_racm-8234f177.pth",
+        "8234f177589d8239cc335ec7f23d69c8c7a323f9a0ba0f9df830ccb66a6f83fa",
+        "torchvision_resnet",
+        "Apache-2.0",
+    ),
     "resnet101_a1_in1k": WeightSource(
         "resnet101_a1_in1k",
         "https://github.com/huggingface/pytorch-image-models/releases/download/v0.1-rsb-weights/resnet101_a1_0-cdcb52a9.pth",

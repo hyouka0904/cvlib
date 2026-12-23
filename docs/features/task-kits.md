@@ -9,7 +9,8 @@ prediction, scheduler jobs, GUI pages) is shared, so a new task is one module, a
 | [`cvlib/kits/run.py`](../../cvlib/kits/run.py) | `KitTrainer`, `KitModel` (a model with weights), the `eval` and `predict` commands |
 | [`cvlib/tasks.py`](../../cvlib/tasks.py) | `Task.kit` names the class (`module:Class`); allowed criteria and output heads |
 | [`web/src/components/TaskReport.tsx`](../../web/src/components/TaskReport.tsx) | Report on the experiment page |
-| [`tests/test_kits.py`](../../tests/test_kits.py) | The shared code, tried with multi-label classification |
+| [`tests/test_kits.py`](../../tests/test_kits.py), [`test_kit_tasks.py`](../../tests/test_kit_tasks.py) | The shared code; every task from data to prediction with its smoke recipe |
+| [`scripts/make_synthetic_kits.py`](../../scripts/make_synthetic_kits.py) | Tiny datasets for the smoke recipes |
 
 The older tasks (detection, instance and semantic segmentation, single-label classification, keypoints, skeleton
 actions) keep their own trainers and pages.
@@ -19,6 +20,8 @@ actions) keep their own trainers and pages.
 | Task | Document |
 |---|---|
 | `multilabel` | [Multi-label classification](multi-label.md) |
+| `retrieval` | [Image retrieval](image-retrieval.md) |
+| `anomaly` | [Anomaly detection](anomaly-detection.md) |
 
 ## How a kit runs
 

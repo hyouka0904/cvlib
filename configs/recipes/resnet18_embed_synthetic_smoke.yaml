@@ -1,0 +1,13 @@
+# CPU smoke run of image retrieval on the colours of scripts/make_synthetic_cls.py.
+model: ../models/resnet18_embed.yaml
+input: {color: rgb, scale: 0.00392156862745098, mean: [0.485, 0.456, 0.406], std: [0.229, 0.224, 0.225], resize: stretch}
+criterion: {type: ProxyAnchorLoss}
+data:
+  img_size: 64
+  num_workers: 0
+  train: {ann_file: "${CVLIB_HOME}/datasets/synthetic_cls/train.json", img_dir: "${CVLIB_HOME}/datasets/synthetic_cls"}
+  val: {ann_file: "${CVLIB_HOME}/datasets/synthetic_cls/val.json", img_dir: "${CVLIB_HOME}/datasets/synthetic_cls"}
+augment: {pipeline: retrieval, scale: [0.6, 1.0], hflip: 0.5, hsv: false}
+optim: {type: AdamW, lr: 5.0e-4, base_batch: 32, weight_decay: 1.0e-4, group_lr_mult: {criterion: 100}}
+schedule: {type: cosine, epochs: 4, warmup_epochs: 1, min_lr_ratio: 0.05}
+train: {batch: 32, amp: fp32, ema: false, eval_interval: 1, save_interval: 0, log_interval: 5, tensorboard: false}
