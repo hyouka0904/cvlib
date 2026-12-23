@@ -30,6 +30,8 @@ SMOKE: dict[str, tuple[str, list[str], str, list[str]]] = {
               "synthetic_video/val/left/00.mp4", []),
     "interaction": ("stgcn_interaction", [], "", []),
     "rotated": ("rotated_fcos", [], "synthetic_rotated/images/val_000.png", []),
+    "panoptic": ("panoptic_deeplab", [], "synthetic_panoptic/images/val_000.jpg", []),
+    "multitask": ("multitask", [], "synthetic_multitask/images/val_000.png", []),
 }
 
 
@@ -341,3 +343,71 @@ def test_rotated_augmentation_keeps_boxes_on_the_object(home):
             color = np.array(((60, 200, 250), (240, 140, 60))[int(c)])
             inside.append((np.abs(img[mask > 0] - color).max(1) < 60).mean())
     assert np.median(inside) > 0.85
+
+
+# ---------------------------------------------------------------------------- panoptic
+
+
+def test_panoptic_targets_lead_back_to_the_segments():
+    from cvlib.kits.panoptic import make_targets, match_segments, panoptic_map, quality
+
+    ids = np.zeros((64, 96), np.uint16)
+    ids[:40], ids[40:] = 1, 2
+    ids[5:25, 10:30], ids[5:25, 30:50], ids[50:, 80:] = 3, 4, 5  # two touching objects of one class, and a crowd
+    segs = [{"class": 2, "crowd": False}, {"class": 3, "crowd": False}, {"class": 0, "crowd": False},
+            {"class": 0, "crowd": False}, {"class": 1, "crowd": True}]
+    t = make_targets(ids, segs, {0, 1})
+    assert t["semantic"][55, 90] == 255 and not t["known"][55, 90] and t["small"][10, 20] and not t["small"][0, 0]
+    assert t["offset"][:, 5, 10].tolist() == [9.5, 9.5] and t["center"].max() == 1
+    logits = torch.nn.functional.one_hot(torch.where(t["known"], t["semantic"], 3), 4).permute(2, 0, 1) * 9.0
+    pred, got = panoptic_map(torch.cat([logits, t["center"][None], t["offset"]]), {0, 1})
+    assert [s["class"] for s in got] == [0, 0, 2, 3] and [s["thing"] for s in got] == [True, True, False, False]
+    q = quality(match_segments(pred, got, ids, segs, 4))
+    assert q[[0, 2], 0].tolist() == [1, 1] and np.isnan(q[1, 0])  # the crowd is neither missed nor found
+    assert q[3, 0] == pytest.approx(1 - 14 * 16 / (24 * 96))  # ground covers the crowd region of another class
+
+
+def test_panoptic_quality_counts():
+    from cvlib.kits.panoptic import match_segments, quality
+
+    gt, pred = np.zeros((10, 10), int), np.zeros((10, 10), np.int32)
+    gt[:4], gt[4:8] = 1, 2
+    pred[:3], pred[3:6], pred[8:] = 1, 2, 3
+    cls = {"class": 0, "crowd": False}
+    s = match_segments(pred, [cls] * 3, gt, [cls] * 2, 1)
+    # 1-1: 30 / 40; 2 overlaps 20 of 50; the third lies on unknown pixels and does not count
+    assert s[0].tolist() == [0.75, 1, 1, 1]
+    assert quality(s)[0].tolist() == [0.375, 0.75, 0.5]
+
+
+# ---------------------------------------------------------------------------- several tasks
+
+
+def test_uncertainty_weighting():
+    from cvlib.kits.multitask import UncertaintyWeightedLoss
+
+    crit = UncertaintyWeightedLoss()
+    logits, inverse = torch.randn(1, 3, 8, 8), torch.full((1, 1, 8, 8), 0.5)
+    t = [{"mask": torch.ones(8, 8), "depth": torch.full((8, 8), 4.0)}]
+    out = crit((logits, inverse), t)
+    ce = torch.nn.functional.cross_entropy(logits, torch.ones(1, 8, 8).long())
+    assert out["loss"].item() == pytest.approx(ce.item() + 0.25 / 2, abs=1e-5)
+    out["loss"].backward()
+    assert torch.allclose(crit.log_var.grad, torch.tensor([0.5 - ce.item(), 0.5 - 0.125]), atol=1e-5)
+    nothing = [{"mask": torch.full((8, 8), 255.0), "depth": torch.zeros(8, 8)}]
+    assert crit((logits, inverse), nothing)["loss"] == 0
+
+
+def test_zoom_moves_the_depth(home):
+    from cvlib.kits.multitask import MultiTaskDataset
+
+    root = home / "datasets/synthetic_multitask"
+    cfg = {"ann_file": str(root / "train.json"), "depth_dir": str(root / "depth")}
+
+    class Zoom:
+        def __call__(self, image, maps, fill):
+            return image, maps, 2.0
+
+    plain, zoomed = MultiTaskDataset(cfg, None, (128, 160)), MultiTaskDataset(cfg, Zoom(), (128, 160))
+    assert torch.allclose(plain[0][1]["depth"], zoomed[0][1]["depth"] * 2)
+    assert plain[1][1]["depth"].max() == 0  # the image without a map

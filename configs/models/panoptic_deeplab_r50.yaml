@@ -1,0 +1,16 @@
+# Panoptic-DeepLab (Cheng et al., CVPR 2020) on ResNet-50 at output stride 16: one decoder for the classes of the
+# pixels, one for the object centres and the offsets to them.
+name: panoptic_deeplab_r50
+task: panoptic
+inputs:
+  - {id: image, channels: 3}
+nodes:
+  # ---------------------------------------------------------------- backbone
+  - {id: stem, type: ResNetStem, in: [image], args: {out_ch: 64, deep: false}, group: backbone}
+  - {id: res2, type: ResStage, in: [stem], args: {block: bottleneck, width: 64, n: 3, s: 1, variant: b}, group: backbone}
+  - {id: res3, type: ResStage, in: [res2], args: {block: bottleneck, width: 128, n: 4, s: 2, variant: b}, group: backbone}
+  - {id: res4, type: ResStage, in: [res3], args: {block: bottleneck, width: 256, n: 6, s: 2, variant: b}, group: backbone}
+  - {id: res5, type: ResStage, in: [res4], args: {block: bottleneck, width: 512, n: 3, s: 1, variant: b, dilation: 2}, group: backbone}
+  # ---------------------------------------------------------------- head
+  - {id: head, type: PanopticDeepLabHead, in: [res2, res3, res5], args: {num_classes: 133}, group: head}
+outputs: [head]

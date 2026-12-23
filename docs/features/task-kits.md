@@ -27,6 +27,8 @@ actions) keep their own trainers and pages.
 | `video` | [Video classification, actions from pixels](video-classification.md) |
 | `interaction` | [Two-person interaction](interaction.md) |
 | `rotated` | [Rotated object detection](rotated-detection.md) |
+| `panoptic` | [Panoptic segmentation](panoptic-segmentation.md) |
+| `multitask` | [Segmentation and depth from one model](multi-task.md) |
 
 ## How a kit runs
 

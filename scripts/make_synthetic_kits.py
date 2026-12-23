@@ -199,6 +199,86 @@ def rotated(out: Path, scale: float, seed: int) -> None:
                                                                    {"id": 2, "name": "block"}]}), encoding="utf-8")
 
 
+@maker
+def panoptic(out: Path, scale: float, seed: int) -> None:
+    """COCO panoptic format: discs and squares (things) before sky and ground (stuff), and one crowd region."""
+    import json
+
+    rng = np.random.default_rng(seed)
+    for d in ("images", "panoptic"):
+        (out / d).mkdir(parents=True, exist_ok=True)
+    cats = [{"id": 1, "name": "disc", "isthing": 1, "color": [220, 60, 60]},
+            {"id": 3, "name": "square", "isthing": 1, "color": [60, 180, 75]},
+            {"id": 7, "name": "sky", "isthing": 0, "color": [70, 130, 180]},
+            {"id": 9, "name": "ground", "isthing": 0, "color": [150, 110, 60]}]
+    for split, n in (("train", count(24, scale)), ("val", count(6, scale))):
+        images, anns = [], []
+        for i in range(n):
+            img, ids = texture(rng, 96, 128) // 6, np.zeros((96, 128), np.int64)
+            y = int(rng.integers(35, 60))
+            img[:y] += np.uint8((150, 90, 30))
+            img[y:] += np.uint8((20, 70, 110))
+            ids[:y], ids[y:] = 1007, 2009
+            segs = [{"id": 1007, "category_id": 7, "iscrowd": 0}, {"id": 2009, "category_id": 9, "iscrowd": 0}]
+            for k in range(3):
+                c = int(rng.integers(2))
+                x, v, r = (int(rng.integers(a, b)) for a, b in ((18 + 34 * k, 28 + 34 * k), (20, 76), (9, 14)))
+                m = np.zeros((96, 128), np.uint8)
+                if c:
+                    cv2.rectangle(m, (x - r, v - r), (x + r, v + r), 1, -1)
+                else:
+                    cv2.circle(m, (x, v), r, 1, -1)
+                img[m > 0] = ((60, 60, 230), (70, 230, 90))[c]
+                sid = 70000 * (k + 1) + i  # needs all three colour channels
+                ids[m > 0] = sid
+                segs.append({"id": sid, "category_id": (1, 3)[c], "iscrowd": int(i == 0 and k == 2)})
+            name = f"{split}_{i:03d}"
+            imwrite(out / "images" / f"{name}.jpg", img)
+            rgb = np.stack([ids % 256, ids // 256 % 256, ids // 65536], 2).astype(np.uint8)
+            imwrite(out / "panoptic" / f"{name}.png", rgb[..., ::-1])
+            for s in segs:
+                s["area"] = int((ids == s["id"]).sum())
+            images.append({"id": i + 1, "file_name": f"{name}.jpg", "width": 128, "height": 96})
+            anns.append({"image_id": i + 1, "file_name": f"{name}.png", "segments_info": segs})
+        (out / f"{split}.json").write_text(json.dumps({"images": images, "annotations": anns, "categories": cats}),
+                                           encoding="utf-8")
+
+
+@maker
+def multitask(out: Path, scale: float, seed: int) -> None:
+    """A segmentation dataset with depth: boxes of two colours before a sloping floor; near is bright."""
+    import json
+
+    rng = np.random.default_rng(seed)
+    for d in ("images", "masks", "depth"):
+        (out / d).mkdir(parents=True, exist_ok=True)
+    for split, n in (("train", count(16, scale)), ("val", count(4, scale))):
+        images = []
+        for i in range(n):
+            z, mask = np.repeat(np.linspace(6, 2, 128)[:, None], 160, 1), np.ones((128, 160), np.uint8)
+            color = np.ones((128, 160, 3)) * (0.5, 0.5, 0.5)
+            for _ in range(3):
+                x, y, s, c = (int(rng.integers(a, b)) for a, b in ((0, 120), (0, 90), (20, 50), (2, 4)))
+                d = rng.uniform(1, 3)
+                near = z[y:y + s, x:x + s] > d
+                for a, v in ((z, d), (mask, c), (color, ((0.2, 0.3, 1.0), (1.0, 0.5, 0.2))[c - 2])):
+                    a[y:y + s, x:x + s][near] = v
+            img = np.clip(420 / z[..., None] * color * (0.8 + texture(rng, 128, 160) / 1275), 0, 255).astype(np.uint8)
+            z[:6], mask[:6] = 0, 0
+            name = f"{split}_{i:03d}"
+            imwrite(out / "images" / f"{name}.png", img)
+            imwrite(out / "masks" / f"{name}.png", mask)
+            if i != 1:  # one image without a depth map
+                (out / "depth/images").mkdir(exist_ok=True)
+                imwrite(out / "depth/images" / f"{name}.png", (z * 1000).astype(np.uint16))
+            images.append({"id": i + 1, "file_name": f"images/{name}.png", "width": 160, "height": 128,
+                           "mask_file": f"masks/{name}.png"})
+        (out / f"{split}.json").write_text(json.dumps({
+            "task": "semantic_seg", "ignore_value": 0, "images": images,
+            "categories": [{"id": 1, "name": "floor"}, {"id": 2, "name": "red box"}, {"id": 3, "name": "blue box"}]}),
+            encoding="utf-8")
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("out", type=Path)

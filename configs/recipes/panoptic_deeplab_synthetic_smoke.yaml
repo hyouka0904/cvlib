@@ -1,0 +1,14 @@
+# CPU smoke run of panoptic segmentation on the discs and squares of scripts/make_synthetic_kits.py.
+model: ../models/panoptic_deeplab_r18.yaml
+input: {color: rgb, scale: 0.00392156862745098, mean: [0.485, 0.456, 0.406], std: [0.229, 0.224, 0.225]}
+criterion: {type: PanopticDeepLabCriterion}
+panoptic: {stuff_area: 64}
+data:
+  img_size: [96, 128]
+  num_workers: 0
+  train: {ann_file: "${CVLIB_HOME}/datasets/synthetic_panoptic/train.json", img_dir: "${CVLIB_HOME}/datasets/synthetic_panoptic/images", ann_dir: "${CVLIB_HOME}/datasets/synthetic_panoptic/panoptic"}
+  val: {ann_file: "${CVLIB_HOME}/datasets/synthetic_panoptic/val.json", img_dir: "${CVLIB_HOME}/datasets/synthetic_panoptic/images", ann_dir: "${CVLIB_HOME}/datasets/synthetic_panoptic/panoptic"}
+augment: {pipeline: panoptic, scale: [1.0, 1.2], hflip: 0.5, hsv: false}
+optim: {type: AdamW, lr: 0.002, base_batch: 4, weight_decay: 0.0}
+schedule: {type: cosine, epochs: 2, warmup_epochs: 0}
+train: {batch: 4, amp: fp32, ema: false, eval_interval: 1, save_interval: 0, log_interval: 2, tensorboard: false}

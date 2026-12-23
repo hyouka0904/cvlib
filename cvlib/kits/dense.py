@@ -25,12 +25,13 @@ class JointTransform:
         self.hsv = bool(cfg.get("hsv", True))
 
     def __call__(self, image: np.ndarray, maps: dict[str, np.ndarray], fill: dict[str, float] | None = None
-                 ) -> tuple[np.ndarray, dict[str, np.ndarray], bool]:
-        """``(image, maps, flipped)`` of the crop size. Maps are resampled with their nearest value; the part of a crop
-        outside the image gets ``fill``."""
+                 ) -> tuple[np.ndarray, dict[str, np.ndarray], float]:
+        """``(image, maps, zoom)`` of the crop size; ``zoom`` is the random part of the scale.
+        Maps are resampled with their nearest value; the part of a crop outside the image gets ``fill``."""
         h, w = image.shape[:2]
         th, tw = self.size
-        f = max(th / h, tw / w) * random.uniform(*self.scale)
+        zoom = random.uniform(*self.scale)
+        f = max(th / h, tw / w) * zoom
         nh, nw = max(1, round(h * f)), max(1, round(w * f))
         image = cv2.resize(image, (nw, nh), interpolation=cv2.INTER_AREA if f < 1 else cv2.INTER_LINEAR)
         maps = {k: cv2.resize(v, (nw, nh), interpolation=cv2.INTER_NEAREST) for k, v in maps.items()}
@@ -47,7 +48,7 @@ class JointTransform:
         image = cut(image, 114)
         if self.hsv:
             augment_hsv(image)
-        return image, {k: cut(v, (fill or {}).get(k, 0)) for k, v in maps.items()}, flip
+        return image, {k: cut(v, (fill or {}).get(k, 0)) for k, v in maps.items()}, zoom
 
 
 def resize_multiple(image: np.ndarray, size: tuple[int, int], multiple: int) -> np.ndarray:

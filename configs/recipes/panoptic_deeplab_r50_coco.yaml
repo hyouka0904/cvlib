@@ -1,0 +1,25 @@
+# Panoptic-DeepLab ResNet-50 (Cheng et al., CVPR 2020) on COCO panoptic: Adam at 0.001 without weight decay, polynomial
+# decay (power 0.9), random scales 0.5 to 2 and flips, evaluation at one scale.
+# The paper counts iterations (200 000 on COCO, on several devices with synchronised BatchNorm); check batch size and
+# length against it before you compare a result.
+model: ../models/panoptic_deeplab_r50.yaml
+num_classes: 133
+pretrained: {source: resnet50_imagenet_tv}
+input: {color: rgb, scale: 0.00392156862745098, mean: [0.485, 0.456, 0.406], std: [0.229, 0.224, 0.225]}
+criterion: {type: PanopticDeepLabCriterion, top: 0.2, small_weight: 3.0, weight_center: 200.0, weight_offset: 0.01}
+panoptic: {center_thr: 0.1, kernel: 7, topk: 200, stuff_area: 4096}
+data:
+  img_size: 640
+  num_workers: 4
+  train:
+    ann_file: "${CVLIB_HOME}/datasets/coco/annotations/panoptic_train2017.json"
+    img_dir: "${CVLIB_HOME}/datasets/coco/train2017"
+    ann_dir: "${CVLIB_HOME}/datasets/coco/annotations/panoptic_train2017"
+  val:
+    ann_file: "${CVLIB_HOME}/datasets/coco/annotations/panoptic_val2017.json"
+    img_dir: "${CVLIB_HOME}/datasets/coco/val2017"
+    ann_dir: "${CVLIB_HOME}/datasets/coco/annotations/panoptic_val2017"
+augment: {pipeline: panoptic, scale: [0.5, 2.0], hflip: 0.5, hsv: false}
+optim: {type: Adam, lr: 0.001, base_batch: 64, weight_decay: 0.0}
+schedule: {type: poly, epochs: 108, power: 0.9, warmup_epochs: 0}
+train: {batch: 64, amp: auto, ema: false, eval_interval: 4, save_interval: 4}

@@ -1,0 +1,15 @@
+# Panoptic-DeepLab with ResNet-18 and narrow decoders: small enough for a CPU.
+name: panoptic_deeplab_r18
+task: panoptic
+inputs:
+  - {id: image, channels: 3}
+nodes:
+  # ---------------------------------------------------------------- backbone
+  - {id: stem, type: ResNetStem, in: [image], args: {out_ch: 64, deep: false}, group: backbone}
+  - {id: res2, type: ResStage, in: [stem], args: {block: basic, width: 64, n: 2, s: 1, variant: b}, group: backbone}
+  - {id: res3, type: ResStage, in: [res2], args: {block: basic, width: 128, n: 2, s: 2, variant: b}, group: backbone}
+  - {id: res4, type: ResStage, in: [res3], args: {block: basic, width: 256, n: 2, s: 2, variant: b}, group: backbone}
+  - {id: res5, type: ResStage, in: [res4], args: {block: basic, width: 512, n: 2, s: 1, variant: b, dilation: 2}, group: backbone}
+  # ---------------------------------------------------------------- head
+  - {id: head, type: PanopticDeepLabHead, in: [res2, res3, res5], args: {num_classes: 133, rates: [3, 6], semantic_width: 64, instance_width: 32}, group: head}
+outputs: [head]

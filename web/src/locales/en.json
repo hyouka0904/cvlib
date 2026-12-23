@@ -845,7 +845,9 @@
     "flow": "Optical flow",
     "video": "Video classification",
     "interaction": "Two-person interaction",
-    "rotated": "Rotated detection"
+    "rotated": "Rotated detection",
+    "panoptic": "Panoptic segmentation",
+    "multitask": "Segmentation + depth"
   },
   "pipe": {
     "title": "Pipelines",
@@ -1325,6 +1327,11 @@
     "col_recall": "Recall",
     "col_precision": "Precision",
     "col_predicted": "Predicted as",
-    "col_boxes": "Boxes"
+    "col_boxes": "Boxes",
+    "segments": "Segments",
+    "col_kind": "Kind",
+    "col_share": "Share",
+    "col_depth": "Depth (m)",
+    "col_pixels": "Pixels"
   }
 }

@@ -76,6 +76,10 @@ TASKS: dict[str, Task] = {
                         heads=("ClassifierHead",), kit="interaction:InteractionKit"),
     "rotated": Task("rotated", "Rotated object detection", (), "AP50", criteria=("RotatedFCOSCriterion",),
                     heads=("RotatedFCOSHead",), kit="rotated:RotatedKit"),
+    "panoptic": Task("panoptic", "Panoptic segmentation", (), "PQ", criteria=("PanopticDeepLabCriterion",),
+                     heads=("PanopticDeepLabHead",), kit="panoptic:PanopticKit"),
+    "multitask": Task("multitask", "Segmentation and depth", (), "mIoU", criteria=("UncertaintyWeightedLoss",),
+                      heads=("FCNSegHead", "DeepLabV3Head", "SegHead"), kit="multitask:MultiTaskKit"),
 }
 
 _CLAIMED_CRITERIA = {c for t in TASKS.values() for c in t.criteria}

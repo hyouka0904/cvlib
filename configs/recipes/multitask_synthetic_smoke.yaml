@@ -1,0 +1,13 @@
+# CPU smoke run of segmentation and depth from one backbone on the boxes of scripts/make_synthetic_kits.py.
+model: ../models/multitask_r18.yaml
+input: {color: rgb, scale: 0.00392156862745098, mean: [0.485, 0.456, 0.406], std: [0.229, 0.224, 0.225]}
+criterion: {type: UncertaintyWeightedLoss}
+data:
+  img_size: [128, 160]
+  num_workers: 0
+  train: {ann_file: "${CVLIB_HOME}/datasets/synthetic_multitask/train.json", depth_dir: "${CVLIB_HOME}/datasets/synthetic_multitask/depth"}
+  val: {ann_file: "${CVLIB_HOME}/datasets/synthetic_multitask/val.json", depth_dir: "${CVLIB_HOME}/datasets/synthetic_multitask/depth"}
+augment: {pipeline: multitask, scale: [1.0, 1.2], hflip: 0.5, hsv: false}
+optim: {type: AdamW, lr: 0.002, base_batch: 4, weight_decay: 0.0}
+schedule: {type: cosine, epochs: 2, warmup_epochs: 0}
+train: {batch: 4, amp: fp32, ema: false, eval_interval: 1, save_interval: 0, log_interval: 2, tensorboard: false}

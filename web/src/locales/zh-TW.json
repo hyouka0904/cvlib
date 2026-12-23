@@ -822,7 +822,9 @@
     "flow": "光流",
     "video": "影片分類",
     "interaction": "雙人互動辨識",
-    "rotated": "旋轉框偵測"
+    "rotated": "旋轉框偵測",
+    "panoptic": "全景分割",
+    "multitask": "分割＋深度"
   },
   "pipe": {
     "title": "Pipeline",
@@ -1292,6 +1294,11 @@
     "col_recall": "召回率",
     "col_precision": "精確率",
     "col_predicted": "預測為",
-    "col_boxes": "框數"
+    "col_boxes": "框數",
+    "segments": "區段",
+    "col_kind": "種類",
+    "col_share": "佔比",
+    "col_depth": "深度（公尺）",
+    "col_pixels": "像素數"
   }
 }

@@ -1,0 +1,18 @@
+# Segmentation and depth from one ResNet-50 on NYU Depth v2 (40 classes, depth PNGs in millimetres), with the learned loss
+# weights of Kendall et al. (CVPR 2018) and their optimiser: SGD with Nesterov momentum, 0.0025 for 8 images, polynomial
+# decay (power 0.9). The paper itself trains ResNet-101 on Cityscapes with a third task (instances), so its figures are
+# no yardstick for this recipe. For a comparison, train it again with "learned: false".
+model: ../models/multitask_r50.yaml
+num_classes: 40
+pretrained: {source: resnet50_imagenet_tv}
+input: {color: rgb, scale: 0.00392156862745098, mean: [0.485, 0.456, 0.406], std: [0.229, 0.224, 0.225]}
+criterion: {type: UncertaintyWeightedLoss, learned: true}
+data:
+  img_size: [480, 640]
+  num_workers: 4
+  train: {ann_file: "${CVLIB_HOME}/datasets/nyu/train.json", depth_dir: "${CVLIB_HOME}/datasets/nyu/depth"}
+  val: {ann_file: "${CVLIB_HOME}/datasets/nyu/val.json", depth_dir: "${CVLIB_HOME}/datasets/nyu/depth"}
+augment: {pipeline: multitask, scale: [1.0, 1.5], hflip: 0.5, hsv: true}
+optim: {type: SGD, lr: 0.0025, base_batch: 8, momentum: 0.9, nesterov: true, weight_decay: 1.0e-4}
+schedule: {type: poly, epochs: 200, power: 0.9, warmup_epochs: 0}
+train: {batch: 8, amp: auto, ema: false, eval_interval: 10, save_interval: 10}
