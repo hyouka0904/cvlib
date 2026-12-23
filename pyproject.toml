@@ -42,6 +42,8 @@ include = ["cvlib*"]
 "cvlib.data" = ["*.txt"]
 
 [tool.pytest.ini_options]
+tmp_path_retention_policy = "failed"  # a full run writes several GB of checkpoints
+tmp_path_retention_count = 1
 testpaths = ["tests"]
 addopts = "-q"
 
