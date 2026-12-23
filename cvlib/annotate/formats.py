@@ -17,11 +17,19 @@ from pathlib import Path, PurePosixPath
 from typing import Any
 from xml.etree import ElementTree as ET
 
+import numpy as np
+
+from cvlib.annotate.shapes import normal_box, polygon_to_box, quad_to_box
 from cvlib.annotate.store import DONE, AnnotationStore, polygon_area, shape_box
+from cvlib.annotate.texts import read_icdar
 from cvlib.annotate.video import shapes_at, tracks
 
-FORMATS = ("coco", "yolo", "voc", "mot", "masks")  # import and export; MOT: video tracks only; masks: semantic seg
+# import and export; mot: video tracks; masks: semantic segmentation
+FORMATS = ("coco", "yolo", "voc", "mot", "masks", "dota", "icdar", "mvtec", "davis")
 EXPORT_FORMATS = (*FORMATS, "pose")  # pose: the videos of a keypoint project as pose tracks
+# what the projects of the other tasks exchange (boxes: coco, yolo, voc, mot)
+TASK_FORMATS = {"rotated": ("coco", "dota", "yolo"), "ocr": ("coco", "icdar"), "anomaly": ("mvtec", "coco"),
+                "panoptic": ("coco",), "vos": ("davis",)}
 
 
 # ---------------------------------------------------------------------- bundles
@@ -75,6 +83,15 @@ def export(store: AnnotationStore, dataset_id: int, fmt: str, statuses: tuple[st
     holds videos); YOLO, VOC and MOT are zips; ``masks`` (semantic segmentation projects) is a zip of class-id
     PNGs, colour previews and ``classes.json``."""
     task = store.get_dataset(dataset_id)["project"].get("task")
+    _check_format(task, fmt)
+    if fmt == "icdar":
+        return _zip(dict(store.export_icdar(dataset_id, statuses, include_pending))), "icdar.zip"
+    if fmt == "mvtec":
+        return _zip(dict(store.export_mvtec(dataset_id, statuses))), "mvtec.zip"
+    if fmt == "davis":
+        return _zip(dict(store.export_davis(dataset_id, statuses))), "davis.zip"
+    if task == "panoptic":
+        return _zip(dict(store.export_panoptic(dataset_id, statuses))), "panoptic.zip"
     if (task == "semantic_seg") != (fmt == "masks"):
         if task == "semantic_seg":
             raise ValueError("a semantic segmentation project exports class masks (format masks); COCO, YOLO, VOC and "
@@ -119,6 +136,14 @@ def export(store: AnnotationStore, dataset_id: int, fmt: str, statuses: tuple[st
     for a in coco["annotations"]:
         by_image.setdefault(a["image_id"], []).append(a)
     cats = coco["categories"]
+    if fmt == "dota":
+        names = {c["id"]: re.sub(r"\s+", "-", c["name"].strip()) for c in cats}
+        if len(set(names.values())) != len(names):
+            raise ValueError("two labels have the same name in DOTA files, where a name has no spaces")
+        return _zip({str(PurePosixPath(im["file_name"]).with_suffix(".txt")): "".join(
+            " ".join(f"{v:.1f}" for v in a["segmentation"][0])
+            + f" {names[a['category_id']]} {int(bool(a['attributes'].get('difficult')))}\n"
+            for a in by_image.get(im["id"], []) if a.get("segmentation")) for im in coco["images"]}), "dota.zip"
     if fmt == "yolo":
         index = {c["id"]: i for i, c in enumerate(cats)}
         names = ", ".join(json.dumps(c["name"]) for c in cats)
@@ -131,6 +156,11 @@ def export(store: AnnotationStore, dataset_id: int, fmt: str, statuses: tuple[st
             lines = []
             for a in by_image.get(im["id"], []):
                 x, y, bw, bh = a["bbox"]
+                if a.get("obb"):  # YOLO OBB: the four corners
+                    pts = a["segmentation"][0]
+                    lines.append(f"{index[a['category_id']]} " + " ".join(
+                        f"{v / (h if i % 2 else w):.6f}" for i, v in enumerate(pts)))
+                    continue
                 lines.append(f"{index[a['category_id']]} {(x + bw / 2) / w:.6f} {(y + bh / 2) / h:.6f} "
                              f"{bw / w:.6f} {bh / h:.6f}")
             files[f"labels/{PurePosixPath(im['file_name']).with_suffix('.txt')}"] = "\n".join(lines) + (
@@ -158,6 +188,16 @@ def export(store: AnnotationStore, dataset_id: int, fmt: str, statuses: tuple[st
                 root, encoding="unicode")
         return _zip(files), "voc.zip"
     raise ValueError(f"format must be one of {', '.join(EXPORT_FORMATS)}")
+
+
+def _check_format(task: str, fmt: str) -> None:
+    """Refuse a format that cannot hold what a project of ``task`` labels."""
+    own = TASK_FORMATS.get(task)
+    if own and fmt not in own:
+        raise ValueError(f"a project of the task {task} exchanges {', '.join(own)}, not {fmt}")
+    if not own and fmt in ("dota", "icdar", "mvtec", "davis"):
+        task = next(t for t, f in TASK_FORMATS.items() if fmt in f)
+        raise ValueError(f"the format {fmt} is for projects of the task {task}")
 
 
 def _mot(store: AnnotationStore, dataset_id: int, statuses: tuple[str, ...] | None,
@@ -281,12 +321,62 @@ def _labels_by_name(store: AnnotationStore, dataset_id: int, names: list[str]) -
     return have
 
 
-def _coco_shape(a: dict[str, Any], polygons: bool) -> dict[str, Any]:
+def _coco_shape(a: dict[str, Any], polygons: bool, task: str = "detect") -> dict[str, Any]:
     seg = a.get("segmentation")
+    if task in ("rotated", "ocr"):
+        if a.get("obb"):
+            return {"shape_type": "rotated_box", "geometry": [float(v) for v in a["obb"]]}
+        pts = np.array([v for part in seg for v in part], float).reshape(-1, 2) if isinstance(seg, list) else []
+        if task == "rotated":
+            x, y, w, h = (float(v) for v in a["bbox"])
+            return {"shape_type": "rotated_box", "geometry": polygon_to_box(pts) if len(pts) >= 3 else
+                    [x + w / 2, y + h / 2, w, h, 0.0]}
     if polygons and isinstance(seg, list) and len(seg) == 1 and len(seg[0]) >= 6 and len(seg[0]) % 2 == 0 \
             and polygon_area(seg[0]) > 0:
         return {"shape_type": "polygon", "geometry": [float(v) for v in seg[0]]}
     return {"shape_type": "bbox", "geometry": [float(v) for v in a["bbox"]]}
+
+
+def _obb(points: np.ndarray) -> list[float]:
+    """The rotated box of four corners, or the smallest one around other points."""
+    box = quad_to_box(points)
+    return normal_box(box) if box is not None else polygon_to_box(points)
+
+
+def _anomaly_tags(coco: dict[str, Any], labels: dict[str, int]) -> dict[int, int]:
+    """``{tag id of the file: tag id of the project}`` of a file with ``tags`` (good, or the name of a defect)."""
+    from cvlib.annotate.anomaly import GOOD
+
+    names = {int(t["id"]): t["name"] for t in coco.get("tags") or []}
+    return {k: GOOD if n == "good" else labels[n] + 1 for k, n in names.items() if n == "good" or n in labels}
+
+
+def _import_dota(store: AnnotationStore, dataset_id: int, files: dict[str, bytes], match: _Matcher,
+                 put: Callable[[dict[str, Any] | None, str, list[dict[str, Any]]], None]) -> None:
+    parsed: list[tuple[str, list[tuple[np.ndarray, str, bool]]]] = []
+    for fname, data in sorted(files.items()):
+        if not fname.lower().endswith(".txt"):
+            continue
+        rows = []
+        for n, line in enumerate(_text(data).splitlines(), 1):
+            v = line.split()
+            if not v or (len(v) < 9 and ":" in v[0]):  # "imagesource:..." and "gsd:..." head the files
+                continue
+            try:
+                quad = np.array(v[:8], float).reshape(4, 2)
+                rows.append((quad, v[8], len(v) > 9 and v[9] != "0"))
+            except (ValueError, IndexError):
+                raise ValueError(f"{fname} line {n}: expected 'x1 y1 x2 y2 x3 y3 x4 y4 class difficult'") from None
+        parsed.append((fname, rows))
+    if not parsed:
+        raise ValueError("no text files in the DOTA format")
+    names = {re.sub(r"\s+", "-", lb["name"].strip()): lb["name"]
+             for lb in store.get_dataset(dataset_id)["project"]["labels"]}
+    ids = _labels_by_name(store, dataset_id, sorted({names.get(c, c) for _, rows in parsed for _, c, _ in rows}))
+    for fname, rows in parsed:
+        put(match.stem(fname), fname, [
+            {"shape_type": "rotated_box", "geometry": _obb(q), "label_id": ids[names.get(c, c)], "source": "import",
+             "attributes": {"difficult": True} if hard else {}} for q, c, hard in rows])
 
 
 def _text(data: bytes) -> str:
@@ -300,6 +390,15 @@ def import_annotations(store: AnnotationStore, dataset_id: int, fmt: str, files:
     """Import into existing items. See ``_import``. A malformed file raises ValueError (a missing key
     would otherwise surface as KeyError, which the API reports as "not found")."""
     task = store.get_dataset(dataset_id)["project"].get("task")  # an unknown dataset stays a KeyError
+    _check_format(task, fmt)
+    if task in ("panoptic", "vos"):
+        try:
+            if task == "vos":
+                return store.import_davis(dataset_id, files, mode, status, progress)
+            return store.import_panoptic(dataset_id, files, status, progress)
+        except (KeyError, IndexError, TypeError, AttributeError) as e:
+            raise ValueError(f"malformed {'DAVIS' if task == 'vos' else 'panoptic'} files: {type(e).__name__} {e}"
+                             ) from None
     if (task == "semantic_seg") != (fmt == "masks"):
         if task == "semantic_seg":
             raise ValueError("a semantic segmentation project imports class masks (format masks: classes.json and "
@@ -341,7 +440,8 @@ def _import(store: AnnotationStore, dataset_id: int, fmt: str, files: dict[str, 
         else:
             per_item.setdefault(it["id"], []).extend(anns)
 
-    classify = store.get_dataset(dataset_id)["project"].get("task") == "classify"
+    task = store.get_dataset(dataset_id)["project"].get("task")
+    classify = task == "classify"
     if classify and fmt != "coco":
         raise ValueError("a classification project imports image classes from a COCO-style classification file "
                          "(format coco); YOLO, VOC and MOT hold boxes")
@@ -371,14 +471,18 @@ def _import(store: AnnotationStore, dataset_id: int, fmt: str, files: dict[str, 
             coco = json.loads(data)
             cat_names = {c["id"]: c["name"] for c in coco.get("categories", [])}
             ids = _labels_by_name(store, dataset_id, list(cat_names.values()))
+            tag_ids = _anomaly_tags(coco, ids) if task == "anomaly" else {}
             anns_of: dict[Any, list[dict[str, Any]]] = {}
             for a in coco.get("annotations", []):
                 anns_of.setdefault(a["image_id"], []).append(a)
             for im in coco.get("images", []):
-                rows = [{**_coco_shape(a, polygons), "label_id": ids[cat_names[a["category_id"]]],
+                rows = [{**_coco_shape(a, polygons or task in ("ocr", "anomaly"), task),
+                         "label_id": ids[cat_names[a["category_id"]]],
                          "attributes": a.get("attributes") or {}, "source": a.get("source", "import"),
                          "confidence": a.get("score")} for a in anns_of.get(im["id"], [])
                         if not a.get("iscrowd") and a["bbox"][2] > 0 and a["bbox"][3] > 0]
+                rows += [{"shape_type": "tag", "geometry": [], "label_id": tag_ids[t], "source": "import"}
+                         for t in im.get("tags") or [] if t in tag_ids]
                 put(match.file(im["file_name"]), im["file_name"], rows)
     elif fmt == "yolo":
         names_file = next((files[k] for k in files if PurePosixPath(k).name in ("classes.txt", "obj.names")), None)
@@ -412,6 +516,15 @@ def _import(store: AnnotationStore, dataset_id: int, fmt: str, files: dict[str, 
                         raise ValueError(f"{fname}: class {c} is not in the class list")
                     continue
                 W, H = it["width"], it["height"]
+                if task == "rotated":
+                    if not polygon:
+                        cx, cy, w, h = vals[:4]
+                        geometry = [cx * W, cy * H, w * W, h * H, 0.0]
+                    else:
+                        geometry = _obb(np.array(vals).reshape(-1, 2) * (W, H))
+                    rows.append({"shape_type": "rotated_box", "geometry": geometry, "label_id": index[c],
+                                 "source": "import"})
+                    continue
                 if polygon:
                     rows.append({"shape_type": "polygon", "label_id": index[c], "source": "import",
                                  "geometry": [v * (W if i % 2 == 0 else H) for i, v in enumerate(vals)]})
@@ -445,6 +558,18 @@ def _import(store: AnnotationStore, dataset_id: int, fmt: str, files: dict[str, 
                     rows.append({"geometry": [x1, y1, x2 - x1, y2 - y1], "label_id": label, "attributes": attrs,
                                  "source": "import"})
             it = match.file(root.findtext("filename", "")) or match.stem(fname)
+            put(it, fname, rows)
+    elif fmt == "dota":
+        _import_dota(store, dataset_id, files, match, put)
+    elif fmt == "icdar":
+        label = store.get_dataset(dataset_id)["project"]["labels"][0]["id"]
+        for fname, data in sorted(files.items()):
+            p = PurePosixPath(fname)
+            if p.suffix.lower() == ".txt":
+                rows = [{**r, "label_id": label, "source": "import"} for r in read_icdar(fname, _text(data))]
+                put(match.stem(str(p.with_name(re.sub(r"^gt_", "", p.name)))) or match.stem(fname), fname, rows)
+    elif fmt == "mvtec":
+        for it, fname, rows in store.read_mvtec(dataset_id, files, match):
             put(it, fname, rows)
     elif fmt == "mot":
         _import_mot(store, dataset_id, files, match, mode, put)

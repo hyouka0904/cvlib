@@ -2,20 +2,23 @@
 
 from __future__ import annotations
 
+import json
 import re
 import shutil
 import uuid
 from collections.abc import Callable
 from pathlib import Path
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, File, Form, HTTPException, Query, Request, UploadFile
-from fastapi.responses import FileResponse, Response
+from fastapi.responses import FileResponse, JSONResponse, Response
 from pydantic import BaseModel, Field
 
 from cvlib.annotate import AnnotationStore
 from cvlib.annotate.formats import FORMATS, bundle_from_bytes, export, import_annotations
 from cvlib.annotate.prelabel import MODES
+from cvlib.annotate.prelabel_kits import KIT_TASKS, check_kit_model
+from cvlib.annotate.shapes import mask_shape
 from cvlib.annotate.store import cache_key
 from cvlib.annotate.video import READER
 
@@ -30,6 +33,8 @@ class ProjectIn(BaseModel):
     # (a class mask per image; classes = labels)
     # or "keypoint" (boxed instances with the keypoints of the one label's skeleton)
     # or "action" (time segments of the tracks of pose-tracking jobs; classes = labels)
+    # or "rotated" (boxes with an angle), "ocr" (boxes with a text), "anomaly" (labels = kinds of defects),
+    # "panoptic" (labels with "isthing") or "vos" (object masks in videos, no labels)
     task: str = "detect"
     skeleton: dict[str, Any] | str | None = None  # keypoint projects: a template name or a skeleton
     dataset: str | None = "default"  # create a first dataset with this name
@@ -90,6 +95,15 @@ class AssistIn(BaseModel):
 
     points: list[tuple[float, float, int]] = Field(default_factory=list, max_length=200)
     box: tuple[float, float, float, float] | None = None  # xyxy
+    # "mask": the pixels; otherwise the object as a shape to edit, {"geometry": [...] or null, "score"}
+    shape: Literal["mask", "bbox", "polygon", "rotated_box"] = "mask"
+    frame: int = Field(0, ge=0)  # videos: which frame
+
+
+class ResolveFramesIn(BaseModel):
+    accept: bool
+    start: int = Field(0, ge=0)
+    end: int | None = Field(None, ge=0)  # the last frame, included; default: the end of the video
 
 
 class SnapshotIn(BaseModel):
@@ -134,6 +148,10 @@ class PrelabelIn(BaseModel):
     mode: str = "unlabeled"
     gpus: int | None = Field(None, ge=0)
     video_step: int = Field(5, ge=1)
+    # video objects: carry the masks of a confirmed frame of one video on; without a recipe with the published model
+    item_id: int | None = None
+    frame: int | None = Field(None, ge=0)
+    direction: Literal["forward", "backward", "both"] = "forward"
 
 
 def _safe_name(name: str | None) -> str:
@@ -154,6 +172,12 @@ def _check_prelabel_model(project: dict[str, Any], recipe: Path, overrides: list
         task = recipe_task(rec)
     except Exception as e:  # noqa: BLE001  (the job would fail the same way: say it now)
         raise HTTPException(422, f"cannot read recipe {recipe}: {e}") from None
+    if project["task"] in KIT_TASKS:
+        try:
+            check_kit_model(project, rec, weights)
+        except (ValueError, FileNotFoundError) as e:
+            raise HTTPException(422, f"'{recipe.stem}' cannot pre-label this project: {e}") from None
+        return
     if task.kit:
         raise HTTPException(422, f"a {task.label.lower()} model ('{recipe.stem}') cannot pre-label a project")
     if project.get("task") == "keypoint" or task.name == "keypoint":
@@ -390,6 +414,11 @@ def annotate_router(store: AnnotationStore, scheduler: Any, recipe_path: Callabl
                                                                           body.min_confidence, body.item_ids))}
         if task == "semantic_seg":
             return {"changed": guard(lambda: store.resolve_mask_pending(dataset_id, body.accept, body.item_ids))}
+        if task == "panoptic":
+            return {"changed": guard(lambda: store.resolve_segments_pending(dataset_id, body.accept, body.item_ids,
+                                                                            body.min_confidence))}
+        if task == "vos":
+            return {"changed": guard(lambda: store.resolve_videos_pending(dataset_id, body.accept, body.item_ids))}
         n = guard(lambda: store.resolve_pending(dataset_id, body.accept, body.min_confidence, body.label_ids))
         return {"changed": n}
 
@@ -424,8 +453,18 @@ def annotate_router(store: AnnotationStore, scheduler: Any, recipe_path: Callabl
         if ds["project"].get("task") == "classify" and body.mode == "analyze":
             raise HTTPException(422, "error analysis compares boxes; a classification dataset is checked with the "
                                      "experiment's confusion matrix and misclassified images")
+        if ds["project"]["task"] in KIT_TASKS and body.mode == "analyze":
+            raise HTTPException(422, "error analysis compares upright boxes; use the report of the training job")
         overrides: list[str] = []
         weights = body.weights
+        if body.item_id is not None:
+            if ds["project"]["task"] != "vos" or body.frame is None:
+                raise HTTPException(422, "item_id and frame belong together, in a video object project")
+            mask, state = guard(lambda: store.read_frame_mask(body.item_id, body.frame))
+            if guard(lambda: store.get_item(body.item_id))["dataset_id"] != dataset_id:
+                raise HTTPException(422, f"item {body.item_id} is not in dataset {dataset_id}")
+            if mask is None or state != "confirmed" or not mask.any():
+                raise HTTPException(422, f"frame {body.frame} has no confirmed mask with an object to start from")
         if body.job_id is not None:
             src = guard(lambda: scheduler.get(body.job_id))
             best = Path(src.work_dir) / "best.pt"
@@ -435,6 +474,8 @@ def annotate_router(store: AnnotationStore, scheduler: Any, recipe_path: Callabl
             recipe, overrides, weights = Path(src.recipe), list(src.overrides or []), str(ckpt)
         elif body.recipe:
             recipe = recipe_path(body.recipe)
+        elif ds["project"]["task"] == "vos":  # the published model, which needs no training
+            recipe = recipe_path("builtin/recipes/stcn_davis.yaml")
         else:
             raise HTTPException(422, "give a recipe or a job_id")
         _check_prelabel_model(ds["project"], recipe, overrides, weights)
@@ -442,6 +483,8 @@ def annotate_router(store: AnnotationStore, scheduler: Any, recipe_path: Callabl
                  "--video-step", str(body.video_step), "--files-dir", str(store.files_dir)]
         if weights:
             extra += ["--weights", weights]
+        if body.item_id is not None:
+            extra += ["--item", str(body.item_id), "--frame", str(body.frame), "--direction", body.direction]
         name = f"{'analyze' if body.mode == 'analyze' else 'prelabel'} dataset {dataset_id}"
         job = guard(lambda: scheduler.add(recipe, kind="prelabel", name=name, gpus=body.gpus,
                                           overrides=overrides, extra_args=extra))
@@ -480,12 +523,35 @@ def annotate_router(store: AnnotationStore, scheduler: Any, recipe_path: Callabl
         return guard(lambda: store.import_poses(dataset_id, run, body.conf, body.sequences))
 
     # ------------------------------------------------------------------ class masks (semantic segmentation)
+    def packed(m: Any, **headers: str) -> Response:
+        import zlib
+
+        import numpy as np
+
+        return Response(zlib.compress(np.ascontiguousarray(m).tobytes(), 6), media_type="application/octet-stream",
+                        headers={"X-Width": str(m.shape[1]), "X-Height": str(m.shape[0]), "Cache-Control": "no-store",
+                                 **headers})
+
+    async def unpacked(request: Request, it: dict[str, Any], layers: int = 1) -> Any:
+        """The masks in a request body: zlib-compressed ``uint8`` of the item's size, one after the other."""
+        import zlib
+
+        import numpy as np
+
+        size = it["width"] * it["height"] * layers
+        try:
+            raw = zlib.decompressobj().decompress(await request.body(), size + 1)
+        except zlib.error as e:
+            raise HTTPException(422, f"the mask is not zlib-compressed data: {e}") from None
+        if len(raw) != size:
+            raise HTTPException(422, f"the mask has {len(raw)} pixels; {layers} of {it['width']}x{it['height']} have "
+                                     f"{size}")
+        return np.frombuffer(raw, np.uint8).reshape(layers, it["height"], it["width"]).copy()
+
     @r.get("/items/{item_id}/mask")
     def get_mask(item_id: int, layer: str = "label") -> Response:
         """The mask as zlib-compressed raw bytes (``uint8``, row-major, the image's size); headers give the size
         and whether a mask exists (an image without one gets zeros: nothing labelled)."""
-        import zlib
-
         import numpy as np
 
         it = guard(lambda: store.get_item(item_id))
@@ -493,29 +559,62 @@ def annotate_router(store: AnnotationStore, scheduler: Any, recipe_path: Callabl
         exists = m is not None
         if m is None:
             m = np.zeros((it["height"], it["width"]), np.uint8)
-        return Response(zlib.compress(np.ascontiguousarray(m).tobytes(), 6), media_type="application/octet-stream",
-                        headers={"X-Width": str(m.shape[1]), "X-Height": str(m.shape[0]),
-                                 "X-Exists": "1" if exists else "0", "Cache-Control": "no-store"})
+        return packed(m, **{"X-Exists": "1" if exists else "0"})
 
     @r.put("/items/{item_id}/mask")
     async def put_mask(item_id: int, request: Request, layer: str = "label",
                        status: str | None = None) -> dict[str, Any]:
         """Store a mask sent like :func:`get_mask` returns it (zlib-compressed ``uint8`` of the image's size)."""
-        import zlib
+        it = guard(lambda: store.get_item(item_id))
+        m = (await unpacked(request, it))[0]
+        return guard(lambda: store.save_item_mask(item_id, m, layer, status or None))
 
+    @r.put("/items/{item_id}/segments")
+    async def put_segments(item_id: int, request: Request, segments: str, status: str | None = None) -> dict[str, Any]:
+        """Panoptic segments of an image: the body has the confirmed and the pending mask of segment numbers one
+        after the other (zlib-compressed ``uint8``), ``segments`` is JSON ``{number: label id}``."""
+        it = guard(lambda: store.get_item(item_id))
+        try:
+            table = {int(k): int(v) for k, v in json.loads(segments).items()}
+        except (ValueError, TypeError, AttributeError):
+            raise HTTPException(422, "segments is a JSON object {segment number: label id}") from None
+        label, waiting = await unpacked(request, it, 2)
+        return guard(lambda: store.save_segments(item_id, label, waiting, table, status or None))
+
+    # ------------------------------------------------------------------ masks of objects in videos
+    @r.get("/items/{item_id}/mask-frames")
+    def mask_frames(item_id: int) -> dict[str, Any]:
+        """The frames of a video that have a mask, confirmed or propagated, and their objects."""
+        return guard(lambda: store.mask_frames(item_id))
+
+    @r.post("/items/{item_id}/mask-frames")
+    def resolve_frames(item_id: int, body: ResolveFramesIn) -> dict[str, Any]:
+        """Confirm or throw away the propagated masks of a range of frames."""
+        return {"changed": guard(lambda: store.resolve_frames(item_id, body.accept, body.start, body.end))}
+
+    @r.get("/items/{item_id}/frame/{frame}/mask")
+    def get_frame_mask(item_id: int, frame: int) -> Response:
+        """Object numbers of a frame, in the format of the masks of images; ``X-State`` is confirmed, propagated or
+        empty (no mask)."""
         import numpy as np
 
         it = guard(lambda: store.get_item(item_id))
-        body = await request.body()
-        try:
-            raw = zlib.decompressobj().decompress(body, it["width"] * it["height"] + 1)
-        except zlib.error as e:
-            raise HTTPException(422, f"the mask is not zlib-compressed data: {e}") from None
-        if len(raw) != it["width"] * it["height"]:
-            raise HTTPException(422, f"the mask has {len(raw)} pixels but the image {it['width']}x{it['height']} has "
-                                     f"{it['width'] * it['height']}")
-        m = np.frombuffer(raw, np.uint8).reshape(it["height"], it["width"])
-        return guard(lambda: store.save_item_mask(item_id, m.copy(), layer, status or None))
+        m, state = guard(lambda: store.read_frame_mask(item_id, frame))
+        return packed(np.zeros((it["height"], it["width"]), np.uint8) if m is None else m, **{"X-State": state})
+
+    @r.put("/items/{item_id}/frame/{frame}/mask")
+    async def put_frame_mask(item_id: int, frame: int, request: Request) -> dict[str, Any]:
+        """Store the mask of a frame as confirmed."""
+        it = guard(lambda: store.get_item(item_id))
+        m = (await unpacked(request, it))[0]
+        guard(lambda: store.save_frame_mask(item_id, frame, m))
+        return guard(lambda: store.get_item(item_id))
+
+    @r.delete("/items/{item_id}/frame/{frame}/mask")
+    def delete_frame_mask(item_id: int, frame: int) -> dict[str, Any]:
+        """Remove the mask of a frame, confirmed or propagated."""
+        guard(lambda: store.save_frame_mask(item_id, frame, None))
+        return guard(lambda: store.get_item(item_id))
 
     @r.get("/items/{item_id}/mask.png")
     def mask_png(item_id: int, layer: str = "label", color: bool = False) -> Response:
@@ -532,7 +631,8 @@ def annotate_router(store: AnnotationStore, scheduler: Any, recipe_path: Callabl
                 raise HTTPException(422, f"the size of {it['name']} is unknown, so it has no mask")
             m = np.zeros((it["height"], it["width"]), np.uint8)
         if color:
-            m = colorize(m, store.get_dataset(it["dataset_id"])["project"]["labels"])
+            project = store.get_dataset(it["dataset_id"])["project"]
+            m = colorize(m, store.segment_colors(it) if project["task"] == "panoptic" else project["labels"])
         ok, png = cv2.imencode(".png", m)
         return Response(png.tobytes(), media_type="image/png", headers={"Cache-Control": "no-store"})
 
@@ -560,14 +660,13 @@ def annotate_router(store: AnnotationStore, scheduler: Any, recipe_path: Callabl
 
     @r.post("/items/{item_id}/assist")
     def assist(item_id: int, body: AssistIn) -> Response:
-        """The object at the given clicks or box (Segment Anything), as a 0/1 mask in the format of :func:`get_mask`.
-        Nothing is stored: a person applies it or keeps it as a prediction."""
+        """The object at the given clicks or box (Segment Anything), as a 0/1 mask in the format of :func:`get_mask`
+        or as a shape. Nothing is stored: a person applies it or keeps it as a prediction."""
         import math
-        import zlib
 
         it = guard(lambda: store.get_item(item_id))
-        if it["kind"] == "video":
-            raise HTTPException(422, "smart selection works on still images")
+        if body.frame and body.frame >= it["frames"]:
+            raise HTTPException(422, f"{it['name']} has no frame {body.frame}")
         if not body.points and body.box is None:
             raise HTTPException(422, "give at least one click or a box")
         values = [v for p in body.points for v in p[:2]] + list(body.box or [])
@@ -576,16 +675,16 @@ def annotate_router(store: AnnotationStore, scheduler: Any, recipe_path: Callabl
         if body.box and (body.box[2] <= body.box[0] or body.box[3] <= body.box[1]):
             raise HTTPException(422, "the box is [x1, y1, x2, y2] with x2 > x1 and y2 > y1")
         path = Path(it["path"])
-        key = (item_id, path.stat().st_mtime_ns if path.is_file() else 0)
+        key = (item_id, path.stat().st_mtime_ns if path.is_file() else 0, body.frame)
         try:
-            m, score = assistant.segment(key, lambda: decode(it), [list(p) for p in body.points],
+            m, score = assistant.segment(key, lambda: decode(it, body.frame), [list(p) for p in body.points],
                                          list(body.box) if body.box else None)
         except (OSError, RuntimeError) as e:  # not downloaded, wrong file, out of memory
             raise HTTPException(503, f"Segment Anything is not available: {e}. Weights are downloaded on first use; "
                                      "without internet access start the server with --sam-weights <file>") from None
-        return Response(zlib.compress(m.astype("uint8").tobytes(), 1), media_type="application/octet-stream",
-                        headers={"X-Width": str(m.shape[1]), "X-Height": str(m.shape[0]), "X-Score": f"{score:.4f}",
-                                 "Cache-Control": "no-store"})
+        if body.shape != "mask":
+            return JSONResponse({"geometry": mask_shape(m.astype(bool), body.shape), "score": round(score, 4)})
+        return packed(m.astype("uint8"), **{"X-Score": f"{score:.4f}"})
 
     def shrink(img: Any, thumb: int | None) -> Any:
         import cv2

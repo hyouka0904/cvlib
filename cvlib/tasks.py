@@ -571,9 +571,10 @@ def check_recipe(recipe: dict[str, Any], kind: str = "train", scan_limit: int | 
 
 
 def _check_kit(task: Task, recipe: dict[str, Any], kind: str, errors: list[str]) -> tuple[list[str], list[str]]:
+    from cvlib.annotate.prelabel_kits import KIT_TASKS
     from cvlib.kits import kit_class
 
-    if kind in ("export", "prelabel"):
+    if kind == "export" or (kind == "prelabel" and task.name not in KIT_TASKS):
         what = "exported to ONNX" if kind == "export" else "used for pre-labelling"
         return [*errors, f"{task.label.lower()} models cannot be {what} yet"], []
     if errors:

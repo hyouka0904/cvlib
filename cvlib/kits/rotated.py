@@ -230,7 +230,7 @@ class RotatedDataset:
                  augment: dict[str, Any] | None) -> None:
         from cvlib.annotate.store import image_size
 
-        self.images, self.classes = read_dota(cfg) if cfg.get("ann_dir") else read_coco(cfg)
+        self.images, self.classes = read_coco(cfg) if cfg.get("ann_file") else read_dota(cfg)
         self.size, self.augment = size, augment
         for r in self.images:
             r["boxes"] = np.array(r["boxes"], np.float32).reshape(-1, 5)

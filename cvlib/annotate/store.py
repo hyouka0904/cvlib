@@ -15,6 +15,7 @@ from sqlalchemy import delete, func, or_, select, update
 from sqlalchemy.orm import Session, sessionmaker
 
 from cvlib.annotate.actions import ActionStore
+from cvlib.annotate.anomaly import AnomalyStore, defect_tags
 from cvlib.annotate.db import ITEM_STATUSES, SHAPE_TYPES, Annotation, Dataset, Item, Project, Snapshot
 from cvlib.annotate.keypoints import (
     VIDEO_IMAGE_ID,
@@ -25,10 +26,14 @@ from cvlib.annotate.keypoints import (
     normalise_labels,
     project_skeleton,
 )
+from cvlib.annotate.panoptic import PanopticStore, panoptic_labels
 from cvlib.annotate.posevideo import PoseVideoStore
 from cvlib.annotate.semseg import SegmentationStore, check_class_ids
+from cvlib.annotate.shapes import box_corners, normal_box
 from cvlib.annotate.snapshot import coco_part, split_val, write_snapshot
+from cvlib.annotate.texts import TextStore, shape_text
 from cvlib.annotate.video import READER, VIDEO_SUFFIXES, annotated_frames, is_outside, shapes_at, tracks, video_info
+from cvlib.annotate.videomask import VideoMaskStore
 from cvlib.scheduler.db import open_db
 
 IMAGE_SUFFIXES = (".jpg", ".jpeg", ".png", ".bmp", ".webp", ".tif", ".tiff")
@@ -38,9 +43,18 @@ DONE = ("done", "reviewed")
 # annotation project kinds: "detect" (boxes and polygons, also used for instance segmentation and tracking),
 # "classify" (one image-level class per image; the classes are the project's tags) and "semantic_seg" (a class
 # mask per image; the classes are the project's labels, see cvlib.annotate.semseg), "keypoint" (boxed instances
-# with keypoints of the one label's skeleton, see cvlib.annotate.keypoints) and "action" (time segments of pose
-# tracks; the classes are the project's labels, see cvlib.annotate.actions)
-PROJECT_TASKS = ("detect", "classify", "semantic_seg", "keypoint", "action")
+# with keypoints of the one label's skeleton, see cvlib.annotate.keypoints), "action" (time segments of pose
+# tracks; the classes are the project's labels, see cvlib.annotate.actions), "rotated" (boxes with an angle, see
+# cvlib.annotate.shapes), "ocr" (boxes with a text, cvlib.annotate.texts), "anomaly" (normal and defective images,
+# cvlib.annotate.anomaly), "panoptic" (a segment per pixel, cvlib.annotate.panoptic) and "vos" (masks of objects in
+# video frames, cvlib.annotate.videomask)
+PROJECT_TASKS = ("detect", "classify", "semantic_seg", "keypoint", "action", "rotated", "ocr", "anomaly", "panoptic",
+                 "vos")
+# the only kind of file these projects label
+FILE_KIND = {"rotated": "image", "ocr": "image", "anomaly": "image", "panoptic": "image", "vos": "video"}
+# the shapes these projects hold (the others are checked one by one in save_annotations)
+SHAPES = {"rotated": ("rotated_box", "tag"), "ocr": ("bbox", "rotated_box", "polygon"),
+          "anomaly": ("bbox", "polygon", "tag")}
 MEDIA_SUFFIXES = IMAGE_SUFFIXES + VIDEO_SUFFIXES
 
 
@@ -81,14 +95,23 @@ def polygon_area(points: Sequence[float]) -> float:
 
 
 def shape_box(a: dict[str, Any]) -> list[float] | None:
-    """The ``[x, y, w, h]`` box of a bbox, polygon or keypoint instance (None for other shapes)."""
+    """The upright ``[x, y, w, h]`` box around a shape (None for tags and masks)."""
     g = a["geometry"]
     if a.get("shape_type", "bbox") in ("bbox", "keypoints"):
         return list(g)
     if a.get("shape_type") == "polygon" and len(g) >= 6:
         xs, ys = g[0::2], g[1::2]
         return [min(xs), min(ys), max(xs) - min(xs), max(ys) - min(ys)]
+    if a.get("shape_type") == "rotated_box":
+        p = box_corners(g)
+        (x1, y1), (x2, y2) = p.min(0).tolist(), p.max(0).tolist()
+        return [x1, y1, x2 - x1, y2 - y1]
     return None
+
+
+def shape_area(a: dict[str, Any]) -> float:
+    g = a["geometry"]
+    return polygon_area(g) if a.get("shape_type") == "polygon" else float(g[2] * g[3])
 
 
 def box_iou(a: Sequence[float], b: Sequence[float]) -> float:
@@ -141,7 +164,17 @@ def _count(it: Item, rows: Iterable[Annotation]) -> None:
     it.fn = sum(1 for r in rows if r.flag == "fn")
 
 
-class AnnotationStore(SegmentationStore, KeypointStore, PoseVideoStore, ActionStore):
+def _task_labels(task: str, labels: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The labels as the project's task needs them."""
+    if task == "semantic_seg":
+        check_class_ids(labels)
+    if task == "panoptic":
+        return panoptic_labels(labels)
+    return labels
+
+
+class AnnotationStore(SegmentationStore, KeypointStore, PoseVideoStore, ActionStore, TextStore, AnomalyStore,
+                      PanopticStore, VideoMaskStore):
     def __init__(self, db: sessionmaker | str | Path | None = None, files_dir: str | Path | None = None) -> None:
         self.Session = db if isinstance(db, sessionmaker) else open_db(db)
         if files_dir is None:
@@ -161,10 +194,14 @@ class AnnotationStore(SegmentationStore, KeypointStore, PoseVideoStore, ActionSt
         tags = [{"name": x} if isinstance(x, str) else x for x in tags]
         if task == "classify":  # the classes are image tags; labels given for a classification project become them
             tags, labels = (tags or labels), []
-        labels = _with_ids(labels, colours=True)
-        tags = _with_ids(tags, colours=task == "classify")
-        if task == "semantic_seg":
-            check_class_ids(labels)
+        if task == "ocr":
+            labels = labels or [{"name": "text"}]
+        if task == "anomaly":
+            labels = labels or [{"name": "defect"}]
+        if task == "vos":  # objects have numbers, not classes
+            labels, tags = [], []
+        labels = _task_labels(task, _with_ids(labels, colours=True))
+        tags = defect_tags(labels) if task == "anomaly" else _with_ids(tags, colours=task == "classify")
         if task == "keypoint":
             labels = _with_ids(normalise_labels(labels, skeleton), colours=True)
         with self.Session.begin() as s:
@@ -186,10 +223,10 @@ class AnnotationStore(SegmentationStore, KeypointStore, PoseVideoStore, ActionSt
                     floor = max(floor, self._mask_max_value(s, p))  # a deleted class's pixels stay in the masks
                 if p.task == "keypoint":
                     labels = self._keypoint_labels(s, p, labels)
-                p.labels = _with_ids(labels, colours=True, floor=floor)
-                if p.task == "semantic_seg":
-                    check_class_ids(p.labels)
-            if tags is not None:
+                p.labels = _task_labels(p.task, _with_ids(labels, colours=True, floor=floor))
+                if p.task == "anomaly":
+                    p.tags = defect_tags(p.labels)
+            if tags is not None and p.task != "anomaly":
                 p.tags = _with_ids(tags, colours=p.task == "classify", floor=self._max_id(s, p, tags=True))
             return p.to_dict()
 
@@ -255,7 +292,7 @@ class AnnotationStore(SegmentationStore, KeypointStore, PoseVideoStore, ActionSt
             items = list(s.scalars(select(Item.id).join(Dataset, Dataset.id == Item.dataset_id)
                                    .where(Dataset.project_id == project_id)))
             s.delete(p)
-        self.drop_masks(items)  # their ids go to the next items, which must not find these masks
+        self._drop_files(items)  # their ids go to the next items, which must not find these masks
 
     # ------------------------------------------------------------------ datasets
     def create_dataset(self, project_id: int, name: str) -> dict[str, Any]:
@@ -288,7 +325,7 @@ class AnnotationStore(SegmentationStore, KeypointStore, PoseVideoStore, ActionSt
             d = self._dataset(s, dataset_id)
             items = list(s.scalars(select(Item.id).where(Item.dataset_id == dataset_id)))
             s.delete(d)
-        self.drop_masks(items)  # their ids go to the next items, which must not find these masks
+        self._drop_files(items)  # their ids go to the next items, which must not find these masks
 
     # ------------------------------------------------------------------ items
     def add_files(self, dataset_id: int, paths: Iterable[str | Path], root: str | Path | None = None,
@@ -298,11 +335,13 @@ class AnnotationStore(SegmentationStore, KeypointStore, PoseVideoStore, ActionSt
         root_p = Path(root).resolve() if root else None
         added = 0
         with self.Session() as s:
-            if self._project(s, self._dataset(s, dataset_id).project_id).task == "action":
+            task = self._project(s, self._dataset(s, dataset_id).project_id).task
+            if task == "action":
                 raise ValueError("an action project labels the tracks of finished pose-tracking jobs, not files: open "
                                  "the job's tracking page and label its tracks there")
             existing = set(s.scalars(select(Item.path).where(Item.dataset_id == dataset_id)))
         chunk: list[Item] = []
+        only, others = FILE_KIND.get(task), 0
 
         def flush() -> None:
             nonlocal chunk
@@ -315,6 +354,9 @@ class AnnotationStore(SegmentationStore, KeypointStore, PoseVideoStore, ActionSt
             p = Path(p).resolve()
             key = str(p)
             if key in existing or p.suffix.lower() not in MEDIA_SUFFIXES or not p.is_file():
+                continue
+            if only and (p.suffix.lower() in VIDEO_SUFFIXES) != (only == "video"):
+                others += 1
                 continue
             existing.add(key)
             try:
@@ -332,6 +374,8 @@ class AnnotationStore(SegmentationStore, KeypointStore, PoseVideoStore, ActionSt
             if len(chunk) >= batch:
                 flush()
         flush()
+        if others and not added:
+            raise ValueError(f"this project labels {only}s, and there is none among the {others} files")
         return added
 
     def find_item(self, dataset_id: int, path: str | Path) -> dict[str, Any] | None:
@@ -415,7 +459,7 @@ class AnnotationStore(SegmentationStore, KeypointStore, PoseVideoStore, ActionSt
         with self.Session.begin() as s:
             s.execute(delete(Annotation).where(Annotation.item_id.in_(list(item_ids))))
             n = int(s.execute(delete(Item).where(Item.id.in_(list(item_ids)))).rowcount or 0)
-        self.drop_masks(list(item_ids))
+        self._drop_files(list(item_ids))
         return n
 
     # ------------------------------------------------------------------ annotations
@@ -459,6 +503,11 @@ class AnnotationStore(SegmentationStore, KeypointStore, PoseVideoStore, ActionSt
                                      "(shape keypoints), no plain boxes or polygons")
                 if project.task != "keypoint" and shape == "keypoints":
                     raise ValueError("keypoint instances belong in a keypoint project")
+                if project.task in ("panoptic", "vos"):
+                    raise ValueError(f"a {project.task} project labels pixels: save masks, not shapes")
+                if project.task in SHAPES and shape not in SHAPES[project.task]:
+                    raise ValueError(f"a project of the task {project.task} holds {', '.join(SHAPES[project.task])}, "
+                                     f"not {shape}")
                 label = int(a["label_id"])
                 if label not in valid["tag" if shape == "tag" else "box"]:
                     raise ValueError(f"label {label} is not defined in the project")
@@ -472,7 +521,14 @@ class AnnotationStore(SegmentationStore, KeypointStore, PoseVideoStore, ActionSt
                     raise ValueError("a bbox needs [x, y, w, h] with positive width and height")
                 if shape == "polygon" and (len(geom) < 6 or len(geom) % 2 or polygon_area(geom) <= 0):
                     raise ValueError("a polygon needs at least 3 points [x1, y1, x2, y2, ...] and a positive area")
+                if shape == "rotated_box" and (len(geom) != 5 or geom[2] <= 0 or geom[3] <= 0):
+                    raise ValueError("a rotated box needs [cx, cy, w, h, angle in degrees] with positive width and "
+                                     "height")
                 attrs = dict(a.get("attributes") or {})
+                if project.task == "ocr":
+                    attrs["text"] = shape_text({"attributes": attrs})
+                    if a.get("status", "accepted") != "pending":
+                        attrs.pop("_drawn", None)
                 if shape == "keypoints":
                     if len(geom) != 4 or geom[2] <= 0 or geom[3] <= 0:
                         raise ValueError("a keypoint instance needs its box [x, y, w, h] with positive width and "
@@ -514,6 +570,11 @@ class AnnotationStore(SegmentationStore, KeypointStore, PoseVideoStore, ActionSt
             if label_ids:
                 cond.append(Annotation.label_id.in_(list(label_ids)))
             touched = set(s.scalars(select(Annotation.item_id).where(*cond).distinct()))
+            if not accept:  # a text read in a box somebody drew: the box stays
+                for r in list(s.scalars(select(Annotation).where(*cond))):
+                    if (r.attributes or {}).get("_drawn"):
+                        r.attributes, r.status, r.confidence = {**r.attributes, "text": ""}, "accepted", None
+                s.flush()
             if accept:  # an accepted prediction is no longer a false positive, as in the editor
                 n = s.execute(update(Annotation).where(*cond).values(status="accepted", flag="",
                                                                      updated_at=time.time()))
@@ -576,7 +637,7 @@ class AnnotationStore(SegmentationStore, KeypointStore, PoseVideoStore, ActionSt
                 if box is None or is_outside(a):
                     continue
                 per_label[a["label_id"]] += 1
-                area = polygon_area(a["geometry"]) if a["shape_type"] == "polygon" else box[2] * box[3]
+                area = shape_area(a)
                 sizes["small" if area < 32 ** 2 else "medium" if area < 96 ** 2 else "large"] += 1
                 side = max(it["width"], it["height"], 1)
                 hist[min(9, int(area ** 0.5 / side * 10))] += 1
@@ -597,7 +658,17 @@ class AnnotationStore(SegmentationStore, KeypointStore, PoseVideoStore, ActionSt
             out["segmentation"] = self.segmentation_stats(dataset_id)
         if ds["project"].get("task") == "keypoint":
             out["keypoints"] = self.keypoint_stats(dataset_id)
+        ready = self.readiness(dataset_id, ds["project"]["task"])
+        if ready is not None:
+            out["readiness"] = ready
         return out
+
+    def readiness(self, dataset_id: int, task: str) -> dict[str, Any] | None:
+        """What a snapshot of a text, anomaly, panoptic or video object dataset uses, and what is missing:
+        ``{unit, used, total, rows: [{key, count, example item}], classes: [{name, count}], ...}``."""
+        fn = {"ocr": self.text_readiness, "anomaly": self.anomaly_readiness, "panoptic": self.panoptic_readiness,
+              "vos": self.vos_readiness}.get(task)
+        return fn(dataset_id) if fn else None
 
     def classification_stats(self, dataset_id: int, examples: int = 20) -> dict[str, Any]:
         """Readiness of a classification dataset: which images a snapshot will use, and why the others are left out.
@@ -653,6 +724,7 @@ class AnnotationStore(SegmentationStore, KeypointStore, PoseVideoStore, ActionSt
         ds = self.get_dataset(dataset_id)
         labels = {lb["id"] for lb in ds["project"]["labels"]}
         tags = {t["id"] for t in ds["project"]["tags"]}
+        video_masks = ds["project"]["task"] == "vos"  # an object is a number, not a label
         issues: list[dict[str, Any]] = []
         totals: Counter[str] = Counter()
 
@@ -666,7 +738,7 @@ class AnnotationStore(SegmentationStore, KeypointStore, PoseVideoStore, ActionSt
             groups: dict[tuple[Any, ...], list[dict[str, Any]]] = {}  # only boxes of one can be duplicates
             for a in anns:
                 known = tags if a["shape_type"] == "tag" else labels
-                if a["label_id"] not in known:
+                if a["label_id"] not in known and not video_masks:
                     add("unknown_label", it, a, label_id=a["label_id"])
                 box = shape_box(a)
                 if box is None or is_outside(a):
@@ -676,6 +748,8 @@ class AnnotationStore(SegmentationStore, KeypointStore, PoseVideoStore, ActionSt
                     continue
                 if w < min_size or h < min_size:
                     add("tiny", it, a, size=[round(w, 1), round(h, 1)])
+                if a["shape_type"] == "rotated_box":  # its corners may stick out of the image, its middle may not
+                    (x, y), w, h = a["geometry"][:2], 0, 0
                 if it["width"] and (x < -1 or y < -1 or x + w > it["width"] + 1 or y + h > it["height"] + 1):
                     add("out_of_bounds", it, a)
                 groups.setdefault((a.get("frame", 0), a["label_id"], a["shape_type"]), []).append(dict(a, box=box))
@@ -723,10 +797,14 @@ class AnnotationStore(SegmentationStore, KeypointStore, PoseVideoStore, ActionSt
             box = shape_box(a)
             if box is None or a["label_id"] not in known:  # boxes of a removed label (Checks lists them)
                 return
-            poly = a["shape_type"] == "polygon"
-            seg = {"segmentation": [list(a["geometry"])]} if poly else {}
+            seg = {"segmentation": [list(a["geometry"])]} if a["shape_type"] == "polygon" else {}
+            if a["shape_type"] == "rotated_box":
+                corners = [round(float(v), 2) for v in box_corners(a["geometry"]).reshape(-1)]
+                seg = {"obb": normal_box(a["geometry"]), "segmentation": [corners]}
+                if project["task"] == "ocr":
+                    seg["obb"] = list(a["geometry"])  # its width is the reading direction
             annotations.append({"id": len(annotations) + 1, "image_id": image_id, "category_id": a["label_id"],
-                                "bbox": box, "area": polygon_area(a["geometry"]) if poly else box[2] * box[3],
+                                "bbox": box, "area": shape_area(a),
                                 "iscrowd": 0, **seg,
                                 "attributes": {k: v for k, v in a["attributes"].items() if not k.startswith("_")},
                                 "source": a["source"], "reviewed": a["status"] == "accepted",
@@ -773,6 +851,10 @@ class AnnotationStore(SegmentationStore, KeypointStore, PoseVideoStore, ActionSt
             return self._keypoint_snapshot(dataset_id, name, val_fraction, seed)
         if task == "action":
             return self._action_snapshot(dataset_id, name, val_fraction, seed)
+        other = {"ocr": self._text_snapshot, "anomaly": self._anomaly_snapshot, "panoptic": self._panoptic_snapshot,
+                 "vos": self._vos_snapshot}.get(task)
+        if other:
+            return other(dataset_id, name, val_fraction, seed)
         full = self.coco(dataset_id, frame_step=frame_step)
         # frames of one video stay in the same split, or val would hold near-copies of training frames
         group = {im["id"]: (im["video"] if "video" in im else im["id"]) for im in full["images"]}
@@ -849,6 +931,10 @@ class AnnotationStore(SegmentationStore, KeypointStore, PoseVideoStore, ActionSt
             project = self._project(s, self._dataset(s, snap.dataset_id).project_id)
             n = len(project.tags if project.task == "classify" else project.labels)
         p = Path(snap.path)
+        other = {"ocr": self._text_overrides, "anomaly": self._anomaly_overrides, "panoptic": self._panoptic_overrides,
+                 "vos": self._vos_overrides}.get((snap.counts or {}).get("task", ""))
+        if other:
+            return other(p)
         if (snap.counts or {}).get("task") == "keypoint":  # the skeleton frozen with the snapshot
             cats = json.loads((p / "train.json").read_text(encoding="utf-8"))["categories"]
             # num_classes too: a detector trained on the instance boxes (keypoint heads ignore it) records its
@@ -867,6 +953,10 @@ class AnnotationStore(SegmentationStore, KeypointStore, PoseVideoStore, ActionSt
                 f"data.val.ann_file={(p / 'val.json').as_posix()}", "data.val.img_dir=/", f"num_classes={n}"]
 
     # ------------------------------------------------------------------ helpers
+    def _drop_files(self, item_ids: list[int]) -> None:
+        self.drop_masks(item_ids)
+        self.drop_frame_masks(item_ids)
+
     @staticmethod
     def _project(s: Session, project_id: int) -> Project:
         p = s.get(Project, project_id)

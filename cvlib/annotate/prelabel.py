@@ -19,6 +19,7 @@ import numpy as np
 from sqlalchemy import update
 
 from cvlib.annotate.db import Item
+from cvlib.annotate.prelabel_kits import KIT_TASKS, prelabel_kit
 from cvlib.annotate.store import DONE, AnnotationStore, box_iou, shape_box
 from cvlib.annotate.video import READER, is_outside, link_tracks, shapes_at, tracks
 
@@ -91,10 +92,12 @@ def _without_predictions(anns: list[dict[str, Any]]) -> list[dict[str, Any]]:
 def prelabel(store: AnnotationStore, dataset_id: int, recipe: str | Path, weights: str | None = None,
              conf: float = 0.3, mode: str = "unlabeled", iou_thr: float = 0.5, device: str | None = None,
              overrides: list[str] | None = None, progress: Callable[[int, int], None] | None = None,
-             video_step: int = 5) -> dict[str, Any]:
+             video_step: int = 5, item: int | None = None, frame: int | None = None,
+             direction: str = "forward") -> dict[str, Any]:
     """Run a model over a dataset's items. Videos are sampled every ``video_step`` frames: pre-labelling
     links the detections into pending tracks; ``analyze`` compares them with the tracks on those frames
-    and on every keyframe."""
+    and on every keyframe. ``item``, ``frame`` and ``direction`` belong to video object projects, see
+    :func:`cvlib.annotate.prelabel_kits.prelabel_kit`."""
     import cv2
 
     from cvlib.imageio import imread
@@ -103,6 +106,9 @@ def prelabel(store: AnnotationStore, dataset_id: int, recipe: str | Path, weight
     if mode not in MODES:
         raise ValueError(f"mode must be one of {', '.join(MODES)}")
     ds = store.get_dataset(dataset_id)
+    if ds["project"]["task"] in KIT_TASKS:
+        return prelabel_kit(store, dataset_id, recipe, weights, conf, mode, device, overrides, progress, item, frame,
+                            direction)
     if ds["project"].get("task") == "classify":
         return prelabel_classify(store, dataset_id, recipe, weights, conf, mode, device, overrides, progress)
     if ds["project"].get("task") == "semantic_seg":

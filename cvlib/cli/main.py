@@ -774,7 +774,8 @@ def cmd_prelabel(args: argparse.Namespace) -> int:
 
     store = AnnotationStore(args.db, getattr(args, "files_dir", None))
     out = prelabel(store, args.dataset, args.recipe, args.weights, args.conf, args.mode, args.iou, args.device,
-                   args.set, progress_writer(args.progress), video_step=args.video_step)
+                   args.set, progress_writer(args.progress), video_step=args.video_step, item=args.item,
+                   frame=args.frame, direction=args.direction)
     text = json.dumps(out, indent=2)
     if args.save:
         Path(args.save).write_text(text, encoding="utf-8")
@@ -797,7 +798,15 @@ def cmd_annotate(args: argparse.Namespace) -> int:
         sk = args.skeleton
         if sk and Path(sk).is_file():  # a skeleton JSON (cvlib dict or COCO category) instead of a template name
             sk = json.loads(Path(sk).read_text(encoding="utf-8"))
-        p = store.create_project(args.name, args.labels, task=args.task, skeleton=sk)
+        if args.task in ("detect", "classify", "semantic_seg", "keypoint", "action", "rotated", "panoptic") and not (
+                args.labels or args.stuff):
+            raise ValueError(f"a project of the task {args.task} needs --labels")
+        if args.stuff and args.task != "panoptic":
+            raise ValueError("--stuff is for --task panoptic")
+        labels = args.labels
+        if args.task == "panoptic":
+            labels = [{"name": n, "isthing": n in args.labels} for n in dict.fromkeys([*args.labels, *args.stuff])]
+        p = store.create_project(args.name, labels, task=args.task, skeleton=sk)
         d = store.create_dataset(p["id"], args.dataset)
         print(f"project {p['id']}, dataset {d['id']}")
     elif args.action == "add-images":
@@ -1472,6 +1481,12 @@ def cmd_track(args: argparse.Namespace) -> int:
     return 0
 
 
+# the same lists as in cvlib.annotate, whose import takes a second (a test compares them)
+PROJECT_TASKS = ("detect", "classify", "semantic_seg", "keypoint", "action", "rotated", "ocr", "anomaly", "panoptic",
+                 "vos")
+FORMATS = ("coco", "yolo", "voc", "mot", "masks", "dota", "icdar", "mvtec", "davis")
+
+
 def build_parser() -> argparse.ArgumentParser:
     from cvlib.scheduler.scheduler import JOB_KINDS
 
@@ -1595,6 +1610,10 @@ def build_parser() -> argparse.ArgumentParser:
                     help="unlabeled / all unfinished items get pending boxes; analyze marks FP / FN on finished items")
     pl.add_argument("--iou", type=float, default=0.5, help="IoU for matching in analyze mode")
     pl.add_argument("--video-step", type=int, default=5, help="videos: run the model every n-th frame")
+    pl.add_argument("--item", type=int, help="video objects: only this video; its masks are carried on from --frame")
+    pl.add_argument("--frame", type=int, help="video objects: a confirmed frame of --item, counted from 0")
+    pl.add_argument("--direction", choices=["forward", "backward", "both"], default="forward",
+                    help="video objects: from --frame to the end, to the beginning, or both")
     pl.add_argument("--device")
     pl.add_argument("--progress", help="append progress lines to this metrics.jsonl")
     pl.add_argument("--save", help="write the summary (JSON) here")
@@ -1607,24 +1626,27 @@ def build_parser() -> argparse.ArgumentParser:
     ans.add_parser("ls", help="list projects and datasets")
     a = ans.add_parser("new", help="create a project with a first dataset")
     a.add_argument("name")
-    a.add_argument("--labels", nargs="+", required=True,
-                   help="box labels, or the classes with --task classify / semantic_seg, or the one object "
-                        "category with --task keypoint")
-    a.add_argument("--task", choices=["detect", "classify", "semantic_seg", "keypoint", "action"],
-                   default="detect",
+    a.add_argument("--labels", nargs="+", default=[],
+                   help="box labels, or the classes with --task classify / semantic_seg / panoptic, the kinds of "
+                        "defects with anomaly, or the one object category with keypoint; ocr and vos need none")
+    a.add_argument("--stuff", nargs="+", default=[],
+                   help="panoptic: classes without single objects (sky, road); --labels are the countable things")
+    a.add_argument("--task", default="detect", choices=PROJECT_TASKS,
                    help="classify: one class per image (the labels become the project's image classes); "
                         "semantic_seg: one class per pixel (paint 'background' as a class of its own); "
                         "keypoint: boxed instances with the keypoints of --skeleton; "
-                        "action: time segments of pose tracks (labelled in the GUI on a tracking job)")
+                        "action: time segments of pose tracks (labelled in the GUI on a tracking job); "
+                        "rotated: boxes with an angle; ocr: boxes with a text; anomaly: good and defective "
+                        "images; panoptic: a class and an object per pixel; vos: masks of objects in videos")
     a.add_argument("--skeleton", help="keypoint projects: a template (coco_person, kite5) or a skeleton JSON file")
     a.add_argument("--dataset", default="default")
     a = ans.add_parser("add-images", help="register the images and videos of a folder (files are not copied)")
     a.add_argument("dataset", type=int)
     a.add_argument("folder")
-    a = ans.add_parser("import", help="import COCO / YOLO / VOC annotations or class masks into existing items")
+    a = ans.add_parser("import", help="import annotations from files into existing items")
     a.add_argument("dataset", type=int)
     a.add_argument("path", help="file, folder or zip")
-    a.add_argument("--format", required=True, choices=["coco", "yolo", "voc", "masks", "pose"],
+    a.add_argument("--format", required=True, choices=[*FORMATS, "pose"],
                    help="pose: the poses.jsonl of a track-keypoints run, as points to review in a keypoint dataset")
     a.add_argument("--conf", type=float, default=0.2, help="pose: points below this score stay unlabelled")
     a.add_argument("--append", action="store_true")
@@ -1632,7 +1654,7 @@ def build_parser() -> argparse.ArgumentParser:
     a = ans.add_parser("export", help="export finished items")
     a.add_argument("dataset", type=int)
     a.add_argument("output")
-    a.add_argument("--format", default="coco", choices=["coco", "yolo", "voc", "mot", "masks", "pose"],
+    a.add_argument("--format", default="coco", choices=[*FORMATS, "pose"],
                    help="mot: MOTChallenge ground truth of the video tracks; pose: a zip with the poses.jsonl of "
                         "corrected videos, for recognize-actions --poses")
     a.add_argument("--pending", action="store_true", help="also predictions nobody reviewed yet")
