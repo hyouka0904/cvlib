@@ -337,3 +337,19 @@ def test_programs_can_make_the_database_at_the_same_time(tmp_path):
                                   text=True) for _ in range(4)]
         for p in procs:
             assert not p.communicate(timeout=60)[1]
+
+
+def test_a_table_made_meanwhile_by_another_program(tmp_path, monkeypatch):
+    from cvlib.scheduler import db
+
+    real, calls = db.Base.metadata.create_all, []
+
+    def create_all(engine):
+        calls.append(1)
+        real(engine)
+        if len(calls) == 1:
+            real(engine, checkfirst=False)  # "table jobs already exists": seen as missing, made by the other one
+
+    monkeypatch.setattr(db.Base.metadata, "create_all", create_all)
+    with db.open_db(tmp_path / "q.db")() as s:
+        assert s.query(db.Job).count() == 0 and len(calls) == 2
