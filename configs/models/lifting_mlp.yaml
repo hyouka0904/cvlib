@@ -1,0 +1,10 @@
+# Lifting network (Martinez et al., ICCV 2017): 2-D keypoints of one person in, 3-D positions out. The number of keypoints
+# is set from the dataset.
+name: lifting_mlp
+task: pose3d
+inputs:
+  - {id: keypoints, channels: 2}
+nodes:
+  # ---------------------------------------------------------------- head
+  - {id: lifting, type: LiftingMLP, in: [keypoints], args: {width: 1024, blocks: 2, dropout: 0.5, max_norm: 1.0}, group: head}
+outputs: [lifting]

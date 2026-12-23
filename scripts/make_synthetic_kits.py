@@ -312,6 +312,43 @@ def vos(out: Path, scale: float, seed: int) -> None:
             w.release()
 
 
+@maker
+def pose3d(out: Path, scale: float, seed: int) -> None:
+    """Stick figures of people who stand or bend, seen by a camera with a focal length of 1145 pixels."""
+    from cvlib.kits.pose3d import H36M, H36M_EDGES, H36M_FLIP
+
+    rng = np.random.default_rng(seed)
+    # bone from the parent keypoint, in millimetres (x right, y down, z away)
+    bone = np.zeros((17, 3))
+    bone[[1, 4]] = [[-130, 0, 0], [130, 0, 0]]
+    bone[[2, 3, 5, 6]] = [0, 440, 0]
+    bone[[7, 8, 9, 10]] = [[0, -230, 0], [0, -250, 0], [0, -110, -60], [0, -120, 50]]
+    bone[[11, 14]] = [[150, 20, 0], [-150, 20, 0]]
+    bone[[12, 13, 15, 16]] = [0, 265, 0]
+
+    def turn(a: float, axis: int) -> np.ndarray:
+        c, s, m = np.cos(a), np.sin(a), np.eye(3)
+        i, j = [k for k in range(3) if k != axis]
+        m[i, i], m[i, j], m[j, i], m[j, j] = c, -s, s, c
+        return m
+
+    out.mkdir(parents=True, exist_ok=True)
+    for split, n in (("train", count(2000, scale)), ("val", count(200, scale))):
+        p3, action = np.zeros((n, 17, 3)), rng.integers(0, 2, n)
+        for i in range(n):
+            whole = turn(rng.uniform(-np.pi, np.pi), 1)
+            rot = {0: whole @ turn(action[i] * rng.uniform(0.5, 1.0), 0)}
+            for a, b in H36M_EDGES:
+                bend = rng.normal(0, 0.35, 2) if b in (2, 3, 5, 6, 12, 13, 15, 16) else (0, 0)
+                rot[b] = (whole if b in (1, 4) else rot[a]) @ turn(bend[0], 0) @ turn(bend[1], 2)
+                p3[i, b] = p3[i, a] + rot[b] @ bone[b]
+        p3 += np.stack([rng.uniform(-600, 600, n), rng.uniform(-200, 200, n), rng.uniform(4000, 5500, n)], 1)[:, None]
+        np.savez(out / f"{split}.npz", pose2d=(p3[..., :2] / p3[..., 2:] * 1145 + 500).astype(np.float32),
+                 pose3d=p3.astype(np.float32), size=np.full((n, 2), 1000, np.float32), action=action,
+                 actions=np.asarray(["stand", "bend"]), keypoints=np.asarray(H36M), edges=np.asarray(H36M_EDGES),
+                 flip_pairs=np.asarray(H36M_FLIP))
+
+
 def write_word(rng: np.random.Generator, text: str) -> np.ndarray:
     """A word in one of OpenCV's fonts, dark on bright, cut close."""
     font = [cv2.FONT_HERSHEY_SIMPLEX, cv2.FONT_HERSHEY_DUPLEX, cv2.FONT_HERSHEY_COMPLEX][int(rng.integers(3))]

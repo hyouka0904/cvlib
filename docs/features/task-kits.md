@@ -31,6 +31,7 @@ actions) keep their own trainers and pages.
 | `multitask` | [Segmentation and depth from one model](multi-task.md) |
 | `ocr` | [Text recognition (OCR)](text-recognition.md) |
 | `vos` | [Video object segmentation](video-object-segmentation.md) |
+| `pose3d` | [3-D human pose](pose-3d.md) |
 
 ## How a kit runs
 

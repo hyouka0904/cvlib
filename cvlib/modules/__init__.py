@@ -9,6 +9,7 @@ from cvlib.modules import (  # noqa: F401
     fcos,
     keypoint,
     layers,
+    lifting,
     mask_rcnn,
     ocr,
     panoptic,

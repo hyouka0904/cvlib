@@ -826,7 +826,8 @@
     "panoptic": "全景分割",
     "multitask": "分割＋深度",
     "ocr": "文字辨識（OCR）",
-    "vos": "影片物件分割"
+    "vos": "影片物件分割",
+    "pose3d": "3D 人體姿態"
   },
   "pipe": {
     "title": "Pipeline",
@@ -1306,6 +1307,10 @@
     "col_text": "文字",
     "per_object": "各物件",
     "col_video": "影片",
-    "col_object": "物件"
+    "col_object": "物件",
+    "per_action": "各動作",
+    "per_joint": "各關節",
+    "col_action": "動作",
+    "col_joint": "關節"
   }
 }

@@ -63,6 +63,7 @@ Details: [architecture.md](architecture.md).
 | Segmentation and depth from one model (uncertainty weighting) | `cvlib/kits/multitask.py` | [features/multi-task.md](features/multi-task.md) |
 | Text recognition (CRAFT and CRNN) | `cvlib/kits/ocr.py`, `cvlib/modules/ocr.py` | [features/text-recognition.md](features/text-recognition.md) |
 | Video object segmentation (STCN) | `cvlib/kits/vos.py`, `cvlib/modules/stcn.py` | [features/video-object-segmentation.md](features/video-object-segmentation.md) |
+| 3-D human pose (lifting) | `cvlib/kits/pose3d.py`, `cvlib/modules/lifting.py` | [features/pose-3d.md](features/pose-3d.md) |
 
 ## Directory structure
 

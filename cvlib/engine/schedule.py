@@ -40,6 +40,16 @@ class WarmupConstant:
         return self.base_lr
 
 
+class ExponentialDecay:
+    """``base_lr * gamma ** (step / decay_steps)``."""
+
+    def __init__(self, base_lr: float, gamma: float, decay_steps: int) -> None:
+        self.base_lr, self.gamma, self.steps = base_lr, gamma, max(decay_steps, 1)
+
+    def __call__(self, step: int) -> float:
+        return self.base_lr * self.gamma ** (step / self.steps)
+
+
 class WarmupMultiStep:
     """Linear warmup from ``warmup_factor * base_lr``, then multiply by ``gamma`` at each milestone step
     (torchvision / Detectron "steps" schedule)."""

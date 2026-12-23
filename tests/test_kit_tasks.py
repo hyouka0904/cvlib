@@ -31,6 +31,7 @@ SMOKE: dict[str, tuple[str, list[str], str, list[str]]] = {
     "interaction": ("stgcn_interaction", [], "", []),
     "rotated": ("rotated_fcos", [], "synthetic_rotated/images/val_000.png", []),
     "panoptic": ("panoptic_deeplab", [], "synthetic_panoptic/images/val_000.jpg", []),
+    "pose3d": ("lifting_mlp", [], "", []),
     "vos": ("stcn", [], "synthetic_vos/val00.mp4", ["--mask", "@/datasets/synthetic_vos/masks/val00/00000.png"]),
     "ocr": ("crnn", [], "synthetic_ocr/words/val_0000.png", []),
     "multitask": ("multitask", [], "synthetic_multitask/images/val_000.png", []),
@@ -545,3 +546,82 @@ def test_memory_keeps_the_first_frame():
         out = p.step(img)
         assert out.shape == (50, 70) and set(np.unique(out)) <= {0, 4, 9}
     assert len(p.keys) == 3 and p.keys[0] is first
+
+
+# ---------------------------------------------------------------------------- 3-D pose
+
+
+def test_aligned_joint_error():
+    from cvlib.kits.pose3d import align, joint_error
+
+    rng = np.random.default_rng(0)
+    gt = rng.normal(size=(4, 17, 3)) * 300
+    q, _ = np.linalg.qr(rng.normal(size=(3, 3)))
+    q *= np.sign(np.linalg.det(q))
+    moved = 0.7 * gt @ q + [10, 20, 30]
+    assert joint_error(moved, gt).min() > 50
+    assert np.allclose(align(moved, gt), gt, atol=1e-6)
+    mirrored = gt * [-1, 1, 1]  # a mirror image is not a rotation
+    assert joint_error(align(mirrored, gt), gt).min() > 10
+    assert joint_error(gt + [3, 4, 0], gt) == pytest.approx(5)
+
+
+@torch.no_grad()
+def test_pose_statistics_and_lifting_of_a_picture(home, monkeypatch):
+    from cvlib.api import detector_from_recipe
+    from cvlib.data.keypoints import Skeleton
+    from cvlib.kits import pose3d
+
+    recipe = load_recipe(RECIPES / "lifting_mlp_synthetic_smoke.yaml")
+    kit = pose3d.Pose3DKit(recipe)
+    with pytest.raises(ValueError, match="statistics"):
+        kit.predict(None, np.zeros((10, 10, 3), np.uint8), torch.device("cpu"))
+    ds = kit.dataset(recipe["data"]["train"], True)
+    kit.adopt(ds, None)
+    x, t, _ = ds[3]
+    assert x.shape == (2, 17, 1) and np.allclose(kit.norm.pose(t["pose"].numpy()[..., 0].T), ds.data.pose3d[3],
+                                                    atol=0.1)
+    again = pose3d.Pose3DKit(load_recipe(RECIPES / "lifting_mlp_synthetic_smoke.yaml"))
+    again.load_state(json.loads(json.dumps(kit.state())))
+    assert torch.allclose(ds[3][0], pose3d.LiftingDataset(ds.data, again)[3][0])
+    net = detector_from_recipe(kit.recipe, with_criterion=False).eval()
+    with pytest.raises(ValueError, match="person section"):
+        kit.predict(net, np.zeros((10, 10, 3), np.uint8), torch.device("cpu"))
+
+    coco = load_recipe(RECIPES / "simplepose_r18_coco.yaml")["skeleton"]
+    people = np.random.default_rng(0).uniform(20, 180, (3, 17, 3)).astype(np.float32)
+    model = type("M", (), {"names": Skeleton.from_dict(coco).keypoints})
+    kit._person = type("P", (), {"model": model, "__call__": lambda s, im: [([1, 2, 30, 40], p) for p in people]})()
+    p = kit.predict(net, np.zeros((200, 300, 3), np.uint8), torch.device("cpu"))
+    first = {k["name"]: k for k in p.data["people"][0]["keypoints"]}
+    assert len(p.data["people"]) == 3 and first["hip"]["position"] == [0, 0, 0]
+    assert first["left_wrist"]["x"] == pytest.approx(float(people[0, 9, 0]), abs=0.01)
+    size = p.image.shape
+    kit._person = type("P", (), {"model": model, "__call__": lambda s, im: []})()
+    none = kit.predict(net, np.zeros((200, 300, 3), np.uint8), torch.device("cpu"))
+    assert none.data == {"people": []} and none.image.shape == size
+
+
+def test_pose_files_are_checked(tmp_path, home):
+    from cvlib.kits.pose3d import PoseFile
+
+    good = dict(np.load(home / "datasets/synthetic_pose3d/val.npz"))
+    for change, message in (({"pose2d": good["pose2d"][:, :5]}, "pose2d has the shape"),
+                            ({"size": None}, "has no size"),
+                            ({"action": good["action"] + 5}, "not in actions"),
+                            ({"pose3d": good["pose3d"] * np.nan}, "not a number")):
+        np.savez(tmp_path / "x.npz", **{k: v for k, v in {**good, **change}.items() if v is not None})
+        with pytest.raises(ValueError, match=message):
+            PoseFile(tmp_path / "x.npz")
+    (tmp_path / "x.npz").write_text("no archive")
+    with pytest.raises(ValueError, match="not a dataset file"):
+        PoseFile(tmp_path / "x.npz")
+
+
+def test_person_section_is_checked():
+    recipe = load_recipe(RECIPES / "lifting_mlp_h36m.yaml")
+    assert check_recipe(recipe, "predict") == ([], [])
+    recipe["person"]["detector"]["weights"] = "no_such_model"
+    assert "no_such_model" in check_recipe(recipe, "predict")[0][0]
+    del recipe["person"]["detector"]
+    assert "person.detector needs" in check_recipe(recipe, "predict")[0][0]

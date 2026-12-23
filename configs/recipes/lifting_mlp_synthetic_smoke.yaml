@@ -1,0 +1,11 @@
+# CPU smoke run of 3-D pose lifting on the random stick figures of scripts/make_synthetic_kits.py.
+model: ../models/lifting_mlp.yaml
+graph_overrides: {lifting: {width: 128, blocks: 1, dropout: 0.0}}
+criterion: {type: LiftingCriterion}
+data:
+  num_workers: 0
+  train: {ann_file: "${CVLIB_HOME}/datasets/synthetic_pose3d/train.npz"}
+  val: {ann_file: "${CVLIB_HOME}/datasets/synthetic_pose3d/val.npz"}
+optim: {type: Adam, lr: 0.003, base_batch: 64, weight_decay: 0.0}
+schedule: {type: exponential, gamma: 0.96, decay_steps: 200, epochs: 5}
+train: {batch: 64, amp: fp32, ema: false, eval_interval: 1, save_interval: 0, log_interval: 10, tensorboard: false}

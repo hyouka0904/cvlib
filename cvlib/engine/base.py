@@ -28,7 +28,14 @@ from cvlib.engine.ema import ModelEMA
 from cvlib.engine.logger import MetricLogger, build_logger
 from cvlib.engine.precision import autocast, resolve_amp
 from cvlib.engine.provenance import provenance
-from cvlib.engine.schedule import WarmupConstant, WarmupCosine, WarmupFlatCosine, WarmupMultiStep, WarmupPoly
+from cvlib.engine.schedule import (
+    ExponentialDecay,
+    WarmupConstant,
+    WarmupCosine,
+    WarmupFlatCosine,
+    WarmupMultiStep,
+    WarmupPoly,
+)
 
 
 def seed_everything(seed: int) -> None:
@@ -135,6 +142,8 @@ def build_lr_schedule(scfg: dict[str, Any], lr: float, epochs: int, steps_per_ep
                             no_aug_epochs * steps_per_epoch, float(scfg.get("min_lr_ratio", 0.05)))
     if stype == "constant":
         return WarmupConstant(lr, int(scfg.get("warmup_steps", 0)))
+    if stype == "exponential":
+        return ExponentialDecay(lr, float(scfg.get("gamma", 0.96)), int(scfg.get("decay_steps", 100000)))
     if stype == "multistep":  # milestones in epochs
         return WarmupMultiStep(lr, [int(e) * steps_per_epoch for e in scfg.get("milestones", [])],
                                float(scfg.get("gamma", 0.1)), int(scfg.get("warmup_steps", 0)),
@@ -148,8 +157,8 @@ def build_lr_schedule(scfg: dict[str, Any], lr: float, epochs: int, steps_per_ep
         warm = int(scfg.get("warmup_steps", round(float(scfg.get("warmup_ratio", 0)) * total)))
         return WarmupPoly(lr, total, float(scfg.get("power", 0.9)), warm, float(scfg.get("warmup_factor", 0.04)),
                           float(scfg.get("min_lr_ratio", 0.0)))
-    raise ValueError(f"unknown schedule type '{stype}' (expected 'cosine', 'constant', 'multistep', 'flat_cosine' or "
-                     "'poly')")
+    raise ValueError(f"unknown schedule type '{stype}' (expected 'cosine', 'constant', 'exponential', 'multistep', "
+                     "'flat_cosine' or 'poly')")
 
 
 class BaseTrainer:

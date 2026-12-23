@@ -1,0 +1,16 @@
+# "A simple yet effective baseline for 3d human pose estimation" (Martinez et al., ICCV 2017) on Human3.6M, 2-D ground
+# truth in: Adam, 1e-3 with a decay of 0.96 per 100 000 steps, batch 64, 200 epochs. Get the data files with
+# scripts/convert_human36m.py. The paper leaves out the nose of the input; here all 17 keypoints go in.
+model: ../models/lifting_mlp.yaml
+criterion: {type: LiftingCriterion}
+person:  # for pictures and videos: who is there, and their 2-D keypoints
+  detector: {recipe: rtdetr_r18vd_coco.yaml, weights: rtdetr_r18vd}
+  keypoints: {recipe: simplepose_r50_coco.yaml, weights: simplepose_r50_coco}
+  score: 0.5
+data:
+  num_workers: 4
+  train: {ann_file: "${CVLIB_HOME}/datasets/human36m/train.npz"}
+  val: {ann_file: "${CVLIB_HOME}/datasets/human36m/val.npz"}
+optim: {type: Adam, lr: 0.001, base_batch: 64, weight_decay: 0.0}
+schedule: {type: exponential, gamma: 0.96, decay_steps: 100000, epochs: 200}
+train: {batch: 64, amp: fp32, ema: false, eval_interval: 5, save_interval: 0}

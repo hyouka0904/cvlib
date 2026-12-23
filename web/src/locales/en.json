@@ -849,7 +849,8 @@
     "panoptic": "Panoptic segmentation",
     "multitask": "Segmentation + depth",
     "ocr": "Text recognition (OCR)",
-    "vos": "Video object segmentation"
+    "vos": "Video object segmentation",
+    "pose3d": "3-D human pose"
   },
   "pipe": {
     "title": "Pipelines",
@@ -1339,6 +1340,10 @@
     "col_text": "Text",
     "per_object": "Per object",
     "col_video": "Video",
-    "col_object": "Object"
+    "col_object": "Object",
+    "per_action": "Per action",
+    "per_joint": "Per joint",
+    "col_action": "Action",
+    "col_joint": "Joint"
   }
 }

@@ -76,6 +76,8 @@ TASKS: dict[str, Task] = {
                         heads=("ClassifierHead",), kit="interaction:InteractionKit"),
     "rotated": Task("rotated", "Rotated object detection", (), "AP50", criteria=("RotatedFCOSCriterion",),
                     heads=("RotatedFCOSHead",), kit="rotated:RotatedKit"),
+    "pose3d": Task("pose3d", "3-D human pose", (), "MPJPE", criteria=("LiftingCriterion",), heads=("LiftingMLP",),
+                   kit="pose3d:Pose3DKit"),
     "vos": Task("vos", "Video object segmentation", (), "JF", criteria=("PropagationLoss",), heads=("STCN",),
                 kit="vos:VOSKit"),
     "ocr": Task("ocr", "Text recognition", (), "word_acc", criteria=("CTCCriterion",), heads=("CTCHead", "CRAFT"),
@@ -291,7 +293,7 @@ def _peek_task(ann_file: Any) -> str | None:
     if not ann_file:
         return None
     try:
-        with open(str(ann_file), encoding="utf-8") as f:
+        with open(str(ann_file), encoding="utf-8", errors="replace") as f:
             head = f.read(256)
     except OSError:
         return None
