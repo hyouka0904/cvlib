@@ -248,7 +248,9 @@ def switch(root: Path, state: State, env: int, version: str) -> None:
     write_file(root / "install.json", json.dumps(asdict(state), indent=2))
     scripts = root / "envs" / str(env) / ("Scripts" if WINDOWS else "bin")
     if WINDOWS:
-        write_file(launcher(root), f'@"{scripts / "cvlib.exe"}" %*\r\n')
+        # Relative, as cmd.exe misreads a user name like 小明 in the file. One line that ends with exit: an update
+        # replaces this file while it runs, and cmd.exe would go on reading it.
+        write_file(launcher(root), f'@"%~dp0..\\envs\\{env}\\Scripts\\cvlib.exe" %* & exit /b\r\n')
     else:
         text = f"#!/bin/sh\n{MARK}\nexec {quote(str(scripts / 'cvlib'))} \"$@\"\n"
         write_file(launcher(root), text, executable=True)
@@ -311,15 +313,18 @@ def remove(path: Path) -> bool:
     return not path.exists()
 
 
-def in_use(folder: Path) -> bool:
-    """Whether a program runs from an environment. ``True`` when that cannot be told."""
+def in_use(folder: Path, others: bool = False) -> bool:
+    """Whether a program runs from a folder. ``True`` when that cannot be told. ``others``: apart from this one."""
     try:
         import psutil
     except ImportError:
         return True
-    start = os.path.normcase(str(folder)) + os.sep
+    start = os.path.normcase(os.path.normpath(folder)) + os.sep
+    me = psutil.Process()
+    own = {me.pid, *(p.pid for p in me.parents())} if others else set()
     for p in psutil.process_iter(["cmdline"]):
-        if any(os.path.normcase(a).startswith(start) for a in (p.info["cmdline"] or [])[:2]):
+        if p.pid not in own and any(os.path.normcase(os.path.normpath(a)).startswith(start)
+                                    for a in (p.info["cmdline"] or [])[:2]):
             return True
     return False
 

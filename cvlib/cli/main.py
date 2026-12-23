@@ -1683,6 +1683,11 @@ def _uninstall(root: Path, yes: bool) -> int:
         print("nothing was removed")
         return 1
     service.stop()
+    end = time.monotonic() + 5  # the service needs a moment to end
+    while inst.in_use(root / "envs", others=True):
+        if time.monotonic() > end:
+            raise ValueError("cvlib is still open in another window; close it first")
+        time.sleep(.2)
     if left := inst.uninstall(root):
         print("still in use, delete later: " + ", ".join(left), file=sys.stderr)
         return 1

@@ -68,7 +68,7 @@ def test_install_update_remove(place, monkeypatch):
     state = selfinstall.install(root, ["server", "app"], "cpu", None, None, quiet)
     assert (state.version, state.env) == ("1.0", 1) and selfinstall.read_state(root) == state
     launcher = selfinstall.launcher(root)
-    assert str(root / "envs" / "1") in launcher.read_text()
+    assert (r"envs\1\Scripts" if selfinstall.WINDOWS else str(root / "envs" / "1")) in launcher.read_text()
     if not selfinstall.WINDOWS:
         assert os.access(launcher, os.X_OK)
         assert f'Exec="{launcher}" app' in selfinstall.desktop_file().read_text() or sys.platform == "darwin"
@@ -131,6 +131,21 @@ def test_nothing_foreign_is_touched(place, monkeypatch):
     (root / "notes.txt").write_text("mine")
     selfinstall.uninstall(root)
     assert [p.name for p in root.iterdir()] == ["notes.txt"]
+
+
+def test_open_programs_are_found(tmp_path):
+    program = tmp_path / "envs" / "1" / "run.py"
+    program.parent.mkdir(parents=True)
+    program.write_text("import time; print('up', flush=True); time.sleep(60)")
+    assert not selfinstall.in_use(tmp_path / "envs" / "1")
+    p = subprocess.Popen([sys.executable, str(program)], stdout=subprocess.PIPE)
+    try:
+        p.stdout.readline()
+        assert selfinstall.in_use(tmp_path / "envs" / "1") and selfinstall.in_use(tmp_path / "envs", others=True)
+        assert not selfinstall.in_use(tmp_path / "envs" / "11")
+    finally:
+        p.kill()
+        p.wait()
 
 
 def test_package_names():

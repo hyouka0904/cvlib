@@ -47,7 +47,7 @@ export function InstallCard() {
             </ul>)}
           <span className="flex gap-2">
             <input id="in-pkg" className={inputCls} placeholder={t("install.package")} value={name} onChange={(e) => setName(e.target.value)} />
-            <Button type="submit" disabled={busy || !name.trim()}>{t("install.add")}</Button>
+            <Button type="submit" className="shrink-0" disabled={busy || !name.trim()}>{t("install.add")}</Button>
           </span>
         </form>
         {busy && <p role="status" className="m-0 text-accent">{t(d.busy === "update" ? "install.updating" : "install.working")}</p>}

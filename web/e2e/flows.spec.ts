@@ -185,3 +185,18 @@ test("use a module of one's own in the model editor", async ({ page }) => {
   await expect(own.getByText("Add a .py file with your nn.Module classes.")).toBeVisible();
   await expect(own.getByRole("alert")).toHaveCount(0);
 });
+
+test("follow the first steps with the practice data", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Use practice data" }).click();
+  await expect(page.getByRole("heading", { name: /Practice shapes/ })).toBeVisible();
+  await page.getByRole("button", { name: "Train on it" }).click();
+  await expect(page.getByRole("dialog")).toContainText("yolox_synthetic_smoke");
+  await page.keyboard.press("Escape");
+  await page.goto("/");
+  await page.getByRole("button", { name: "Hide", exact: true }).click();
+  await expect(page.getByText("From data to a comparison")).toHaveCount(0);
+  await page.goto("/settings");
+  await page.getByRole("button", { name: "Show the first steps" }).click();
+  await expect(page.getByRole("heading", { name: "First steps" })).toBeVisible();
+});

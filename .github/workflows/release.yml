@@ -87,8 +87,9 @@ jobs:
           $ErrorActionPreference = 'Stop'; $PSNativeCommandUseErrorActionPreference = $true
           $env:CVLIB_RELEASES = ([Uri](Resolve-Path rel).Path).AbsoluteUri
           $env:CVLIB_INSTALLER = (Resolve-Path rel/latest/download/installer.py).Path
+          $env:CVLIB_INSTALL_DIR = "$env:RUNNER_TEMP\小明 lab\cvlib"  # a user name can look like this
           powershell -NoProfile -ExecutionPolicy Bypass -Command "Get-Content rel/latest/download/install.ps1 -Raw | iex"
-          $env:PATH = "$env:LOCALAPPDATA\cvlib\bin;C:\Windows\System32;C:\Windows;C:\Windows\System32\WindowsPowerShell\v1.0"
+          $env:PATH = "$env:CVLIB_INSTALL_DIR\bin;C:\Windows\System32;C:\Windows;C:\Windows\System32\WindowsPowerShell\v1.0"
           Push-Location $env:USERPROFILE
           cvlib self info
           cvlib annotate practice
@@ -100,7 +101,7 @@ jobs:
           if (-not (Test-Path "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\cvlib.lnk")) { throw 'no menu entry' }
           cvlib self uninstall --yes
           Start-Sleep 20
-          if (Test-Path "$env:LOCALAPPDATA\cvlib\envs") { throw 'the program is still there' }
+          if (Test-Path "$env:CVLIB_INSTALL_DIR\envs") { throw 'the program is still there' }
           if (-not (Test-Path "$env:USERPROFILE\.cvlib\cvlib.db")) { throw 'the data is gone' }
           Pop-Location
       - name: Build cvlib-setup.exe

@@ -36,6 +36,7 @@ def main() -> int:
     if any(out.iterdir()):
         print(f"error: {out} is not empty", file=sys.stderr)
         return 1
+    shutil.rmtree(ROOT / "build" / "lib", ignore_errors=True)  # of an earlier build; its files would get into the wheel
     subprocess.run(["uv", "build", "--wheel", "-o", str(out)], cwd=ROOT, check=True)
     wheel = next(out.glob("*.whl"))
     with zipfile.ZipFile(wheel) as z:
