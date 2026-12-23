@@ -144,6 +144,7 @@ def test_a_question_reaches_the_window_and_only_from_ssh(home):
         assert subprocess.run([env["SSH_ASKPASS"], "x"], env=env, capture_output=True, timeout=60).returncode == 1
     finally:
         prompts.close()
+    wait(lambda: not any(t.name == "askpass" for t in threading.enumerate()), 10)
 
 
 @posix
@@ -398,5 +399,9 @@ def test_folders_over_the_api(tmp_path):
                                                   scheduler=SchedulerConfig(gpus=[], runs_dir=tmp_path / "runs"))))
 
     assert client().get("/api/files", params={"path": str(tmp_path)}).json()["path"] == str(tmp_path)
+    if sys.platform == "linux":
+        (tmp_path / "sub").mkdir()
+        Path(os.fsdecode(bytes(tmp_path / "sub") + b"/\xff.txt")).touch()
+        assert client().get("/api/files", params={"path": str(tmp_path / "sub")}).json()["files"] == []
     assert client().get("/api/files", params={"kind": "wat"}).status_code == 422
     assert client(browse_files=False).get("/api/files").status_code == 403

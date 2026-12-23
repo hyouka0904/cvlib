@@ -46,7 +46,7 @@ def list_folder(path: str = "", kind: str = "any") -> dict[str, Any]:
         ends, dirs, files, cut = KINDS[kind], [], [], False
         with os.scandir(folder) as entries:
             for e in entries:
-                if e.name.startswith("."):
+                if e.name.startswith(".") or not e.name.isprintable():  # broken names cannot be sent
                     continue
                 try:
                     if e.is_dir():

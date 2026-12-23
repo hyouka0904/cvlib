@@ -111,6 +111,8 @@ class _Prompts:
                 f.flush()
 
     def close(self) -> None:
+        with contextlib.suppress(OSError):  # Linux: closing alone does not end a waiting accept()
+            self._sock.shutdown(socket.SHUT_RDWR)
         self._sock.close()
 
 
