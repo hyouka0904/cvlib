@@ -515,3 +515,59 @@ def test_a_stale_pid_is_never_signalled(tmp_path, monkeypatch):
         proc.terminate_tree(1, force=True)
         proc.terminate_tree(0)
         assert ended == [pid]
+
+
+def test_a_job_counts_as_stopped_when_it_has_really_ended(tmp_path):
+    """The command needs a while to end after the stop signal: until then its GPU is not free."""
+    script = tmp_path / "slow.py"
+    script.write_text("""
+import pathlib, signal, sys, time
+def end(*_):
+    time.sleep(1.5)
+    pathlib.Path("ended").touch()
+    sys.exit(5)
+for name in ("SIGTERM", "SIGBREAK"):
+    if hasattr(signal, name):
+        signal.signal(getattr(signal, name), end)
+pathlib.Path("ready").touch()
+while True:
+    time.sleep(0.05)
+""")
+
+    def launch(cmd, wd, env):
+        return Scheduler._default_launch([*cmd[:5], sys.executable, "-c",
+                                          f"import os, runpy; os.chdir({str(wd)!r}); runpy.run_path({str(script)!r})"],
+                                         wd, env)
+
+    sch = make(tmp_path, launcher=launch)
+    for stop, final in ((sch.pause, "paused"), (sch.cancel, "cancelled")):
+        job = sch.add(RECIPE)
+        wd = Path(job.work_dir)
+        end = time.time() + 60
+        while not (wd / "ready").exists() and time.time() < end:
+            sch.tick()
+            time.sleep(0.05)
+        stop(job.id)
+        assert wait_for(sch, job.id, (final,)) == final
+        assert (wd / "ended").exists() and not is_locked(wd)
+        sch.cancel(job.id)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="signals of POSIX")
+def test_a_job_ended_with_the_machine_runs_again(tmp_path):
+    import os
+    import signal
+
+    sch = make(tmp_path, launcher=lambda cmd, wd, env: Scheduler._default_launch(
+        [*cmd[:5], sys.executable, "-c", "import time; time.sleep(60)"], wd, env))
+    job = sch.add(RECIPE)
+    sch.tick()
+    time.sleep(1.5)
+    os.killpg(sch.get(job.id).pid, signal.SIGTERM)  # what a shutdown does
+    end = time.time() + 20
+    while sch.get(job.id).restarts == 0 and time.time() < end:
+        sch.tick()
+        time.sleep(0.05)
+    assert sch.get(job.id).restarts == 1 and sch.get(job.id).status in ("queued", "running")
+    sch.cancel(job.id)
+    wait_for(sch, job.id, ("cancelled",))

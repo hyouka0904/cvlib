@@ -88,6 +88,8 @@ Each job gets a work directory, by default `$CVLIB_HOME/runs/<id>-<name>/`:
 The scheduler starts `python -m cvlib.scheduler.worker <work_dir> -- <cvlib command>` in its own process group,
 with `CUDA_VISIBLE_DEVICES` set to the allocated GPUs, `CUDA_DEVICE_ORDER=PCI_BUS_ID` and `CVLIB_JOB_ID`. Stopping a job stops the whole
 process tree.
+The worker outlives the stop signal and ends after the command: until then the job is *cancelling* or *pausing* and keeps
+its GPU.
 
 ## Commands per kind
 

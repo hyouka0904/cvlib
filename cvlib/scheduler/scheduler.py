@@ -31,6 +31,7 @@ DEFAULT_PRIORITY = {"train": 0, "eval": 10, "bench": 10, "predict": 10, "export"
 # jobs whose "recipe" is something else: a pipeline file; the ground truth of a tracking evaluation
 PIPELINE_KINDS = ("pipeline",)
 NO_GPU_KINDS = ("track_eval",)  # never need a GPU
+STOPPED_WINDOWS = 0xC000013A  # exit code of a program ended by Ctrl+Break, a logout or a shutdown
 ACTIVE = ("running", "pausing", "cancelling")
 FINAL = ("done", "failed", "cancelled")
 
@@ -379,7 +380,7 @@ class Scheduler:
             if code is None:
                 return True, None
             self._procs.pop(job.id, None)
-            if code >= 0 and not (Path(job.work_dir) / EXIT_NAME).exists():
+            if code >= 0 and code != STOPPED_WINDOWS and not (Path(job.work_dir) / EXIT_NAME).exists():
                 return False, code  # the worker's own exit code (e.g. it could not take the lock)
         elif is_locked(Path(job.work_dir)):  # adopted after a scheduler restart
             return True, None
