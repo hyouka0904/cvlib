@@ -76,6 +76,12 @@ def popen_kwargs() -> dict[str, Any]:
 def terminate_tree(pid: int, force: bool = False) -> None:
     """Stop a worker and everything it started (SIGTERM, or SIGKILL with ``force``)."""
     if sys.platform == "win32":
+        if not force:  # taskkill without /F asks windows to close; a console program has none and goes on running
+            try:
+                os.kill(pid, signal.CTRL_BREAK_EVENT)  # to the worker's process group
+                return
+            except (OSError, SystemError):  # another console (a server without one), or already gone
+                pass
         args = ["taskkill", "/T", "/PID", str(pid)] + (["/F"] if force else [])
         subprocess.run(args, capture_output=True, check=False)
         return

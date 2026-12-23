@@ -4,7 +4,6 @@ model code, the detection cache, video isolation, restarts and the scheduler kin
 from __future__ import annotations
 
 import json
-import sys
 import time
 from pathlib import Path
 
@@ -327,7 +326,6 @@ def test_scheduler_queues_pipelines_and_tracking_evaluations(assets, tmp_path, m
     assert sched.command(rel)[-3] == str(Path(assets["gt"]).resolve()), "the worker may run in another folder"
 
 
-@pytest.mark.skipif(sys.platform == "win32", reason="signal semantics differ; the scheduler tests cover Windows")
 def test_queued_pipeline_job_cancel_then_restart_runs_from_the_first_frame(assets, tmp_path):
     """Through the real scheduler and worker: a cancelled pipeline publishes nothing; restarted, it runs again
     from frame 0 and says so in its log; a broken pipeline fails with its log."""

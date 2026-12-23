@@ -307,7 +307,6 @@ def test_end_to_end_job_with_metrics(tmp_path):
     assert f"job {job.id} gpus ''" in (Path(job.work_dir) / "job.log").read_text()
 
 
-@pytest.mark.skipif(sys.platform == "win32", reason="signal semantics differ; covered by taskkill on Windows")
 def test_pause_resume_and_cancel_running_job(tmp_path):
     sch = make(tmp_path, launcher=script_launcher("import time; time.sleep(60)"), kill_grace=5)
     job = sch.add(RECIPE)
