@@ -471,3 +471,14 @@ def test_cli_reports_unknown_jobs_and_weights(tmp_path, capsys):
     for argv in (["weights", "fetch"], ["weights", "fetch", "nope"]):
         assert cli_main(argv) == 2
         assert "unknown weights" in capsys.readouterr().err
+
+
+def test_cpu_jobs_share_the_cores(tmp_path, monkeypatch):
+    monkeypatch.delenv("OMP_NUM_THREADS", raising=False)
+    monkeypatch.setattr("cvlib.scheduler.scheduler.os.cpu_count", lambda: 8)
+    for limit, expected in ((1, "None"), (3, "2"), (20, "1")):
+        sch = make(tmp_path / str(limit), max_cpu_jobs=limit,
+                   launcher=script_launcher("import os; print('threads', os.environ.get('OMP_NUM_THREADS'))"))
+        job = sch.add(RECIPE, gpus=0)
+        assert wait_for(sch, job.id, ("done", "failed")) == "done"
+        assert f"threads {expected}" in (Path(sch.get(job.id).work_dir) / "job.log").read_text()

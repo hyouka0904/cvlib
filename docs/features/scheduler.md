@@ -46,7 +46,8 @@ stateDiagram-v2
 - `tick()` is one round: reap finished jobs, ingest metrics (after the reap, so a job's last lines are read
   too), escalate stuck stops (SIGKILL after `kill_grace`, 30 s), then start queued jobs by priority (higher first) and id.
 - A job that needs more GPUs than the machine offers fails at once. A job that does not fit yet waits, and
-  smaller jobs behind it may start (backfilling). Jobs without a GPU are limited by `max_cpu_jobs` (1).
+  smaller jobs behind it may start (backfilling). Jobs without a GPU are limited by `max_cpu_jobs` (1);
+  with more than one, each gets its share of the cores through `OMP_NUM_THREADS`, unless that is set already.
 
 - A job that exits with 0 is `done` even when it was being paused or cancelled at that moment. `resume` gives a
   job a fresh allowance of automatic restarts.

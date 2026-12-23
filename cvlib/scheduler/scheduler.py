@@ -418,6 +418,8 @@ class Scheduler:
         env = dict(os.environ)
         env["CUDA_VISIBLE_DEVICES"] = ",".join(map(str, gpu_ids))
         env["CVLIB_JOB_ID"] = str(job.id)
+        if not gpu_ids and self.cfg.max_cpu_jobs > 1:  # jobs that each use every core slow each other down many times
+            env.setdefault("OMP_NUM_THREADS", str(max(1, (os.cpu_count() or 1) // self.cfg.max_cpu_jobs)))
         cmd = [self.cfg.python, "-m", "cvlib.scheduler.worker", str(wd), "--", *self.command(job)]
         (wd / "job.json").write_text(json.dumps({"id": job.id, "name": job.name, "command": cmd[5:]}, indent=2))
         try:
