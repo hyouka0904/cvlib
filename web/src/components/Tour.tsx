@@ -93,8 +93,8 @@ export function Tour({ auto = true }: { auto?: boolean }) {
 
   useEffect(() => {
     const wide = typeof window.matchMedia !== "function" || window.matchMedia("(min-width: 768px)").matches;
-    if (auto && wide && !tourDone() && useTour.getState().step === null) start();
-  }, [auto, start]);
+    if (auto && wide && pathname === "/" && !tourDone() && useTour.getState().step === null) start();
+  }, [auto, start, pathname]);
 
   // the steps point at the overview page
   useEffect(() => {
