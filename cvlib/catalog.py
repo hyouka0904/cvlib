@@ -164,15 +164,31 @@ def graph_info(source: str | Path | dict[str, Any], scale: str | None = None, pa
         spec = spec.with_scale(scale)
     except (ValidationError, KeyError, yaml.YAMLError, TypeError, ValueError) as e:
         return {"valid": False, "issues": [{"node": None, "message": str(e)}], "nodes": []}
+    from cvlib.custom import helper
+    from cvlib.custom.snapshot import own_types
+    from cvlib.custom.sources import is_own
+
+    if own_types(spec) and not helper.inside():  # the user's code runs in a process of its own
+        try:
+            return helper.helper().ask("graph_info", scale=scale, params=params,
+                                       source=source if isinstance(source, dict) else {"path": str(source)})
+        except helper.CustomError as e:
+            problem = str(e)
+    else:
+        problem = ""
     info: dict[str, Any] = {
         "name": spec.name, "task": spec.task, "scale": spec.scale.model_dump(),
         "scales": {k: v.model_dump() for k, v in spec.scales.items()},
         "inputs": [i.model_dump() for i in spec.inputs], "outputs": spec.outputs, "layout": spec.layout,
         "nodes": [{"id": n.id, "type": n.type, "group": n.group, "inputs": n.inputs, "args": n.args,
-                   "category": MODULES.entry(n.type).category if n.type in MODULES else None}
+                   "category": "own" if is_own(n.type) else
+                   MODULES.entry(n.type).category if n.type in MODULES else None}
                   for n in spec.nodes],
         "valid": True, "issues": [],
     }
+    if problem:
+        return {**info, "valid": False, "issues": [{"node": n.id, "message": problem} for n in spec.nodes
+                                                   if is_own(n.type)]}
     from cvlib.tasks import check_graph
 
     task_issues = [{"node": n, "message": m} for n, m in check_graph(spec)]

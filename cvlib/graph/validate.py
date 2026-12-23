@@ -13,6 +13,7 @@ from torch import nn
 
 from cvlib.core.registry import MODULES
 from cvlib.core.schema import Args, scale_depth, scale_width
+from cvlib.custom.sources import is_own
 from cvlib.graph.shapes import Shape
 from cvlib.graph.spec import GraphSpec, NodeSpec
 
@@ -35,7 +36,7 @@ class GraphError(ValueError):
 @dataclass
 class ResolvedNode:
     spec: NodeSpec
-    cls: type
+    cls: Any  # a component class, or the stand-in of an own module (cvlib.custom.adapt.OwnComponent)
     args: Args
     in_shapes: list[Shape]
     out_shapes: list[Shape]
@@ -97,6 +98,12 @@ def _topological_order(spec: GraphSpec, issues: list[Issue]) -> list[NodeSpec]:
     return order
 
 
+def _own_component(kind: str, code: str | None) -> Any:
+    from cvlib.custom.loader import component
+
+    return component(kind, code)
+
+
 def resolve(spec: GraphSpec) -> ResolvedGraph:
     """Validate ``spec`` and infer every node's input / output shapes.
 
@@ -105,6 +112,7 @@ def resolve(spec: GraphSpec) -> ResolvedGraph:
     issues: list[Issue] = []
 
     seen: set[str] = set()
+    classes: dict[str, Any] = {}
     for i in spec.inputs:
         if i.id in seen:
             issues.append(Issue(i.id, "duplicate id"))
@@ -115,7 +123,14 @@ def resolve(spec: GraphSpec) -> ResolvedGraph:
         elif not n.id or "." in n.id or hasattr(nn.ModuleDict, n.id):  # the module and its parameters bear this name
             issues.append(Issue(n.id, "this name is reserved (or empty, or contains a dot): choose another id"))
         seen.add(n.id)
-        if n.type not in MODULES:
+        if is_own(n.type):
+            try:
+                classes[n.type] = _own_component(n.type, spec.code)
+            except ValueError as e:
+                issues.append(Issue(n.id, str(e)))
+        elif n.type in MODULES:
+            classes[n.type] = MODULES.get(n.type)
+        else:
             issues.append(Issue(n.id, f"unknown component type '{n.type}'"))
     for out in spec.outputs:
         if out not in seen:
@@ -131,12 +146,13 @@ def resolve(spec: GraphSpec) -> ResolvedGraph:
     input_shapes = {i.id: shapes[i.id][0] for i in spec.inputs}
     resolved: list[ResolvedNode] = []
     failed: set[str] = set()
+    own = {n.id for n in spec.nodes if is_own(n.type)}
 
     for node in order:
         if any(src in failed for src in node.inputs):
             failed.add(node.id)
             continue
-        cls = MODULES.get(node.type)
+        cls = classes[node.type]
         ports_in = getattr(cls, "ports_in", 1)
         if ports_in == "*":
             if len(node.inputs) < 1:
@@ -153,14 +169,25 @@ def resolve(spec: GraphSpec) -> ResolvedGraph:
         except ValidationError as e:
             for err in e.errors():
                 loc = ".".join(str(p) for p in err["loc"])
+                if is_own(node.type) and loc == "num_classes" and err["type"] == "extra_forbidden":
+                    issues.append(Issue(node.id, f"{node.type} is the output of the model, but its constructor has no "
+                                                 "argument num_classes to set the number of classes with"))
+                    continue
                 issues.append(Issue(node.id, f"argument '{loc}': {err['msg']}"))
             failed.add(node.id)
             continue
         in_shapes: list[Shape] = []
         for src in node.inputs:
             src_shapes = shapes[src]
+            if getattr(cls, "takes_all", False):
+                in_shapes += src_shapes
+                continue
             if len(src_shapes) != 1:
-                issues.append(Issue(node.id, f"input '{src}' has {len(src_shapes)} outputs; connect a single output"))
+                issues.append(Issue(node.id, f"input '{src}' has {len(src_shapes)} outputs; put a Pick component "
+                                             "between them to choose one"))
+            elif src in own and src_shapes[0].kind == "head_output":
+                issues.append(Issue(node.id, f"the output of '{src}' cannot be connected: it is not [B, C, H, W], "
+                                             "[B, C, T, H, W] or [B, C]"))
             in_shapes.append(src_shapes[0])
         try:
             out_shapes = list(cls.infer_shape(in_shapes, args))
@@ -169,7 +196,7 @@ def resolve(spec: GraphSpec) -> ResolvedGraph:
             failed.add(node.id)
             continue
         ports_out = getattr(cls, "ports_out", 1)
-        if len(out_shapes) != ports_out:
+        if ports_out is not None and len(out_shapes) != ports_out:
             issues.append(Issue(node.id, f"internal: produced {len(out_shapes)} outputs, declared {ports_out}"))
         shapes[node.id] = out_shapes
         resolved.append(ResolvedNode(node, cls, args, in_shapes, out_shapes))

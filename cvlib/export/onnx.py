@@ -168,7 +168,7 @@ def load_for_export(recipe_path: str | Path, weights: str | None, overrides: lis
     from cvlib.engine import predictor as P
     from cvlib.tasks import recipe_task
 
-    recipe = load_recipe(recipe_path, overrides)
+    recipe = load_recipe(recipe_path, overrides, weights)
     task = recipe_task(recipe).name
     cls = {"classify": P.ClassifierPredictor, "semantic_seg": P.SegmentationPredictor,
            "keypoint": P.KeypointPredictor, "action": P.ActionPredictor}.get(task) if weights else None

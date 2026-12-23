@@ -92,6 +92,7 @@ def model_signature(recipe: dict[str, Any]) -> str:
     """Hash of what decides a model's predictions besides its weights: graph (without the editor's layout),
     classes, scale, input size, resize mode, normalisation, crop and postprocess settings."""
     from cvlib.api import graph_spec_from_recipe
+    from cvlib.custom.snapshot import code_identity, own_types
 
     spec = graph_spec_from_recipe(recipe).model_copy(update={"layout": {}})
     keys = ("num_classes", "scale", "head_node", "graph_overrides", "input", "keypoints", "postprocess")
@@ -99,6 +100,8 @@ def model_signature(recipe: dict[str, Any]) -> str:
     blob = {"graph": repr(spec), "recipe": {k: recipe.get(k) for k in keys} |
             ({"sequence": recipe["sequence"]} if recipe.get("sequence") else {}),
             "img_size": data.get("img_size"), "input_size": data.get("input_size")}
+    if own := own_types(spec):
+        blob["code"] = code_identity(own, spec.code)
     return hashlib.sha256(json.dumps(blob, sort_keys=True, default=str).encode()).hexdigest()
 
 
@@ -134,7 +137,7 @@ class Predictor:
         from cvlib.data.names import recipe_class_names
         from cvlib.tasks import recipe_task
 
-        recipe = load_recipe(recipe_path, overrides)
+        recipe = load_recipe(recipe_path, overrides, weights)
         if num_classes is not None:
             recipe["num_classes"] = num_classes
         recipe.setdefault("num_classes", 80)
@@ -203,7 +206,7 @@ class ClassifierPredictor:
         from cvlib.data.names import recipe_class_names
         from cvlib.tasks import recipe_task
 
-        recipe = load_recipe(recipe_path, overrides)
+        recipe = load_recipe(recipe_path, overrides, weights)
         if recipe_task(recipe).name != "classify":
             raise ValueError(f"{recipe_path} is a {recipe_task(recipe).label.lower()} recipe, not a classifier")
         self.classes = resolve_classes(recipe, weights)
@@ -263,7 +266,7 @@ class SegmentationPredictor:
         from cvlib.data.segmentation import seg_class_map, seg_resize
         from cvlib.tasks import recipe_task
 
-        recipe = load_recipe(recipe_path, overrides)
+        recipe = load_recipe(recipe_path, overrides, weights)
         if recipe_task(recipe).name != "semantic_seg":
             raise ValueError(f"{recipe_path} is a {recipe_task(recipe).label.lower()} recipe, not a semantic segmenter")
         classes = resolve_classes(recipe, weights)
@@ -329,7 +332,7 @@ class KeypointPredictor:
         from cvlib.engine.keypoint import heatmap_size
         from cvlib.tasks import recipe_task
 
-        recipe = load_recipe(recipe_path, overrides)
+        recipe = load_recipe(recipe_path, overrides, weights)
         if recipe_task(recipe).name != "keypoint":
             raise ValueError(f"{recipe_path} is a {recipe_task(recipe).label.lower()} recipe, not a keypoint model")
         ckpt = checkpoint_contents(weights_spec(str(weights)).get("path", ""))
@@ -428,7 +431,7 @@ class ActionPredictor:
         from cvlib.core.config import load_recipe
         from cvlib.tasks import recipe_task
 
-        recipe = load_recipe(recipe_path, overrides)
+        recipe = load_recipe(recipe_path, overrides, weights)
         if recipe_task(recipe).name != "action":
             raise ValueError(f"{recipe_path} is a {recipe_task(recipe).label.lower()} recipe, not an action model")
         self.skeleton, self.sequence = resolve_action_model(recipe, weights)

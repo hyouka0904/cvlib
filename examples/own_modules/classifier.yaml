@@ -1,0 +1,11 @@
+# An image classifier made of own modules (blocks.py) and one built-in component.
+name: own_classifier
+task: classify
+inputs:
+  - {id: image, channels: 3}
+nodes:
+  - {id: backbone, type: blocks.Pyramid, in: [image], args: {width: 16}, group: backbone}
+  - {id: p3, type: Pick, in: [backbone], args: {index: 2}, group: backbone}
+  - {id: gate, type: blocks.ChannelGate, in: [p3], group: neck}
+  - {id: head, type: blocks.PoolHead, in: [gate], group: head}
+outputs: [head]

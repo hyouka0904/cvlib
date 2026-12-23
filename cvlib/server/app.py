@@ -12,6 +12,7 @@ import errno
 import json
 import threading
 import time
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Annotated, Any, Literal
@@ -31,6 +32,9 @@ from starlette.websockets import WebSocketDisconnect
 from cvlib import catalog
 from cvlib.annotate import AnnotationStore
 from cvlib.assist.sam import SamAssistant
+from cvlib.custom.errors import CustomError
+from cvlib.custom.helper import own_components
+from cvlib.custom.sources import add_source, check_enabled, enabled, remove_source, set_enabled
 from cvlib.scheduler import JOB_KINDS, Scheduler
 from cvlib.scheduler.scheduler import ACTIVE, SchedulerConfig
 from cvlib.scheduler.service import SchedulerLock
@@ -56,6 +60,7 @@ class ServerConfig:
     results_dir: Path | None = None  # benchmark records; default <repo>/benchmarks/results
     infer_device: str | None = None
     static_dir: Path | None = None  # built web GUI; default cvlib/server/static
+    own_modules: bool = True  # load and run the user's own modules (cvlib.custom)
     paper_file: Path | None = None  # published results; default <repo>/benchmarks/paper.yaml
     token: str | None = None  # key every request must show (cvlib.server.auth); None: no check, for embedding and tests
     sam_variant: str = "sam_vit_b"  # smart selection in the mask editor (cvlib.assist.sam)
@@ -121,6 +126,23 @@ class StreamIn(BaseModel):
     loop: bool = Field(False, description="start a video file over when it ends")
 
 
+class ModuleIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    path: str = Field(min_length=1, max_length=2000, description="a .py file or a folder on the server's machine")
+    name: str | None = Field(None, max_length=60)
+
+
+def _own(action: Callable[[], Any]) -> Any:
+    try:
+        check_enabled()
+    except CustomError as e:
+        raise HTTPException(403, str(e)) from None
+    try:
+        return action()
+    except CustomError as e:
+        raise HTTPException(422, str(e)) from None
+
+
 class GraphIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     yaml: str
@@ -175,6 +197,7 @@ def create_app(cfg: ServerConfig | None = None) -> FastAPI:
         repo_results = REPO / "benchmarks" / "results"
         results_dir = repo_results if repo_results.is_dir() else None
     paper_file = cfg.paper_file or REPO / "benchmarks" / "paper.yaml"
+    set_enabled(cfg.own_modules)
     stop = threading.Event()
     lock = SchedulerLock(cfg.db, "serve", {"gpus": sch.cfg.gpus, "reserved": sch.cfg.reserved_gpus,
                                            "max_cpu_jobs": sch.cfg.max_cpu_jobs})
@@ -310,6 +333,24 @@ def create_app(cfg: ServerConfig | None = None) -> FastAPI:
     @api.get("/components")
     def components() -> list[dict[str, Any]]:
         return catalog.components()
+
+    # ------------------------------------------------------------------ own modules (cvlib.custom)
+    @api.get("/modules")
+    def own_modules() -> dict[str, Any]:
+        """The user's files with their components and problems; files that changed are read again."""
+        if not enabled():
+            return {"enabled": False, "sources": []}
+        return {"enabled": True, **_own(own_components)}
+
+    @api.post("/modules", status_code=201)
+    def add_module(body: ModuleIn) -> dict[str, Any]:
+        """Use the classes of a Python file or folder of the server's machine. Listing them runs the file."""
+        source = _own(lambda: add_source(body.path.strip(), body.name or None))
+        return next(s for s in _own(own_components)["sources"] if s["name"] == source.name)
+
+    @api.delete("/modules/{name}", status_code=204)
+    def remove_module(name: str) -> None:
+        _own(lambda: remove_source(name))
 
     @api.get("/tasks")
     def tasks() -> list[dict[str, Any]]:

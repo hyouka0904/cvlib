@@ -6,6 +6,7 @@ import argparse
 import contextlib
 import json
 import math
+import os
 import sys
 import time
 import traceback
@@ -48,7 +49,9 @@ def cmd_train(args: argparse.Namespace) -> int:
     from cvlib.engine.predictor import weights_spec
     from cvlib.tasks import recipe_task
 
-    recipe = load_recipe(args.recipe, args.set)
+    recipe = load_recipe(args.recipe, args.set, args.resume)
+    if not args.resume and os.environ.get("CVLIB_CODE"):  # own modules as they were when the job was queued
+        recipe["_code"] = os.environ["CVLIB_CODE"]
     if args.weights:  # fine-tune from these instead of the recipe's pretrained weights
         recipe["pretrained"] = weights_spec(args.weights)
     work_dir = Path(args.work_dir or Path("runs") / Path(args.recipe).stem)
@@ -100,7 +103,7 @@ def cmd_eval(args: argparse.Namespace) -> int:
     from cvlib.engine.predictor import weights_spec
     from cvlib.tasks import check_recipe, recipe_task
 
-    recipe = load_recipe(args.recipe, args.set)
+    recipe = load_recipe(args.recipe, args.set, getattr(args, "weights", None))
     errs, warns = check_recipe(recipe, "eval", scan_limit=None)  # before anything is loaded
     for w in warns:
         print(f"WARNING: {w}", file=sys.stderr)
@@ -679,7 +682,7 @@ def cmd_bench(args: argparse.Namespace) -> int:
     from cvlib.engine.report import save_record
     from cvlib.tasks import recipe_task
 
-    recipe = load_recipe(args.recipe, args.set)
+    recipe = load_recipe(args.recipe, args.set, getattr(args, "weights", None))
     recipe.pop("pretrained", None)
     task = recipe_task(recipe)
     if not task.kit:
@@ -833,7 +836,7 @@ def cmd_predict(args: argparse.Namespace) -> int:
     from cvlib.tasks import recipe_task
     from cvlib.viz import draw_detections, video_writer
 
-    recipe = load_recipe(args.recipe, args.set)
+    recipe = load_recipe(args.recipe, args.set, getattr(args, "weights", None))
     if recipe_task(recipe).kit:
         from cvlib.kits.run import predict_command
 
@@ -992,6 +995,14 @@ def cmd_weights(args: argparse.Namespace) -> int:
         return 2
     print(fetch(args.name))
     return 0
+
+
+def cmd_modules(args: argparse.Namespace) -> int:
+    from cvlib.custom.report import run
+
+    lines, code = run(args)
+    print("\n".join(lines))
+    return code
 
 
 def _fmt_time(t: float | None) -> str:
@@ -1196,6 +1207,15 @@ def cmd_tui(args: argparse.Namespace) -> int:
     return run(args.db)
 
 
+def _only_this_machine(host: str) -> bool:
+    import ipaddress
+
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return host == "localhost"
+
+
 def cmd_serve(args: argparse.Namespace) -> int:
     try:
         import uvicorn
@@ -1208,7 +1228,11 @@ def cmd_serve(args: argparse.Namespace) -> int:
 
     token = None if args.no_token else server_token()
     cfg = ServerConfig(db=args.db, scheduler=_scheduler_config(args), token=token, run_scheduler=not args.no_scheduler,
+                       own_modules=args.own_modules or _only_this_machine(args.host),
                        infer_device=args.infer_device, sam_variant=args.sam, sam_weights=args.sam_weights)
+    if not cfg.own_modules:
+        print("your own modules are off, because other machines can reach this server (--own-modules allows them)",
+              file=sys.stderr)
     if token is None:
         print(f"warning: --no-token: everyone who can reach {args.host}:{args.port}, also other users of this machine, "
               "can start jobs", file=sys.stderr)
@@ -1610,6 +1634,12 @@ def build_parser() -> argparse.ArgumentParser:
     w.add_argument("name", nargs="?")
     w.set_defaults(func=cmd_weights)
 
+    from cvlib.custom.report import add_arguments
+
+    own = sub.add_parser("modules", help="your own nn.Module classes as components: ls / add / rm / check / trust")
+    add_arguments(own)
+    own.set_defaults(func=cmd_modules)
+
     def others(a: argparse.ArgumentParser) -> None:
         a.add_argument("--others-mb", type=float, default=1000.0, metavar="MB",
                        help="a GPU on which programs outside cvlib hold more memory gets no job (default 1000)")
@@ -1757,6 +1787,9 @@ def build_parser() -> argparse.ArgumentParser:
     sv.add_argument("--max-cpu-jobs", type=int, default=1)
     others(sv)
     sv.add_argument("--no-token", action="store_true", help="answer everyone who can reach the port, without a key")
+    sv.add_argument("--own-modules", action="store_true",
+                    help="run your own modules also when --host lets other machines in: whoever has the key can then "
+                         "run any Python file of this machine")
     sv.add_argument("--no-scheduler", action="store_true", help="serve the API without starting jobs")
     sv.add_argument("--infer-device", help="device for GUI inference (default: cuda if available)")
     sv.add_argument("--sam", default="sam_vit_b", choices=["sam_vit_b", "sam_vit_l", "sam_vit_h"],

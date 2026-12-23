@@ -174,7 +174,7 @@ def check_trained_model(node_id: str, p: Any, ctx: CheckContext, task_name: str,
     except (FileNotFoundError, ValueError) as e:
         return [_err(node_id, str(e), "job" if p.job else "recipe")]
     try:
-        recipe = load_recipe(recipe_path, overrides)
+        recipe = load_recipe(recipe_path, overrides, weights)
         task = recipe_task(recipe)
     except Exception as e:
         return [_err(node_id, f"cannot read recipe: {e}", "recipe")]

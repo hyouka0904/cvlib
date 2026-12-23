@@ -104,6 +104,29 @@ def _first_positional(args: list[str]) -> str:
     return ""
 
 
+def _weights(args: list[str]) -> str | None:
+    """The value of ``--weights`` among a job's arguments."""
+    for a, b in zip(args, [*args[1:], None]):
+        if a == "--weights":
+            return b
+        if a.startswith("--weights="):
+            return a.split("=", 1)[1]
+    return None
+
+
+def _keep_code(job: Job) -> None:
+    """Copy the own modules of the model beside the run now: they may be edited before the job starts."""
+    from cvlib.core.config import load_recipe
+    from cvlib.custom.snapshot import keep_for_run
+
+    try:
+        recipe = load_recipe(job.recipe, job.overrides)
+        recipe["model"]  # noqa: B018
+    except Exception:  # noqa: BLE001  (the job reports its own error)
+        return
+    keep_for_run(recipe, Path(job.work_dir))
+
+
 def _slug(text: str) -> str:
     return re.sub(r"[^A-Za-z0-9_.-]+", "-", text).strip("-")[:60] or "job"
 
@@ -146,6 +169,8 @@ class Scheduler:
         s.add(job)
         s.flush()
         job.work_dir = str(Path(work_dir) if work_dir else self.cfg.runs_dir / f"{job.id:05d}-{_slug(job.name)}")
+        if job.kind == "train":
+            _keep_code(job)
 
     def _checked_job(self, recipe: str | Path, kind: str = "train", name: str | None = None, gpus: int | None = None,
                      priority: int | None = None, overrides: list[str] | None = None,
@@ -177,7 +202,8 @@ class Scheduler:
             # model graph / recipe / annotation compatibility (task checks), before anything is queued
             from cvlib.tasks import check_recipe_file
 
-            errors, warnings = check_recipe_file(recipe, overrides, kind)
+            errors, warnings = check_recipe_file(recipe, overrides, kind,
+                                                 None if kind == "train" else _weights(extra_args or []))
         if gpus is None:
             gpus = 1 if self.cfg.gpus else 0
         if gpus < 0:
@@ -482,6 +508,9 @@ class Scheduler:
         env["CUDA_DEVICE_ORDER"] = "PCI_BUS_ID"  # the numbers of nvidia-smi, which CUDA orders by speed otherwise
         env["CUDA_VISIBLE_DEVICES"] = ",".join(map(str, gpu_ids))
         env["CVLIB_JOB_ID"] = str(job.id)
+        env.pop("CVLIB_CODE", None)
+        if job.kind == "train" and (wd / "code").is_dir():  # own modules as they were when the job was queued
+            env["CVLIB_CODE"] = str(wd / "code")
         if not gpu_ids and self.cfg.max_cpu_jobs > 1:  # jobs that each use every core slow each other down many times
             env.setdefault("OMP_NUM_THREADS", str(max(1, (os.cpu_count() or 1) // self.cfg.max_cpu_jobs)))
         cmd = [self.cfg.python, "-m", "cvlib.scheduler.worker", str(wd), "--", *self.command(job)]

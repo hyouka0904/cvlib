@@ -378,7 +378,7 @@ class ModelNode(RecipeNode):
         except (FileNotFoundError, ValueError) as e:
             return [_err(node_id, str(e), "job" if p.job else "recipe")]
         try:
-            recipe = load_recipe(recipe_path, overrides)
+            recipe = load_recipe(recipe_path, overrides, weights)
             task = recipe_task(recipe)
         except Exception as e:
             return [_err(node_id, f"cannot read recipe: {e}", "recipe")]
@@ -441,7 +441,7 @@ class ModelNode(RecipeNode):
             from cvlib.engine.predictor import model_signature
 
             p: ModelParams = self.p  # type: ignore[assignment]
-            r = load_recipe(self.recipe_path, self.overrides)
+            r = load_recipe(self.recipe_path, self.overrides, self.weights)
             if p.num_classes is not None:
                 r["num_classes"] = p.num_classes
             r.setdefault("num_classes", 80)

@@ -64,7 +64,7 @@ class InferenceService:
         from cvlib.engine import predictor as P  # noqa: N812
         from cvlib.tasks import recipe_task
 
-        recipe = load_recipe(recipe_path, overrides)
+        recipe = load_recipe(recipe_path, overrides, weights)
         task, device = recipe_task(recipe).name, P.pick_device(self.device)
         if recipe_task(recipe).kit:
             from cvlib.kits.run import KitModel

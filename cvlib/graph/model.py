@@ -26,8 +26,11 @@ class GraphModel(nn.Module):
         self.spec = graph.spec
         self.nodes = nn.ModuleDict()
         self._plan: list[tuple[str, list[str], bool]] = []
+        self._own: dict[str, Any] = {}  # nodes of own modules (cvlib.custom)
         for node in graph.order:
             self.nodes[node.spec.id] = node.cls(node.in_shapes, node.args)
+            if hasattr(node.cls, "call"):
+                self._own[node.spec.id] = node.cls
             self._plan.append((node.spec.id, list(node.spec.inputs), bool(getattr(node.cls, "uses_targets", False))))
         self.input_ids = [i.id for i in graph.spec.inputs]
         self.output_ids = list(graph.spec.outputs)
@@ -39,7 +42,13 @@ class GraphModel(nn.Module):
         image_size = (int(inputs[0].shape[-2]), int(inputs[0].shape[-1]))
         for node_id, srcs, uses_targets in self._plan:
             args = [values[s] for s in srcs]
-            if uses_targets:
+            own = self._own.get(node_id)
+            if own is not None:
+                out = own.call(self.nodes[node_id], args, {"targets": targets, "image_size": image_size})
+                if isinstance(out, (list, tuple)) and len(out) == 1 and node_id not in self.output_ids:
+                    out = out[0]
+                values[node_id] = out
+            elif uses_targets:
                 values[node_id] = self.nodes[node_id](*args, targets=targets, image_size=image_size)
             else:
                 values[node_id] = self.nodes[node_id](*args)

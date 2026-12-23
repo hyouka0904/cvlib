@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any
 
 import yaml
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, PrivateAttr
 
 
 class Scale(BaseModel):
@@ -45,6 +45,18 @@ class GraphSpec(BaseModel):
     nodes: list[NodeSpec]
     outputs: list[str]
     layout: dict[str, list[float]] = Field(default_factory=dict)  # editor positions {node_id: [x, y]}; no effect
+    # the folder with the own modules of a finished run (cvlib.custom.snapshot); never read from a file
+    _code: str | None = PrivateAttr(None)
+
+    @property
+    def code(self) -> str | None:
+        return self._code
+
+    def with_code(self, code: str | None) -> GraphSpec:
+        """A copy whose own modules come from ``code``."""
+        out = self.model_copy()
+        out._code = code
+        return out
 
     def with_scale(self, name: str | None) -> GraphSpec:
         """Return a copy that uses the named scale preset."""

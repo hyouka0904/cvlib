@@ -293,7 +293,8 @@ def test_job_commands(ctx, tmp_path, monkeypatch):
     ("/compare", "no finished experiment"), ("/compare 9", "no job 9"), ("/compare 1 --export", "needs a value"),
     ("/data wat", "usage"), ("/models nothing-like-this", "no recipe"), ("/weights fetch", "usage"),
     ("/weights wat", "usage"), ("/service start --wat", "unrecognized"),
-    ("/service wat", "usage"), ("/theme pink", "usage"), ("/theme", "usage"),
+    ("/service wat", "usage"), ("/modules wat", "invalid choice"), ("/modules add", "path"),
+    ("/modules add /no/such.py", "does not exist"), ("/theme pink", "usage"), ("/theme", "usage"),
     ("/lang fr", "usage"), ("/wat", "unknown command /wat"), ("/", ""),
 ])
 def test_mistakes_get_a_message(ctx, line, message):
@@ -336,6 +337,13 @@ def test_data_models_weights_gpu_service(ctx, tmp_path):
     execute(ctx, "/models keypoint")
     name, title, lines = ctx.ui.calls[-1]
     assert name == "show_text" and title == "/models" and any("simplepose_r50_coco" in x for x in lines)
+    own = Path(__file__).parents[1] / "examples" / "own_modules" / "blocks.py"
+    assert execute(ctx, "/modules")[0].startswith("no modules yet")
+    execute(ctx, f"/modules add '{own}'")
+    assert ctx.ui.calls[-1][1] == "own modules" and any("blocks.PoolHead(" in x for x in ctx.ui.calls[-1][2])
+    assert execute(ctx, "/modules check blocks.DownBlock --in 32/8 --set out_channels=48") == [
+        "output 0: (C=48, stride=16)"]
+    assert suggestions(ctx, "/modules rm ")[0][1] == "blocks" and "untouched" in execute(ctx, "/modules rm blocks")[0]
     execute(ctx, "/weights")
     assert any("yolox_s" in x for x in ctx.ui.calls[-1][2])
     with pytest.raises(CommandError):

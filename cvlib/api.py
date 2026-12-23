@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 import cvlib.modules  # noqa: F401  (register components)
+from cvlib.custom.sources import is_own
 from cvlib.detectors import Detector, build_detector
 from cvlib.graph.spec import GraphSpec, load_graph_spec
 from cvlib.weights.convert import LoadReport, convert_state_dict, load_into, read_state_dict
@@ -12,9 +13,10 @@ from cvlib.weights.download import SOURCES, fetch
 
 
 def graph_spec_from_recipe(recipe: dict[str, Any]) -> GraphSpec:
-    spec = load_graph_spec(recipe["model"]).with_scale(recipe.get("scale"))
+    spec = load_graph_spec(recipe["model"]).with_scale(recipe.get("scale")).with_code(recipe.get("_code"))
     head = recipe.get("head_node") or spec.outputs[0]  # the graph's output node is its head by default
-    kpt_head = any(n.id == head and n.type in ("KeypointHead", "DeconvKeypointHead") for n in spec.nodes)
+    kpt_head = any(n.id == head and (n.type in ("KeypointHead", "DeconvKeypointHead")
+                                     or (spec.task == "keypoint" and is_own(n.type))) for n in spec.nodes)
     if recipe.get("num_classes") is not None and not kpt_head:  # (a keypoint model has one class, no class head)
         spec = spec.override_args({head: {"num_classes": int(recipe["num_classes"])}})
     embeds = [n.id for n in spec.nodes if n.type == "SkeletonEmbed"]  # action models: their input layer

@@ -23,6 +23,7 @@ from torch.nn.parallel import DistributedDataParallel as DDP
 
 from cvlib.api import detector_from_recipe, load_pretrained
 from cvlib.core.files import replace_file
+from cvlib.custom.snapshot import keep_for_run
 from cvlib.engine import dist
 from cvlib.engine.ema import ModelEMA
 from cvlib.engine.logger import MetricLogger, build_logger
@@ -189,6 +190,7 @@ class BaseTrainer:
         self.total_batch = int(tcfg.get("batch", batch))
         self.device_batch, self.accumulate = plan_batches(self.total_batch, tcfg.get("device_batch"), self.world)
         self.effective_batch = self.device_batch * self.world * self.accumulate
+        keep_for_run(recipe, self.work_dir, resume, write=dist.is_main())
         self.detector = detector_from_recipe(recipe).to(self.device)
         if recipe.get("pretrained") and resume is None:
             self._print(f"pretrained: {load_pretrained(self.detector, recipe['pretrained']).summary()}")

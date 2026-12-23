@@ -364,3 +364,16 @@ Add a new record at the end when a choice is made or changed; keep superseded re
   port and the key); code of btop (GPL, C++).
 - **Trade-offs**: an optional dependency (`tui`); the interface works only where the database is, so a remote machine is
   used by running it there.
+
+## D33. Own modules: plain classes, a copy per run, a process of their own
+
+- **Background**: researchers have modules as ordinary PyTorch files and want to use them without rewriting; the graph
+  needs arguments, channels and strides; running a file is running a program.
+- **Decision**: arguments come from the constructor and shapes from a trial run. The type of a node is `<source>.<Class>`.
+  Each training keeps a copy of the code, and checkpoints use the copy beside them if this user's cvlib made it.
+  Interfaces load own code in a helper process. A server open to other machines refuses it by default.
+- **Alternatives**: a decorator or base class (every file has to be changed); code inside the checkpoint (loading weights
+  would run code, against the rule that checkpoints are only data); importing in the server (a loop or crash in a
+  half-written file would take it down, and a changed file needs a restart).
+- **Trade-offs**: a trial run cannot describe modules whose output depends on the content; they declare their shapes. Data
+  files that the code reads are not copied. The first look after a start takes some seconds (PyTorch is loaded).

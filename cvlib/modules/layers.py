@@ -283,6 +283,33 @@ class ConcatArgs(Args):
     pass
 
 
+class PickArgs(Args):
+    index: int = Field(0, ge=0, description="which output, counted from 0")
+
+
+@MODULES.register("Pick", category="layer")
+class Pick(nn.Module):
+    """One of the outputs of a component that has several (e.g. an own backbone with a list of feature maps)."""
+
+    Args = PickArgs
+    ports_in = 1
+    ports_out = 1
+    takes_all = True  # its one connection may carry several tensors
+
+    @staticmethod
+    def infer_shape(in_shapes: list[Shape], args: PickArgs) -> list[Shape]:
+        if args.index >= len(in_shapes):
+            raise ValueError(f"there is no output {args.index}: the input has {len(in_shapes)} (counted from 0)")
+        return [in_shapes[args.index]]
+
+    def __init__(self, in_shapes: list[Shape], args: PickArgs) -> None:
+        super().__init__()
+        self.index = args.index
+
+    def forward(self, xs: torch.Tensor | list[torch.Tensor] | tuple[torch.Tensor, ...]) -> torch.Tensor:
+        return xs if isinstance(xs, torch.Tensor) else xs[self.index]
+
+
 @MODULES.register("Concat", category="layer")
 class Concat(nn.Module):
     """Concatenate feature maps of the same stride along channels."""

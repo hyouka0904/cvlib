@@ -18,6 +18,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from cvlib.custom.sources import is_own
+
 
 @dataclass(frozen=True)
 class Task:
@@ -123,7 +125,7 @@ def check_graph(spec: Any) -> list[tuple[str | None, str]]:
     issues: list[tuple[str | None, str]] = []
     for out in spec.outputs:
         kind = types.get(out)
-        if kind and not _fits(kind, task.heads, _CLAIMED_HEADS):
+        if kind and not is_own(kind) and not _fits(kind, task.heads, _CLAIMED_HEADS):
             want = " or ".join(task.heads) if task.heads else "a detection head"
             issues.append((out, f"a {task.label.lower()} graph needs {want} as its output, not {kind} "
                                 f"(or change the graph's task)"))
@@ -490,7 +492,10 @@ def check_recipe(recipe: dict[str, Any], kind: str = "train", scan_limit: int | 
         task = get_task(spec.task)
     except ValueError as exc:
         return [str(exc)], []
+    from cvlib.custom.snapshot import check_kinds, own_types
+
     errors = [msg for _, msg in check_graph(spec)] + check_compatibility(task, recipe)
+    errors += check_kinds(own_types(spec), recipe.get("_code"))
     if kind == "train":
         for section, known in (("optim", OPTIMIZERS), ("schedule", SCHEDULES)):
             value = (recipe.get(section) or {}).get("type", known[0])
@@ -577,13 +582,13 @@ def _check_kit(task: Task, recipe: dict[str, Any], kind: str, errors: list[str])
 
 
 def check_recipe_file(path: str | Path, overrides: list[str] | None = None,
-                      kind: str = "train") -> tuple[list[str], list[str]]:
+                      kind: str = "train", weights: str | None = None) -> tuple[list[str], list[str]]:
     """:func:`check_recipe` on a recipe file. A recipe that does not load is not judged here (the job
     reports its own error)."""
     from cvlib.core.config import load_recipe
 
     try:
-        recipe = load_recipe(path, overrides)
+        recipe = load_recipe(path, overrides, weights)
         recipe["model"]  # noqa: B018
     except Exception:  # noqa: BLE001
         return [], []

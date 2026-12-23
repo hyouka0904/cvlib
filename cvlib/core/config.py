@@ -79,7 +79,10 @@ def parse_overrides(items: list[str] | None) -> list[tuple[str, Any]]:
     return out
 
 
-def load_recipe(path: str | Path, overrides: list[str] | None = None) -> dict[str, Any]:
+def load_recipe(path: str | Path, overrides: list[str] | None = None, weights: str | Path | None = None
+                ) -> dict[str, Any]:
+    """``weights``: the checkpoint the recipe is used with. Own modules then come from the copy its run keeps
+    (:mod:`cvlib.custom.snapshot`) instead of today's files."""
     path = Path(path).resolve()
     with path.open("r", encoding="utf-8") as f:
         cfg = load_yaml(f) or {}
@@ -87,4 +90,10 @@ def load_recipe(path: str | Path, overrides: list[str] | None = None) -> dict[st
         set_by_path(cfg, k, v)
     cfg = _resolve_paths(cfg, path.parent)
     cfg["_recipe_path"] = str(path)
+    cfg.pop("_code", None)  # never from a file: it names code to run
+    if weights:
+        from cvlib.custom.snapshot import code_beside
+
+        if code := code_beside(weights):
+            cfg["_code"] = code
     return cfg

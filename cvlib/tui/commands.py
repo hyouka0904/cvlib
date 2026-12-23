@@ -464,6 +464,29 @@ def _weights(ctx: Context, args: list[str]) -> list[str]:
 
 
 # ---------------------------------------------------------------------------- machine and settings
+def _module_words(ctx: Context, args: list[str]) -> list[tuple[str, str]]:
+    if not args:
+        return [(w, "") for w in ("ls", "add", "rm", "check")]
+    from cvlib.custom.sources import sources
+
+    return [(s.name, str(s.path)) for s in sources()] if args == ["rm"] else []
+
+
+@command("modules", "[ls | add FILE_OR_FOLDER [--name NAME] | rm NAME | check COMPONENT [--in CHANNELS/STRIDE …] "
+                    "[--set key=value …]]", _module_words, slow=True)
+def _modules(ctx: Context, args: list[str]) -> list[str]:
+    from cvlib.cli.main import build_parser
+    from cvlib.custom.report import run
+
+    with _argparse_errors():
+        parsed = build_parser().parse_args(["modules", *args])
+    lines, _ = run(parsed)
+    if len(lines) > 4:
+        ctx.ui.show_text(ctx.t("own_modules"), lines)
+        return []
+    return lines
+
+
 @command("gpu", slow=True)
 def _gpu(ctx: Context, args: list[str]) -> list[str]:
     from cvlib.scheduler.gpu import process_info, query_gpus
@@ -552,6 +575,6 @@ def _exit(ctx: Context, args: list[str]) -> list[str]:
 
 # the order in which they are listed
 _ORDER = ("new", "train", "eval", "predict", "export", "bench", "sweep", "queue", "pause", "resume", "cancel",
-          "priority", "watch", "log", "compare", "data", "models", "weights", "gpu", "service", "theme", "lang",
-          "help", "exit")
+          "priority", "watch", "log", "compare", "data", "models", "modules", "weights", "gpu", "service", "theme",
+          "lang", "help", "exit")
 COMMANDS = {n: COMMANDS[n] for n in _ORDER}

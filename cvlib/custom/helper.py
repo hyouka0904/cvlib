@@ -1,0 +1,177 @@
+"""A process of its own that loads and tries out the user's modules for the interfaces.
+
+An endless loop, a crash or ``sys.exit()`` in the user's file ends this process, not the server or the terminal
+interface; the next question starts a new one. It speaks one JSON object per line on stdin and stdout.
+"""
+
+from __future__ import annotations
+
+import atexit
+import contextlib
+import json
+import os
+import queue
+import subprocess
+import sys
+import threading
+import zlib
+from pathlib import Path
+from typing import Any
+
+from cvlib.custom.errors import CustomError
+from cvlib.custom.sources import Source, check_enabled, sources
+from cvlib.scheduler.proc import popen_kwargs, terminate_tree
+
+ENV = "CVLIB_CUSTOM_HELPER"
+
+
+def inside() -> bool:
+    return os.environ.get(ENV) == "1"
+
+
+class Helper:
+    def __init__(self, timeout: float = 120.0) -> None:
+        self.timeout = timeout
+        self._proc: subprocess.Popen[str] | None = None
+        self._lines: queue.Queue[str | None] = queue.Queue()
+        self._lock = threading.Lock()
+
+    def ask(self, what: str, timeout: float | None = None, **args: Any) -> Any:
+        """The answer to one question; ``CustomError`` when the user's code stops the process or never returns."""
+        check_enabled()
+        limit = timeout or self.timeout
+        with self._lock:
+            proc = self._start()
+            try:
+                assert proc.stdin is not None
+                proc.stdin.write(json.dumps({"what": what, **args}) + "\n")
+                proc.stdin.flush()
+                line = self._lines.get(timeout=limit)
+            except queue.Empty:
+                self._stop()
+                raise CustomError(f"your code did not finish within {limit:.0f} s (does the file start something when "
+                                  "it is imported? put that under `if __name__ == \"__main__\":`)") from None
+            except OSError:
+                line = None
+            if line is None:
+                self._stop()
+                raise CustomError("the process that runs your code ended unexpectedly")
+        answer = json.loads(line)
+        if "error" in answer:
+            raise CustomError(answer["error"])
+        return answer["result"]
+
+    def _start(self) -> subprocess.Popen[str]:
+        if self._proc is not None and self._proc.poll() is None:
+            return self._proc
+        env = {**os.environ, ENV: "1", "CUDA_VISIBLE_DEVICES": "", "PYTHONIOENCODING": "utf-8"}
+        proc = subprocess.Popen([sys.executable, "-m", "cvlib.custom.helper"], stdin=subprocess.PIPE,
+                                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, encoding="utf-8",
+                                env=env, **popen_kwargs())
+        lines: queue.Queue[str | None] = queue.Queue()
+
+        def read() -> None:
+            assert proc.stdout is not None
+            for line in proc.stdout:
+                lines.put(line)
+            lines.put(None)
+
+        threading.Thread(target=read, daemon=True, name="own-modules").start()
+        self._proc, self._lines = proc, lines
+        return proc
+
+    def _stop(self) -> None:
+        proc, self._proc = self._proc, None
+        if proc is not None:
+            terminate_tree(proc.pid, force=True)
+            with contextlib.suppress(subprocess.TimeoutExpired):
+                proc.wait(10)
+
+    def close(self) -> None:
+        with self._lock:
+            self._stop()
+
+
+_helper = Helper()
+atexit.register(_helper.close)
+
+
+def helper() -> Helper:
+    return _helper
+
+
+def own_components() -> dict[str, Any]:
+    """``{"sources": [{"name", "path", "components", "problems"}, ...]}`` of all sources, read again where changed."""
+    items = sources()
+    return helper().ask("list") if items else {"sources": []}
+
+
+# ---------------------------------------------------------------------------- inside the process
+def _describe(source: Source) -> dict[str, Any]:
+    from cvlib.custom.loader import load_source
+
+    try:
+        loaded = load_source(source)
+    except CustomError as e:
+        return {"name": source.name, "path": str(source.path), "stamp": "", "components": [],
+                "problems": [e.problem.to_dict()]}
+    return {"name": source.name, "path": str(source.path), "stamp": f"{zlib.crc32(repr(loaded.stamp).encode()):08x}",
+            "components": [c.describe() for c in loaded.components.values()],
+            "problems": [p.to_dict() for p in loaded.problems]}
+
+
+def answer(q: dict[str, Any]) -> Any:
+    what = q.pop("what")
+    if what == "list":
+        return {"sources": [_describe(s) for s in sources()]}
+    if what == "graph_info":
+        from cvlib.catalog import graph_info
+
+        source = q["source"]
+        return graph_info(Path(source["path"]) if set(source) == {"path"} else source, q.get("scale"),
+                          bool(q.get("params")))
+    if what == "check":
+        return check(q["kind"], q.get("inputs") or [[64, 8]], q.get("args") or {})
+    raise ValueError(f"unknown question {what}")
+
+
+def check(kind: str, inputs: list[list[Any]], args: dict[str, Any]) -> list[dict[str, Any]]:
+    """Output shapes of a component for inputs ``[channels, stride]``."""
+    from fractions import Fraction
+
+    from pydantic import ValidationError
+
+    from cvlib.custom.loader import component
+    from cvlib.graph.shapes import Shape
+
+    c = component(kind)
+    try:
+        values = c.Args.model_validate(args)
+    except ValidationError as e:
+        raise CustomError("; ".join(f"argument '{'.'.join(map(str, x['loc']))}': {x['msg']}" for x in e.errors())
+                          ) from None
+    if c.ports_in != "*" and len(inputs) != c.ports_in:
+        raise CustomError(f"{kind} takes {c.ports_in} input(s), not {len(inputs)}")
+    shapes = c.infer_shape([Shape(int(ch), Fraction(str(st))) for ch, st in inputs], values)
+    return [{"channels": s.channels, "stride": str(s.stride), "kind": s.kind, "text": str(s)} for s in shapes]
+
+
+def main() -> int:
+    import cvlib.modules  # noqa: F401  (before the user's files: they may use them)
+
+    out = os.fdopen(os.dup(1), "w", encoding="utf-8")
+    os.dup2(2, 1)  # what the user's code prints is not an answer
+    sys.stdout = sys.stderr
+    source, sys.stdin = sys.stdin, open(os.devnull, encoding="utf-8")  # noqa: SIM115
+    for line in iter(source.readline, ""):
+        try:
+            result = {"result": answer(json.loads(line))}
+        except Exception as e:  # noqa: BLE001
+            result = {"error": str(e) or type(e).__name__}
+        out.write(json.dumps(result, default=str) + "\n")
+        out.flush()
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

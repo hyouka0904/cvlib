@@ -39,7 +39,7 @@ class KitActionNode(RecipeNode):
         except (FileNotFoundError, ValueError) as e:
             return [_err(node_id, str(e), "job" if p.job else "recipe")]
         try:
-            recipe = load_recipe(path, overrides)
+            recipe = load_recipe(path, overrides, weights)
             task = recipe_task(recipe)
         except Exception as e:  # noqa: BLE001
             return [_err(node_id, f"cannot read recipe: {e}", "recipe")]
@@ -80,7 +80,7 @@ class KitActionNode(RecipeNode):
         from cvlib.core.config import load_recipe
         from cvlib.kits.run import KitModel
 
-        return KitModel(load_recipe(self.recipe_path, self.overrides), self.weights, device)
+        return KitModel(load_recipe(self.recipe_path, self.overrides, self.weights), self.weights, device)
 
     @property
     def names(self) -> list[str]:

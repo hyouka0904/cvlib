@@ -131,6 +131,8 @@ TEXTS: dict[str, tuple[str, str]] = {
     "c_compare": ("compare experiments and paper numbers", "並排比較實驗和論文數字"),
     "c_data": ("projects and datasets: list, import, export, snapshot", "專案與資料集：清單、匯入、匯出、快照"),
     "c_models": ("built-in models and their published results", "內建模型與論文數字"),
+    "c_modules": ("your own nn.Module files: list, add, remove, check", "自己的模組：清單、加入、移除、檢查"),
+    "own_modules": ("own modules", "我的模組"),
     "c_weights": ("official weights: list, fetch", "官方權重：清單、下載"),
     "c_gpu": ("GPUs and who uses them", "GPU 與使用者"),
     "c_service": ("the background service: status, start, stop", "背景服務：狀態、啟動、停止"),
