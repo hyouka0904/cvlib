@@ -544,7 +544,7 @@ def annotate_router(store: AnnotationStore, scheduler: Any, recipe_path: Callabl
             m, score = assistant.segment(key, lambda: decode(it), [list(p) for p in body.points],
                                          list(body.box) if body.box else None)
         except (OSError, RuntimeError) as e:  # not downloaded, wrong file, out of memory
-            raise HTTPException(503, f"Segment Anything is not available: {e}. Its weights are downloaded on first use; "
+            raise HTTPException(503, f"Segment Anything is not available: {e}. Weights are downloaded on first use; "
                                      "without internet access start the server with --sam-weights <file>") from None
         return Response(zlib.compress(m.astype("uint8").tobytes(), 1), media_type="application/octet-stream",
                         headers={"X-Width": str(m.shape[1]), "X-Height": str(m.shape[0]), "X-Score": f"{score:.4f}",
