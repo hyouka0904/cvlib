@@ -1,0 +1,107 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>cvlib</title>
+<style>
+:root{color-scheme:dark;--bg:#111318;--panel:#181b22;--line:#2b303b;--text:#e8eaf0;--muted:#98a1b3;--accent:#4fd1c5;--red:#ff6b6b}
+@media (prefers-color-scheme:light){:root{color-scheme:light;--bg:#f5f6f8;--panel:#fff;--line:#d9dde5;--text:#1a1d24;--muted:#5c6577;--accent:#0f8f84;--red:#c62828}}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;display:grid;place-items:center;background:var(--bg);color:var(--text);font:15px/1.5 system-ui,sans-serif}
+main{width:min(620px,92vw);padding:24px 0}
+pre.logo{margin:0 0 4px;font:700 13px/1.1 ui-monospace,Consolas,monospace;color:var(--accent)}
+p{margin:0 0 20px;color:var(--muted)}
+h2{font-size:13px;color:var(--muted);margin:24px 0 8px;font-weight:600}
+button,input{font:inherit;color:inherit}
+button{cursor:pointer;border:1px solid var(--line);border-radius:10px;background:var(--panel);padding:10px 14px}
+button:hover:not(:disabled),button:focus-visible{border-color:var(--accent);outline:none}
+button:disabled{opacity:.5;cursor:default}
+.big{width:100%;text-align:left;padding:14px 16px}
+.big b{display:block}.big span{color:var(--muted);font-size:13px}
+.row{display:flex;gap:8px;margin-bottom:8px}.row .big{flex:1}
+label{display:block;font-size:13px;color:var(--muted);margin-top:8px}
+input{width:100%;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--panel);margin-top:4px}
+input:focus{border-color:var(--accent);outline:none}
+#status{margin-top:20px;padding:14px 16px;border:1px solid var(--line);border-radius:12px;background:var(--panel)}
+#status.bad{border-color:var(--red)}
+#status pre{white-space:pre-wrap;margin:0;font:13px/1.5 ui-monospace,Consolas,monospace}
+#status button{margin:10px 8px 0 0}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<main>
+<pre class="logo" aria-label="cvlib">
+            _ _ _
+  _____   _| (_) |__
+ / __\ \ / / | | '_ \
+| (__ \ V /| | | |_) |
+ \___| \_/ |_|_|_.__/
+</pre>
+<p data-t="intro"></p>
+<button class="big" id="local"><b data-t="local"></b><span data-t="local_hint"></span></button>
+<div id="recent" hidden><h2 data-t="recent"></h2><div id="hosts"></div></div>
+<h2 data-t="other"></h2>
+<form id="form">
+  <label for="host" data-t="host"></label>
+  <input id="host" placeholder="me@lab-machine" autocomplete="off" spellcheck="false">
+  <details><summary data-t="more" style="margin-top:8px;color:var(--muted);font-size:13px;cursor:pointer"></summary>
+    <label for="command" data-t="command"></label>
+    <input id="command" placeholder="~/cvlib/.venv/bin/cvlib" autocomplete="off" spellcheck="false">
+  </details>
+  <button style="margin-top:12px" id="go" data-t="connect"></button>
+</form>
+<div id="status" role="status" hidden></div>
+</main>
+<script>/*PAGE.JS*/</script>
+<script>
+  const KEY = "START_KEY";
+(() => {
+  const app = window.__cvlibApp, zh = app.zh, $ = (id) => document.getElementById(id);
+  document.documentElement.lang = zh ? "zh-TW" : "en";
+  const T = zh ? {
+    intro: "在哪一台電腦上工作？", local: "這台電腦", local_hint: "資料、訓練和 GPU 都在本機", recent: "最近使用的主機", other: "連到另一台主機（SSH）",
+    host: "使用者@主機，或 ~/.ssh/config 中的名稱", more: "進階", command: "那台主機上啟動 cvlib 的指令（留空會自動尋找）", connect: "連線",
+    opening: "正在啟動…", connecting: "正在連到 {m}…", cancel: "取消", forget: "從清單移除 {m}",
+  } : {
+    intro: "Which computer do you want to work on?", local: "This computer", local_hint: "Data, training and GPUs are here", recent: "Used before", other: "Another machine (SSH)",
+    host: "user@host, or a name from ~/.ssh/config", more: "More", command: "The command that starts cvlib there (empty: it is looked for)", connect: "Connect",
+    opening: "Starting…", connecting: "Connecting to {m}…", cancel: "Cancel", forget: "Remove {m} from the list",
+  };
+  document.querySelectorAll("[data-t]").forEach((e) => { e.textContent = T[e.dataset.t]; });
+  const api = () => window.pywebview.api;
+  $("local").onclick = () => void api().connect(KEY, "", "");
+  $("form").onsubmit = (e) => { e.preventDefault(); if ($("host").value.trim()) void api().connect(KEY, $("host").value, $("command").value); };
+  let list = "", status = "";
+  app.onState = (s) => {
+    const now = JSON.stringify(s.hosts.map((h) => [h.name, h.command]));
+    if (now !== list) {
+      list = now;
+      $("recent").hidden = !s.hosts.length;
+      $("hosts").replaceChildren(...s.hosts.map((h) => {
+        const row = Object.assign(document.createElement("div"), { className: "row" });
+        const go = Object.assign(document.createElement("button"), { className: "big", textContent: h.name, title: h.command, onclick: () => void api().connect(KEY, h.name, h.command) });
+        const rm = Object.assign(document.createElement("button"), { textContent: "×", title: T.forget.replace("{m}", h.name), ariaLabel: T.forget.replace("{m}", h.name), onclick: () => void api().forget(KEY, h.name) });
+        row.append(go, rm);
+        return row;
+      }));
+    }
+    document.querySelectorAll("#local,#go,#hosts button").forEach((b) => { b.disabled = s.busy || !s.start; });
+    const key = JSON.stringify([s.busy, s.error, s.machine, s.prompt && s.prompt.id]);
+    if (key === status) return;
+    status = key;
+    const box = $("status");
+    box.hidden = !s.busy && !s.error;
+    box.className = s.error ? "bad" : "";
+    box.replaceChildren();
+    if (s.error) box.append(Object.assign(document.createElement("pre"), { textContent: s.error }));
+    if (s.busy) {
+      box.append(s.machine ? T.connecting.replace("{m}", s.machine) : T.opening);
+      if (s.prompt) box.append(app.question(s.prompt, (a) => void api().answer(s.prompt.id, a)));
+      if (!s.prompt || s.prompt.kind === "none") box.append(document.createElement("br"), Object.assign(document.createElement("button"), { textContent: T.cancel, onclick: () => void api().cancel() }));
+    }
+  };
+})();
+</script>
+</body>
+</html>

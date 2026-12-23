@@ -103,6 +103,42 @@ jobs:
       - run: npm test
       - run: npm run build
 
+  # the window of the desktop app: opens, shows a server of this machine, closes
+  window:
+    needs: changes
+    if: needs.changes.outputs.python == 'true' || needs.changes.outputs.web == 'true'
+    name: app window (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.12"
+          enable-cache: true
+          cache-dependency-glob: pyproject.toml
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci && npm run build
+        working-directory: web
+        shell: bash
+      - run: uv venv
+      - run: uv pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
+      - run: uv pip install -e ".[dev,app]"
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y xvfb libegl1 libopengl0 libxcb-cursor0 libxkbcommon-x11-0
+      - if: runner.os == 'Linux'
+        run: xvfb-run -a -s "-screen 0 1440x920x24" uv run --no-sync pytest tests/test_app_window.py -rs
+      - if: runner.os == 'Windows'
+        run: uv run --no-sync pytest tests/test_app_window.py -rs
+
   # the GUI in a real browser with a real server, scheduler and small CPU models
   e2e:
     needs: changes

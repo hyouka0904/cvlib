@@ -1,10 +1,11 @@
 import { defineConfig } from "@playwright/test";
 
-// Browser tests against a real server, scheduler and small models on a CPU (scripts/e2e_home.py).
+// Browser tests against the server of the app window (cvlib app), a real scheduler and small models on a CPU (scripts/e2e_home.py).
 // Build the GUI first (npm run build), then: npm run e2e
 const port = Number(process.env.E2E_PORT ?? 8790);
 const python = process.env.E2E_PYTHON ?? (process.platform === "win32" ? "..\\.venv\\Scripts\\python.exe" : "../.venv/bin/python");
 const home = process.env.E2E_HOME ?? "e2e-home";
+const token = "only-for-the-browser-tests";
 
 export default defineConfig({
   testDir: "e2e",
@@ -19,11 +20,13 @@ export default defineConfig({
     viewport: { width: 1500, height: 900 },
     actionTimeout: 15_000,
     navigationTimeout: 30_000,
+    // what the app's first page (/?token=…) leaves in the browser
+    storageState: { cookies: [{ name: `cvlib_${port}`, value: token, domain: "127.0.0.1", path: "/", expires: -1, httpOnly: true, secure: false, sameSite: "Strict" }], origins: [] },
     screenshot: "only-on-failure",
     trace: "retain-on-failure",
   },
   webServer: {
-    command: `${python} ../scripts/e2e_home.py ${home} --port ${port}`,
+    command: `${python} ../scripts/e2e_home.py ${home} --port ${port} --token ${token}`,
     url: `http://127.0.0.1:${port}/api/system`,
     timeout: 600_000,
     stdout: "pipe",

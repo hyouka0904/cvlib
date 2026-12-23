@@ -1110,7 +1110,7 @@ def _queue_is_run(db: str | None) -> int:
 
 
 def _warn_shared_home() -> None:
-    from cvlib.weights.download import cvlib_home, home_is_shared
+    from cvlib.home import cvlib_home, home_is_shared
 
     if home_is_shared():
         print(f"note: other users of this machine can read {cvlib_home()}; `chmod 700` keeps it to yourself",
@@ -1216,7 +1216,23 @@ def _only_this_machine(host: str) -> bool:
         return host == "localhost"
 
 
+def cmd_app(args: argparse.Namespace) -> int:
+    from cvlib.app.hosts import AppError
+
+    try:
+        from cvlib.app.window import run
+
+        return run(args.host, args.command or "", args.local)
+    except AppError as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 1
+
+
 def cmd_serve(args: argparse.Namespace) -> int:
+    if args.for_app:
+        from cvlib.app.server import serve_for_app
+
+        return serve_for_app(args.port, args.db)
     try:
         import uvicorn
 
@@ -1229,6 +1245,7 @@ def cmd_serve(args: argparse.Namespace) -> int:
     token = None if args.no_token else server_token()
     cfg = ServerConfig(db=args.db, scheduler=_scheduler_config(args), token=token, run_scheduler=not args.no_scheduler,
                        own_modules=args.own_modules or _only_this_machine(args.host),
+                       browse_files=token is not None or _only_this_machine(args.host),
                        infer_device=args.infer_device, sam_variant=args.sam, sam_weights=args.sam_weights)
     if not cfg.own_modules:
         print("your own modules are off, because other machines can reach this server (--own-modules allows them)",
@@ -1779,6 +1796,12 @@ def build_parser() -> argparse.ArgumentParser:
     ui.add_argument("--db", help="database file or SQLAlchemy URL (default $CVLIB_HOME/cvlib.db)")
     ui.set_defaults(func=cmd_tui)
 
+    ap = sub.add_parser("app", help="open the graphical interface in a window, for this computer or another one (SSH)")
+    ap.add_argument("host", nargs="?", help="user@host, user@host:port or a name from ~/.ssh/config")
+    ap.add_argument("--command", metavar="CMD", help="how cvlib is started there, e.g. '~/cvlib/.venv/bin/cvlib'")
+    ap.add_argument("--local", action="store_true", help="this computer, without the start page")
+    ap.set_defaults(func=cmd_app)
+
     sv = sub.add_parser("serve", help="start the web server (API + GUI) with the scheduler")
     sv.add_argument("--host", default="127.0.0.1", help="0.0.0.0 to reach it from other machines")
     sv.add_argument("--port", type=int, default=8765)
@@ -1790,6 +1813,7 @@ def build_parser() -> argparse.ArgumentParser:
     sv.add_argument("--own-modules", action="store_true",
                     help="run your own modules also when --host lets other machines in: whoever has the key can then "
                          "run any Python file of this machine")
+    sv.add_argument("--for-app", action="store_true", help=argparse.SUPPRESS)  # started by `cvlib app`
     sv.add_argument("--no-scheduler", action="store_true", help="serve the API without starting jobs")
     sv.add_argument("--infer-device", help="device for GUI inference (default: cuda if available)")
     sv.add_argument("--sam", default="sam_vit_b", choices=["sam_vit_b", "sam_vit_l", "sam_vit_h"],

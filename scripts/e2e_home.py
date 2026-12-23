@@ -4,8 +4,8 @@
 
 Synthetic videos and images, a detector (YOLOX-tiny from its official COCO weights) and a keypoint model trained on
 them for about a minute on a CPU, and a saved ``e2e-poses`` pipeline. The models see the frames of the test video: this
-checks that the flows work, not how good a model is. With ``--port`` the web server starts when everything is there. A
-folder that is ready is used again.
+checks that the flows work, not how good a model is. With ``--port`` the server of an app window (``cvlib app``) starts
+when everything is there. A folder that is ready is used again.
 """
 
 from __future__ import annotations
@@ -67,6 +67,7 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("home")
     ap.add_argument("--port", type=int, help="serve it on this port afterwards")
+    ap.add_argument("--token", default="only-for-the-browser-tests", help="key of that server")
     args = ap.parse_args(argv)
     home = Path(args.home).resolve()
     home.mkdir(parents=True, exist_ok=True)
@@ -74,10 +75,35 @@ def main(argv: list[str] | None = None) -> int:
     if not (home / "ready.json").exists():
         prepare(home)
     if args.port:
-        from cvlib.cli.main import main as cvlib
-
-        return cvlib(["serve", "--port", str(args.port), "--log-level", "warning", "--no-token"])
+        return serve(home, args.port, args.token)
     return 0
+
+
+def serve(home: Path, port: int, token: str) -> int:
+    """The server of an app window with its key, and the background service that runs the jobs."""
+    import signal
+    import time
+
+    from cvlib.app import hosts
+    from cvlib.app.connection import Connection
+    from cvlib.scheduler import service
+
+    (home / "server_token").write_text(token, encoding="ascii")
+    (home / "server_token").chmod(0o600)
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
+    hosts.remember(hosts.LOCAL, port=port)
+    conn = Connection()
+    try:
+        conn.open(timeout=180)
+        if conn.port != port:
+            raise SystemExit(f"port {port} is taken")
+        print(f"the app's server answers on {conn.base}", flush=True)
+        while conn.alive():
+            time.sleep(0.5)
+        return 1
+    finally:
+        conn.close()
+        service.stop()
 
 
 if __name__ == "__main__":
