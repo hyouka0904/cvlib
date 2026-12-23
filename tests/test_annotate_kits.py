@@ -295,7 +295,7 @@ def test_anomalies(store, data, tmp_path):
     truth = next((out / "ground_truth").rglob("*.png"))
     m = imread(str(truth), 0)
     source = next(it for it, _ in store.iter_annotations(ds) if f"{it['id']:06d}_mask" == truth.stem)
-    real = imread(str(Path(source["path"].replace("/test/", "/ground_truth/")).with_name(
+    real = imread(str(Path(Path(source["path"]).as_posix().replace("/test/", "/ground_truth/")).with_name(
         Path(source["path"]).stem + "_mask.png")), 0)
     assert ((m > 0) ^ (real > 0)).sum() < 0.1 * (real > 0).sum()
     report, best = train("patchcore_r18", [*store.snapshot_overrides(snap["id"]), "pretrained=null"], tmp_path / "run")
