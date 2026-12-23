@@ -298,8 +298,8 @@ Bug hunt after round 1 (merged into `main`):
 ## Direction (set by the user)
 cvlib is a GUI tool that implements published models. Paper numbers are reproduced once a GPU machine is available, as a
 reference for users' own models. No own models, no tuning for better scores; without a GPU a feature only has to run.
-The purpose, restated by the user: a visual interface to plug in their own models, and a benchmark to judge them; annotation or
-data-management features beyond what exists are not planned.
+The purpose, restated by the user: in one visual interface, make a dataset (import and label your own images and videos), choose a
+model (built-in components and models, or your own code) and judge it on a benchmark. Annotation is a core part, not an extra.
 Order of work: [docs/PLAN.md](docs/PLAN.md), "開發計畫". Everything that needs a GPU:
 [docs/guides/gpu-verification.md](docs/guides/gpu-verification.md).
 
@@ -414,9 +414,9 @@ product decisions: [docs/PLAN.md](docs/PLAN.md).
 - TrackEval cross-check (separate Python 3.10 venv with numpy < 1.24): `python scripts/check_trackeval.py --trackeval <TrackEval> --python <venv>/bin/python [--files name=gt,pred ...]` — matches.
 
 ## Next steps
-The plan in [docs/PLAN.md](docs/PLAN.md) was rewritten at the user's request; none of its five steps has started. First: let users
+The plan in [docs/PLAN.md](docs/PLAN.md) was rewritten at the user's request; none of its six steps has started. First: let users
 load their own `nn.Module` file as editor components. Today a new component means editing `cvlib/modules/`, and there is no
-way to score a model from outside cvlib (step 2: predictions file, then ONNX). Step 4 needs a GPU:
+way to score a model from outside cvlib (step 3: predictions file, then ONNX). Step 2 fills the gaps in dataset making (table in the plan). Step 5 needs a GPU:
 [docs/guides/gpu-verification.md](docs/guides/gpu-verification.md). Merge `claude` into `main` when the user asks.
 - The PyPI package named `cvlib` is an unrelated project. The user decided to ignore it and keep our name: release from GitHub.
 - With `download.pytorch.org` / `download.openmmlab.com` reachable: fetch `fcos_r50_fpn_torchvision`, `resnet18_imagenet_tv`
