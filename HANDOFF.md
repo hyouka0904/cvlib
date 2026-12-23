@@ -12,7 +12,10 @@ After each milestone: a round of debugging, repeated until it finds nothing new.
 - **M2 done** (own modules): decision D33, [own-modules.md](docs/features/own-modules.md).
 - **M3 done** (desktop app): decision D34, [desktop-app.md](docs/features/desktop-app.md). Left for the user's own computer:
   look and feel, macOS, the Windows notification.
-- Next: M4 (dataset making).
+- **M4 done** (dataset making: rotated boxes, texts, anomalies, panoptic segments, video object masks, smart tool): decision
+  D35, [annotation.md](docs/features/annotation.md). Each type was run through the GUI from files to predictions with the
+  smoke recipes, and the smart tool and propagation with the published SAM and STCN weights on a CPU.
+- Next: M5 (external models).
 
 ## Where things are
 Module map, architecture and one document per feature: [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).

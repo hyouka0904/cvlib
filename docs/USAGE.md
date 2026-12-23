@@ -186,13 +186,17 @@ cvlib annotate export 1 mot.zip --format mot                    # video tracks a
 - **Polygons** train detectors through their box; COCO export also writes the
   polygon as segmentation.
 - **Snapshots** keep the frames of one video in one split.
+- **More project types**: rotated boxes, texts, anomalies, panoptic segments and object masks in videos, each with its
+  own tools, formats, training and pre-labelling: see [Annotation](features/annotation.md#rotated-boxes-texts-anomalies-segments-and-video-objects).
 
 ### Shortcuts
 
 | Keys | Action |
 | --- | --- |
 | drag · drag a box · drag a handle | draw · move · resize |
-| B / G | box / polygon tool |
+| B / G / S | box / polygon / smart tool (click an object: Segment Anything) |
+| R · [ ] · { } | rotated box tool · turn by 1° · by 15° (rotated box and text projects) |
+| N · Enter | image is normal (anomaly projects) · type the selected box's text (text projects) |
 | click, click the first point or Enter | place polygon points, close the polygon |
 | drag a vertex · drag a midpoint · Alt+click a vertex | move / add / remove a polygon point |
 | Shift+drag | start a new shape on top of another |

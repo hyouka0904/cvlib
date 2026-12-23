@@ -585,7 +585,7 @@ function ShapeAnnotate() {
       <header className="flex h-14 shrink-0 items-center gap-2 border-b border-line bg-panel px-3">
         <Link to={`/data/${item.dataset_id}`} onClick={() => void flush()} className="shrink-0 text-sm no-underline">← {ds.data.name}</Link>
         <span className="min-w-0 truncate text-sm" title={item.path}>{item.name}</span>
-        <Tag tone={STATUS_TONE[item.status]}>{item.status === "done" && !item.n_ann ? t("data.negative") : t(`data.s_${item.status}`)}</Tag>
+        <Tag tone={STATUS_TONE[item.status]}>{item.status === "done" && !item.n_ann && !anomaly ? t("data.negative") : t(`data.s_${item.status}`)}</Tag>
         <span className={clsx("text-xs", save === "error" ? "text-red" : "text-muted")} role="status">{t(`annotate.${save}`)}</span>
         <div className="flex-1" />
         {!classify && <div role="group" aria-label={t("annotate.tool")} className="flex overflow-hidden rounded-lg border border-line2">

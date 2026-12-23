@@ -1,6 +1,6 @@
 # 交付計畫
 
-> 狀態：**M1 已完成**（GPU 面板待真機確認，說明見 [Terminal interface](../features/terminal-interface.md)）、**M2 已完成**（[Own modules](../features/own-modules.md)）、**M3 已完成**（外觀與手感待使用者電腦確認，說明見 [Desktop app](../features/desktop-app.md)）；其餘尚未實作。進度記在 [HANDOFF.md](../../HANDOFF.md)；定位與排序理由見 [PLAN.md](../PLAN.md)。
+> 狀態：**M1 已完成**（GPU 面板待真機確認，說明見 [Terminal interface](../features/terminal-interface.md)）、**M2 已完成**（[Own modules](../features/own-modules.md)）、**M3 已完成**（外觀與手感待使用者電腦確認，說明見 [Desktop app](../features/desktop-app.md)）、**M4 已完成**（[Annotation](../features/annotation.md)、決策 [D35](decisions.md)）；其餘尚未實作。進度記在 [HANDOFF.md](../../HANDOFF.md)；定位與排序理由見 [PLAN.md](../PLAN.md)。
 
 每個里程碑（M）都能單獨交付。共同的完成定義：功能可用、測試與 CI（Linux、Windows）通過、文件同步、除錯到完整一輪找不到新問題。
 

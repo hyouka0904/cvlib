@@ -45,7 +45,8 @@
 <td width="50%" valign="top">
 
 **標註**<br>
-圖片支援框與多邊形；影片以關鍵影格加內插的軌跡標註。可用自己的模型預標後逐一接受或拒絕，匯出 COCO / YOLO / VOC / MOT。
+圖片支援框、多邊形、旋轉框、遮罩、關鍵點、文字與瑕疵；影片支援軌跡與物件遮罩。點一下物件就能圈出來（Segment Anything），
+也可用自己的模型預標後逐一接受或拒絕，匯出 COCO / YOLO / VOC / MOT 等格式。
 
 <img src="docs/images/annotate.webp" alt="標註編輯器中的多邊形與框">
 

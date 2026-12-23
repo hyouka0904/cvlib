@@ -392,3 +392,17 @@ Add a new record at the end when a choice is made or changed; keep superseded re
 - **Trade-offs**: three web engines to support; PySide6 is a large download. Where Linux forbids the engine's sandbox
   (Ubuntu 24.04 outside apt, root) it runs without; the window only shows cvlib's own pages. The system's file window
   shows this computer, so files of another machine are chosen in a dialog of the GUI.
+
+## D35. Labels of task kits: the project's store and two editors, not one tool per task
+
+- **Background**: rotated boxes, texts, anomalies, panoptic segments and video object masks could be trained but not
+  labelled. Each needs its own drawing, checks, snapshot and formats.
+- **Decision**: they are project tasks of the same store. Shapes are rows as before; segments and object masks are 8-bit
+  files beside the image or frame, with a second layer or state for what a model proposed. The box editor offers tools by
+  task, the pixel editors share one selection component, and Segment Anything answers with a shape or a mask. A video mask
+  is either confirmed by a person or propagated, and a job may only write the second kind.
+- **Alternatives**: a separate editor per task (the same shortcuts, saving and undo five times); polygons for masks (holes
+  and touching objects are lost); 16-bit masks (254 segments are enough for labelling by hand); tracking edits by time
+  instead of a state per frame (does not tell a checked frame from an untouched one).
+- **Trade-offs**: an image with more than 254 segments cannot be labelled or imported. A defect's image tag has the number
+  of its label plus one, so both lists stay in step.

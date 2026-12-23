@@ -19,10 +19,9 @@ keyframes, import and export, model pre-labelling, error analysis and snapshots 
   state and confidence), edited in the keypoint editor; see [Keypoint estimation](keypoint-estimation.md).
   A fifth task, `action`, has no media items: it stores time segments of the tracks of finished pose jobs, labelled on
   the tracking page; see [Skeleton action recognition](action-recognition.md).
-- Status: the editors draw **boxes, polygons, class masks and keypoint instances** and pick **whole-image
-  classes**. The database also accepts `mask`, `rotated_box` and `polyline` shapes and a `sam` source, but
-  **there are no editor tools for them yet**. Segment Anything helps in the mask editor only
-  ([smart selection](semantic-segmentation.md)).
+- Five more tasks belong to [task kits](task-kits.md); see [the table below](#rotated-boxes-texts-anomalies-segments-and-video-objects):
+  `rotated`, `ocr`, `anomaly`, `panoptic` and `vos`.
+- Not implemented: an editor tool for `polyline` shapes, which the database accepts.
 
 ## Source
 
@@ -30,12 +29,16 @@ keyframes, import and export, model pre-labelling, error analysis and snapshots 
 |---|---|
 | [`cvlib/annotate/db.py`](../../cvlib/annotate/db.py) | Tables `ann_projects`, `ann_datasets`, `ann_items`, `ann_annotations`, `ann_snapshots` (same database as the scheduler) |
 | [`cvlib/annotate/store.py`](../../cvlib/annotate/store.py) | `AnnotationStore`: every operation the GUI and CLI share |
-| [`cvlib/annotate/formats.py`](../../cvlib/annotate/formats.py) | `import_annotations`, `export`; COCO, YOLO, VOC, MOT |
+| [`cvlib/annotate/formats.py`](../../cvlib/annotate/formats.py) | `import_annotations`, `export`; COCO, YOLO, VOC, MOT, class masks, DOTA, ICDAR, MVTec AD, DAVIS |
+| [`cvlib/annotate/shapes.py`](../../cvlib/annotate/shapes.py) | Corners of rotated boxes; a mask as box, polygon or rotated box |
+| [`texts.py`](../../cvlib/annotate/texts.py), [`anomaly.py`](../../cvlib/annotate/anomaly.py), [`panoptic.py`](../../cvlib/annotate/panoptic.py), [`videomask.py`](../../cvlib/annotate/videomask.py) | Texts, normal and defective images, segments, object masks of video frames: storage, readiness, snapshots, formats |
+| [`cvlib/annotate/prelabel_kits.py`](../../cvlib/annotate/prelabel_kits.py) | Pre-labelling of these projects |
 | [`cvlib/annotate/snapshot.py`](../../cvlib/annotate/snapshot.py) | `split_val`, `write_snapshot`: train / val split and files of a snapshot, shared by every task |
 | [`cvlib/annotate/prelabel.py`](../../cvlib/annotate/prelabel.py) | `prelabel` (modes `unlabeled`, `all`, `analyze`), `class_mapping`, `match` |
 | [`cvlib/annotate/video.py`](../../cvlib/annotate/video.py) | Keyframe track model, `FrameReader`, `link_tracks` |
 | [`cvlib/server/annotate_api.py`](../../cvlib/server/annotate_api.py) | REST routes |
 | [`web/src/pages/Annotate.tsx`](../../web/src/pages/Annotate.tsx), [`web/src/lib/video.ts`](../../web/src/lib/video.ts), [`web/src/lib/annotate.ts`](../../web/src/lib/annotate.ts) | Editor and track operations |
+| [`web/src/components/MaskStage.tsx`](../../web/src/components/MaskStage.tsx), [`MaskAnnotate.tsx`](../../web/src/pages/MaskAnnotate.tsx), [`VideoMaskAnnotate.tsx`](../../web/src/pages/VideoMaskAnnotate.tsx) | Region selection shared by the pixel editors; classes and segments of images; objects of videos |
 
 ## Data model
 
@@ -52,6 +55,42 @@ erDiagram
   Only `done` and `reviewed` items are exported and frozen by default.
 - Annotation status: `pending` (a model prediction waiting for review) or `accepted`. Only accepted
   annotations count as labels. Source: `manual`, `model`, `sam`, `interpolated` or `import`.
+
+## Smart tool
+
+`S` in the box editor (projects with boxes, rotated boxes, texts and anomalies), on images and video frames. A click on an
+object, or a box dragged around it, asks Segment Anything and makes a normal, editable shape with the source `sam`: a box,
+polygon or rotated box, depending on the project. Shift+click adds a part, right-click or Alt+click leaves one out; both
+replace the outline of the same shape, one undo step each. The weights (ViT-B, 375 MB) are fetched at the first click, or
+given with `cvlib serve --sam-weights`. The pixel editors use the same model as a [selection](semantic-segmentation.md).
+
+## Rotated boxes, texts, anomalies, segments and video objects
+
+| Task | What is labelled | Tools | A snapshot holds | Formats |
+|---|---|---|---|---|
+| `rotated` | Boxes `[cx, cy, w, h, degrees clockwise]` | rotated box, smart | COCO files with `obb` | COCO, DOTA, YOLO-OBB |
+| `ocr` | A box or four-point polygon around a line or word, and its `text` | rotated box, polygon, box, smart | the cut-out texts with `train.txt`, `val.txt` | ICDAR, COCO |
+| `anomaly` | Normal, or defective with or without outlined areas | normal (`N`), polygon, box, smart | the MVTec AD folders | MVTec AD, COCO |
+| `panoptic` | A segment per object (thing) and per area class (stuff) | polygon, brush, smart | COCO panoptic files | COCO panoptic |
+| `vos` | Numbered objects on frames of a video | polygon, brush, smart, propagation | the DAVIS folders | DAVIS |
+
+- **Rotated boxes**: drag an upright box, then turn it with the round handle (Shift: steps of 15 degrees) or `[` `]` (1)
+  and `{` `}` (15). Dragging a side or corner keeps the opposite one in place.
+- **Texts**: the text field is focused after drawing; Enter goes on with the next box that has no text. The thick side of a
+  box is the top of its text. Boxes without a text are left out of a snapshot. A model reads boxes that have no text;
+  refusing its text keeps the box.
+- **Anomalies**: the project's labels are kinds of defects. "Normal" and defects exclude each other: marking one removes
+  the other. A snapshot needs two normal images and a defective one. Defects without an area count for the image score only.
+- **Panoptic**: a pixel holds the number of one segment (at most 254 per image). With a thing class every polygon or smart
+  selection is a new object; brush strokes go on with the same one until `N`. To add to an object, choose it in the
+  list or right-click it. A stuff class has one segment per image.
+- **Video objects**: what is drawn on a frame is *confirmed*. *Propagate* carries the masks of a confirmed frame forward,
+  backward or both ways as a job, with the published STCN weights or a model trained here. Its frames are *propagated*
+  until they are confirmed one by one (Enter goes to the next one), all together, or discarded. After a correction,
+  propagate again from that frame: propagated frames are redone and confirmed ones never overwritten. Only confirmed
+  frames are exported and trained on; a video needs three.
+
+The dataset page counts what a snapshot will use and lists what is left out and why (`stats()["readiness"]`).
 
 ## Video tracks
 
@@ -78,7 +117,8 @@ Classification projects exchange image classes only as COCO-style classification
 [Image classification](classification.md)). Semantic segmentation projects use only the `masks` format
 (`classes.json` + `masks/<image name>.png` at the original size; see
 [Semantic segmentation](semantic-segmentation.md)). Keypoint projects use only COCO keypoints, checked against
-the project's skeleton (see [Keypoint estimation](keypoint-estimation.md)). Imports match files to existing items by file name; `mode` replaces
+the project's skeleton (see [Keypoint estimation](keypoint-estimation.md)). The formats of the task-kit projects are in
+[their table](#rotated-boxes-texts-anomalies-segments-and-video-objects). Imports match files to existing items by file name; `mode` replaces
 or appends. A malformed file raises
 `ValueError` (HTTP 422).
 
@@ -99,6 +139,9 @@ or appends. A malformed file raises
 - Keypoint projects (`prelabel_keypoints`): pending points inside the instance boxes already drawn; only free
   or still-pending points are written, so confirmed, corrected and rejected points survive reruns; `analyze` is
   refused.
+- Rotated box, text, anomaly, panoptic and video object projects (`prelabel_kit`) need a model of their task; `analyze` is
+  refused. Accepted labels, confirmed frames and texts somebody typed are never changed. `vos` takes `item`, `frame` and
+  `direction` to start from one frame; otherwise the masks of every video are carried on from its confirmed frames.
 - An item that someone edits or finishes while the model runs on it is left alone and counted as `changed`.
 - From the GUI it runs as a `prelabel` job in the [scheduler](scheduler.md); the job can use a finished
   training job's `best.pt`.
@@ -127,19 +170,24 @@ cvlib annotate add-images 1 path/to/images
 cvlib annotate import 1 path/to/val.json --format coco
 cvlib annotate snapshot 1 --val 0.25        # prints the --set overrides for cvlib train
 cvlib prelabel configs/recipes/yolox_s_coco.yaml --dataset 1 --weights yolox_s --mode unlabeled
+cvlib annotate new parts --task anomaly --labels scratch dent
+cvlib annotate new street --task panoptic --labels car person --stuff sky road
+cvlib prelabel configs/recipes/stcn_davis.yaml --dataset 4 --weights stcn --item 12 --frame 0 --direction forward
 ```
 
 ## Tests
 
 [`tests/test_annotate.py`](../../tests/test_annotate.py), [`tests/test_annotate_api.py`](../../tests/test_annotate_api.py),
 [`tests/test_annotate_polygon.py`](../../tests/test_annotate_polygon.py), [`tests/test_annotate_video.py`](../../tests/test_annotate_video.py),
-[`tests/test_tracking_annotation.py`](../../tests/test_tracking_annotation.py); web:
-`web/src/lib/video.test.ts`, `videoTracks.test.ts`, `videoTracks.property.test.ts`.
+[`tests/test_tracking_annotation.py`](../../tests/test_tracking_annotation.py),
+[`tests/test_annotate_kits.py`](../../tests/test_annotate_kits.py) and [`tests/test_annotate_kits_api.py`](../../tests/test_annotate_kits_api.py)
+(each task-kit project from files to corrected predictions); web: `web/e2e/labels.spec.ts` (every editor in a browser),
+`web/src/lib/shapes.test.ts`, `video.test.ts`, `videoTracks.test.ts`, `videoTracks.property.test.ts`.
 
 ## Extending
 
 - A new format: add it to `FORMATS` with an import and an export branch in `formats.py`, and a round-trip test.
-- A new shape tool: the type already exists in `SHAPE_TYPES`; add drawing in `Annotate.tsx`, conversion in
+- A new shape tool: list it in `SHAPES` for the tasks that may use it; add drawing in `Annotate.tsx`, conversion in
   `AnnotationStore.coco`, and export support.
 
 ## Related

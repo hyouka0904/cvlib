@@ -65,7 +65,7 @@ lower layer never loads FastAPI.
 | `kits` | Newer tasks as one class each, with one shared trainer, evaluation, prediction and report | [Task kits](features/task-kits.md) |
 | `stream` | Newest-frame reading and a worker thread per live picture; used by the server and `cvlib stream` | [Live streams](features/live-stream.md) |
 | `scheduler` | SQLite job queue, the one scheduler per queue and its background service, worker processes, GPUs | [Scheduler](features/scheduler.md) |
-| `annotate` | Annotation store, formats, pre-labelling, video tracks, pixel masks, keypoint instances, action segments of tracks | [Annotation](features/annotation.md), [Actions](features/action-recognition.md) |
+| `annotate` | Annotation store, formats, pre-labelling, video tracks, pixel masks, panoptic segments, object masks of videos, texts, anomalies, keypoint instances, action segments of tracks | [Annotation](features/annotation.md), [Actions](features/action-recognition.md) |
 | `assist` | Segment Anything as a labelling assistant, called by the server | [Semantic segmentation](features/semantic-segmentation.md) |
 | `tracking` | Trackers, MOT files, metrics, synthetic videos | [Tracking](features/tracking.md) |
 | `pipeline` | Node graphs for video inference and tracking; crop, classification, segmentation and keypoint nodes; action nodes on finished pose tracks and their end-to-end score | [Pipelines](features/pipelines.md), [Classification](features/classification.md), [Semantic segmentation](features/semantic-segmentation.md), [Keypoints](features/keypoint-estimation.md), [Actions](features/action-recognition.md) |

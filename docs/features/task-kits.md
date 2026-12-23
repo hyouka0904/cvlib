@@ -84,4 +84,5 @@ In the GUI: **Experiments → New experiment** (choose the recipe; dataset paths
 
 ## Limits
 
-ONNX export and pre-labelling of annotation projects are not available for kits; both are refused with a message.
+ONNX export is not available for kits. Projects for labelling, and pre-labelling, exist for `rotated`, `ocr`, `anomaly`,
+`panoptic` and `vos` ([Annotation](annotation.md)). The rest is refused with a message.

@@ -48,8 +48,9 @@ update as you type. Save the graph and train it with an existing recipe.
 <td width="50%" valign="top">
 
 **Annotation**<br>
-Boxes and polygons on images; tracks with interpolated keyframes on videos.
-Pre-label with your own model, accept or reject, export to COCO / YOLO / VOC / MOT.
+Boxes, polygons, rotated boxes, masks, keypoints, texts and defects on images; tracks and object masks on
+videos. Click an object to outline it (Segment Anything), pre-label with your own model, accept or reject,
+export to COCO / YOLO / VOC / MOT and more.
 
 <img src="docs/images/annotate.webp" alt="Annotation editor with a polygon and a box">
 

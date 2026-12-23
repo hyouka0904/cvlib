@@ -695,14 +695,14 @@
     "r_vos_frames_pending": "格傳播結果尚未確認：不使用",
     "r_vos_rule": "快照使用已完成影片中的已確認影格。傳播的影格要確認後才會使用。",
     "prelabel_hint_rotated": "由訓練好的旋轉框模型提出方框；接受之前都只是預測。",
-    "prelabel_hint_ocr": "由訓練好的文字模型讀取尚無文字的框；您輸入的文字不會被更動。",
-    "prelabel_hint_anomaly": "由訓練好的異常模型判斷影像是否正常，並圈出可疑處；您已判定的影像不會更動。",
-    "prelabel_hint_panoptic": "由訓練好的全景模型在未標註像素提出區段；您塗過的像素不會更動。",
+    "prelabel_hint_ocr": "由訓練好的文字模型讀取尚無文字的框；你輸入的文字不會被更動。",
+    "prelabel_hint_anomaly": "由訓練好的異常模型判斷影像是否正常，並圈出可疑處；你已判定的影像不會更動。",
+    "prelabel_hint_panoptic": "由訓練好的全景模型在未標註像素提出區段；你塗過的像素不會更動。",
     "prelabel_hint_vos": "將已確認的遮罩傳播到各部影片；已確認的影格不會被覆蓋。要從特定影格開始，請用編輯器中的「傳播」。",
     "vos_weights_hint": "留空則使用公開發布的 STCN 權重。",
     "kit_weights_hint": "以同類資料訓練出的模型檢查點。",
     "kit_mode_hint_unlabeled": "尚未開始的影像；先前的預測會被取代。",
-    "kit_mode_hint_all": "也包含進行中的影像；您的標註會保留。"
+    "kit_mode_hint_all": "也包含進行中的影像；你的標註會保留。"
   },
   "palette": {
     "placeholder": "搜尋或輸入指令…",
@@ -1501,7 +1501,7 @@
     "confirm": "確認",
     "confirm_empty": "確認沒有物件",
     "clear": "移除遮罩",
-    "confirm_hint": "您畫的內容會直接視為已確認。模型不會覆蓋已確認的影格。",
+    "confirm_hint": "你畫的內容會直接視為已確認。模型不會覆蓋已確認的影格。",
     "propagate": "傳播",
     "direction": "方向",
     "dir_forward": "往後",

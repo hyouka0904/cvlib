@@ -31,6 +31,9 @@ The DAVIS layout: `img_dir` and `mask_dir` with a folder per video and files of 
 the videos to use (default: all). Training takes three frames in order, at most `augment.max_skip` apart, and up to two
 objects; `repeat` sets how often a video is used per epoch. Only objects of the first frame are followed.
 
+Label your own videos in a project with the task *Video object masks* ([Annotation](annotation.md)): mark one frame, let this
+model carry the masks on, correct frames. A snapshot writes this layout.
+
 ## Settings and metrics
 
 `propagation`: `size` (short side, 480), `every` (a frame is remembered every n frames), `top_k` (places compared per

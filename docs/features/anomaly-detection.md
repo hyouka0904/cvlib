@@ -33,6 +33,9 @@ bottle/test/<defect>/*.png
 bottle/ground_truth/<defect>/<name>_mask.png    (optional: needed for the pixel AUROC)
 ```
 
+Label your own images in a project with the task *Anomaly detection* ([Annotation](annotation.md)); a snapshot writes these
+folders.
+
 ## Settings, metrics, output
 
 | Setting | Meaning |

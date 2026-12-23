@@ -15,7 +15,8 @@ for Bottom-Up Panoptic Segmentation*, CVPR 2020). A [task kit](task-kits.md) nam
 
 The COCO panoptic format: `ann_file` (JSON), `img_dir` and `ann_dir` with a PNG per image, whose colour is the segment id
 (R + 256 G + 65536 B). `isthing` of a category separates things from stuff. Pixels of id 0 and crowd regions are ignored.
-The GUI has no annotation project of this kind; datasets are prepared outside.
+Label your own images in a project with the task *Panoptic segmentation* ([Annotation](annotation.md)); a snapshot writes
+this format.
 
 ## Output
 

@@ -721,7 +721,7 @@ export function TrainDialog({ open, onClose, d, snapshot }: { open: boolean; onC
   const kit = KIT_TASKS.includes(d.project.task), counted = READY_TASKS.includes(d.project.task);
   const [partial, setPartial] = useState(false);
   const fitting = (recipes.data ?? []).filter((r) => fitsProject(r.task, d.project.task, true))
-    .sort((a, b) => Number((a.task ?? "detect") !== d.project.task) - Number((b.task ?? "detect") !== d.project.task)); // the project's own task first
+    .sort((a, b) => Number((a.task ?? "detect") !== d.project.task) - Number((b.task ?? "detect") !== d.project.task) || Number(a.id.includes("_smoke")) - Number(b.id.includes("_smoke"))); // the project's own task first, recipes that only try a path last
   useEffect(() => {
     if (open && (classify || seg || kpt || action || kit) && fitting.length && !fitting.some((r) => r.id === recipe)) setRecipe(fitting[0].id);
     // a keypoint project trains its keypoint model or, on the same boxes, a detector

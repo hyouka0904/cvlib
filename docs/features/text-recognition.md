@@ -25,8 +25,9 @@ out.
 ## Data
 
 `ann_file` lists one picture of a word or line per row: `path<TAB>text`, `path, "text"` (ICDAR) or `path text`, with paths
-relative to `root` (default: the folder of the file). `format: mjsynth` takes the text from MJSynth's file names. The GUI
-has no annotation project of this kind.
+relative to `root` (default: the folder of the file). `format: mjsynth` takes the text from MJSynth's file names. Label
+your own pictures in a project with the task *Text recognition* ([Annotation](annotation.md)); a snapshot cuts the texts out
+and writes this list.
 
 `charset` in the recipe lists the characters; without it they come from the training set. A charset without capitals makes
 the texts lower case. Characters outside it are dropped from the training texts, and texts that need more columns than the
