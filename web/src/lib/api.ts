@@ -291,6 +291,11 @@ export const pipelines = {
     post<{ item_id: number; dataset_id: number; project_id: number; tracks: number; keyframes: number; id_offset: number }>(`/jobs/${job}/tracking/to-annotation`, body),
 };
 
+export interface Installation {
+  managed: boolean; version: string; installed: string; packages: string[];
+  busy: string | null; result: { action: string; ok: boolean; text: string } | null;
+}
+
 /** One model of a comparison report (cvlib/fairness.py). Models with the same `group` have scores that compare. */
 export interface CompareRow {
   id: number | null; label: string; kind: string; recipe: string | null; status: JobStatus; task: string | null; metric: string | null; score: string; paper_score: string;
@@ -325,6 +330,9 @@ export const api = {
   externalData: () => request<ExternalData[]>("/external/data"),
   checkExternal: (body: ExternalBody) => post<ExternalCheck>("/external/check", body),
   addExternal: (body: ExternalBody) => post<Job>("/external", body),
+  install: () => request<Installation>("/install"),
+  latestVersion: () => request<{ version: string }>("/install/latest"),
+  changeInstall: (action: "update" | "add" | "remove", pkg = "") => post<Installation>("/install", { action, package: pkg }),
   compare: (jobs: number[], papers: string[], lang: string) => request<Comparison>(`/compare?${compareQuery(jobs, papers, lang)}`),
   compareExportUrl: (jobs: number[], papers: string[], lang: string, format: "md" | "csv") => `/api/compare/export?${compareQuery(jobs, papers, lang)}&format=${format}`,
   leaderboard: () => request<LeaderRow[]>("/leaderboard"),

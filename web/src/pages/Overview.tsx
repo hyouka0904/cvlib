@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import { Link } from "react-router-dom";
 
 import { DetectionView } from "../components/DetectionView";
+import { FirstSteps } from "../components/FirstSteps";
 import { IconUpload } from "../components/icons";
 import { NewJobDialog } from "../components/NewJobDialog";
 import { MeasuredTag } from "../components/Benchmark";
@@ -238,6 +239,7 @@ export function Overview() {
         </button>
         <Activity jobs={jobs} />
       </PageHeader>
+      <FirstSteps />
       <div className="flex flex-wrap gap-5">
         <QuickInference />
         <SystemCard />

@@ -509,6 +509,7 @@
     "reserved": "Reserved for GUI",
     "tour": "Guided tour",
     "tour_hint": "A short walk through the main pages.",
+    "steps_show": "Show the first steps",
     "tour_start": "Start the tour"
   },
   "data": {
@@ -551,6 +552,7 @@
     "s_done": "Done",
     "s_reviewed": "Reviewed",
     "negative": "Background",
+    "normal": "Good",
     "err": "FP {{fp}} · FN {{fn}}",
     "items": "Images",
     "no_items": "This dataset has no images yet.",
@@ -1019,6 +1021,45 @@
     "other_task": "Recipes for other tasks are hidden: their criterion and postprocess do not fit this graph's task ({{task}}).",
     "task_hint": "Decides which recipes, losses and metrics fit (instance segmentation: a YOLOXSegHead output and Mask AP)."
   },
+  "steps": {
+    "title": "First steps",
+    "intro": "From data to a comparison in four steps. Each one is ticked when it is done.",
+    "hide": "Hide",
+    "data": "Make a dataset",
+    "data_hint": "Import and label your own pictures, or start with a small labelled one.",
+    "practice": "Use practice data",
+    "own": "Use my own pictures",
+    "train": "Choose a model and queue the training",
+    "train_hint": "Open the dataset and press “Train on it”. For the practice data a tiny model is chosen that needs minutes on a CPU.",
+    "open_data": "Open the dataset",
+    "own_model": "Or build your own model",
+    "watch": "Watch it train",
+    "watch_hint": "The scheduler starts it when a GPU (or the CPU) is free. Curves appear while it runs; you may close the window.",
+    "open_job": "Open the experiment",
+    "compare": "Compare",
+    "compare_hint": "Put the result beside a published model or another run, and see what makes them hard to compare.",
+    "open_compare": "Compare the result",
+    "done": "Done",
+    "all_done": "That is the whole way. Repeat it with your own data and models."
+  },
+  "install": {
+    "title": "Installation",
+    "managed": "Installed as an application; your data is kept apart from it.",
+    "unmanaged": "This cvlib was not set up by the installer. Update it with git, uv or pip.",
+    "check": "Check for updates",
+    "newest": "This is the newest version.",
+    "available": "Version {{v}} is available.",
+    "update": "Update now",
+    "updating": "Updating. This can take some minutes; you can go on working.",
+    "restart": "Version {{v}} is installed. Close cvlib and open it again to use it.",
+    "packages": "Added packages",
+    "packages_hint": "For your own modules, for example timm. An update keeps them.",
+    "package": "Package name",
+    "add": "Add",
+    "remove": "Remove {{name}}",
+    "working": "Working…",
+    "failed": "It did not work"
+  },
   "tour": {
     "skip": "Skip tour",
     "back": "Back",
@@ -1045,7 +1086,7 @@
     "settings_title": "Settings",
     "settings_body": "Theme, language and server details. You can restart this tour here.",
     "done_title": "You're all set",
-    "done_body": "Start with a quick inference, or queue a smoke run on the synthetic dataset to see training end to end."
+    "done_body": "The first steps on this page lead from data to a comparison, with a small dataset to practise on."
   },
   "task": {
     "all": "All tasks",

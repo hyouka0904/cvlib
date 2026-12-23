@@ -152,6 +152,7 @@ type SegmentBody = Pick<LabelSegment, "track_id" | "start_frame" | "end_frame" |
 
 export const ann = {
   projects: () => req<Project[]>("/projects"),
+  practice: () => req<DatasetInfo>("/practice", { method: "POST" }),
   project: (id: number) => req<Project>(`/projects/${id}`),
   createProject: (body: { name: string; labels: (Partial<Label> | string)[]; tags: (Partial<TagDef> | string)[]; task?: ProjectTask; dataset?: string; skeleton?: Skeleton | string }) =>
     send<Project>("POST", "/projects", body),

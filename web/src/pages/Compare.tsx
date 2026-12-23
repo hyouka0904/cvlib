@@ -1,11 +1,12 @@
 import { useQueries } from "@tanstack/react-query";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useSearchParams } from "react-router-dom";
 
 import { BenchmarkBoard } from "../components/Benchmark";
 import { LineChartView, type Series } from "../components/Chart";
 import { CompareReport } from "../components/CompareReport";
+import { markCompared } from "../components/FirstSteps";
 import { ExternalCard } from "../components/ExternalModels";
 import { Card, Empty, Loading, PageHeader, compactCls } from "../components/ui";
 import { api, UNFINISHED } from "../lib/api";
@@ -51,6 +52,7 @@ export function Compare() {
   const [params, setParams] = useSearchParams();
   const ids = (params.get("jobs") ?? "").split(",").map(Number).filter((n) => Number.isInteger(n) && n > 0);
   const papers = (params.get("papers") ?? "").split(",").filter(Boolean);
+  useEffect(() => { if (ids.length) markCompared(); }, [ids.length]);
   const setPapers = (names: string[]) => setParams((p) => {
     if (names.length) p.set("papers", names.join(","));
     else p.delete("papers");

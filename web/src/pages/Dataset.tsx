@@ -141,7 +141,7 @@ function MediaDataset({ id }: { id: number }) {
               height="calc(100vh - 300px)"
               label={t("data.items")}
               onEnd={() => { if (items.hasNextPage && !items.isFetchingNextPage) void items.fetchNextPage(); }}
-              render={(it) => <Thumb item={it} onOpen={() => annotateFrom(it)} classes={d.project.task === "classify" ? d.project.tags : undefined} seg={d.project.task === "semantic_seg" || d.project.task === "panoptic"} />}
+              render={(it) => <Thumb item={it} onOpen={() => annotateFrom(it)} classes={d.project.task === "classify" ? d.project.tags : undefined} seg={d.project.task === "semantic_seg" || d.project.task === "panoptic"} normal={d.project.task === "anomaly"} />}
             />
           )}
         </Card>
@@ -164,7 +164,7 @@ function MediaDataset({ id }: { id: number }) {
   );
 }
 
-function Thumb({ item, onOpen, classes, seg = false }: { item: Item; onOpen: () => void; classes?: TagDef[]; seg?: boolean }) {
+function Thumb({ item, onOpen, classes, seg = false, normal = false }: { item: Item; onOpen: () => void; classes?: TagDef[]; seg?: boolean; normal?: boolean }) {
   const { t } = useTranslation();
   const name = (id: number) => classes?.find((c) => c.id === id)?.name ?? `#${id}`;
   const known = (id: number) => !classes || classes.some((c) => c.id === id); // a removed class no longer counts
@@ -185,7 +185,7 @@ function Thumb({ item, onOpen, classes, seg = false }: { item: Item; onOpen: () 
               {!accepted.length && pending.map((c, i) => <Tag key={i} tone="blue">{name(c)}?</Tag>)}
               {item.status !== "done" && <Tag tone={STATUS_TONE[item.status]}>{t(`data.s_${item.status}`)}</Tag>}
             </>
-          ) : <Tag tone={STATUS_TONE[item.status]}>{item.status === "done" && !item.n_ann ? t(seg ? "data.seg_all_ignore" : "data.negative") : t(`data.s_${item.status}`)}</Tag>}
+          ) : <Tag tone={STATUS_TONE[item.status]}>{item.status === "done" && !item.n_ann ? t(seg ? "data.seg_all_ignore" : normal ? "data.normal" : "data.negative") : t(`data.s_${item.status}`)}</Tag>}
         </span>
       </div>
     </button>
@@ -705,13 +705,17 @@ function PrelabelDialog({ open, onClose, d }: { open: boolean; onClose: () => vo
   );
 }
 
+/** The dataset of the first steps (cvlib/annotate/practice.py) and the tiny model that trains on it without a GPU. */
+const PRACTICE = "Practice shapes";
+const PRACTICE_RECIPE = "builtin/recipes/yolox_synthetic_smoke.yaml";
+
 export function TrainDialog({ open, onClose, d, snapshot }: { open: boolean; onClose: () => void; d: DatasetInfo; snapshot: Snapshot | null }) {
   const { t } = useTranslation();
   const qc = useQueryClient();
   const recipes = useRecipes(open);
   const [val, setVal] = useState(0.2);
   const [step, setStep] = useState(5);
-  const [recipe, setRecipe] = useState("builtin/recipes/yolox_s_voc.yaml");
+  const [recipe, setRecipe] = useState(d.project.name === PRACTICE ? PRACTICE_RECIPE : "builtin/recipes/yolox_s_voc.yaml");
   const [weights, setWeights] = useState("");
   const [epochs, setEpochs] = useState("");
   const classify = d.project.task === "classify";

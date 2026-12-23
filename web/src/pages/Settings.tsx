@@ -2,8 +2,11 @@ import { useQuery } from "@tanstack/react-query";
 import clsx from "clsx";
 import { Fragment } from "react";
 import { useTranslation } from "react-i18next";
+import { useNavigate } from "react-router-dom";
 
+import { useSteps } from "../components/FirstSteps";
 import { IconMoon, IconSun } from "../components/icons";
+import { InstallCard } from "../components/InstallCard";
 import { useTour } from "../components/Tour";
 import { Button, Card, PageHeader } from "../components/ui";
 import { LANGS, setLang, type Lang } from "../i18n";
@@ -27,6 +30,8 @@ export function Settings() {
   const { t, i18n } = useTranslation();
   const { theme, set } = useTheme();
   const startTour = useTour((s) => s.start);
+  const showSteps = useSteps((s) => s.show);
+  const navigate = useNavigate();
   const sys = useQuery({ queryKey: ["system"], queryFn: api.system });
   const s = sys.data;
   const rows: [string, string][] = s
@@ -52,8 +57,10 @@ export function Settings() {
         <div className="flex flex-wrap items-center gap-4">
           <p className="m-0 flex-1 text-sm text-muted">{t("settings.tour_hint")}</p>
           <Button onClick={startTour}>{t("settings.tour_start")}</Button>
+          <Button onClick={() => { showSteps(); navigate("/"); }}>{t("settings.steps_show")}</Button>
         </div>
       </Card>
+      <InstallCard />
       <Card title={t("settings.server")}>
         <dl className="m-0 grid grid-cols-[auto_1fr] gap-x-6 gap-y-2 text-sm">
           {rows.map(([k, v]) => <Fragment key={k}><dt className="text-muted">{k}</dt><dd className="m-0 break-all">{v}</dd></Fragment>)}

@@ -506,6 +506,7 @@
     "reserved": "保留給 GUI",
     "tour": "新手引導",
     "tour_hint": "簡短介紹主要頁面。",
+    "steps_show": "顯示第一次使用的步驟",
     "tour_start": "開始導覽"
   },
   "data": {
@@ -547,6 +548,7 @@
     "s_done": "完成",
     "s_reviewed": "已審核",
     "negative": "背景",
+    "normal": "正常",
     "err": "FP {{fp}} · FN {{fn}}",
     "items": "圖片",
     "no_items": "這個資料集還沒有圖片。",
@@ -991,6 +993,45 @@
     "other_task": "已隱藏其他任務的 recipe：它們的 criterion 與 postprocess 不適用於此模型圖的任務（{{task}}）。",
     "task_hint": "決定可用的 recipe、損失與指標（實例分割：輸出需為 YOLOXSegHead，並回報 Mask AP）。"
   },
+  "steps": {
+    "title": "第一次使用",
+    "intro": "四個步驟，從資料到比較。完成的步驟會打勾。",
+    "hide": "隱藏",
+    "data": "準備資料集",
+    "data_hint": "匯入並標註你自己的圖片，或先用一份已標註的小型資料。",
+    "practice": "使用練習資料",
+    "own": "使用我的圖片",
+    "train": "選擇模型並排入訓練",
+    "train_hint": "打開資料集，按「拿來訓練」。練習資料會選好一個很小的模型，CPU 幾分鐘就能跑完。",
+    "open_data": "打開資料集",
+    "own_model": "或自己組模型",
+    "watch": "觀看訓練",
+    "watch_hint": "GPU（或 CPU）有空時，排程器會開始訓練。過程中會畫出曲線；可以關閉視窗。",
+    "open_job": "打開實驗",
+    "compare": "比較結果",
+    "compare_hint": "把結果和論文模型或另一次實驗並排，並看到哪些條件不同。",
+    "open_compare": "比較這次結果",
+    "done": "完成",
+    "all_done": "整個流程都走過了。換成你自己的資料和模型再做一次吧。"
+  },
+  "install": {
+    "title": "安裝",
+    "managed": "以應用程式方式安裝；你的資料和程式分開存放。",
+    "unmanaged": "這份 cvlib 不是用安裝程式安裝的，請用 git、uv 或 pip 更新。",
+    "check": "檢查更新",
+    "newest": "已是最新版本。",
+    "available": "有新版本 {{v}}。",
+    "update": "立即更新",
+    "updating": "更新中，可能需要幾分鐘；期間可以繼續工作。",
+    "restart": "已安裝 {{v}} 版。關閉 cvlib 再打開即可使用。",
+    "packages": "加裝的套件",
+    "packages_hint": "給你自己的模組使用，例如 timm。更新時會保留。",
+    "package": "套件名稱",
+    "add": "加裝",
+    "remove": "移除 {{name}}",
+    "working": "處理中…",
+    "failed": "沒有成功"
+  },
   "tour": {
     "skip": "跳過引導",
     "back": "上一步",
@@ -1017,7 +1058,7 @@
     "settings_title": "設定",
     "settings_body": "主題、語言與伺服器資訊。也可以在這裡重新開始導覽。",
     "done_title": "準備好了",
-    "done_body": "可以先試一次快速推論，或在合成資料集上排一個煙霧測試，完整體驗訓練流程。"
+    "done_body": "這一頁上方的「第一次使用」會帶你從資料走到比較，並附一份小型練習資料。"
   },
   "task": {
     "all": "全部任務",
