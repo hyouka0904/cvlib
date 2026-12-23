@@ -31,9 +31,10 @@ machines without a screen that are reached over SSH.
 ## Using it
 
 ```bash
-uv pip install -e ".[tui]"
 cvlib
 ```
+
+In a [working copy](../guides/setup.md) it needs the extra `tui`. `/guide` lists the first steps from data to a comparison.
 
 ### Panels and keys
 
@@ -66,10 +67,11 @@ From 120 columns on, all panels are visible; below that one at a time. The word 
 | `/pause`, `/resume`, `/cancel [JOB …]`, `/priority JOB N` | without a number: the selected job |
 | `/watch [JOB]`, `/log [JOB]` | full-screen curves, log |
 | `/compare [JOB … PUBLISHED_MODEL …] [--export FILE.md\|FILE.csv]` | [side by side](comparison-report.md), with what makes them hard to compare |
-| `/data …` | `cvlib annotate …`: `ls`, `new`, `add-images`, `import`, `export`, `snapshot` |
+| `/data …` | `cvlib annotate …`: `ls`, `practice`, `new`, `add-images`, `import`, `train`, `export`, `snapshot` |
 | `/modules [ls\|add FILE\|rm NAME\|check COMPONENT]` | [own modules](own-modules.md) |
 | `/models [TASK or NAME]`, `/weights [list\|fetch NAME]` | recipes with published results, official weights |
 | `/gpu`, `/service [status\|start\|stop]` | processes on the GPUs, the background service |
+| `/guide` | the first steps, with a mark on those that are done |
 | `/theme`, `/lang`, `/help`, `/exit` | settings, help, leave |
 
 A recipe is a name (`yolox_s_coco`) or a YAML file. `/eval`, `/predict`, `/bench` and `/export` also take the number of a

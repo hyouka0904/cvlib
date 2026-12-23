@@ -86,6 +86,9 @@ Each task trains for a few steps on synthetic data and is then evaluated, predic
 | `window` | either changed | the window of the desktop app opens, shows this machine and closes ([`tests/test_app_window.py`](../../tests/test_app_window.py)), on Ubuntu (virtual screen) and Windows |
 | `e2e` | either changed | the browser flows; on failure the artifact `browser-flows` has the report with screenshots and traces, and the job logs |
 
+[`release.yml`](../../.github/workflows/release.yml) installs the built release on machines without Node.js, trains the
+practice dataset with it and removes it again ([when it runs](install.md#making-a-release)).
+
 Pushes that change only Markdown, `docs/` or `LICENSE` do not run CI. Pushes run CI on `main` and `claude`;
 other branches are tested by their pull request, so a commit is tested once.
 

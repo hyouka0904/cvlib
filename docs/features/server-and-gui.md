@@ -114,6 +114,14 @@ answer has `path`, `parent`, `separator`, `folders`, `files`, `more` (cut at 200
 422. A server with `--no-token` that other machines can reach refuses it (403). In the [desktop app](desktop-app.md) on this
 computer the button opens the system's file window instead.
 
+First steps and installation:
+
+- The overview shows four steps (`FirstSteps.tsx`), ticked from the projects and jobs on the server. `POST
+  /api/annotate/practice` makes the practice dataset once and returns it.
+- `GET /api/install` says whether the [installer](../guides/install.md) made this cvlib, `GET /api/install/latest` asks for the
+  newest release, `POST /api/install {action: update|add|remove, package}` runs `cvlib self …` in the background; the result
+  is in `GET /api/install`.
+
 GUI development: start the server with `--no-token`, then `cd web && npm ci && npm run dev` (Vite proxies `/api` and the WebSocket to port 8765).
 `npm run build` writes the bundle to `cvlib/server/static/`, which is git-ignored; without it `/` shows a short
 text hint. Setup details: [Development setup](../guides/setup.md).

@@ -28,7 +28,7 @@
 - **純 PyTorch**：不需編譯擴充、沒有自訂 CUDA 運算子，Linux 與 Windows 都能跑。
 - **模型即圖**：架構是 YAML 圖，可在流程圖編輯器裡修改。
 - **數字可追溯**：每筆結果都記錄 git commit、recipe 雜湊與硬體；論文 AP 與自行驗證的 AP 分開呈現。
-- **安裝簡單**：`pip install` 後 `cvlib serve` 即可，不需 Docker 或資料庫伺服器。
+- **安裝簡單**：一行指令或 Windows 安裝檔，不需 Docker 或資料庫伺服器。
 
 ## 功能
 
@@ -155,22 +155,20 @@ ByteTrack HOTA 79.4 / IDF1 89.4，SORT 68.6 / 68.7。見
 
 ## 安裝
 
-需要 Python 3.10–3.13 與 [uv](https://docs.astral.sh/uv/)（用一般的 `pip` 也可以）：
+Linux（SSH 連線也可以），不需要先裝 Python、Node.js，也不需要管理員權限：
 
 ```bash
-git clone https://github.com/hyouka0904/cvlib.git
-cd cvlib
-uv venv --python 3.12
-uv pip install -e ".[server,tui]"
+curl -LsSf https://github.com/hyouka0904/cvlib/releases/latest/download/install.sh | sh
 ```
 
-建置一次網頁介面（需 Node 20 以上）：
+Windows：從 [Releases](https://github.com/hyouka0904/cvlib/releases) 下載 `cvlib-setup.exe`，或在 PowerShell 執行：
 
-```bash
-cd web && npm ci && npm run build && cd ..
+```powershell
+irm https://github.com/hyouka0904/cvlib/releases/latest/download/install.ps1 | iex
 ```
 
-其他 extras：`app`（桌面 APP）、`tui`（終端介面）、`export`（ONNX）、`tensorboard`、`dev`（測試與 lint）。
+第一個正式版發布後才能這樣安裝；在那之前請使用[原始碼版本](docs/guides/setup.md)。選項、更新、加裝套件與移除見
+[Installing cvlib](docs/guides/install.md)。
 
 ## 快速開始
 
@@ -180,7 +178,8 @@ cd web && npm ci && npm run build && cd ..
 cvlib
 ```
 
-打開桌面 APP（需要 `app` extra）。選擇這台電腦，或以 SSH 連到另一台；第一次進入會有簡短的新手引導，也可以跳過：
+打開桌面 APP。選擇這台電腦，或以 SSH 連到另一台；首頁會帶你從資料走到第一次比較，並附小型練習資料（終端介面輸入
+`/guide` 也有）：
 
 ```bash
 cvlib app

@@ -46,6 +46,7 @@ Details: [architecture.md](architecture.md).
 | Inference, ONNX export, official weights | `cvlib/engine/predictor.py`, `cvlib/export`, `cvlib/weights` | [features/inference-export-weights.md](features/inference-export-weights.md) |
 | Experiment scheduler | `cvlib/scheduler` | [features/scheduler.md](features/scheduler.md) |
 | Desktop app, other machines over SSH | `cvlib/app` | [features/desktop-app.md](features/desktop-app.md) |
+| Installation, updates, added packages | `cvlib/selfinstall.py`, `install.sh`, `install.ps1`, `packaging/` | [guides/install.md](guides/install.md) |
 | Terminal interface | `cvlib/tui` | [features/terminal-interface.md](features/terminal-interface.md) |
 | Live streams (camera, RTSP, video file) | `cvlib/stream.py`, `web/src/pages/Live.tsx` | [features/live-stream.md](features/live-stream.md) |
 | Server and web GUI | `cvlib/server`, `web/` | [features/server-and-gui.md](features/server-and-gui.md) |
@@ -79,6 +80,7 @@ cvlib/          Python package (see the table above); cli/main.py is the `cvlib`
 configs/        built-in model graphs (models/) and recipes (recipes/)
 web/            React + TypeScript GUI, built into cvlib/server/static/
 tests/          pytest suites and fixtures (tests/data/)
+packaging/      the files of a release, the Windows installer
 scripts/        dataset preparation, config generators (gen/), TrackEval cross-check
 benchmarks/     result records, generated tables, published targets (paper.yaml), real-footage check (real_action/)
 docs/           user guide, design, and this developer documentation
@@ -86,6 +88,7 @@ docs/           user guide, design, and this developer documentation
 
 ## Guides and design
 
+- [guides/install.md](guides/install.md): installing, updating and removing cvlib; making a release.
 - [guides/setup.md](guides/setup.md): environment, extras, GUI development, `CVLIB_HOME`.
 - [guides/testing.md](guides/testing.md): pytest, Vitest, CI, cross-checks with reference implementations.
 - [guides/gpu-verification.md](guides/gpu-verification.md): everything that needs a GPU, and what is prepared for reproducing paper numbers.

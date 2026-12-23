@@ -1,6 +1,6 @@
 # Development setup
 
-Setting up a working copy for development. End-user installation is in the [README](../../README.md#install).
+Setting up a working copy for development. To only use cvlib, see [Installing cvlib](install.md).
 
 ## Requirements
 
@@ -58,6 +58,8 @@ and `scripts/voc_to_coco.py` prepare smaller or other datasets. Official weights
 `$CVLIB_HOME/weights` ([Inference and weights](../features/inference-export-weights.md#weights)).
 
 `CVLIB_GPUS` limits the GPUs the scheduler hands out (comma list of `nvidia-smi` numbers; empty means none).
+
+To see the GUI with something in it, `cvlib annotate practice` makes a small labelled dataset.
 
 ## Generated configs
 

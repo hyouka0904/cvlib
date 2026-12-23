@@ -33,6 +33,21 @@ python scripts/voc_to_coco.py ~/data/VOCdevkit ~/.cvlib/datasets/voc        # Pa
 python scripts/make_coco_subset.py instances_val2017.json val_500.json --num 500   # a smaller COCO split
 ```
 
+## First steps
+
+The first page of the app and `/guide` in the terminal show four steps: dataset, model, training, comparison. The same with
+commands, on a small made-up dataset of shapes (minutes on a CPU):
+
+```bash
+cvlib annotate practice                          # 60 labelled pictures and 6 to label yourself
+cvlib annotate train 1 yolox_synthetic_smoke     # freeze dataset 1 and queue a training on it
+cvlib daemon start                               # runs the queue
+cvlib compare 1 yolox_s_coco                     # when it is done: next to a published model
+```
+
+`annotate train` works with every dataset and recipe that fit together. Update cvlib or add packages:
+[Installing cvlib](guides/install.md).
+
 ## Models and graphs
 
 A model is a YAML graph of registered components. Each node names its
@@ -91,7 +106,6 @@ AP50 would rise if only that type were fixed. The idea comes from TIDE
 ## Terminal interface
 
 ```bash
-uv pip install -e ".[tui]"
 cvlib                   # GPUs, queue, curves and commands in the terminal, also over SSH and in tmux
 ```
 
@@ -132,8 +146,6 @@ cvlib queue ls          # also: show / log / pause / resume / cancel <id>, prior
 ## Desktop app
 
 ```bash
-uv pip install -e ".[app]"
-cd web && npm ci && npm run build && cd ..
 cvlib app                  # choose this computer or another machine
 cvlib app me@lab-machine   # connect to a machine at once; needs cvlib there with the `server` extra
 ```
@@ -144,8 +156,6 @@ machines: [Desktop app](features/desktop-app.md).
 ## Web GUI
 
 ```bash
-uv pip install -e ".[server]"
-cd web && npm ci && npm run build && cd ..
 cvlib serve             # prints the address with your key: http://127.0.0.1:8765/?token=…
 ```
 

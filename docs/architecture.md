@@ -160,7 +160,7 @@ flowchart LR
 
 | Path | Content |
 |---|---|
-| `configs/models/`, `configs/recipes/` | Built-in graphs and recipes (`builtin/…` config ids) |
+| `configs/models/`, `configs/recipes/` | Built-in graphs and recipes (`builtin/…` config ids); an installed cvlib has them in `cvlib/share/` of the wheel, or in `share/<n>/` of the [installation](guides/install.md#where-things-are) |
 | `$CVLIB_HOME` (default `~/.cvlib`, private to its owner when cvlib creates it) | `cvlib.db`, `cvlib.db.scheduler.*` (lock, status and log of the program that runs the queue), `server_token`, `tui.json`, `tui_history`, `app.json` (machines used before) and `app/` (what the window keeps), `modules.json` (own modules), `trusted_code/`, `runs/`, `weights/`, `datasets/`, `configs/` (user graphs and recipes), `pipelines/`, `annotate/`, `uploads/`, `cache/` |
 | `benchmarks/results/` | Result records; `benchmarks/TABLE.md` is generated from them |
 | `cvlib/server/static/` | Built GUI (git-ignored, produced by `npm run build`) |

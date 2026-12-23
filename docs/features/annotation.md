@@ -165,6 +165,8 @@ training job.
 Verified with the synthetic dataset from [Training](data-and-training.md#example):
 
 ```bash
+cvlib annotate practice                 # a small labelled dataset to try things with
+cvlib annotate train 1 yolox_synthetic_smoke   # snapshot of dataset 1 and a training on it
 cvlib annotate new demo --labels square circle triangle
 cvlib annotate add-images 1 path/to/images
 cvlib annotate import 1 path/to/val.json --format coco

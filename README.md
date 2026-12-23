@@ -30,7 +30,7 @@ meet through exported files. cvlib keeps the whole loop in one program:
 - **Plain PyTorch.** No compiled extensions, no custom CUDA ops. Runs on Linux and Windows.
 - **Models as graphs.** Architectures are YAML graphs you can edit in a flow-chart editor.
 - **Traceable numbers.** Every result records its git commit, recipe hash and hardware; published and verified AP are kept apart.
-- **One install.** `pip install` and `cvlib serve`; no Docker, no database server.
+- **One install.** One command or a Windows installer; no Docker, no database server.
 
 ## Features
 
@@ -170,22 +170,20 @@ ByteTrack HOTA 79.4 / IDF1 89.4, SORT 68.6 / 68.7. See
 
 ## Install
 
-Python 3.10–3.13 and [uv](https://docs.astral.sh/uv/) (plain `pip` works too):
+Linux, also over SSH; no Python, Node.js or administrator rights needed:
 
 ```bash
-git clone https://github.com/hyouka0904/cvlib.git
-cd cvlib
-uv venv --python 3.12
-uv pip install -e ".[server,tui]"
+curl -LsSf https://github.com/hyouka0904/cvlib/releases/latest/download/install.sh | sh
 ```
 
-Build the web GUI once (Node 20+):
+Windows: `cvlib-setup.exe` from the [releases](https://github.com/hyouka0904/cvlib/releases), or in PowerShell:
 
-```bash
-cd web && npm ci && npm run build && cd ..
+```powershell
+irm https://github.com/hyouka0904/cvlib/releases/latest/download/install.ps1 | iex
 ```
 
-Other extras: `app` (desktop app), `tui` (terminal interface), `export` (ONNX), `tensorboard`, `dev` (tests and lint).
+This works from the first release on; until then use a [working copy](docs/guides/setup.md). Options, updates, adding
+packages, removal: [Installing cvlib](docs/guides/install.md).
 
 ## Quick start
 
@@ -195,8 +193,8 @@ Open the terminal interface, also over SSH. Training goes on after you leave it 
 cvlib
 ```
 
-Open the desktop app (needs the `app` extra) for this computer or another one over SSH. A short tour shows you around, and
-you can skip it:
+Open the desktop app for this computer or another one over SSH. Its first page leads from data to a first comparison, with a
+small dataset to practise on (`/guide` does so in the terminal):
 
 ```bash
 cvlib app

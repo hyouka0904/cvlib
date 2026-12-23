@@ -17,8 +17,9 @@
 
 ## Use
 
+The [installer](../guides/install.md) adds the app if the computer has a screen; in a working copy use the extra `app`.
+
 ```bash
-uv pip install -e ".[app]"
 cvlib app                          # the first page asks which machine
 cvlib app --local                  # this computer at once
 cvlib app me@lab-machine           # or a name from ~/.ssh/config, or host:port

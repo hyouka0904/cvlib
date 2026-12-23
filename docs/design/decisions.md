@@ -431,3 +431,16 @@ Add a new record at the end when a choice is made or changed; keep superseded re
   fairness score (hides which condition differs); building the table in each interface (numbers drift apart).
 - **Trade-offs**: folders are recognised by their place, not by content, because hashing a whole image set on each display
   is too slow. The text of the checks is translated on the server, next to the GUI's own locale files.
+
+## D38. Installation: uv and environments side by side instead of a frozen program
+
+- **Background**: users should need neither Python nor Node.js, get the PyTorch build for their card, add packages for their
+  own modules, and update without breaking a running training.
+- **Decision**: a small script fetches uv and runs a standard-library installer. Each version gets its own environment and
+  the command is switched at the end; the wheel holds the built GUI and the recipes. The Windows installer runs the same file.
+  Everything comes from GitHub releases with checksums; the name `cvlib` on PyPI belongs to another project.
+- **Alternatives**: a frozen program such as PyInstaller (several GB per CUDA build, no added packages, own modules cannot
+  import what it left out); conda (a second package manager to install first); Docker (GPU setup and rights, no window);
+  updating one environment in place (breaks running jobs, and a failed update leaves nothing that works).
+- **Trade-offs**: installing needs the internet and some minutes; two versions need space until old jobs have ended. The
+  checksum comes from the same release as the file, so it finds damaged downloads, not a taken-over repository.

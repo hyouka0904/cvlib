@@ -21,7 +21,13 @@ After each milestone: a round of debugging, repeated until it finds nothing new.
   detection recipe without `num_classes` was exported with a random head of 80 classes.
 - **M6 done** (comparison report: groups of the same data, what differs, Markdown and CSV): decision D37,
   [comparison-report.md](docs/features/comparison-report.md).
-- Next: M8 (installation and first-run guide).
+- **M8 done** (installer, updates, first steps): decision D38, [install.md](docs/guides/install.md). `release.yml` installs the
+  built files on a clean Ubuntu image and on Windows (into a folder with Chinese characters), trains the practice dataset and
+  removes everything again. Left for the user:
+  - the first release: set `__version__`, merge into `main`, push the tag. The one-line commands work only after that;
+  - `--torch auto` on a computer with an NVIDIA card, macOS, `cvlib-setup.exe` on a real desktop;
+  - 3–5 people trying the first steps; whether to buy a signature for the Windows installer.
+- Next: M7 (needs the user's GPU).
 
 ## Where things are
 Module map, architecture and one document per feature: [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
