@@ -252,6 +252,20 @@ SOURCES: dict[str, WeightSource] = {
         "r2plus1d_gluon",
         "Apache-2.0",
     ),
+    "craft_mlt_25k": WeightSource(  # text detection, the authors' general model
+        "craft_mlt_25k",
+        "https://github.com/JaidedAI/EasyOCR/releases/download/pre-v1.1.6/craft_mlt_25k.zip",
+        "8dc6a1c703a89ed56308ef742d26ebd45c656248cbbbda6e7fe60e569f873e65",
+        "craft",
+        "MIT",
+    ),
+    "crnn_english_g2": WeightSource(  # text recognition: English, digits and punctuation
+        "crnn_english_g2",
+        "https://github.com/JaidedAI/EasyOCR/releases/download/v1.3/english_g2.zip",
+        "1b5eaebf1c062de6205560c97ffcfa8dc0e6f413c340e8adc5cfc57e159f61ff",
+        "crnn_easyocr",
+        "Apache-2.0",
+    ),
     "resnet101_a1_in1k": WeightSource(
         "resnet101_a1_in1k",
         "https://github.com/huggingface/pytorch-image-models/releases/download/v0.1-rsb-weights/resnet101_a1_0-cdcb52a9.pth",

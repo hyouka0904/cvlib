@@ -1,0 +1,12 @@
+# CRNN (Shi et al., TPAMI 2017) for gray pictures of one word, 32 pixels high: seven convolutions, two bidirectional LSTM
+# layers and a class per column for the CTC loss.
+name: crnn
+task: ocr
+inputs:
+  - {id: image, channels: 1}
+nodes:
+  # ---------------------------------------------------------------- backbone
+  - {id: backbone, type: TextVGG, in: [image], args: {out_ch: 512}, group: backbone}
+  # ---------------------------------------------------------------- head
+  - {id: head, type: CTCHead, in: [backbone], args: {num_classes: 37, hidden: 256}, group: head}
+outputs: [head]

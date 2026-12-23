@@ -847,7 +847,8 @@
     "interaction": "Two-person interaction",
     "rotated": "Rotated detection",
     "panoptic": "Panoptic segmentation",
-    "multitask": "Segmentation + depth"
+    "multitask": "Segmentation + depth",
+    "ocr": "Text recognition (OCR)"
   },
   "pipe": {
     "title": "Pipelines",
@@ -1332,6 +1333,8 @@
     "col_kind": "Kind",
     "col_share": "Share",
     "col_depth": "Depth (m)",
-    "col_pixels": "Pixels"
+    "col_pixels": "Pixels",
+    "texts": "Text",
+    "col_text": "Text"
   }
 }

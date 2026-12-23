@@ -5,10 +5,12 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
+import torch
 
 from cvlib.api import graph_spec_from_recipe
 from cvlib.core.config import load_recipe
 from cvlib.core.registry import CRITERIA, POSTPROCESS
+from cvlib.engine.base import build_optimizer
 from cvlib.graph.validate import resolve
 from cvlib.kits import kit_class
 from cvlib.tasks import check_compatibility, recipe_task
@@ -30,5 +32,7 @@ def test_recipe_resolves(path):
     else:
         assert recipe["criterion"]["type"] in CRITERIA.names()
         assert recipe["postprocess"]["type"] in POSTPROCESS.names()
+    optim = {k: v for k, v in (recipe.get("optim") or {}).items() if k != "group_lr_mult"}  # names nodes of the graph
+    build_optimizer(torch.nn.Linear(2, 2), optim, 1)
     src = (recipe.get("pretrained") or {}).get("source")
     assert src is None or src in SOURCES

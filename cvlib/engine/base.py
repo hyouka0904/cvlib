@@ -108,7 +108,7 @@ def steps_per_epoch(n: int, device_batch: int, world: int, accumulate: int) -> i
 
 
 def build_optimizer(model: nn.Module, optim_cfg: dict[str, Any], effective_batch: int) -> torch.optim.Optimizer:
-    """SGD or AdamW from a recipe's ``optim`` section. The learning rate scales with
+    """SGD, AdamW, Adam or Adadelta from a recipe's ``optim`` section. The learning rate scales with
     ``effective_batch / base_batch``; norms and biases get no weight decay (:func:`build_param_groups`)."""
     ocfg = dict(optim_cfg or {})
     base_batch = ocfg.pop("base_batch", 64)
@@ -120,7 +120,11 @@ def build_optimizer(model: nn.Module, optim_cfg: dict[str, Any], effective_batch
         return torch.optim.SGD(groups, lr=lr, momentum=ocfg.get("momentum", 0.9), nesterov=ocfg.get("nesterov", True))
     if kind == "AdamW":
         return torch.optim.AdamW(groups, lr=lr, betas=tuple(ocfg.get("betas", (0.9, 0.999))))
-    raise ValueError(f"unknown optimizer '{kind}'")
+    if kind == "Adam":
+        return torch.optim.Adam(groups, lr=lr, betas=tuple(ocfg.get("betas", (0.9, 0.999))))
+    if kind == "Adadelta":
+        return torch.optim.Adadelta(groups, lr=lr, rho=ocfg.get("rho", 0.95), eps=float(ocfg.get("eps", 1e-6)))
+    raise ValueError(f"unknown optimizer '{kind}'; use SGD, AdamW, Adam or Adadelta")
 
 
 def build_lr_schedule(scfg: dict[str, Any], lr: float, epochs: int, steps_per_epoch: int, no_aug_epochs: int) -> Any:

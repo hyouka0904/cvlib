@@ -10,6 +10,9 @@ cannot run code while it is read.
 from __future__ import annotations
 
 import re
+import shutil
+import tempfile
+import zipfile
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -329,6 +332,16 @@ def simplepose_gluon(sd: dict[str, torch.Tensor]) -> dict[str, torch.Tensor]:
     return out
 
 
+def _packed_checkpoint(path: str | Path) -> str | None:
+    """The name of the one ``.pth`` / ``.pt`` file in an archive, as EasyOCR publishes them; ``None`` for anything
+    else (a checkpoint itself is a zip archive, but holds no such file)."""
+    if not zipfile.is_zipfile(path):
+        return None
+    with zipfile.ZipFile(path) as z:
+        found = [n for n in z.namelist() if n.endswith((".pth", ".pt"))]
+    return found[0] if len(found) == 1 else None
+
+
 def read_state_dict(path: str | Path) -> dict[str, torch.Tensor]:
     """Load a checkpoint and return its model state dict (EMA weights when present)."""
     from cvlib.weights.legacy import is_legacy, load_legacy
@@ -336,6 +349,13 @@ def read_state_dict(path: str | Path) -> dict[str, torch.Tensor]:
 
     if is_params(path):
         return read_params(path)
+    inner = _packed_checkpoint(path)
+    if inner is not None:
+        with tempfile.TemporaryDirectory() as d:
+            out = Path(d) / "checkpoint.pth"
+            with zipfile.ZipFile(path) as z, z.open(inner) as src, open(out, "wb") as dst:
+                shutil.copyfileobj(src, dst)
+            return read_state_dict(out)
     ckpt = load_legacy(path) if is_legacy(path) else torch.load(path, map_location="cpu", weights_only=True)
     while isinstance(ckpt, dict):
         for key in ("ema", "model", "state_dict", "module"):  # prefer EMA weights
@@ -410,6 +430,33 @@ def r2plus1d_gluon(sd: dict[str, torch.Tensor]) -> dict[str, torch.Tensor]:
         else:
             new = "nodes.stem." + name
         out[new] = v
+    return out
+
+
+@register("crnn_easyocr")
+def crnn_easyocr(sd: dict[str, torch.Tensor]) -> dict[str, torch.Tensor]:
+    """EasyOCR's second-generation recognition models (VGG, two BiLSTM layers, CTC)."""
+    return _rename({k.removeprefix("module."): v for k, v in sd.items()}, [
+        ("FeatureExtraction.ConvNet.", "nodes.backbone.layers."), ("Prediction.", "nodes.head.fc."),
+        *((f"SequenceModeling.{i}.{a}.", f"nodes.head.{b}.{i}.") for i in range(2)
+          for a, b in (("rnn", "rnn"), ("linear", "project")))])
+
+
+@register("craft")
+def craft(sd: dict[str, torch.Tensor]) -> dict[str, torch.Tensor]:
+    """The authors' CRAFT checkpoint. Its VGG layers keep their numbers in the whole network."""
+    out: dict[str, torch.Tensor] = {}
+    first = {1: 0, 2: 12, 3: 19, 4: 29}
+    for k, v in sd.items():
+        name = k.removeprefix("module.")
+        if m := re.fullmatch(r"basenet\.slice(\d)\.(\d+)\.(\w+)", name):
+            i, n = int(m[1]), int(m[2])
+            new = f"context.{n}.{m[3]}" if i == 5 else f"vgg.{i - 1}.{n - first[i]}.{m[3]}"
+        elif m := re.fullmatch(r"upconv(\d)\.conv\.(.+)", name):
+            new = f"up.{int(m[1]) - 1}.{m[2]}"
+        else:
+            new = name.replace("conv_cls.", "out.", 1)
+        out["nodes.craft." + new] = v
     return out
 
 

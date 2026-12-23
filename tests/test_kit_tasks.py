@@ -31,6 +31,7 @@ SMOKE: dict[str, tuple[str, list[str], str, list[str]]] = {
     "interaction": ("stgcn_interaction", [], "", []),
     "rotated": ("rotated_fcos", [], "synthetic_rotated/images/val_000.png", []),
     "panoptic": ("panoptic_deeplab", [], "synthetic_panoptic/images/val_000.jpg", []),
+    "ocr": ("crnn", [], "synthetic_ocr/words/val_0000.png", []),
     "multitask": ("multitask", [], "synthetic_multitask/images/val_000.png", []),
 }
 
@@ -411,3 +412,76 @@ def test_zoom_moves_the_depth(home):
     plain, zoomed = MultiTaskDataset(cfg, None, (128, 160)), MultiTaskDataset(cfg, Zoom(), (128, 160))
     assert torch.allclose(plain[0][1]["depth"], zoomed[0][1]["depth"] * 2)
     assert plain[1][1]["depth"].max() == 0  # the image without a map
+
+
+# ---------------------------------------------------------------------------- text
+
+
+def test_text_decoding_and_distance():
+    from cvlib.kits.ocr import alphanumeric, ctc_decode, edit_distance
+
+    path = [0, 1, 1, 0, 1, 2, 2, 0]
+    text, score = ctc_decode(torch.nn.functional.one_hot(torch.tensor(path), 3) * 20.0, "ab")
+    assert text == "aab" and score == pytest.approx(1, abs=1e-3)
+    assert ctc_decode(torch.tensor([[9.0, 0, 0]] * 4), "ab") == ("", 0.0)
+    assert [edit_distance(*p) for p in (("kitten", "sitting"), ("", "abc"), ("abc", "abc"))] == [3, 3, 0]
+    assert alphanumeric("It's 5 o'Clock") == "its5oclock"
+
+
+def test_text_label_files(tmp_path):
+    from cvlib.kits.ocr import read_labels
+
+    f = tmp_path / "a.txt"
+    f.write_text('\ufeffw/1.png\tTwo words\nw/2.png, "Say ""\nw/3.png plain\n\n', encoding="utf-8")
+    assert read_labels({"ann_file": str(f)}) == [(tmp_path / "w/1.png", "Two words"), (tmp_path / "w/2.png", 'Say "'),
+                                                 (tmp_path / "w/3.png", "plain")]
+    f.write_text("./2/1/115_Lube_45484.jpg 45484\n")
+    assert read_labels({"ann_file": str(f), "format": "mjsynth"})[0][1] == "Lube"
+    f.write_text("x.png\n")
+    with pytest.raises(ValueError, match="line 1 has no text"):
+        read_labels({"ann_file": str(f)})
+
+
+def test_training_texts_that_cannot_be_learned_are_left_out(home, tmp_path, capsys):
+    from cvlib.kits.ocr import OCRKit
+
+    f = tmp_path / "t.txt"
+    f.write_text("a.png\tABC\nb.png\t" + "ab" * 20 + "\nc.png\t!!\n")
+    kit = OCRKit({"model": "x", "charset": "abc"})
+    train, val = (kit.dataset({"ann_file": str(f)}, t) for t in (True, False))
+    kit.adopt(train, val)
+    assert [t for _, t in train.rows] == ["abc"] and len(val) == 3 and kit.recipe["num_classes"] == 4
+    assert "2 training texts are left out" in capsys.readouterr().out
+    with pytest.raises(ValueError, match="other characters"):
+        kit.load_state({"charset": "xyz"})
+
+
+def test_words_are_found_and_ordered():
+    from cvlib.kits.ocr import cut_word, reading_order, text_boxes
+
+    region, link = np.zeros((60, 100), np.float32), np.zeros((60, 100), np.float32)
+    for x in (10, 22):  # two characters of one word, joined by a gap
+        region[10:18, x:x + 8] = 0.9
+    link[12:16, 16:24] = 0.9
+    region[10:18, 60:68] = 0.9  # another word
+    region[40:48, 10:40] = 0.5  # nothing sure
+    boxes = sorted(text_boxes(region, link, 0.7, 0.4, 0.4), key=lambda b: b[0][0])
+    assert len(boxes) == 2 and np.ptp(boxes[0][:, 0]) > 18
+    order = reading_order([b + np.float32(d) for b, d in zip(
+        [boxes[1], boxes[0], boxes[0]], ([0, 3], [0, 0], [0, 25]))])
+    assert order == [1, 0, 2]
+    img = np.zeros((40, 60, 3), np.uint8)
+    img[10:20, 20:50] = 255
+    assert cut_word(img, np.float32([[20, 10], [50, 10], [50, 20], [20, 20]])).shape == (10, 30, 3)
+
+
+def test_packed_checkpoint(tmp_path):
+    import zipfile
+
+    from cvlib.weights.convert import read_state_dict
+
+    torch.save({"state_dict": {"a": torch.ones(2)}}, tmp_path / "m.pth")
+    with zipfile.ZipFile(tmp_path / "m.zip", "w") as z:
+        z.write(tmp_path / "m.pth", "folder/m.pth")
+    assert read_state_dict(tmp_path / "m.zip")["a"].tolist() == [1, 1]
+    assert read_state_dict(tmp_path / "m.pth")["a"].tolist() == [1, 1]

@@ -1,0 +1,10 @@
+# CRAFT (Baek et al., CVPR 2019): finds text by the characters and the gaps between them. Used in front of a text
+# recognition model; see "detector" in the recipe crnn_english.
+name: craft
+task: ocr
+inputs:
+  - {id: image, channels: 3}
+nodes:
+  # ---------------------------------------------------------------- head
+  - {id: craft, type: CRAFT, in: [image], group: head}
+outputs: [craft]

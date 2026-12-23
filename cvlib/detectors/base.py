@@ -130,8 +130,8 @@ class Detector(nn.Module):
         self.input_spec = input_spec or InputSpec()
         mean = self.input_spec.mean or (0.0, 0.0, 0.0)
         std = self.input_spec.std or (1.0, 1.0, 1.0)
-        self.register_buffer("_mean", torch.tensor(mean).view(1, 3, 1, 1), persistent=False)
-        self.register_buffer("_std", torch.tensor(std).view(1, 3, 1, 1), persistent=False)
+        self.register_buffer("_mean", torch.tensor(mean).view(1, -1, 1, 1), persistent=False)
+        self.register_buffer("_std", torch.tensor(std).view(1, -1, 1, 1), persistent=False)
 
     def normalize(self, images: torch.Tensor) -> torch.Tensor:
         """``images``: float tensor [B,3,H,W] (or clips [B,3,T,H,W]), BGR, values 0-255 (as produced by the data
@@ -140,7 +140,7 @@ class Detector(nn.Module):
             images = images.flip(1)
         images = images * self.input_spec.scale
         if self.input_spec.mean is not None or self.input_spec.std is not None:
-            shape = (1, 3, *([1] * (images.dim() - 2)))
+            shape = (1, -1, *([1] * (images.dim() - 2)))
             images = (images - self._mean.view(shape)) / self._std.view(shape)
         return images
 

@@ -10,6 +10,7 @@ from cvlib.modules import (  # noqa: F401
     keypoint,
     layers,
     mask_rcnn,
+    ocr,
     panoptic,
     patchcore,
     raft,

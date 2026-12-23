@@ -61,6 +61,7 @@ Details: [architecture.md](architecture.md).
 | Rotated object detection (Rotated FCOS, KLD) | `cvlib/kits/rotated.py`, `cvlib/modules/rotated.py`, `cvlib/ops/rotated.py` | [features/rotated-detection.md](features/rotated-detection.md) |
 | Panoptic segmentation (Panoptic-DeepLab) | `cvlib/kits/panoptic.py`, `cvlib/modules/panoptic.py` | [features/panoptic-segmentation.md](features/panoptic-segmentation.md) |
 | Segmentation and depth from one model (uncertainty weighting) | `cvlib/kits/multitask.py` | [features/multi-task.md](features/multi-task.md) |
+| Text recognition (CRAFT and CRNN) | `cvlib/kits/ocr.py`, `cvlib/modules/ocr.py` | [features/text-recognition.md](features/text-recognition.md) |
 
 ## Directory structure
 

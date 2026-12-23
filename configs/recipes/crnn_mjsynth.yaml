@@ -1,0 +1,15 @@
+# CRNN (Shi et al., TPAMI 2017) on MJSynth, 7.2 million rendered words: pictures of 32x100 pixels, 36 characters without
+# case, Adadelta. Evaluated on real words (IIIT5K here: write its list as "path<TAB>text") with letters and digits only.
+model: ../models/crnn.yaml
+charset: "0123456789abcdefghijklmnopqrstuvwxyz"
+input: {color: bgr, scale: 0.00784313725490196, mean: [1.0], std: [1.0], resize: stretch}  # gray, -1 to 1
+criterion: {type: CTCCriterion}
+eval: {alphanumeric: true}
+data:
+  img_size: [32, 100]
+  num_workers: 8
+  train: {ann_file: "${CVLIB_HOME}/datasets/mjsynth/annotation_train.txt", format: mjsynth}
+  val: {ann_file: "${CVLIB_HOME}/datasets/iiit5k/test.txt"}
+optim: {type: Adadelta, lr: 1.0, base_batch: 192, rho: 0.95, eps: 1.0e-8, weight_decay: 0.0}
+schedule: {type: constant, epochs: 8, warmup_epochs: 0}
+train: {batch: 192, amp: auto, ema: false, clip_grad: 5.0, eval_interval: 1, save_interval: 1}

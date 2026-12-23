@@ -1,0 +1,11 @@
+# The narrower CRNN of EasyOCR's second-generation models, for pictures 64 pixels high; 96 characters and the blank.
+name: crnn_english
+task: ocr
+inputs:
+  - {id: image, channels: 1}
+nodes:
+  # ---------------------------------------------------------------- backbone
+  - {id: backbone, type: TextVGG, in: [image], args: {out_ch: 256}, group: backbone}
+  # ---------------------------------------------------------------- head
+  - {id: head, type: CTCHead, in: [backbone], args: {num_classes: 97, hidden: 256}, group: head}
+outputs: [head]

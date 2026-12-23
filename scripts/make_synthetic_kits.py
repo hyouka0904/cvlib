@@ -279,6 +279,30 @@ def multitask(out: Path, scale: float, seed: int) -> None:
             encoding="utf-8")
 
 
+def write_word(rng: np.random.Generator, text: str) -> np.ndarray:
+    """A word in one of OpenCV's fonts, dark on bright, cut close."""
+    font = [cv2.FONT_HERSHEY_SIMPLEX, cv2.FONT_HERSHEY_DUPLEX, cv2.FONT_HERSHEY_COMPLEX][int(rng.integers(3))]
+    size, thick = float(rng.uniform(0.9, 1.3)), int(rng.integers(1, 3))
+    (w, h), base = cv2.getTextSize(text, font, size, thick)
+    img = np.full((h + base + 10, w + 12, 3), rng.integers(170, 256, 3), np.uint8)
+    cv2.putText(img, text, (6, h + 4), font, size, tuple(int(v) for v in rng.integers(0, 90, 3)), thick, cv2.LINE_AA)
+    return np.clip(img + rng.normal(0, 5, img.shape), 0, 255).astype(np.uint8)
+
+
+@maker
+def ocr(out: Path, scale: float, seed: int) -> None:
+    """Pictures of words of three to six characters, and their texts."""
+    rng = np.random.default_rng(seed)
+    (out / "words").mkdir(parents=True, exist_ok=True)
+    for split, n in (("train", count(480, scale)), ("val", count(24, scale))):
+        rows = []
+        for i in range(n):
+            text = "".join(rng.choice(list("acehnorstu27"), int(rng.integers(3, 7))))
+            imwrite(out / "words" / f"{split}_{i:04d}.png", write_word(rng, text))
+            rows.append(f"words/{split}_{i:04d}.png\t{text}\n")
+        (out / f"{split}.txt").write_text("".join(rows), encoding="utf-8")
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("out", type=Path)

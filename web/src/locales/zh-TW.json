@@ -824,7 +824,8 @@
     "interaction": "雙人互動辨識",
     "rotated": "旋轉框偵測",
     "panoptic": "全景分割",
-    "multitask": "分割＋深度"
+    "multitask": "分割＋深度",
+    "ocr": "文字辨識（OCR）"
   },
   "pipe": {
     "title": "Pipeline",
@@ -1299,6 +1300,8 @@
     "col_kind": "種類",
     "col_share": "佔比",
     "col_depth": "深度（公尺）",
-    "col_pixels": "像素數"
+    "col_pixels": "像素數",
+    "texts": "文字",
+    "col_text": "文字"
   }
 }

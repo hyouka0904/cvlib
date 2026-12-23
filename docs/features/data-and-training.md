@@ -71,7 +71,7 @@ Recipe keys read by the trainer (defaults in [`trainer.py`](../../cvlib/engine/t
 | Section | Keys |
 |---|---|
 | `data` | `img_size`, `num_workers`, `train` / `val` (`ann_file`, `img_dir`) |
-| `optim` | `type` (`SGD` / `AdamW`), `lr`, `base_batch` (LR scales with the effective batch), `weight_decay`, `momentum`, `nesterov`, `betas`, `group_lr_mult` |
+| `optim` | `type` (`SGD` / `AdamW` / `Adam` / `Adadelta`), `lr`, `base_batch` (LR scales with the effective batch), `weight_decay`, `momentum`, `nesterov`, `betas`, `rho` and `eps` (Adadelta), `group_lr_mult` |
 | `schedule` | `type` (`cosine`, `constant`, `multistep`, `flat_cosine`, `poly`), `epochs`, `warmup_epochs` / `warmup_steps`, `no_aug_epochs`, `min_lr_ratio`, `milestones`, `gamma`, `flat_epochs`, `power`, `warmup_ratio` (`poly`: warm-up as a share of all steps) |
 | `train` | `batch` (effective), `device_batch`, `amp` (`auto` / `bf16` / `fp16` / `fp32`), `ema`, `ema_decay`, `clip_grad`, `multi_scale`, `freeze_nodes`, `eval_interval`, `save_interval`, `log_interval`, `max_steps`, `seed`, `tensorboard` |
 | top level | `pretrained` (official source name, or `{path, converter}`), `num_classes` (must match the training set) |

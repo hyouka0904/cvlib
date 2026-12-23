@@ -1,0 +1,13 @@
+# CPU smoke run of text recognition on the short words of scripts/make_synthetic_kits.py.
+model: ../models/crnn.yaml
+graph_overrides: {backbone: {out_ch: 128}, head: {hidden: 64}}
+input: {color: bgr, scale: 0.00784313725490196, mean: [1.0], std: [1.0], resize: stretch}
+criterion: {type: CTCCriterion}
+data:
+  img_size: [32, 100]
+  num_workers: 0
+  train: {ann_file: "${CVLIB_HOME}/datasets/synthetic_ocr/train.txt"}
+  val: {ann_file: "${CVLIB_HOME}/datasets/synthetic_ocr/val.txt"}
+optim: {type: AdamW, lr: 0.002, base_batch: 16, weight_decay: 0.0}
+schedule: {type: cosine, epochs: 3, warmup_epochs: 0}
+train: {batch: 16, amp: fp32, ema: false, clip_grad: 5.0, eval_interval: 1, save_interval: 0, log_interval: 5, tensorboard: false}

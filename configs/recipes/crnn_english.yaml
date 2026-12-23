@@ -1,0 +1,24 @@
+# Reading English text in a picture with published weights: CRAFT finds the words, EasyOCR's English model reads them.
+#   cvlib predict configs/recipes/crnn_english.yaml sign.jpg --weights crnn_english_g2 --output read.jpg
+# "data" fine-tunes the reading model on your own words; remove "detector" to read pictures of one word.
+model: ../models/crnn_english.yaml
+charset: '0123456789!"#$%&''()*+,-./:;<=>?@[\]^_`{|}~ €ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz'
+pretrained: {source: crnn_english_g2}
+input: {color: bgr, scale: 0.00784313725490196, mean: [1.0], std: [1.0], resize: keep_ratio}
+detector:
+  model: ../models/craft.yaml
+  pretrained: {source: craft_mlt_25k}
+  input: {color: rgb, scale: 0.00392156862745098, mean: [0.485, 0.456, 0.406], std: [0.229, 0.224, 0.225]}
+  canvas: 1280
+  text_thr: 0.7
+  link_thr: 0.4
+  low_text: 0.4
+criterion: {type: CTCCriterion}
+data:
+  img_size: [64, 400]
+  num_workers: 4
+  train: {ann_file: "${CVLIB_HOME}/datasets/words/train.txt"}
+  val: {ann_file: "${CVLIB_HOME}/datasets/words/val.txt"}
+optim: {type: AdamW, lr: 1.0e-4, base_batch: 64, weight_decay: 1.0e-4}
+schedule: {type: cosine, epochs: 20, warmup_epochs: 1}
+train: {batch: 64, amp: auto, ema: false, clip_grad: 5.0, eval_interval: 1, save_interval: 5}
