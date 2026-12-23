@@ -77,7 +77,7 @@ how each task's number is measured:
 | Semantic segmentation | mIoU | ADE20K val (2000) | DeepLabV3-R50; DeepLabV3-R101 and FCN-R101 on VOC (test-server numbers, `comparable: false`) | 0.5 |
 | Keypoints | OKS AP, protocol `coco` | COCO val2017 (5000) | SimpleBaseline-R18, R50 | 1.0 |
 
-`leaderboard()` in [`cvlib/server/catalog.py`](../../cvlib/server/catalog.py) joins them with the records in
+`leaderboard()` in [`cvlib/catalog.py`](../../cvlib/catalog.py) joins them with the records in
 `benchmarks/results/` and with the results of finished *eval* and *bench* jobs of the built-in recipes (a job whose
 overrides change the experiment is left out). Only a record that covers the whole set, with the task's protocol, is
 compared with the paper; anything else is shown as a trial with its image count and never counts as verified.

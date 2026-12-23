@@ -111,7 +111,7 @@ def test_edit_save_derive_and_train(client):
 
 
 def rec_path(client, rid: str) -> str:
-    from cvlib.server import catalog
+    from cvlib import catalog
 
     return str(catalog.resolve_config(rid))
 

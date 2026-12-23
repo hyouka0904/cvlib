@@ -19,7 +19,7 @@ A FastAPI server with the REST API under `/api`, live updates on `/api/ws`, and 
 | [`cvlib/server/app.py`](../../cvlib/server/app.py) | `create_app`, `ServerConfig`, jobs / catalog / predict routes, WebSocket |
 | [`cvlib/server/annotate_api.py`](../../cvlib/server/annotate_api.py) | `/api/annotate/...` ([Annotation](annotation.md)) |
 | [`cvlib/server/pipeline_api.py`](../../cvlib/server/pipeline_api.py) | `/api/pipeline...`, `/api/pipelines...`, `/api/jobs/{id}/tracking...` ([Pipelines](pipelines.md)) |
-| [`cvlib/server/catalog.py`](../../cvlib/server/catalog.py) | Recipes, graphs, components, benchmark records, weights, leaderboard |
+| [`cvlib/catalog.py`](../../cvlib/catalog.py) | Recipes, graphs, components, benchmark records, weights, leaderboard |
 | [`cvlib/server/inference.py`](../../cvlib/server/inference.py) | `InferenceService` ([Inference](inference-export-weights.md)) |
 | [`cvlib/server/system.py`](../../cvlib/server/system.py) | GPU (nvidia-smi or torch), CPU and disk status |
 | [`web/`](../../web/) | The GUI (Vite, React, TypeScript) |

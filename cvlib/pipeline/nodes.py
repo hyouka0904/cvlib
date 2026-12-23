@@ -269,7 +269,7 @@ class ImageInput(Node):
 # ---------------------------------------------------------------------- models
 def resolve_recipe(ref: str) -> Path:
     """A recipe path, a config id (``builtin/recipes/x.yaml``) or a bare name (``yolox_s_coco``)."""
-    from cvlib.server.catalog import config_roots, resolve_config
+    from cvlib.catalog import config_roots, resolve_config
 
     p = Path(ref).expanduser()
     if p.is_file():

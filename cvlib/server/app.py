@@ -28,12 +28,15 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.requests import HTTPConnection
 from starlette.websockets import WebSocketDisconnect
 
+from cvlib import catalog
 from cvlib.annotate import AnnotationStore
 from cvlib.assist.sam import SamAssistant
 from cvlib.scheduler import JOB_KINDS, Scheduler
 from cvlib.scheduler.scheduler import ACTIVE, SchedulerConfig
-from cvlib.server import catalog
+from cvlib.scheduler.service import SchedulerLock
+from cvlib.scheduler.service import status as service_status
 from cvlib.server.annotate_api import annotate_router
+from cvlib.server.auth import TokenAuth
 from cvlib.server.inference import InferenceService
 from cvlib.server.pipeline_api import pipeline_router
 from cvlib.server.system import gpu_status, system_info
@@ -54,6 +57,7 @@ class ServerConfig:
     infer_device: str | None = None
     static_dir: Path | None = None  # built web GUI; default cvlib/server/static
     paper_file: Path | None = None  # published results; default <repo>/benchmarks/paper.yaml
+    token: str | None = None  # key every request must show (cvlib.server.auth); None: no check, for embedding and tests
     sam_variant: str = "sam_vit_b"  # smart selection in the mask editor (cvlib.assist.sam)
     sam_weights: str | None = None  # its checkpoint file; default: the official ViT-B, fetched on first use
     annotate_dir: Path | None = None  # uploads, thumbnails, snapshots; default $CVLIB_HOME/annotate
@@ -172,11 +176,14 @@ def create_app(cfg: ServerConfig | None = None) -> FastAPI:
         results_dir = repo_results if repo_results.is_dir() else None
     paper_file = cfg.paper_file or REPO / "benchmarks" / "paper.yaml"
     stop = threading.Event()
+    lock = SchedulerLock(cfg.db, "serve", {"gpus": sch.cfg.gpus, "reserved": sch.cfg.reserved_gpus,
+                                           "max_cpu_jobs": sch.cfg.max_cpu_jobs})
 
     def loop() -> None:
         while not stop.is_set():
             try:
-                sch.tick()
+                if lock.acquire():  # else the background service runs the queue; taken over when it ends
+                    sch.tick()
             except Exception as e:  # keep scheduling even if one round fails
                 print(f"scheduler tick failed: {e!r}")
             stop.wait(cfg.scheduler_interval)
@@ -192,6 +199,7 @@ def create_app(cfg: ServerConfig | None = None) -> FastAPI:
         streams.close()
         if thread:
             thread.join(timeout=10)
+        lock.release()
 
     app = FastAPI(title="cvlib", version=__import__("cvlib").__version__, lifespan=lifespan,
                   default_response_class=SafeJSON, dependencies=[Depends(whole_characters)])
@@ -237,8 +245,10 @@ def create_app(cfg: ServerConfig | None = None) -> FastAPI:
     @api.get("/system")
     def system() -> dict[str, Any]:
         info = system_info(str(cvlib_home()))
-        info["scheduler"] = {"running": cfg.run_scheduler, "gpus": sch.cfg.gpus, "reserved": sch.cfg.reserved_gpus,
-                             "max_cpu_jobs": sch.cfg.max_cpu_jobs}
+        runs = {"kind": "serve"} if lock.held else service_status(cfg.db)
+        info["scheduler"] = {"running": cfg.run_scheduler or runs is not None, "gpus": sch.cfg.gpus,
+                             "reserved": sch.cfg.reserved_gpus, "max_cpu_jobs": sch.cfg.max_cpu_jobs,
+                             "by": runs.get("kind") if runs else None}
         return info
 
     @api.get("/recipes")
@@ -757,6 +767,8 @@ def create_app(cfg: ServerConfig | None = None) -> FastAPI:
 
     # ------------------------------------------------------------------ web GUI
     static = cfg.static_dir or STATIC_DIR
+    if cfg.token:
+        app.add_middleware(TokenAuth, token=cfg.token)
     if (static / "index.html").is_file():
         index = static / "index.html"
 

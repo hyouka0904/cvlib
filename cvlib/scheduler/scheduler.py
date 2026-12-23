@@ -3,6 +3,7 @@ restart, metric ingestion and hyper-parameter sweeps."""
 
 from __future__ import annotations
 
+import contextlib
 import itertools
 import json
 import math
@@ -12,15 +13,16 @@ import subprocess
 import sys
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session, sessionmaker
 
 from cvlib.scheduler.db import Job, Metric, Sweep, open_db
+from cvlib.scheduler.gpu import gpu_status, query_gpus, taken_by_others
 from cvlib.scheduler.proc import EXIT_NAME, is_locked, popen_kwargs, terminate_tree
 
 JOB_KINDS = ("train", "eval", "bench", "predict", "export", "prelabel", "pipeline", "track_eval")
@@ -47,6 +49,19 @@ def detect_gpus() -> list[int]:
     env = os.environ.get("CVLIB_GPUS")
     if env is not None:
         return [int(x) for x in env.split(",") if x.strip()]
+    visible = os.environ.get("CUDA_VISIBLE_DEVICES")
+    if visible is not None:  # the jobs get numbers of the whole machine, not positions in this list
+        out, by_uuid = [], {}
+        for x in (v.strip() for v in visible.split(",")):
+            if not x.isdigit() and x.startswith("GPU-"):
+                by_uuid = by_uuid or {g["uuid"]: g["index"] for g in query_gpus()}
+                x = str(next((i for u, i in by_uuid.items() if u.startswith(x)), ""))
+            if not x.isdigit():  # CUDA stops at the first entry it does not know (-1, "NoDevFiles")
+                break
+            out.append(int(x))
+        return out
+    if gpus := query_gpus():
+        return [g["index"] for g in gpus]
     try:
         import torch
 
@@ -59,6 +74,7 @@ def detect_gpus() -> list[int]:
 class SchedulerConfig:
     gpus: list[int] = field(default_factory=detect_gpus)
     reserved_gpus: list[int] = field(default_factory=list)  # kept free, e.g. for GUI inference / pre-labelling
+    shared_gpu_mb: float | None = 1000.0  # a GPU where others hold more memory gets no job; None: ignore them
     max_cpu_jobs: int = 1  # concurrent jobs that ask for no GPU
     max_restarts: int = 3  # automatic resumes of a job whose process died unexpectedly
     kill_grace: float = 30.0  # seconds between SIGTERM and SIGKILL
@@ -103,8 +119,17 @@ class Scheduler:
             self.cfg.runs_dir = cvlib_home() / "runs"
         self._launch = launcher or self._default_launch
         self._procs: dict[int, subprocess.Popen] = {}
+        self._stopped: set[int] = set()  # pids this scheduler has asked to end
         # serialises queue edits and scheduling rounds when a server calls in from other threads
         self._lock = threading.RLock()
+
+    @contextlib.contextmanager
+    def _writing(self) -> Iterator[Session]:
+        """A transaction that holds the database's write lock from its first read on: another process (the terminal
+        interface, ``cvlib queue``) cannot change a job between the time it is read and the time it is written."""
+        with self.Session.begin() as s:
+            s.execute(text("UPDATE jobs SET id = id WHERE 1 = 0"))
+            yield s
 
     # ------------------------------------------------------------------ queue edits
     @_locked
@@ -251,7 +276,7 @@ class Scheduler:
 
     @_locked
     def resume(self, job_id: int) -> Job:
-        with self.Session.begin() as s:
+        with self._writing() as s:
             job = s.get(Job, job_id)
             if job is None:
                 raise KeyError(f"no job {job_id}")
@@ -262,8 +287,27 @@ class Scheduler:
             return job
 
     @_locked
+    def set_priority(self, job_id: int, priority: int) -> Job:
+        """Higher runs first; only a job that waits (or is paused) can change its place."""
+        if not -10**6 <= priority <= 10**6:
+            raise ValueError("a priority is a number between -1000000 and 1000000")
+        with self._writing() as s:
+            job = s.get(Job, job_id)
+            if job is None:
+                raise KeyError(f"no job {job_id}")
+            if job.status not in ("queued", "paused"):
+                raise ValueError(f"job {job_id} is {job.status}; only a waiting job has a place in the queue")
+            job.priority = priority
+            return job
+
+    def counts(self) -> dict[str, int]:
+        """Number of jobs per status."""
+        with self.Session() as s:
+            return {k: n for k, n in s.execute(select(Job.status, func.count()).group_by(Job.status))}
+
+    @_locked
     def _stop(self, job_id: int, final: str, stopping: str) -> Job:
-        with self.Session.begin() as s:
+        with self._writing() as s:
             job = s.get(Job, job_id)
             if job is None:
                 raise KeyError(f"no job {job_id}")
@@ -286,11 +330,12 @@ class Scheduler:
     @_locked
     def tick(self) -> None:
         """One scheduling round: reap finished jobs, escalate stuck stops, ingest metrics, start jobs."""
-        with self.Session.begin() as s:
+        others = self._others_gpus()  # asks nvidia-smi: not while the database is locked
+        with self._writing() as s:
             for job in s.scalars(select(Job).where(Job.status.in_(ACTIVE))):
                 self._reap(job)
                 self._ingest(s, job)  # after the reap: a job that just ended has written its last lines by now
-            self._start_jobs(s)
+            self._start_jobs(s, others)
 
     def run_forever(self, interval: float = 5.0, stop: Callable[[], bool] | None = None) -> None:
         while not (stop and stop()):
@@ -320,6 +365,11 @@ class Scheduler:
     def _reap(self, job: Job) -> None:
         alive, code = self._alive(job)
         if alive:
+            if job.status in ("pausing", "cancelling") and job.pid and sys.platform == "win32" \
+                    and job.pid not in self._stopped:
+                # asked from another console (`cvlib queue cancel`), which cannot reach the job's process group
+                self._stopped.add(job.pid)
+                terminate_tree(job.pid)
             if job.status in ("pausing", "cancelling") and job.pid and job.stop_requested_at \
                     and time.time() - job.stop_requested_at > self.cfg.kill_grace:
                 terminate_tree(job.pid, force=True)
@@ -343,12 +393,21 @@ class Scheduler:
             job.status, job.finished_at = "failed", time.time()
             job.error = f"interrupted {job.restarts + 1} times without an exit code"
 
-    def _free_gpus(self, s: Session) -> list[int]:
-        used = {g for j in s.scalars(select(Job).where(Job.status.in_(ACTIVE))) for g in (j.gpu_ids or [])}
-        return [g for g in self.cfg.gpus if g not in used and g not in self.cfg.reserved_gpus]
+    def _others_gpus(self) -> set[int]:
+        """GPUs that processes outside cvlib are using; looked up only when a job waits for a GPU."""
+        if self.cfg.shared_gpu_mb is None or not self.cfg.gpus:
+            return set()
+        with self.Session() as s:
+            if s.scalars(select(Job.id).where(Job.status == "queued", Job.gpus > 0).limit(1)).first() is None:
+                return set()
+        return {g["index"] for g in gpu_status() if taken_by_others(g, self.cfg.shared_gpu_mb)}
 
-    def _start_jobs(self, s: Session) -> None:
-        free = self._free_gpus(s)
+    def _free_gpus(self, s: Session, others: set[int]) -> list[int]:
+        used = {g for j in s.scalars(select(Job).where(Job.status.in_(ACTIVE))) for g in (j.gpu_ids or [])}
+        return [g for g in self.cfg.gpus if g not in used and g not in self.cfg.reserved_gpus and g not in others]
+
+    def _start_jobs(self, s: Session, others: set[int]) -> None:
+        free = self._free_gpus(s, others)
         usable = len([g for g in self.cfg.gpus if g not in self.cfg.reserved_gpus])
         cpu_running = len([j for j in s.scalars(select(Job).where(Job.status.in_(ACTIVE))) if j.gpus == 0])
         queued = s.scalars(select(Job).where(Job.status == "queued").order_by(Job.priority.desc(), Job.id))
@@ -416,6 +475,7 @@ class Scheduler:
             (wd / "metrics.jsonl").unlink(missing_ok=True)
             job.metrics_offset = 0
         env = dict(os.environ)
+        env["CUDA_DEVICE_ORDER"] = "PCI_BUS_ID"  # the numbers of nvidia-smi, which CUDA orders by speed otherwise
         env["CUDA_VISIBLE_DEVICES"] = ",".join(map(str, gpu_ids))
         env["CVLIB_JOB_ID"] = str(job.id)
         if not gpu_ids and self.cfg.max_cpu_jobs > 1:  # jobs that each use every core slow each other down many times
@@ -465,6 +525,6 @@ class Scheduler:
     @_locked
     def ingest_all(self) -> None:
         """Ingest metrics of every job (also finished ones, to pick up their last lines)."""
-        with self.Session.begin() as s:
+        with self._writing() as s:
             for job in s.scalars(select(Job)):
                 self._ingest(s, job)

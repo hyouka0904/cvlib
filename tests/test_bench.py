@@ -144,7 +144,7 @@ def test_cli_bench_uses_the_models_own_input(tmp_path, capsys):
 def test_a_trial_run_on_a_few_images_does_not_verify_a_paper_number(tmp_path):
     """A subset of COCO val2017 keeps the file name of the full set: the table says how many images it had, and the
     leaderboard compares only the full set with the paper."""
-    from cvlib.server.catalog import leaderboard
+    from cvlib.catalog import leaderboard
 
     paper = tmp_path / "paper.yaml"
     paper.write_text("protocols:\n  detect: {metric: AP, dataset: instances_val2017, images: 5000}\n"

@@ -75,7 +75,7 @@ jobs:
       - name: Install CPU PyTorch
         run: uv pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
       - name: Install cvlib
-        run: uv pip install -e ".[dev,export,server]"
+        run: uv pip install -e ".[dev,export,server,tui]"
       # shards balanced by tests/durations.json, one process per core and one thread each in a shard
       # (tests/conftest.py); worksteal evens out the slow tests within a shard
       - name: Test

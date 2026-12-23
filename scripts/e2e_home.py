@@ -76,7 +76,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.port:
         from cvlib.cli.main import main as cvlib
 
-        return cvlib(["serve", "--port", str(args.port), "--log-level", "warning"])
+        return cvlib(["serve", "--port", str(args.port), "--log-level", "warning", "--no-token"])
     return 0
 
 

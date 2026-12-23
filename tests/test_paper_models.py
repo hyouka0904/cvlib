@@ -230,7 +230,7 @@ def record(path, **kw):
 
 
 def test_leaderboard_uses_each_tasks_own_protocol(tmp_path):
-    from cvlib.server.catalog import leaderboard
+    from cvlib.catalog import leaderboard
 
     pf = ROOT / "benchmarks" / "paper.yaml"
     res = tmp_path / "results"
@@ -251,7 +251,7 @@ def test_leaderboard_uses_each_tasks_own_protocol(tmp_path):
 def test_job_results_reach_the_leaderboard(tmp_path):
     from types import SimpleNamespace
 
-    from cvlib.server.catalog import job_records
+    from cvlib.catalog import job_records
 
     def job(i, **kw):
         d = tmp_path / str(i)

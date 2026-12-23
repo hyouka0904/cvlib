@@ -1009,10 +1009,8 @@ def _parse_grid(entries: list[str]) -> dict[str, list[str]]:
 
 def cmd_queue(args: argparse.Namespace) -> int:
     from cvlib.scheduler import Scheduler
-    from cvlib.scheduler.scheduler import SchedulerConfig, detect_gpus
 
-    cfg = SchedulerConfig(gpus=detect_gpus(), reserved_gpus=[int(g) for g in (args.reserve or [])],
-                          max_cpu_jobs=args.max_cpu_jobs)
+    cfg = _scheduler_config(args)
     sch = Scheduler(args.db, cfg)
     try:
         return _queue_action(args, sch, cfg)
@@ -1053,7 +1051,15 @@ def _queue_action(args: argparse.Namespace, sch: Scheduler, cfg: SchedulerConfig
     elif act in ("cancel", "pause", "resume"):
         job = getattr(sch, act)(args.job)
         print(f"job {job.id}: {job.status}")
+    elif act == "priority":
+        job = sch.set_priority(args.job, args.priority)
+        print(f"job {job.id}: priority {job.priority}")
     elif act == "run":
+        from cvlib.scheduler.service import SchedulerLock
+
+        lock = SchedulerLock(args.db, "queue", _scheduler_settings(cfg))
+        if not lock.acquire(wait=1.0):
+            return _queue_is_run(args.db)
         print(f"scheduler: GPUs {cfg.gpus or 'none'} (reserved {cfg.reserved_gpus or 'none'}), "
               f"max CPU jobs {cfg.max_cpu_jobs}; Ctrl+C stops the scheduler, running jobs keep going")
         try:
@@ -1067,7 +1073,124 @@ def _queue_action(args: argparse.Namespace, sch: Scheduler, cfg: SchedulerConfig
                     time.sleep(args.interval)
         except KeyboardInterrupt:
             pass
+        finally:
+            lock.release()
     return 0
+
+
+def _scheduler_config(args: argparse.Namespace) -> SchedulerConfig:
+    from cvlib.scheduler.scheduler import SchedulerConfig, detect_gpus
+
+    limit = None if getattr(args, "ignore_others", False) else SchedulerConfig.shared_gpu_mb
+    return SchedulerConfig(gpus=detect_gpus(), reserved_gpus=[int(g) for g in (args.reserve or [])],
+                           max_cpu_jobs=args.max_cpu_jobs, shared_gpu_mb=limit)
+
+
+def _scheduler_settings(cfg: SchedulerConfig) -> dict[str, Any]:
+    return {"gpus": cfg.gpus, "reserved": cfg.reserved_gpus, "max_cpu_jobs": cfg.max_cpu_jobs}
+
+
+def _queue_is_run(db: str | None) -> int:
+    from cvlib.scheduler.service import describe, status
+
+    print(f"error: the queue is already run by {describe(status(db) or {})}", file=sys.stderr)
+    return 2
+
+
+def _warn_shared_home() -> None:
+    from cvlib.weights.download import cvlib_home, home_is_shared
+
+    if home_is_shared():
+        print(f"note: other users of this machine can read {cvlib_home()}; `chmod 700` keeps it to yourself",
+              file=sys.stderr)
+
+
+def cmd_daemon(args: argparse.Namespace) -> int:
+    """The scheduler as a background service: it outlives the terminal that started it."""
+    from cvlib.scheduler import service
+
+    try:
+        if args.action == "start":
+            before = service.status(args.db)
+            rest = [*(["--reserve", *args.reserve] if args.reserve else []), "--max-cpu-jobs", str(args.max_cpu_jobs),
+                    *(["--ignore-others"] if args.ignore_others else []), "--interval", str(args.interval)]
+            info = before or service.start(args.db, rest)
+            print(f"the queue is {'already ' if before else ''}run by {service.describe(info)}")
+            _warn_shared_home()
+            if service.logout_kills():
+                print(f"note: {service.LOGOUT_HINT}", file=sys.stderr)
+            return 0
+        if args.action == "stop":
+            print("stopped; running jobs keep going" if service.stop(args.db) else "no background service is running")
+            return 0
+    except RuntimeError as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 1
+    if args.action == "status":
+        from cvlib.scheduler import Scheduler
+        from cvlib.scheduler.scheduler import SchedulerConfig
+
+        info = service.status(args.db)
+        if info is None:
+            print("nobody runs the queue; `cvlib daemon start` does")
+        else:
+            print(f"the queue is run by {service.describe(info)}, GPUs {info.get('gpus') or 'none'}"
+                  + (f" (reserved {info['reserved']})" if info.get("reserved") else ""))
+        counts = Scheduler(args.db, SchedulerConfig(gpus=[])).counts()
+        print(", ".join(f"{n} {k}" for k, n in sorted(counts.items())) or "no jobs")
+        return 0 if info else 3
+    return _run_daemon(args)
+
+
+def _run_daemon(args: argparse.Namespace) -> int:
+    import signal
+
+    from cvlib.scheduler import Scheduler
+    from cvlib.scheduler.service import SchedulerLock, stop_requested
+
+    cfg = _scheduler_config(args)
+    lock = SchedulerLock(args.db, "daemon", _scheduler_settings(cfg))
+    if not lock.acquire(wait=1.0):
+        return _queue_is_run(args.db)
+    ended = False
+
+    def end(*_: Any) -> None:
+        nonlocal ended
+        ended = True
+
+    signal.signal(signal.SIGTERM, end)
+    if hasattr(signal, "SIGHUP"):
+        signal.signal(signal.SIGHUP, signal.SIG_IGN)  # the terminal it was started from closes
+    print(f"{time.strftime('%Y-%m-%d %H:%M:%S')} running the queue: GPUs {cfg.gpus or 'none'}, "
+          f"max CPU jobs {cfg.max_cpu_jobs}", flush=True)
+    try:
+        sch, failed = Scheduler(args.db, cfg), ""
+        while not ended and not stop_requested(args.db):
+            try:
+                sch.tick()
+                failed = ""
+            except Exception as e:  # noqa: BLE001  (one bad round, e.g. a full disk, must not end the service)
+                if repr(e) != failed:  # not the same line every second
+                    failed = repr(e)
+                    print(f"{time.strftime('%Y-%m-%d %H:%M:%S')} a round failed: {failed}", flush=True)
+            time.sleep(args.interval)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        lock.release()
+    return 0
+
+
+def cmd_tui(args: argparse.Namespace) -> int:
+    try:
+        from cvlib.tui import run
+    except ImportError as e:
+        if (e.name or "").split(".")[0] not in ("textual", "rich", "psutil"):
+            raise
+        print("the terminal interface needs the 'tui' extra (pip install -e \".[tui]\"): "
+              f"{e}\n`cvlib --help` lists the commands", file=sys.stderr)
+        return 1
+    return run(args.db)
 
 
 def cmd_serve(args: argparse.Namespace) -> int:
@@ -1078,16 +1201,18 @@ def cmd_serve(args: argparse.Namespace) -> int:
     except ImportError as e:
         print(f"the server needs the 'server' extra (pip install -e \".[server]\"): {e}", file=sys.stderr)
         return 1
-    from cvlib.scheduler.scheduler import SchedulerConfig, detect_gpus
+    from cvlib.server.auth import server_token
 
-    sched = SchedulerConfig(gpus=detect_gpus(), reserved_gpus=[int(g) for g in (args.reserve or [])],
-                            max_cpu_jobs=args.max_cpu_jobs)
-    cfg = ServerConfig(db=args.db, scheduler=sched, run_scheduler=not args.no_scheduler,
+    token = None if args.no_token else server_token()
+    cfg = ServerConfig(db=args.db, scheduler=_scheduler_config(args), token=token, run_scheduler=not args.no_scheduler,
                        infer_device=args.infer_device, sam_variant=args.sam, sam_weights=args.sam_weights)
-    if args.host not in ("127.0.0.1", "localhost", "::1"):
-        print("warning: the server has no authentication yet; anyone who can reach "
-              f"{args.host}:{args.port} can start jobs", file=sys.stderr)
-    print(f"cvlib server on http://{args.host}:{args.port} (API docs at /docs)", file=sys.stderr)
+    if token is None:
+        print(f"warning: --no-token: everyone who can reach {args.host}:{args.port}, also other users of this machine, "
+              "can start jobs", file=sys.stderr)
+    _warn_shared_home()
+    host = f"[{args.host}]" if ":" in args.host else "127.0.0.1" if args.host == "0.0.0.0" else args.host
+    print(f"cvlib server on http://{host}:{args.port}/{f'?token={token}' if token else ''}\n"
+          "(API docs at /docs; the address holds your key: do not share it)", file=sys.stderr)
     app = create_app(cfg)
 
     class Server(uvicorn.Server):
@@ -1482,12 +1607,15 @@ def build_parser() -> argparse.ArgumentParser:
     w.add_argument("name", nargs="?")
     w.set_defaults(func=cmd_weights)
 
-    q = sub.add_parser("queue", help="experiment queue: add / sweep / ls / show / log / cancel / pause / resume / run",
+    ignore_help = "also use GPUs on which other people's processes hold memory"
+    q = sub.add_parser("queue", help="experiment queue: add / sweep / ls / show / log / cancel / pause / resume / "
+                                        "priority / run",
                        epilog="add / sweep: arguments after `--` go to the job's cvlib command, e.g. "
                               "`cvlib queue add r.yaml --kind eval -- --weights yolox_s`")
     q.add_argument("--db", help="database file or SQLAlchemy URL (default $CVLIB_HOME/cvlib.db)")
     q.add_argument("--reserve", nargs="*", help="GPU ids the scheduler leaves free (run)")
     q.add_argument("--max-cpu-jobs", type=int, default=1, help="concurrent jobs without a GPU (run)")
+    q.add_argument("--ignore-others", action="store_true", help=ignore_help)
     qs = q.add_subparsers(dest="action", required=True)
     for name in ("add", "sweep"):
         a = qs.add_parser(name, help="queue a job" if name == "add" else "queue one job per grid point")
@@ -1508,6 +1636,9 @@ def build_parser() -> argparse.ArgumentParser:
         a.add_argument("job", type=int)
         if name == "log":
             a.add_argument("-n", "--lines", type=int, default=50)
+    a = qs.add_parser("priority", help="move a waiting job")
+    a.add_argument("job", type=int)
+    a.add_argument("priority", type=int, help="higher runs first")
     r = qs.add_parser("run", help="run the scheduler loop")
     r.add_argument("--interval", type=float, default=5.0)
     r.add_argument("--once", action="store_true", help="one scheduling round, then exit")
@@ -1593,12 +1724,32 @@ def build_parser() -> argparse.ArgumentParser:
     a.add_argument("--every", type=int, default=4, help="every n-th frame goes into the training set")
     tk.set_defaults(func=cmd_track)
 
+    dm = sub.add_parser("daemon", help="the queue as a background service: start / stop / status / run")
+    dm.add_argument("--db", help="database file or SQLAlchemy URL (default $CVLIB_HOME/cvlib.db)")
+    dms = dm.add_subparsers(dest="action", required=True)
+    for name, text in (("start", "start it and return; it outlives this terminal"),
+                       ("run", "the service itself, in the foreground")):
+        a = dms.add_parser(name, help=text)
+        a.add_argument("--reserve", nargs="*", help="GPU ids the scheduler leaves free")
+        a.add_argument("--max-cpu-jobs", type=int, default=1, help="concurrent jobs without a GPU")
+        a.add_argument("--ignore-others", action="store_true", help=ignore_help)
+        a.add_argument("--interval", type=float, default=1.0, help="seconds between scheduling rounds")
+    dms.add_parser("stop", help="end it; running jobs keep going and the next scheduler takes them over")
+    dms.add_parser("status", help="who runs the queue, and the number of jobs (exit code 3: nobody)")
+    dm.set_defaults(func=cmd_daemon)
+
+    ui = sub.add_parser("ui", help="the terminal interface (also: `cvlib` alone)")
+    ui.add_argument("--db", help="database file or SQLAlchemy URL (default $CVLIB_HOME/cvlib.db)")
+    ui.set_defaults(func=cmd_tui)
+
     sv = sub.add_parser("serve", help="start the web server (API + GUI) with the scheduler")
-    sv.add_argument("--host", default="127.0.0.1", help="0.0.0.0 to reach it from other machines (no login yet)")
+    sv.add_argument("--host", default="127.0.0.1", help="0.0.0.0 to reach it from other machines")
     sv.add_argument("--port", type=int, default=8765)
     sv.add_argument("--db", help="database file or SQLAlchemy URL (default $CVLIB_HOME/cvlib.db)")
     sv.add_argument("--reserve", nargs="*", help="GPU ids the scheduler leaves free for GUI inference")
     sv.add_argument("--max-cpu-jobs", type=int, default=1)
+    sv.add_argument("--ignore-others", action="store_true", help=ignore_help)
+    sv.add_argument("--no-token", action="store_true", help="answer everyone who can reach the port, without a key")
     sv.add_argument("--no-scheduler", action="store_true", help="serve the API without starting jobs")
     sv.add_argument("--infer-device", help="device for GUI inference (default: cuda if available)")
     sv.add_argument("--sam", default="sam_vit_b", choices=["sam_vit_b", "sam_vit_l", "sam_vit_h"],
@@ -1615,6 +1766,11 @@ def main(argv: list[str] | None = None) -> int:
     if argv[:1] == ["queue"] and "--" in argv:  # `cvlib queue add ... -- <args for the job's command>`
         i = argv.index("--")
         argv, extra = argv[:i], argv[i + 1:]
+    if not argv and sys.stdin.isatty() and sys.stdout.isatty():
+        argv = ["ui"]
+    elif not argv:
+        build_parser().print_help()
+        return 0
     args = build_parser().parse_args(argv)
     args.extra = extra
     try:
