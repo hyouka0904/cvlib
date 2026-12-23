@@ -57,6 +57,14 @@ def publish(tmp_path, monkeypatch, version, sha=None):
     monkeypatch.setenv("CVLIB_RELEASES", (tmp_path / "rel").as_uri())
 
 
+def gone(path):
+    """On Windows the last files are deleted after the program has ended."""
+    end = time.time() + 30
+    while path.exists() and time.time() < end:
+        time.sleep(.2)
+    return not path.exists()
+
+
 def quiet(text):
     pass
 
@@ -84,7 +92,7 @@ def test_install_update_remove(place, monkeypatch):
     assert selfinstall.kept_wheel(root, "1.1") and not selfinstall.kept_wheel(root, "1.0")
     again = selfinstall.install(root, ["server"], "cpu", None, None, quiet)  # a repair keeps the packages
     assert again.packages == ["timm>=1"] and again.env == 3
-    assert selfinstall.uninstall(root) == [] and not root.exists() and not launcher.exists()
+    assert selfinstall.uninstall(root) == [] and gone(launcher) and gone(root)
     with pytest.raises(InstallError, match="no cvlib installation"):
         selfinstall.uninstall(root)
 
@@ -130,6 +138,7 @@ def test_nothing_foreign_is_touched(place, monkeypatch):
     selfinstall.install(root, [], "auto", None, None, quiet)
     (root / "notes.txt").write_text("mine")
     selfinstall.uninstall(root)
+    assert gone(root / "bin")
     assert [p.name for p in root.iterdir()] == ["notes.txt"]
 
 

@@ -416,16 +416,21 @@ def uninstall(root: Path) -> list[str]:
     """Remove the application, not the user's data. Paths that are still there because this program uses them."""
     if read_state(root) is None:
         raise InstallError(f"no cvlib installation in {root}")
-    remove(launcher(root))
-    if not WINDOWS and sys.platform != "darwin":
-        remove(desktop_file())
-    elif WINDOWS:
+    if WINDOWS:
         remove(start_menu())
         user_path(root / "bin", add=False)
-    left = [str(root / name) for name in OWN if not remove(root / name)]
-    if left and WINDOWS:  # this Python runs from there: delete the rest when it has ended
-        script = "Start-Sleep 3; " + "; ".join(
-            "Remove-Item -Recurse -Force -LiteralPath '" + p.replace("'", "''") + "'" for p in left)
+    else:
+        remove(launcher(root))
+        if sys.platform != "darwin":
+            remove(desktop_file())
+    # cmd.exe still reads the command in bin and fails if it is gone
+    left = [str(root / name) for name in OWN if (WINDOWS and name == "bin") or not remove(root / name)]
+    if WINDOWS:  # this Python runs from there too: delete the rest when it has ended
+        def ps(path: Any) -> str:
+            return "'" + str(path).replace("'", "''") + "'"
+
+        script = "Start-Sleep 3; " + "".join(f"Remove-Item -Recurse -Force -LiteralPath {ps(p)}; " for p in left)
+        script += f"if (-not (Get-ChildItem -Force -LiteralPath {ps(root)})) {{ Remove-Item -LiteralPath {ps(root)} }}"
         subprocess.Popen(["powershell", "-NoProfile", "-WindowStyle", "Hidden", "-Command", script],
                          creationflags=subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.CREATE_NO_WINDOW,
                          stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
