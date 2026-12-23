@@ -344,7 +344,7 @@ def _packed_checkpoint(path: str | Path) -> str | None:
 
 def read_state_dict(path: str | Path) -> dict[str, torch.Tensor]:
     """Load a checkpoint and return its model state dict (EMA weights when present)."""
-    from cvlib.weights.legacy import is_legacy, load_legacy
+    from cvlib.weights.legacy import read_checkpoint
     from cvlib.weights.mxnet import is_params, read_params
 
     if is_params(path):
@@ -356,7 +356,7 @@ def read_state_dict(path: str | Path) -> dict[str, torch.Tensor]:
             with zipfile.ZipFile(path) as z, z.open(inner) as src, open(out, "wb") as dst:
                 shutil.copyfileobj(src, dst)
             return read_state_dict(out)
-    ckpt = load_legacy(path) if is_legacy(path) else torch.load(path, map_location="cpu", weights_only=True)
+    ckpt = read_checkpoint(path)
     while isinstance(ckpt, dict):
         for key in ("ema", "model", "state_dict", "module"):  # prefer EMA weights
             if isinstance(ckpt.get(key), dict):

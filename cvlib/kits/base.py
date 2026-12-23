@@ -18,7 +18,6 @@ prediction commands and the model loader.
 
 from __future__ import annotations
 
-import json
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -29,6 +28,7 @@ import numpy as np
 import torch
 from torch import nn
 
+from cvlib.core import files
 from cvlib.data.classification import check_class_map, describe
 from cvlib.engine.precision import autocast
 
@@ -260,13 +260,9 @@ def chw(image: np.ndarray) -> torch.Tensor:
 def read_json(path: str | Path, task: str | None = None) -> dict[str, Any]:
     p = Path(path)
     try:
-        data = json.loads(p.read_text(encoding="utf-8"))
+        data = files.read_json(p)
     except FileNotFoundError:
         raise ValueError(f"no dataset file {p}") from None
-    except ValueError as e:
-        raise ValueError(f"{p} is not a JSON file ({e})") from None
-    if not isinstance(data, dict):
-        raise ValueError(f"{p} is not a dataset file (a JSON object)")
     if task and data.get("task") not in (None, task):
         raise ValueError(f"{p} is a '{data['task']}' dataset, not a '{task}' one")
     return data

@@ -19,7 +19,6 @@ whose map differs, with the first difference spelled out.
 
 from __future__ import annotations
 
-import json
 import random
 from functools import partial
 from pathlib import Path
@@ -29,6 +28,7 @@ import cv2
 import numpy as np
 import torch
 
+from cvlib.core.files import read_json
 from cvlib.data import loader
 from cvlib.data.transforms import augment_hsv, resize_image
 from cvlib.imageio import imread
@@ -105,7 +105,7 @@ class ClassificationDataset:
             raise ValueError(f"{ann_file or root}: no categories")
 
     def _from_file(self, ann_file: Path, img_dir: Path) -> None:
-        data = json.loads(ann_file.read_text(encoding="utf-8"))
+        data = read_json(ann_file)
         task = data.get("task")
         if task not in (None, "classify"):
             raise ValueError(f"{ann_file} is a '{task}' dataset, not a classification one")

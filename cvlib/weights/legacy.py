@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import io
 import pickle
+import re
 import struct
 from collections import OrderedDict
 from pathlib import Path
@@ -73,6 +74,21 @@ class _Unpickler(pickle.Unpickler):
         if not 0 <= numel <= 1 << 33:
             raise pickle.UnpicklingError(f"{self.name}: storage of {numel} elements")
         return self.storages.setdefault(key, _Storage(kind, numel))
+
+
+def read_checkpoint(path: str | Path) -> Any:
+    """A checkpoint file of either format, read without running code from it. A file that cannot be read is a
+    ``ValueError`` in our words: those of torch advise to switch the check off."""
+    try:
+        return load_legacy(path) if is_legacy(path) else torch.load(path, map_location="cpu", weights_only=True)
+    except OSError:
+        raise
+    except Exception as e:  # noqa: BLE001  (torch raises many kinds)
+        found = re.search(r"Unsupported (?:global|class|operand).*?([A-Za-z_][\w.]*\.\w+)", str(e))
+        why = (f"it holds {found[1]}, and only tensors and containers are read" if found
+               else str(e) if isinstance(e, pickle.UnpicklingError) and str(e).startswith(Path(path).name)
+               else "the file is damaged or not a PyTorch checkpoint")
+        raise ValueError(f"cannot read the weights {path}: {why}") from None
 
 
 def is_legacy(path: str | Path) -> bool:

@@ -29,7 +29,6 @@ category (``keypoints``, 1-based ``skeleton``) with cvlib's ``flip_pairs`` (1-ba
 
 from __future__ import annotations
 
-import json
 import math
 import random
 from dataclasses import dataclass, field
@@ -41,6 +40,7 @@ import cv2
 import numpy as np
 import torch
 
+from cvlib.core.files import read_json
 from cvlib.data import loader
 from cvlib.data.transforms import augment_hsv
 from cvlib.imageio import imread
@@ -458,7 +458,7 @@ class KeypointDataset:
     def __init__(self, ann_file: str | Path, img_dir: str | Path | None = None, transform: Any = None,
                  use_occluded: bool = True, boxes: dict[Any, Any] | None = None) -> None:
         self.ann_file = Path(ann_file)
-        data = json.loads(self.ann_file.read_text(encoding="utf-8"))
+        data = read_json(self.ann_file)
         if data.get("task") not in (None, "keypoint"):
             raise ValueError(f"{self.ann_file.name} is a '{data['task']}' dataset; a keypoint model needs a keypoint "
                              "snapshot (boxes with keypoints)")

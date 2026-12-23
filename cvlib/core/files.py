@@ -7,11 +7,12 @@ Both pass after a short wait, so these functions try again before they give up.
 
 from __future__ import annotations
 
+import json
 import os
 import time
 from collections.abc import Callable
 from pathlib import Path
-from typing import TypeVar
+from typing import Any, TypeVar
 
 T = TypeVar("T")
 
@@ -42,3 +43,14 @@ def read_file(path: str | Path, timeout: float = 2.0) -> bytes:
 def remove_file(path: str | Path, timeout: float = 2.0) -> None:
     """Delete a file if it is there, waiting for its readers to finish."""
     retry_busy(lambda: Path(path).unlink(missing_ok=True), timeout)
+
+
+def read_json(path: str | Path) -> dict[str, Any]:
+    """The JSON object of a file; anything else in it is a ``ValueError`` that names the file."""
+    try:
+        data = json.loads(Path(path).read_text(encoding="utf-8"))
+    except ValueError as e:
+        raise ValueError(f"{path} is not a JSON file ({e})") from None
+    if not isinstance(data, dict):
+        raise ValueError(f"{path} is not a dataset file (a JSON object)")
+    return data

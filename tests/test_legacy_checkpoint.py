@@ -2,6 +2,7 @@
 
 import os
 import pickle
+from pathlib import Path
 
 import pytest
 import torch
@@ -38,3 +39,23 @@ def test_refuses_code_and_cut_files(tmp_path):
     g.write_bytes(g.read_bytes()[:-50])
     with pytest.raises(pickle.UnpicklingError, match="cut short"):
         load_legacy(g)
+
+
+def test_unreadable_weights_are_named_and_never_advise_to_switch_the_check_off(tmp_path):
+    from cvlib.weights.legacy import read_checkpoint
+
+    good = tmp_path / "good.pt"
+    torch.save({"model": {"w": torch.arange(5000)}}, good)
+    assert len(read_checkpoint(good)["model"]["w"]) == 5000
+    for name, data in (("half", good.read_bytes()[:3000]), ("text", b"hello"), ("empty", b"")):
+        p = tmp_path / f"{name}.pt"
+        p.write_bytes(data)
+        with pytest.raises(ValueError, match=f"{name}.pt: the file is damaged or not a PyTorch checkpoint") as e:
+            read_checkpoint(p)
+        assert "weights_only" not in str(e.value)
+    code = tmp_path / "code.pt"
+    torch.save({"f": Path}, code)
+    with pytest.raises(ValueError, match="it holds pathlib.*Path, and only tensors"):
+        read_checkpoint(code)
+    with pytest.raises(FileNotFoundError):
+        read_checkpoint(tmp_path / "none.pt")

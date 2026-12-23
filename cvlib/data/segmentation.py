@@ -28,7 +28,6 @@ A mask value that is neither ``0`` nor a class id of the file (for example a cla
 
 from __future__ import annotations
 
-import json
 import random
 from dataclasses import dataclass, field
 from functools import partial
@@ -39,6 +38,7 @@ import cv2
 import numpy as np
 import torch
 
+from cvlib.core.files import read_json
 from cvlib.data import loader
 from cvlib.data.classification import IMAGE_SUFFIXES, ClassMapError, check_class_map  # noqa: F401
 from cvlib.data.transforms import PAD_VALUE, augment_hsv
@@ -309,7 +309,7 @@ class SegmentationDataset:
             self.items = labelled
 
     def _from_file(self, ann_file: Path, img_dir: Path, mask_dir: Path) -> None:
-        data = json.loads(ann_file.read_text(encoding="utf-8"))
+        data = read_json(ann_file)
         if data.get("task") != TASK:
             raise ValueError(f"{ann_file} is a '{data.get('task') or 'detection'}' dataset, not a semantic "
                              "segmentation one (task: semantic_seg with mask files)")
@@ -327,7 +327,7 @@ class SegmentationDataset:
         cfile = root / "classes.json"
         if not cfile.is_file():
             raise ValueError(f"{root}: classes.json is missing (the class map of the masks)")
-        info = json.loads(cfile.read_text(encoding="utf-8"))
+        info = read_json(cfile)
         if int(info.get("ignore_value", IGNORE_VALUE)) != IGNORE_VALUE:
             raise ValueError(f"{cfile}: ignore_value {info['ignore_value']} is not supported (cvlib masks use 0)")
         self.classes = seg_class_map(info.get("classes") or [])

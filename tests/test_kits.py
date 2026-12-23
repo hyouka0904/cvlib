@@ -146,3 +146,16 @@ def test_average_precision_and_f1():
     m, ap = multilabel_metrics(np.array([[0.9, 0.6], [0.8, 0.7]]), truth)
     assert ap == [1.0, 1.0] and m["mAP"] == 1.0
     assert m["OF1"] == pytest.approx(2 * 0.75 / 1.75) and m["CF1"] == pytest.approx(2 * 0.75 / 1.75)
+
+
+def test_pose3d_reports_a_damaged_file_and_missing_keypoints(tmp_path):
+    from cvlib.kits.pose3d import PoseFile, coco_to_h36m
+
+    whole = tmp_path / "a.npz"
+    np.savez(whole, pose2d=np.zeros((50, 17, 2)))
+    damaged = tmp_path / "b.npz"
+    damaged.write_bytes(whole.read_bytes()[:300])
+    with pytest.raises(ValueError, match="not a dataset file"):
+        PoseFile(damaged)
+    with pytest.raises(ValueError, match="no keypoint .*left_hip"):
+        coco_to_h36m(np.zeros((1, 3)), ["nose"])

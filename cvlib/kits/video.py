@@ -17,7 +17,6 @@ over the video or segment, are averaged.
 
 from __future__ import annotations
 
-import json
 import random
 from collections.abc import Iterator
 from pathlib import Path
@@ -172,7 +171,7 @@ class VideoDataset:
         for g in data["segments"]:
             s = sources[g["source"]]
             if s["id"] not in tracks:
-                tracks[s["id"]] = json.loads((path.parent / s["poses"]).read_text(encoding="utf-8"))["tracks"]
+                tracks[s["id"]] = read_json(path.parent / s["poses"])["tracks"]
             video = Path(root or path.parent) / s["video"]  # an absolute path stays what it is
             if not video.is_file():
                 raise ValueError(f"the source video {video} is gone: this model reads the pixels, not only the poses")

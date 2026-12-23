@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-import json
 from pathlib import Path
 from typing import Any
 
 import numpy as np
 
+from cvlib.core.files import read_json
 from cvlib.core.registry import DATASETS
 from cvlib.imageio import imread
 from cvlib.ops.masks import segmentation_to_polygons
@@ -34,8 +34,7 @@ class COCODetection:
         self.ann_file = Path(ann_file)
         self.img_dir = Path(img_dir)
         self.transform = transform
-        with self.ann_file.open("r", encoding="utf-8") as f:
-            data = json.load(f)
+        data = read_json(self.ann_file)
         cats = sorted(data.get("categories", []), key=lambda c: c["id"])
         self.cat_ids = [c["id"] for c in cats]
         self.class_names = [c["name"] for c in cats]

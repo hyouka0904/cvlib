@@ -37,6 +37,7 @@ from typing import Any
 import numpy as np
 import torch
 
+from cvlib.core.files import read_json
 from cvlib.data.classification import class_map
 from cvlib.data.keypoints import Skeleton
 
@@ -280,7 +281,7 @@ class ActionDataset:
     def __init__(self, ann_file: str | Path, cfg: SequenceConfig, transform: Any = None) -> None:
         self.cfg, self.transform = cfg, transform
         path = Path(ann_file)
-        data = json.loads(path.read_text(encoding="utf-8"))
+        data = read_json(path)
         if data.get("task") != "action":
             raise ValueError(f"{path} is not an action dataset (its task is '{data.get('task')}'); an action model "
                              "needs a snapshot of labelled track segments")
@@ -300,7 +301,7 @@ class ActionDataset:
         for seg in data["segments"]:
             src = self.sources[seg["source"]]
             if src["id"] not in series:
-                series[src["id"]] = json.loads((path.parent / src["poses"]).read_text(encoding="utf-8"))["tracks"]
+                series[src["id"]] = read_json(path.parent / src["poses"])["tracks"]
             track = series[src["id"]][str(seg["track_id"])]
             wins = track_windows(track, k, float(src["fps"]), cfg, int(src.get("step", 1)), seg["start_frame"],
                                  seg["end_frame"])

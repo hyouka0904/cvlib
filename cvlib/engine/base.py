@@ -281,7 +281,9 @@ class BaseTrainer:
         return path
 
     def load_checkpoint(self, path: str | Path) -> None:
-        self._restore(torch.load(path, map_location="cpu", weights_only=True), Path(path).name)
+        from cvlib.weights.legacy import read_checkpoint
+
+        self._restore(read_checkpoint(path), Path(path).name)
         self._print(f"resumed from {path} at epoch {self.epoch}, step {self.step}")
 
     def _restore(self, ckpt: dict[str, Any], name: str) -> None:

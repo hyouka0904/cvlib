@@ -13,7 +13,6 @@ and one scale, so their distance and direction stay visible.
 
 from __future__ import annotations
 
-import json
 import math
 import random
 from dataclasses import dataclass
@@ -125,7 +124,7 @@ class InteractionDataset:
         for p in pairs:
             s = sources[p["source"]]
             if s["id"] not in series:
-                series[s["id"]] = json.loads((path.parent / s["poses"]).read_text(encoding="utf-8"))["tracks"]
+                series[s["id"]] = read_json(path.parent / s["poses"])["tracks"]
             a, b = (series[s["id"]][str(t)] for t in p["tracks"])
             wins = [w for w in pair_windows(a, b, k, float(s["fps"]), cfg, int(s.get("step", 1)), p["start_frame"],
                                             p["end_frame"]) if w.valid_ratio >= cfg.min_valid]

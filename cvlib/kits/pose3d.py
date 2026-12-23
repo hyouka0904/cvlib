@@ -19,6 +19,7 @@ from __future__ import annotations
 
 from pathlib import Path
 from typing import Any
+from zipfile import BadZipFile
 
 import cv2
 import numpy as np
@@ -59,7 +60,7 @@ class PoseFile:
             with np.load(p, allow_pickle=False) as f:
                 missing = [k for k in ARRAYS if k not in f]
                 a = {k: f[k] for k in ARRAYS if k in f}
-        except (OSError, ValueError, EOFError, KeyError) as e:
+        except (OSError, ValueError, EOFError, KeyError, BadZipFile) as e:
             raise ValueError(f"{p} is not a dataset file of 3-D poses ({e})") from None
         if missing:
             raise ValueError(f"{p} has no {', '.join(missing)}")
@@ -157,6 +158,9 @@ def joint_error(pred: np.ndarray, gt: np.ndarray) -> np.ndarray:
 def coco_to_h36m(points: np.ndarray, names: list[str]) -> np.ndarray:
     """[17, 2] in the order of :data:`H36M` from COCO keypoints [17, 2+]."""
     p = {n: points[i, :2] for i, n in enumerate(names)}
+    made = {"hip", "thorax", "spine", "head"}
+    if missing := sorted(({n for n in H36M if n not in made} | {"left_ear", "right_ear"}) - p.keys()):
+        raise ValueError(f"the 2-D keypoint model has no keypoint {', '.join(missing)}")
     out = {n: p[n] for n in H36M if n in p}
     out["hip"] = (p["left_hip"] + p["right_hip"]) / 2
     out["thorax"] = (p["left_shoulder"] + p["right_shoulder"]) / 2
