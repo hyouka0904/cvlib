@@ -166,7 +166,8 @@ class AnomalyStore:
 
     # ------------------------------------------------------------------ MVTec folders
     def export_mvtec(self, dataset_id: int, statuses: tuple[str, ...] | None) -> dict[str, bytes]:
-        """The images in the MVTec AD layout with the masks: every normal image is a training image."""
+        """The images in the MVTec AD layout with the masks. Normal images that came from ``test/good`` stay there,
+        all others are training images."""
         import cv2
 
         files: dict[str, bytes] = {}
@@ -174,7 +175,7 @@ class AnomalyStore:
             p = PurePosixPath(it["name"].replace("\\", "/"))
             kind = "good" if state == "good" else folder_name(state)
             stem, n = p.stem, 1
-            split = "train" if state == "good" else "test"
+            split = "test" if state != "good" or Path(it["path"]).parts[-3:-1] == ("test", "good") else "train"
             while f"{split}/{kind}/{stem}{p.suffix}" in files:  # files of one name in several folders
                 n += 1
                 stem = f"{p.stem}-{n}"

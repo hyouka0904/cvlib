@@ -281,6 +281,11 @@ def test_anomalies(store, data, tmp_path):
 
     blob, name = F.export(store, ds, "mvtec")
     files = members(blob)
+    other = store.create_dataset(p["id"], "back")["id"]  # train/good and test/good have files of one name
+    store.import_folder(other, data / "anomaly")
+    store.delete_items([i["id"] for i in store.list_items(other, limit=1000)["items"] if "ground_truth" in i["path"]])
+    back = F.import_annotations(store, other, "mvtec", F.bundle_from_bytes(blob, name))
+    assert not back["unmatched"] and back["items"] == res["items"]
     assert any(k.startswith("train/good/") for k in files) and any(k.startswith("ground_truth/") for k in files)
     blob, name = F.export(store, ds, "coco")
     assert json.loads(blob)["tags"][0]["name"] == "good"
