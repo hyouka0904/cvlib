@@ -91,9 +91,9 @@ def meter(value: float | None, width: int, p: Palette, stops: tuple[str, ...] | 
     if n == width and v < 1:
         n = width - 1  # full only when it is
     t = Text(no_wrap=True)
+    empty = p.at((bg, p.dim), 0.4) if bg else p.empty  # visible on the selected row too
     for i in range(width):
-        t.append(full if i < n else rest,
-                 ink(p.at(stops, i / max(width - 1, 1)) if i < n else p.empty, bg))
+        t.append(full if i < n else rest, ink(p.at(stops, i / max(width - 1, 1)) if i < n else empty, bg))
     return t
 
 

@@ -94,6 +94,7 @@ the annotation editor, fix them and export a MOTChallenge dataset.
 | --- | --- |
 | **Training** | effective-batch planning with gradient accumulation, AMP, EMA, warmup + cosine / multi-step / flat-cosine, mosaic / mixup and DETR-style augmentation, resume, DDP on Linux |
 | **Tracking** | SORT, ByteTrack (default); detections cached per video so trackers are compared without re-running the model; detector, tracker and visualization timed separately |
+| **Terminal interface** | `cvlib` over SSH: GPUs, queue, curves and commands in colour; training goes on after the connection ends |
 | **Experiment queue** | jobs start by priority on free GPUs, survive restarts and resume; pause, cancel, sweeps (e.g. SORT vs ByteTrack); live curves and logs |
 | **Benchmarks** | COCO evaluation, error breakdown, parameters, GFLOPs and latency, Markdown tables from saved records |
 | **Deployment** | ONNX export checked against onnxruntime |
@@ -170,7 +171,7 @@ Python 3.10–3.13 and [uv](https://docs.astral.sh/uv/) (plain `pip` works too):
 git clone https://github.com/hyouka0904/cvlib.git
 cd cvlib
 uv venv --python 3.12
-uv pip install -e ".[server]"
+uv pip install -e ".[server,tui]"
 ```
 
 Build the web GUI once (Node 20+):
@@ -179,11 +180,17 @@ Build the web GUI once (Node 20+):
 cd web && npm ci && npm run build && cd ..
 ```
 
-Other extras: `export` (ONNX), `tensorboard`, `dev` (tests and lint).
+Other extras: `tui` (terminal interface), `export` (ONNX), `tensorboard`, `dev` (tests and lint).
 
 ## Quick start
 
-Start the GUI and open http://127.0.0.1:8765. A short tour shows you around, and you can skip it:
+Open the terminal interface, also over SSH. Training goes on after you leave it (`q`); `?` shows the keys:
+
+```bash
+cvlib
+```
+
+Or start the web GUI and open the address it prints. A short tour shows you around, and you can skip it:
 
 ```bash
 cvlib serve
@@ -211,8 +218,9 @@ cvlib track run video.mp4 --recipe recipe.yaml --weights best.pt --tracker bytet
 Evaluation, benchmarks, the queue, annotation, tracking, pipelines, export and keyboard shortcuts
 are covered in **[docs/USAGE.md](docs/USAGE.md)**.
 
-> [!WARNING]
-> There is no login yet. Keep the default `127.0.0.1`, or reach a remote server through an SSH tunnel.
+> [!NOTE]
+> `cvlib serve` prints an address with your key, so that other users of the machine stay out. To reach a remote machine use
+> an SSH tunnel.
 
 ## Documentation
 

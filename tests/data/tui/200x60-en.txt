@@ -2,7 +2,7 @@
   ██╔════╝██║   ██║██║     ██║██╔══██╗     Computer vision research toolkit
   ██║     ██║   ██║██║     ██║██████╔╝     dataset → model → queue → compare
   ██║     ╚██╗ ██╔╝██║     ██║██╔══██╗
-  ╚██████╗ ╚████╔╝ ███████╗██║██████╔╝     ● the background service runs the queue   lab-server   training goes on after you leave
+  ╚██████╗ ╚████╔╝ ███████╗██║██████╔╝     ● background service runs the queue   lab-server   training continues without you
    ╚═════╝  ╚═══╝  ╚══════╝╚═╝╚═════╝
 
 ╭─ 1 gpu ──────────────────────────────────────────────────────────────────────────────────────────╮╭─ 2 system ───────────────────────────────────────────────────────────────────────────────────────╮

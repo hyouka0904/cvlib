@@ -9,6 +9,7 @@ Each component is described in its own [feature document](DEVELOPMENT.md#feature
 flowchart TB
   subgraph Entry["Entry points"]
     CLI["cli (cvlib …)"]
+    TUI["tui (cvlib alone: terminal interface)"]
     SRV["server (FastAPI + web GUI)"]
   end
   subgraph Services
@@ -36,6 +37,7 @@ flowchart TB
   end
   CLI --> SCH & ANN & PIPE & ENG & EXP & TRK
   SRV --> SCH & ANN & PIPE & ENG
+  TUI --> SCH & ANN
   SCH -. "subprocess: python -m cvlib" .-> CLI
   PIPE --> ENG & TRK
   ANN --> ENG
@@ -62,12 +64,14 @@ lower layer never loads FastAPI.
 | `weights`, `export`, `api` | Official checkpoints and converters, ONNX, recipe → detector | [Inference and export](features/inference-export-weights.md) |
 | `kits` | Newer tasks as one class each, with one shared trainer, evaluation, prediction and report | [Task kits](features/task-kits.md) |
 | `stream` | Newest-frame reading and a worker thread per live picture; used by the server and `cvlib stream` | [Live streams](features/live-stream.md) |
-| `scheduler` | SQLite job queue, worker processes, GPUs | [Scheduler](features/scheduler.md) |
+| `scheduler` | SQLite job queue, the one scheduler per queue and its background service, worker processes, GPUs | [Scheduler](features/scheduler.md) |
 | `annotate` | Annotation store, formats, pre-labelling, video tracks, pixel masks, keypoint instances, action segments of tracks | [Annotation](features/annotation.md), [Actions](features/action-recognition.md) |
 | `assist` | Segment Anything as a labelling assistant, called by the server | [Semantic segmentation](features/semantic-segmentation.md) |
 | `tracking` | Trackers, MOT files, metrics, synthetic videos | [Tracking](features/tracking.md) |
 | `pipeline` | Node graphs for video inference and tracking; crop, classification, segmentation and keypoint nodes; action nodes on finished pose tracks and their end-to-end score | [Pipelines](features/pipelines.md), [Classification](features/classification.md), [Semantic segmentation](features/semantic-segmentation.md), [Keypoints](features/keypoint-estimation.md), [Actions](features/action-recognition.md) |
 | `server`, `web/` | REST API, WebSocket, React GUI | [Server and GUI](features/server-and-gui.md) |
+| `tui` | Terminal interface on the scheduler database; no port | [Terminal interface](features/terminal-interface.md) |
+| `catalog.py`, `compare.py` | Recipes, graphs, weights and published results; several jobs side by side; used by `server` and `tui` | [Evaluation](features/evaluation-and-benchmarks.md) |
 | `cli` | `cvlib` command (`cvlib/cli/main.py`) | [USAGE.md](USAGE.md) |
 
 ## Model construction
@@ -153,6 +157,6 @@ flowchart LR
 | Path | Content |
 |---|---|
 | `configs/models/`, `configs/recipes/` | Built-in graphs and recipes (`builtin/…` config ids) |
-| `$CVLIB_HOME` (default `~/.cvlib`) | `cvlib.db`, `runs/`, `weights/`, `datasets/`, `configs/` (user graphs and recipes), `pipelines/`, `annotate/`, `uploads/`, `cache/` |
+| `$CVLIB_HOME` (default `~/.cvlib`, private to its owner when cvlib creates it) | `cvlib.db`, `cvlib.db.scheduler.*` (lock, status and log of the program that runs the queue), `server_token`, `tui.json`, `tui_history`, `runs/`, `weights/`, `datasets/`, `configs/` (user graphs and recipes), `pipelines/`, `annotate/`, `uploads/`, `cache/` |
 | `benchmarks/results/` | Result records; `benchmarks/TABLE.md` is generated from them |
 | `cvlib/server/static/` | Built GUI (git-ignored, produced by `npm run build`) |

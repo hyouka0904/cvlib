@@ -3,6 +3,14 @@
 ## Task goal
 cvlib: reproduce computer-vision papers in pure PyTorch, compare them with the published numbers, and run the whole loop (graph editor → queue → benchmark → annotation → pre-label → error analysis → retrain) from one web GUI. Design and rules: `docs/PLAN.md`; commands: `docs/USAGE.md`.
 
+## Now: milestones of the delivery plan
+Working through [docs/design/delivery-plan.md](docs/design/delivery-plan.md) in the order M1 → M2 → M3 → M4 → M5 → M6 → M8 (M7 waits for a GPU).
+After each milestone: a round of debugging, repeated until it finds nothing new.
+
+- **M1 done** (terminal interface, background service, key of the server, GPUs of other people): decisions D30–D32,
+  [terminal-interface.md](docs/features/terminal-interface.md). Left for a real machine: G11 and G11b in the GPU list.
+- Next: M2 (own modules).
+
 ## Where things are
 Module map, architecture and one document per feature: [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
 

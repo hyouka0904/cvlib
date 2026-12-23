@@ -485,17 +485,22 @@ def _gpu(ctx: Context, args: list[str]) -> list[str]:
     return []
 
 
-@command("service", "[status|start|stop]", _words("status", "start", "stop"), slow=True)
+@command("service", "[status | start [--reserve GPU …] [--max-cpu-jobs N] [--ignore-others] | stop]",
+         _words("status", "start", "stop"), slow=True)
 def _service(ctx: Context, args: list[str]) -> list[str]:
     action = args[0] if args else "status"
-    if action not in ("status", "start", "stop") or len(args) > 1:
+    if action not in ("status", "start", "stop") or (len(args) > 1 and action != "start"):
         raise usage(ctx, "service")
     db = ctx.backend.db
     if action == "stop":
         return [ctx.t("service_stopped" if service.stop(db) else "service_none")]
     info = service.status(db)
     if info is None and action == "start":
-        info = service.start(db)
+        from cvlib.cli.main import build_parser
+
+        with _argparse_errors():
+            build_parser().parse_args(["daemon", "run", *args[1:]])
+        info = service.start(db, args[1:])
     return [service_line(ctx.t, info)]
 
 

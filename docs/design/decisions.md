@@ -334,3 +334,33 @@ Add a new record at the end when a choice is made or changed; keep superseded re
   and the browser's own camera, but a large dependency and signalling).
 - **Trade-offs**: Motion JPEG needs more bandwidth than H.264; only cameras of the server work; a crash inside a video
   driver would take the server with it, so at most four streams run.
+
+## D30. One scheduler per queue, as a background service
+
+- **Background**: `cvlib serve` and `cvlib queue run` could both hand out GPUs from one database, and the queue stopped with
+  the terminal it was started in.
+- **Decision**: whoever runs the queue holds a file lock beside the database. `cvlib daemon` is a process without a terminal
+  that does only that; the terminal interface starts it, `cvlib serve` takes the queue over when nobody else has it.
+- **Alternatives**: systemd user units (not on every lab machine, not on Windows, need set-up); a lease in the database (a
+  crash leaves it behind until it expires); the server as the only scheduler (needs a port and the server packages).
+- **Trade-offs**: a machine that ends all processes of a user at logout also ends the service; cvlib detects the usual
+  setting and says what to do. After a restart of the machine the service starts with the next use, not by itself.
+
+## D31. The server asks for a key
+
+- **Background**: `127.0.0.1` is shared by all users of a lab machine; each of them could read the data and start jobs.
+- **Decision**: every request needs a random key that is kept in a file only the owner can read. The printed address carries
+  it once; then it is a cookie that pages of other sites cannot use. Programs send it as a bearer token.
+- **Alternatives**: accounts and passwords (more to set up, and cvlib is for one user); a Unix socket (browsers cannot open
+  one); trusting the address only (the state before).
+- **Trade-offs**: the key does not encrypt: over a network use an SSH tunnel. `--no-token` keeps the old behaviour.
+
+## D32. Terminal interface with Textual, on the database
+
+- **Background**: lab machines have no screen and are used over SSH; an interface like btop was wanted.
+- **Decision**: Textual (MIT) handles layout, keys and terminals; cvlib draws the panels itself as text. The interface reads
+  the scheduler database directly.
+- **Alternatives**: curses (no Windows, wide characters and colours by hand); a client of the HTTP API (needs the server, a
+  port and the key); code of btop (GPL, C++).
+- **Trade-offs**: an optional dependency (`tui`); the interface works only where the database is, so a remote machine is
+  used by running it there.

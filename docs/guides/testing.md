@@ -15,7 +15,7 @@ uv run --no-sync pytest tests/test_tracking.py -k bytetrack   # one file / selec
 - [`tests/conftest.py`](../../tests/conftest.py) gives each xdist worker one torch thread (N workers × N threads
   is slower than serial) and provides fixtures such as `synthetic_dataset`.
 - Optional dependencies are skipped when missing: server tests need the `server` and `dev` extras
-  (`fastapi`, `httpx`), export tests need `export` (`onnxruntime`).
+  (`fastapi`, `httpx`), the terminal interface needs `tui` (`textual`), export tests need `export` (`onnxruntime`).
 - No test downloads weights or datasets. Tests use random weights, synthetic images and videos, and fixtures
   in `tests/data/`. Multi-process (DDP) tests are skipped on Windows.
 - Scheduler tests use a fake launcher where real processes are not needed, and the real worker where they are.

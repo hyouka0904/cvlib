@@ -9,8 +9,8 @@ pipelines and tracking evaluation as subprocesses, hands out GPUs and survives r
   allocation with backfilling, pause / resume / cancel, and automatic resume after a crash.
 - Each job is a normal `cvlib` command in its own process, so a job behaves the same from the queue and
   from a terminal.
-- The server ([Server and GUI](server-and-gui.md)) runs the scheduler loop in a thread; `cvlib queue run`
-  runs it on its own.
+- One program runs the queue: the background service (`cvlib daemon`), the server ([Server and GUI](server-and-gui.md)) or
+  `cvlib queue run`. The [terminal interface](terminal-interface.md) starts the service when nobody does.
 - Status: single machine only. Multi-GPU jobs (DDP) are train-only and Linux-only.
 
 ## Source
@@ -20,6 +20,8 @@ pipelines and tracking evaluation as subprocesses, hands out GPUs and survives r
 | [`cvlib/scheduler/scheduler.py`](../../cvlib/scheduler/scheduler.py) | `Scheduler`, `SchedulerConfig`, `JOB_KINDS`, `expand_grid`, `detect_gpus` |
 | [`cvlib/scheduler/db.py`](../../cvlib/scheduler/db.py) | SQLAlchemy models `Job`, `Sweep`, `Metric`; `open_db` (default `$CVLIB_HOME/cvlib.db`) |
 | [`cvlib/scheduler/worker.py`](../../cvlib/scheduler/worker.py) | Worker process: holds the job lock, runs the command, writes the exit code |
+| [`cvlib/scheduler/service.py`](../../cvlib/scheduler/service.py) | `SchedulerLock`, `status`, `start`, `stop`: one scheduler per database, the background service |
+| [`cvlib/scheduler/gpu.py`](../../cvlib/scheduler/gpu.py) | `query_gpus` (nvidia-smi), `taken_by_others`, who a process belongs to |
 | [`cvlib/scheduler/proc.py`](../../cvlib/scheduler/proc.py) | `FileLock`, `is_locked`, `terminate_tree`, `popen_kwargs` (Linux and Windows) |
 
 ## Job lifecycle
@@ -52,6 +54,24 @@ stateDiagram-v2
 - A job that exits with 0 is `done` even when it was being paused or cancelled at that moment. `resume` gives a
   job a fresh allowance of automatic restarts.
 
+## One scheduler per queue
+
+Whoever runs the queue holds a lock (`<database>.scheduler.lock`) that ends with the process, also after a crash. A second
+one is refused with the name of the first; `cvlib serve` then runs without scheduling and takes over when the lock is free.
+
+```bash
+cvlib daemon start        # returns at once; the service outlives the terminal
+cvlib daemon status       # who runs the queue; exit code 3 when nobody does
+cvlib daemon stop         # running jobs keep going; the next scheduler takes them over
+```
+
+`start` and `run` (the service in the foreground) take `--reserve`, `--max-cpu-jobs`, `--others-mb`, `--ignore-others` and
+`--interval`. The service writes to `<database>.scheduler.log`. Changes to jobs from other programs and a scheduling round
+never overlap: both take the write lock of SQLite before they read.
+
+Some machines end all processes of a user at logout (`KillUserProcesses=yes` of systemd-logind). `start` recognises that
+setting and names the way out (`loginctl enable-linger`). On Windows the service is not guaranteed to survive a logout.
+
 ## Processes and files
 
 Each job gets a work directory, by default `$CVLIB_HOME/runs/<id>-<name>/`:
@@ -66,7 +86,7 @@ Each job gets a work directory, by default `$CVLIB_HOME/runs/<id>-<name>/`:
 | `result.json`, checkpoints, outputs | job | depends on the kind |
 
 The scheduler starts `python -m cvlib.scheduler.worker <work_dir> -- <cvlib command>` in its own process group,
-with `CUDA_VISIBLE_DEVICES` set to the allocated GPUs and `CVLIB_JOB_ID`. Stopping a job stops the whole
+with `CUDA_VISIBLE_DEVICES` set to the allocated GPUs, `CUDA_DEVICE_ORDER=PCI_BUS_ID` and `CVLIB_JOB_ID`. Stopping a job stops the whole
 process tree.
 
 ## Commands per kind
@@ -88,7 +108,11 @@ CPU jobs get `--device cpu`. Extra arguments and `--set` overrides are appended.
 
 ## GPUs
 
-- `detect_gpus()`: `CVLIB_GPUS` (comma list, may be empty) or every CUDA device.
+- `detect_gpus()`: `CVLIB_GPUS` (comma list, may be empty), else the GPUs in `CUDA_VISIBLE_DEVICES`, else all of them. The
+  numbers are those of `nvidia-smi`.
+- A GPU on which programs outside cvlib hold more than 1000 MB (`--others-mb`) gets no job until they are gone;
+  `--ignore-others` turns that off. cvlib processes of the same user do not count. In a container `nvidia-smi` names no
+  processes; then all used memory counts. Without `nvidia-smi` nothing is held back.
 - `reserved_gpus` (`--reserve`) are never handed out, e.g. to keep one free for GUI inference.
 - Default `gpus` for a job: 1 if the machine has a GPU, else 0. Pipelines without a model node get 0.
 
@@ -114,12 +138,13 @@ cvlib queue add configs/recipes/yolox_s_coco.yaml --kind eval -- --weights yolox
 cvlib queue log 3 -n 100
 ```
 
-Other actions: `show`, `cancel`, `pause`, `resume`. Full options: [USAGE.md](../USAGE.md).
+Other actions: `show`, `cancel`, `pause`, `resume`, `priority <job> <n>` (higher runs first). Full options: [USAGE.md](../USAGE.md).
 
 ## Tests
 
 [`tests/test_scheduler.py`](../../tests/test_scheduler.py) (lifecycle, recovery, GPU allocation, sweeps,
-commands; uses a fake launcher where processes are not needed).
+commands; uses a fake launcher where processes are not needed), [`tests/test_service.py`](../../tests/test_service.py)
+(lock, background service, GPUs of others with simulated `nvidia-smi`).
 
 ## Extending
 
@@ -129,5 +154,5 @@ command branch in `command`, and make its CLI command write `metrics.jsonl` (pro
 
 ## Related
 
-[Training](data-and-training.md) · [Server and GUI](server-and-gui.md) · [Pipelines](pipelines.md) ·
+[Terminal interface](terminal-interface.md) · [Training](data-and-training.md) · [Server and GUI](server-and-gui.md) · [Pipelines](pipelines.md) ·
 [Architecture](../architecture.md)

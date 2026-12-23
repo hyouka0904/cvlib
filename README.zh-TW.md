@@ -88,6 +88,7 @@
 | --- | --- |
 | **訓練** | 有效批次規劃與梯度累積、AMP、EMA、warmup + cosine / multi-step / flat-cosine、mosaic / mixup 與 DETR 式增強、續訓、Linux 上的 DDP |
 | **追蹤** | SORT、ByteTrack（預設）；偵測結果依影片快取，比較追蹤器時不必重跑模型；偵測、追蹤與視覺化分開計時 |
+| **終端介面** | 在 SSH 裡打 `cvlib`：彩色顯示 GPU、佇列、曲線與指令；連線中斷後訓練會繼續 |
 | **實驗佇列** | 依優先序在空閒 GPU 上啟動，重啟後保留並續訓；暫停、取消、超參數掃描（例如 SORT vs ByteTrack）；即時曲線與日誌 |
 | **基準測試** | COCO 評估、錯誤分析、參數量、GFLOPs 與延遲，從保存的紀錄產生 Markdown 表格 |
 | **部署** | 匯出 ONNX 並以 onnxruntime 核對 |
@@ -155,7 +156,7 @@ ByteTrack HOTA 79.4 / IDF1 89.4，SORT 68.6 / 68.7。見
 git clone https://github.com/hyouka0904/cvlib.git
 cd cvlib
 uv venv --python 3.12
-uv pip install -e ".[server]"
+uv pip install -e ".[server,tui]"
 ```
 
 建置一次網頁介面（需 Node 20 以上）：
@@ -164,11 +165,17 @@ uv pip install -e ".[server]"
 cd web && npm ci && npm run build && cd ..
 ```
 
-其他 extras：`export`（ONNX）、`tensorboard`、`dev`（測試與 lint）。
+其他 extras：`tui`（終端介面）、`export`（ONNX）、`tensorboard`、`dev`（測試與 lint）。
 
 ## 快速開始
 
-啟動介面並開啟 http://127.0.0.1:8765。第一次進入會有簡短的新手引導，也可以直接跳過：
+打開終端介面，SSH 連線也可以用。離開（`q`）後訓練會繼續，`?` 列出快捷鍵：
+
+```bash
+cvlib
+```
+
+或啟動網頁介面，再開啟它印出的網址。第一次進入會有簡短的新手引導，也可以直接跳過：
 
 ```bash
 cvlib serve
@@ -195,8 +202,8 @@ cvlib track run video.mp4 --recipe recipe.yaml --weights best.pt --tracker bytet
 
 評估、基準測試、佇列、標註、追蹤、Pipeline、匯出與快捷鍵請見 **[docs/USAGE.md](docs/USAGE.md)**（英文）。
 
-> [!WARNING]
-> 目前還沒有登入機制。請保留預設的 `127.0.0.1`，或透過 SSH 通道連到遠端伺服器。
+> [!NOTE]
+> `cvlib serve` 印出的網址帶有你的金鑰，同一台主機的其他人進不來。要連到遠端主機請用 SSH 通道。
 
 ## 文件
 

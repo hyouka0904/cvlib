@@ -16,13 +16,14 @@ git clone https://github.com/hyouka0904/cvlib.git
 cd cvlib
 uv venv --python 3.12
 uv pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu   # or a CUDA build
-uv pip install -e ".[dev,export,server]"
+uv pip install -e ".[dev,export,server,tui]"
 ```
 
 | Extra | Adds | Needed for |
 |---|---|---|
 | `dev` | pytest, pytest-xdist, ruff, httpx | tests and lint |
 | `server` | FastAPI, uvicorn, websockets, python-multipart | `cvlib serve`, server tests |
+| `tui` | textual, psutil | the [terminal interface](../features/terminal-interface.md) (`cvlib`), its tests |
 | `export` | onnx, onnxscript, onnxruntime | `cvlib export`, export tests (skipped without it) |
 | `tensorboard` | tensorboard | the TensorBoard logger |
 
@@ -36,7 +37,7 @@ npm ci
 npm run dev        # Vite dev server; /api and the WebSocket are proxied to 127.0.0.1:8765
 ```
 
-Start the API at the same time with `cvlib serve` (port 8765). `npm run build` type-checks and writes the bundle
+Start the API at the same time with `cvlib serve --no-token` (port 8765). `npm run build` type-checks and writes the bundle
 to `cvlib/server/static/`, which `cvlib serve` then serves at `/`. The bundle is git-ignored.
 
 ## Data and working directories
@@ -55,7 +56,7 @@ COCO recipes expect `$CVLIB_HOME/datasets/coco/{train2017,val2017,annotations}`;
 and `scripts/voc_to_coco.py` prepare smaller or other datasets. Official weights download on first use into
 `$CVLIB_HOME/weights` ([Inference and weights](../features/inference-export-weights.md#weights)).
 
-`CVLIB_GPUS` limits the GPUs the scheduler hands out (comma list; empty means none).
+`CVLIB_GPUS` limits the GPUs the scheduler hands out (comma list of `nvidia-smi` numbers; empty means none).
 
 ## Generated configs
 

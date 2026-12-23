@@ -1081,7 +1081,7 @@ def _queue_action(args: argparse.Namespace, sch: Scheduler, cfg: SchedulerConfig
 def _scheduler_config(args: argparse.Namespace) -> SchedulerConfig:
     from cvlib.scheduler.scheduler import SchedulerConfig, detect_gpus
 
-    limit = None if getattr(args, "ignore_others", False) else SchedulerConfig.shared_gpu_mb
+    limit = None if args.ignore_others else args.others_mb
     return SchedulerConfig(gpus=detect_gpus(), reserved_gpus=[int(g) for g in (args.reserve or [])],
                            max_cpu_jobs=args.max_cpu_jobs, shared_gpu_mb=limit)
 
@@ -1113,7 +1113,8 @@ def cmd_daemon(args: argparse.Namespace) -> int:
         if args.action == "start":
             before = service.status(args.db)
             rest = [*(["--reserve", *args.reserve] if args.reserve else []), "--max-cpu-jobs", str(args.max_cpu_jobs),
-                    *(["--ignore-others"] if args.ignore_others else []), "--interval", str(args.interval)]
+                    *(["--ignore-others"] if args.ignore_others else []), "--others-mb", str(args.others_mb),
+                    "--interval", str(args.interval)]
             info = before or service.start(args.db, rest)
             print(f"the queue is {'already ' if before else ''}run by {service.describe(info)}")
             _warn_shared_home()
@@ -1212,7 +1213,7 @@ def cmd_serve(args: argparse.Namespace) -> int:
     _warn_shared_home()
     host = f"[{args.host}]" if ":" in args.host else "127.0.0.1" if args.host == "0.0.0.0" else args.host
     print(f"cvlib server on http://{host}:{args.port}/{f'?token={token}' if token else ''}\n"
-          "(API docs at /docs; the address holds your key: do not share it)", file=sys.stderr)
+          f"(API docs at /docs{'; the address holds your key: do not share it' if token else ''})", file=sys.stderr)
     app = create_app(cfg)
 
     class Server(uvicorn.Server):
@@ -1607,7 +1608,11 @@ def build_parser() -> argparse.ArgumentParser:
     w.add_argument("name", nargs="?")
     w.set_defaults(func=cmd_weights)
 
-    ignore_help = "also use GPUs on which other people's processes hold memory"
+    def others(a: argparse.ArgumentParser) -> None:
+        a.add_argument("--others-mb", type=float, default=1000.0, metavar="MB",
+                       help="a GPU on which programs outside cvlib hold more memory gets no job (default 1000)")
+        a.add_argument("--ignore-others", action="store_true", help="give jobs also to GPUs that others use")
+
     q = sub.add_parser("queue", help="experiment queue: add / sweep / ls / show / log / cancel / pause / resume / "
                                         "priority / run",
                        epilog="add / sweep: arguments after `--` go to the job's cvlib command, e.g. "
@@ -1615,7 +1620,7 @@ def build_parser() -> argparse.ArgumentParser:
     q.add_argument("--db", help="database file or SQLAlchemy URL (default $CVLIB_HOME/cvlib.db)")
     q.add_argument("--reserve", nargs="*", help="GPU ids the scheduler leaves free (run)")
     q.add_argument("--max-cpu-jobs", type=int, default=1, help="concurrent jobs without a GPU (run)")
-    q.add_argument("--ignore-others", action="store_true", help=ignore_help)
+    others(q)
     qs = q.add_subparsers(dest="action", required=True)
     for name in ("add", "sweep"):
         a = qs.add_parser(name, help="queue a job" if name == "add" else "queue one job per grid point")
@@ -1732,7 +1737,7 @@ def build_parser() -> argparse.ArgumentParser:
         a = dms.add_parser(name, help=text)
         a.add_argument("--reserve", nargs="*", help="GPU ids the scheduler leaves free")
         a.add_argument("--max-cpu-jobs", type=int, default=1, help="concurrent jobs without a GPU")
-        a.add_argument("--ignore-others", action="store_true", help=ignore_help)
+        others(a)
         a.add_argument("--interval", type=float, default=1.0, help="seconds between scheduling rounds")
     dms.add_parser("stop", help="end it; running jobs keep going and the next scheduler takes them over")
     dms.add_parser("status", help="who runs the queue, and the number of jobs (exit code 3: nobody)")
@@ -1748,7 +1753,7 @@ def build_parser() -> argparse.ArgumentParser:
     sv.add_argument("--db", help="database file or SQLAlchemy URL (default $CVLIB_HOME/cvlib.db)")
     sv.add_argument("--reserve", nargs="*", help="GPU ids the scheduler leaves free for GUI inference")
     sv.add_argument("--max-cpu-jobs", type=int, default=1)
-    sv.add_argument("--ignore-others", action="store_true", help=ignore_help)
+    others(sv)
     sv.add_argument("--no-token", action="store_true", help="answer everyone who can reach the port, without a key")
     sv.add_argument("--no-scheduler", action="store_true", help="serve the API without starting jobs")
     sv.add_argument("--infer-device", help="device for GUI inference (default: cuda if available)")

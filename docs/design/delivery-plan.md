@@ -1,6 +1,6 @@
 # 交付計畫
 
-> 狀態：**規劃中，以下內容都尚未實作。** 進度記在 [HANDOFF.md](../../HANDOFF.md)；定位與排序理由見 [PLAN.md](../PLAN.md)。
+> 狀態：**M1 已完成**（GPU 面板待真機確認，說明見 [Terminal interface](../features/terminal-interface.md)）；其餘尚未實作。進度記在 [HANDOFF.md](../../HANDOFF.md)；定位與排序理由見 [PLAN.md](../PLAN.md)。
 
 每個里程碑（M）都能單獨交付。共同的完成定義：功能可用、測試與 CI（Linux、Windows）通過、文件同步、除錯到完整一輪找不到新問題。
 

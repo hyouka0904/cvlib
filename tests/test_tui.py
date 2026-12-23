@@ -283,7 +283,8 @@ def test_job_commands(ctx, tmp_path, monkeypatch):
     ("/priority 9 1", "no job 9"), ("/watch 9", "no job 9"), ("/log", "which job"), ("/log 1 2", "usage"),
     ("/compare", "no finished experiment"), ("/compare 9", "no job 9"), ("/compare 1 --export", "needs a value"),
     ("/data wat", "usage"), ("/models nothing-like-this", "no recipe"), ("/weights fetch", "usage"),
-    ("/weights wat", "usage"), ("/service wat", "usage"), ("/theme pink", "usage"), ("/theme", "usage"),
+    ("/weights wat", "usage"), ("/service start --wat", "unrecognized"),
+    ("/service wat", "usage"), ("/theme pink", "usage"), ("/theme", "usage"),
     ("/lang fr", "usage"), ("/wat", "unknown command /wat"), ("/", ""),
 ])
 def test_mistakes_get_a_message(ctx, line, message):

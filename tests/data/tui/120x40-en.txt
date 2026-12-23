@@ -2,7 +2,7 @@
   ██╔════╝██║   ██║██║     ██║██╔══██╗     Computer vision research toolkit
   ██║     ██║   ██║██║     ██║██████╔╝     dataset → model → queue → compare
   ██║     ╚██╗ ██╔╝██║     ██║██╔══██╗
-  ╚██████╗ ╚████╔╝ ███████╗██║██████╔╝     ● the background service runs the queue   lab-server   training goes on afte…
+  ╚██████╗ ╚████╔╝ ███████╗██║██████╔╝     ● background service runs the queue   lab-server   training continues withou…
    ╚═════╝  ╚═══╝  ╚══════╝╚═╝╚═════╝
 
 ╭─ 1 gpu ──────────────────────────────────────────────────╮╭─ 2 system ───────────────────────────────────────────────╮

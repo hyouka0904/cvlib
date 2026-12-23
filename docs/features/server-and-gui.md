@@ -8,15 +8,15 @@ A FastAPI server with the REST API under `/api`, live updates on `/api/ws`, and 
   inference. Jobs are separate processes, so restarting the server does not stop them.
 - The GUI covers the whole workflow: data and annotation, models and the graph editor, experiments and
   comparison, inference, pipelines and tracking, in English and Traditional Chinese.
-- Status: **single user, no authentication**. `current_user` and the `auth` middleware are always-pass hooks
-  (user id 1) kept for future multi-user support. Bind to `127.0.0.1` (the default) unless the network is
-  trusted.
+- Status: **single user**. Every request needs the key of the server ([below](#access)); `current_user` is a hook (user id 1)
+  kept for future multi-user support.
 
 ## Source
 
 | File | Role |
 |---|---|
 | [`cvlib/server/app.py`](../../cvlib/server/app.py) | `create_app`, `ServerConfig`, jobs / catalog / predict routes, WebSocket |
+| [`cvlib/server/auth.py`](../../cvlib/server/auth.py) | `TokenAuth`: the key of the server; `server_token()` |
 | [`cvlib/server/annotate_api.py`](../../cvlib/server/annotate_api.py) | `/api/annotate/...` ([Annotation](annotation.md)) |
 | [`cvlib/server/pipeline_api.py`](../../cvlib/server/pipeline_api.py) | `/api/pipeline...`, `/api/pipelines...`, `/api/jobs/{id}/tracking...` ([Pipelines](pipelines.md)) |
 | [`cvlib/catalog.py`](../../cvlib/catalog.py) | Recipes, graphs, components, benchmark records, weights, leaderboard |
@@ -80,19 +80,36 @@ Libraries: React Router, TanStack Query, React Flow (graph and pipeline editors)
 
 ```bash
 uv sync --extra server
-cvlib serve                     # http://127.0.0.1:8765
+cvlib serve                     # prints http://127.0.0.1:8765/?token=…
 ```
 
-Options: `--host`, `--port`, `--db`, `--reserve`, `--max-cpu-jobs`, `--no-scheduler`, `--infer-device`,
-`--sam` and `--sam-weights` (smart selection in the mask editor).
+Options: `--host`, `--port`, `--db`, `--reserve`, `--max-cpu-jobs`, `--others-mb`, `--ignore-others`, `--no-scheduler`,
+`--no-token`, `--infer-device`, `--sam` and `--sam-weights` (smart selection in the mask editor).
 
-GUI development: `cd web && npm ci && npm run dev` (Vite proxies `/api` and the WebSocket to port 8765).
+When another program runs the queue already ([Scheduler](scheduler.md#one-scheduler-per-queue)), the server shows it and
+leaves the scheduling to that program.
+
+### Access
+
+All users of a machine can reach its `127.0.0.1`, so the server answers only requests with its key: 401 otherwise, also for
+the pages, the API docs and the WebSocket. The key is made once and kept in `$CVLIB_HOME/server_token`, readable by its
+owner only.
+
+- Browser: open the address that `cvlib serve` prints, or enter the key on the page that asks for it. It then stays in a
+  cookie (`HttpOnly`, `SameSite=Strict`) and leaves the address.
+- Programs: `curl -H "Authorization: Bearer $(cat ~/.cvlib/server_token)" http://127.0.0.1:8765/api/health`
+- To replace it, delete the file and restart the server. `--no-token` answers everyone who can reach the port.
+- The key is not encryption: from another machine use an SSH tunnel (`ssh -L 8765:127.0.0.1:8765 <host>`).
+- A new `$CVLIB_HOME` is private (mode 0700). When an existing one can be read by others, `cvlib serve` and `cvlib daemon
+  start` say so and leave it as it is.
+
+GUI development: start the server with `--no-token`, then `cd web && npm ci && npm run dev` (Vite proxies `/api` and the WebSocket to port 8765).
 `npm run build` writes the bundle to `cvlib/server/static/`, which is git-ignored; without it `/` shows a short
 text hint. Setup details: [Development setup](../guides/setup.md).
 
 ## Tests
 
-Python: [`tests/test_server.py`](../../tests/test_server.py), [`tests/test_annotate_api.py`](../../tests/test_annotate_api.py),
+Python: [`tests/test_server.py`](../../tests/test_server.py), [`tests/test_service.py`](../../tests/test_service.py) (key), [`tests/test_annotate_api.py`](../../tests/test_annotate_api.py),
 [`tests/test_server_pipeline.py`](../../tests/test_server_pipeline.py) (FastAPI `TestClient`).
 Web: Vitest files next to the code (`web/src/**/*.test.ts(x)`). See [Testing](../guides/testing.md).
 
@@ -105,4 +122,4 @@ Web: Vitest files next to the code (`web/src/**/*.test.ts(x)`). See [Testing](..
 
 ## Related
 
-[Scheduler](scheduler.md) · [Annotation](annotation.md) · [Pipelines](pipelines.md) · [USAGE.md](../USAGE.md)
+[Terminal interface](terminal-interface.md) · [Scheduler](scheduler.md) · [Annotation](annotation.md) · [Pipelines](pipelines.md) · [USAGE.md](../USAGE.md)

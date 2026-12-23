@@ -14,7 +14,8 @@ skeleton-based action recognition, with multi-object tracking on top of detector
 
 - Models are YAML graphs of named components plus a recipe for data, loss, optimiser and schedule.
 - Every run records its provenance; benchmarks never mix hardware.
-- One process (`cvlib serve`) holds the API, the GUI and the job scheduler. Jobs run as separate processes.
+- One program runs the job queue: the background service that the terminal interface starts, or `cvlib serve`, which also
+  holds the API and the GUI. Jobs run as separate processes.
 
 Status, pending verification and next steps are tracked in [HANDOFF.md](../HANDOFF.md). Product scope and the
 roadmap are in [PLAN.md](PLAN.md).
@@ -23,7 +24,7 @@ roadmap are in [PLAN.md](PLAN.md).
 
 ```mermaid
 flowchart LR
-  CLI[cvlib CLI] & GUI["web GUI → server"] --> SCH[scheduler] --> JOB["job processes (cvlib train / eval / pipeline …)"]
+  CLI[cvlib CLI] & TUI[terminal interface] & GUI["web GUI → server"] --> SCH[scheduler] --> JOB["job processes (cvlib train / eval / pipeline …)"]
   JOB --> ENG[engine] --> DET["detectors = graph + criterion + postprocess"]
   GUI --> ANN[annotation] --> SNAP[snapshots] --> JOB
   JOB --> PIPE[pipelines] --> TRK[tracking]
@@ -41,6 +42,7 @@ Details: [architecture.md](architecture.md).
 | COCO evaluation, error breakdown, benchmarks | `cvlib/engine`, `benchmarks/` | [features/evaluation-and-benchmarks.md](features/evaluation-and-benchmarks.md) |
 | Inference, ONNX export, official weights | `cvlib/engine/predictor.py`, `cvlib/export`, `cvlib/weights` | [features/inference-export-weights.md](features/inference-export-weights.md) |
 | Experiment scheduler | `cvlib/scheduler` | [features/scheduler.md](features/scheduler.md) |
+| Terminal interface | `cvlib/tui`, `cvlib/compare.py` | [features/terminal-interface.md](features/terminal-interface.md) |
 | Live streams (camera, RTSP, video file) | `cvlib/stream.py`, `web/src/pages/Live.tsx` | [features/live-stream.md](features/live-stream.md) |
 | Server and web GUI | `cvlib/server`, `web/` | [features/server-and-gui.md](features/server-and-gui.md) |
 | Annotation tool | `cvlib/annotate` | [features/annotation.md](features/annotation.md) |
@@ -86,7 +88,7 @@ docs/           user guide, design, and this developer documentation
 - [guides/real-action-check.md](guides/real-action-check.md): repeat the action recognition check on real footage.
 - [design/decisions.md](design/decisions.md): technical decisions, their reasons and trade-offs.
 - [PLAN.md](PLAN.md) (Traditional Chinese): product decisions, licence rules, benchmark rules, roadmap.
-- [design/delivery-plan.md](design/delivery-plan.md) (Traditional Chinese): planned milestones with deliverables and acceptance; nothing in it is built yet.
+- [design/delivery-plan.md](design/delivery-plan.md) (Traditional Chinese): milestones with deliverables, acceptance and status.
 - [COMPARISON.md](COMPARISON.md) (Traditional Chinese): cvlib next to similar projects.
 - [../AGENTS.md](../AGENTS.md): documentation rules and definition of done for every change.
 

@@ -87,6 +87,17 @@ box); boxes nothing found are *missed*. For each type cvlib reports how much
 AP50 would rise if only that type were fixed. The idea comes from TIDE
 (Bolya et al., ECCV 2020); the implementation is cvlib's own.
 
+## Terminal interface
+
+```bash
+uv pip install -e ".[tui]"
+cvlib                   # GPUs, queue, curves and commands in the terminal, also over SSH and in tmux
+```
+
+It starts a background service for the queue, so training goes on after you leave (`q`) or lose the connection. `?` lists
+the keys, `/` opens the command line (`Tab` completes): `/new`, `/train yolox_s_coco`, `/eval 12`, `/compare 12 13`.
+All of it: [terminal interface](features/terminal-interface.md).
+
 ## Experiment queue
 
 Jobs (train, eval, bench, predict, export, prelabel) wait in a database and start
@@ -97,21 +108,28 @@ restart, and interrupted training resumes from its last checkpoint.
 cvlib queue add configs/recipes/yolox_s_voc.yaml --gpus 1
 cvlib queue add configs/recipes/yolox_s_coco.yaml --kind eval -- --weights yolox_s
 cvlib queue sweep configs/recipes/yolox_s_voc.yaml --grid optim.lr=0.005,0.01 train.batch=16,32
-cvlib queue run         # Ctrl+C stops the scheduler and leaves running jobs alone
-cvlib queue ls          # also: show / log / pause / resume / cancel <id>
+cvlib daemon start      # run the queue in the background; also: status / stop
+cvlib queue run         # or in this terminal: Ctrl+C stops the scheduler and leaves running jobs alone
+cvlib queue ls          # also: show / log / pause / resume / cancel <id>, priority <id> <n>
 ```
+
+- One program runs the queue at a time: the background service, `cvlib serve` or `cvlib queue run`.
+- A GPU on which other people's programs hold more than 1000 MB gets no job (`--others-mb`, `--ignore-others`).
+  `--reserve 0` keeps GPU 0 free.
 
 ## Web GUI
 
 ```bash
 uv pip install -e ".[server]"
 cd web && npm ci && npm run build && cd ..
-cvlib serve             # http://127.0.0.1:8765, API docs at /docs
+cvlib serve             # prints the address with your key: http://127.0.0.1:8765/?token=…
 ```
 
-- The server runs the scheduler too. `--reserve 0` keeps GPU 0 free for GUI inference.
-- There is no login yet: keep the default `127.0.0.1`, or reach a remote machine over an SSH tunnel.
-- Frontend development: `npm run dev` in `web/` next to `cvlib serve` (Vite proxies `/api`).
+- The server runs the scheduler too, unless the background service does. `--reserve 0` keeps GPU 0 free for GUI inference.
+- Open the printed address. Its key keeps other users of the machine out; do not share it. From another machine use an SSH
+  tunnel. Programs send `Authorization: Bearer <key>`; `--no-token` turns the check off
+  ([details](features/server-and-gui.md#access)).
+- Frontend development: `npm run dev` in `web/` next to `cvlib serve --no-token` (Vite proxies `/api`).
 - A guided tour starts on the first visit (desktop only). *Skip tour* or Esc ends it for good; arrow keys step through it, and Settings → *Start the tour* or the command palette runs it again.
 - Ctrl+K opens the command palette on every page.
 
