@@ -134,17 +134,19 @@ TEXTS: dict[str, tuple[str, str]] = {
                     "四個步驟，從資料到比較。照著輸入下面的指令即可。"),
     "guide_1": ("Make a dataset", "準備資料集"),
     "guide_1_how": ("/data practice                  a small labelled one to try with\n"
-                    "/data new cars --labels car     your own: then /data add-images ID FOLDER, and\n"
-                    "                                /data import ID FILE --format coco (or label in the desktop app)",
+                    "/data new cars --labels car     your own; then\n"
+                    "/data add-images ID FOLDER      its pictures, and their labels with\n"
+                    "/data import ID FILE --format coco    (or label in the desktop app)",
                     "/data practice                  先用內建的小型練習資料\n"
-                    "/data new cars --labels car     用自己的：接著 /data add-images 編號 資料夾，再\n"
-                    "                                /data import 編號 檔案 --format coco（或在桌面 APP 裡標註）"),
+                    "/data new cars --labels car     用自己的：建立後接著\n"
+                    "/data add-images 編號 資料夾    加入圖片，再匯入標註\n"
+                    "/data import 編號 檔案 --format coco    （或在桌面 APP 裡標註）"),
     "guide_2": ("Choose a model and queue the training", "選擇模型並排入訓練"),
     "guide_2_how": ("/data ls                        the number of your dataset\n"
-                    "/data train 1 yolox_synthetic_smoke      a tiny model, minutes on a CPU\n"
+                    "/data train 1 yolox_synthetic_smoke   tiny: minutes on a CPU\n"
                     "/models                         all models; /modules for your own code",
                     "/data ls                        查看資料集編號\n"
-                    "/data train 1 yolox_synthetic_smoke      很小的模型，CPU 幾分鐘就能跑完\n"
+                    "/data train 1 yolox_synthetic_smoke   很小，CPU 幾分鐘跑完\n"
                     "/models                         所有模型；自己寫的用 /modules"),
     "guide_3": ("Watch it train", "觀看訓練"),
     "guide_3_how": ("/watch {id}                        curves and time left; you can close the terminal meanwhile",

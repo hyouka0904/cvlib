@@ -19,6 +19,18 @@ def test_practice_data(tmp_path, monkeypatch, capsys):
     assert main(["annotate", "train", str(d["id"]), "no_such_recipe"]) == 2
 
 
+def test_two_clicks_make_one_practice_dataset(tmp_path, monkeypatch):
+    monkeypatch.setenv("CVLIB_HOME", str(tmp_path))
+    from concurrent.futures import ThreadPoolExecutor
+
+    from cvlib.annotate import AnnotationStore
+    from cvlib.annotate.practice import practice_dataset
+
+    store = AnnotationStore()
+    with ThreadPoolExecutor(3) as pool:
+        assert {d["id"] for d in pool.map(lambda _: practice_dataset(store), range(3))} == {1}
+
+
 def test_the_guide_ticks_what_is_done(tmp_path, monkeypatch):
     monkeypatch.setenv("CVLIB_HOME", str(tmp_path))
     from cvlib.annotate import AnnotationStore

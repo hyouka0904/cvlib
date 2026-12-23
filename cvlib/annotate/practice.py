@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import threading
 from typing import Any
 
 from cvlib.annotate.store import AnnotationStore
@@ -10,10 +11,16 @@ from cvlib.home import cvlib_home
 NAME = "Practice shapes"
 RECIPE = "yolox_synthetic_smoke"  # trains on a CPU in a minute or two
 LABELLED, OPEN = 60, 6
+_lock = threading.Lock()
 
 
 def practice_dataset(store: AnnotationStore) -> dict[str, Any]:
     """The practice dataset, made on the first call: 60 labelled pictures, and 6 to label oneself."""
+    with _lock:  # a second click finds what the first one made
+        return _practice_dataset(store)
+
+
+def _practice_dataset(store: AnnotationStore) -> dict[str, Any]:
     from cvlib.annotate.formats import import_annotations
     from cvlib.data.shapes import CLASSES, make_split
 
