@@ -86,6 +86,7 @@ docs/           user guide, design, and this developer documentation
 - [guides/real-action-check.md](guides/real-action-check.md): repeat the action recognition check on real footage.
 - [design/decisions.md](design/decisions.md): technical decisions, their reasons and trade-offs.
 - [PLAN.md](PLAN.md) (Traditional Chinese): product decisions, licence rules, benchmark rules, roadmap.
+- [design/delivery-plan.md](design/delivery-plan.md) (Traditional Chinese): planned milestones with deliverables and acceptance; nothing in it is built yet.
 - [COMPARISON.md](COMPARISON.md) (Traditional Chinese): cvlib next to similar projects.
 - [../AGENTS.md](../AGENTS.md): documentation rules and definition of done for every change.
 

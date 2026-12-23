@@ -414,7 +414,7 @@ product decisions: [docs/PLAN.md](docs/PLAN.md).
 - TrackEval cross-check (separate Python 3.10 venv with numpy < 1.24): `python scripts/check_trackeval.py --trackeval <TrackEval> --python <venv>/bin/python [--files name=gt,pred ...]` — matches.
 
 ## Next steps
-The plan in [docs/PLAN.md](docs/PLAN.md) was rewritten at the user's request; none of its eight steps has started, and the user has
+The plan in [docs/PLAN.md](docs/PLAN.md) was rewritten at the user's request; details and acceptance per step: [docs/design/delivery-plan.md](docs/design/delivery-plan.md); none of its eight steps has started, and the user has
 not approved its order yet. The user works on lab machines without a screen over SSH: `cvlib` alone should open a terminal interface
 with text art and its own commands, and a desktop app should replace the browser as the graphical entry.
 - Found while planning: the scheduler does not notice GPUs used by other people's processes (`detect_gpus`, `_free_gpus`), and the
