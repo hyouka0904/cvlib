@@ -181,7 +181,8 @@ class SequenceDataset:
 
 
 class Propagator:
-    """Carries the masks of one video forward, frame by frame."""
+    """Carries the masks of one video forward, frame by frame: :meth:`given` for a frame whose masks are known (the
+    first one, and any later one somebody corrected), :meth:`step` for the others."""
 
     def __init__(self, model: nn.Module, device: torch.device, size: int = 480, every: int = 5, top_k: int = 20,
                  max_frames: int = 64, amp: torch.dtype | None = None) -> None:
@@ -191,6 +192,8 @@ class Propagator:
         self.ids: list[int] = []
         self.keys: list[torch.Tensor] = []
         self.values: list[torch.Tensor] = []
+        self.fixed: list[bool] = []  # which of them have true masks
+        self.known: list[tuple[np.ndarray, np.ndarray]] = []  # image and masks of those frames
         self.n = 0
 
     def _frame(self, image: np.ndarray) -> tuple[torch.Tensor, tuple[int, int, int, int]]:
@@ -205,29 +208,51 @@ class Propagator:
         pad = (pw // 2, pw - pw // 2, ph // 2, ph - ph // 2)
         return F.pad(self.model.normalize(x), pad), pad  # type: ignore[operator]
 
-    def _remember(self, x: torch.Tensor, key: torch.Tensor, f16: torch.Tensor, prob: torch.Tensor) -> None:
+    def _remember(self, x: torch.Tensor, key: torch.Tensor, f16: torch.Tensor, prob: torch.Tensor,
+                  fixed: bool = False) -> None:
         self.keys.append(key[0].flatten(1))
         self.values.append(self.net.encode_value(x, f16, prob).flatten(2))
-        if self.max_frames and len(self.keys) > self.max_frames:  # the first frame has the true masks: keep it
-            del self.keys[1], self.values[1]
+        self.fixed.append(fixed)
+        if self.max_frames and len(self.keys) > self.max_frames:  # frames with true masks stay longest
+            i = next((i for i, f in enumerate(self.fixed) if not f), 1)
+            del self.keys[i], self.values[i], self.fixed[i]
+
+    def start(self, image: np.ndarray, mask: np.ndarray) -> np.ndarray:
+        """The first frame, which has to show an object."""
+        if not mask.any():
+            raise ValueError("the mask of the first frame is empty")
+        return self.given(image, mask)
 
     @torch.no_grad()
-    def start(self, image: np.ndarray, mask: np.ndarray) -> np.ndarray:
+    def given(self, image: np.ndarray, mask: np.ndarray) -> np.ndarray:
+        """A frame with true masks. An object that was not known before joins the others; an empty mask says that none
+        of them is visible."""
         if mask.shape != image.shape[:2]:
             raise ValueError(f"the mask has the size {mask.shape[1]}x{mask.shape[0]}, the video "
                              f"{image.shape[1]}x{image.shape[0]}")
-        self.ids = [v for v in np.unique(mask).tolist() if v]
-        if not self.ids:
-            raise ValueError("the mask of the first frame is empty")
+        self.known.append((image, mask))
+        if len(self.known) > 16:
+            del self.known[1]
+        ids = sorted({*self.ids, *(v for v in np.unique(mask).tolist() if v)})
+        if not ids:
+            return mask
+        if ids != self.ids:
+            # what is remembered of a frame depends on all objects: start again from the frames with true masks
+            self.ids, self.keys, self.values, self.fixed = ids, [], [], []
+            for one in self.known[:-1]:
+                self._add(*one)
+        self._add(image, mask)
+        self.n = 1
+        return mask
+
+    def _add(self, image: np.ndarray, mask: np.ndarray) -> None:
         x, pad = self._frame(image)
         size = (x.shape[2] - pad[2] - pad[3], x.shape[3] - pad[0] - pad[1])
         one = torch.from_numpy(np.stack([mask == v for v in self.ids]).astype(np.float32)).to(self.device)
         one = F.pad(F.interpolate(one[None], size=size, mode="nearest")[0], pad)
         with autocast(self.device, self.amp):
             key, _, f16, *_ = self.net.encode_key(x)
-            self._remember(x, key, f16, one)
-        self.n = 1
-        return mask
+            self._remember(x, key, f16, one, fixed=True)
 
     @torch.no_grad()
     def step(self, image: np.ndarray) -> np.ndarray:
