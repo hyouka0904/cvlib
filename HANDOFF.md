@@ -343,6 +343,21 @@ Order of work: [docs/PLAN.md](docs/PLAN.md), "開發計畫". Everything that nee
 - There are no published 3-D pose weights cvlib can load: that model must be trained before it can predict.
 - Commands and data for the GPU runs: G12 and G15–G27 in the GPU guide.
 
+### Bug hunt after step 4 (done on `claude`)
+Rounds over every task: CLI with wrong, damaged and odd input, two-process training, all pages in English and Chinese,
+predictions over videos and live pictures, random API requests. Fixed:
+- PatchCore runs could not be resumed (the memory bank has another length).
+- `cvlib bench` failed with a rectangular size; ONNX export of a kit named `NoneType` instead of the task.
+- Random requests ended in a server error for NaN, half a character and too long paths.
+- An unknown optimizer or schedule was only noticed when the job started.
+- CPU jobs side by side each used every core: three RAFT predictions took 3 minutes, now 10 s.
+- A damaged checkpoint, JSON or npz file ended in a traceback, or was reported as "the classes are unknown"; torch's
+  message advised to switch the safe loading off. Every command now shows wrong input as one line; an error that cvlib
+  did not raise on purpose keeps its traceback (`_is_wrong_input` in `cvlib/cli/main.py`).
+- pytest kept the files of three runs (23 GB); it now keeps those of failed tests only.
+
+The last round found nothing new.
+
 ## Key decisions
 Technical decisions with reasons and trade-offs: [docs/design/decisions.md](docs/design/decisions.md);
 product decisions: [docs/PLAN.md](docs/PLAN.md).
@@ -390,8 +405,8 @@ product decisions: [docs/PLAN.md](docs/PLAN.md).
 
 ## Test commands and results
 - `uvx ruff check .` — passes.
-- `uv run --no-sync pytest -n auto` — 802 tests on `claude` after step 4 (one failure, a rectangular input size in `cvlib bench`, fixed and rerun); 663 passed on `claude` after skeleton-assisted tracking; 588 passed on `claude` after the real-footage round (`tests/test_simplepose.py`, `tests/test_action_eval.py`); 570 passed on `claude` after the action recognition debug round; 562 passed after action recognition (`tests/test_action.py`, `tests/test_action_pipeline.py`, `tests/test_action_api.py`); 526 passed on `claude` after the overall round; 502 passed on `claude` after video pose tracking (`tests/test_pose_tracking.py`); 492 passed after the post-keypoint bug hunt; 483 passed after keypoints (keypoints: `tests/test_keypoint.py`, `tests/test_keypoint_annotate.py`, `tests/test_keypoint_api.py`, `tests/test_pipeline_keypoint.py`); 437 passed (semantic segmentation branch after the bug hunt, about 2 min on 4 cores; 427 before the hunt; before the branch: 399) (about 2.5 min on 4 cores, CPU; export tests skip without onnxruntime). Semantic segmentation: `tests/test_semantic_seg.py`, `tests/test_semseg_annotate.py`, `tests/test_semseg_api.py`, `tests/test_pipeline_semseg.py`. Classification: `tests/test_classification.py`, `tests/test_classification_annotate.py`, `tests/test_pipeline_classify.py`, one flow in `tests/test_annotate_api.py`.
-- `cd web && npm run typecheck && npm test && npm run build` — 234 passed on `claude` after step 4, and the 5 browser flows of `npm run e2e`; 208 passed on `claude` after skeleton-assisted tracking; 186 passed on `claude` after the real-footage round (no web change, build not repeated); 184 passed on `claude` after the action recognition debug round; 182 passed after action recognition; 166 passed on `claude` after the overall round; 158 passed on `claude` after video pose tracking; 156 after the bug hunt; 151 after keypoints; 136 passed (131 before the bug hunt; before semantic segmentation: 106).
+- `uv run --no-sync pytest -n auto` — 810 passed on `claude` after the bug hunt that followed step 4; 663 passed on `claude` after skeleton-assisted tracking; 588 passed on `claude` after the real-footage round (`tests/test_simplepose.py`, `tests/test_action_eval.py`); 570 passed on `claude` after the action recognition debug round; 562 passed after action recognition (`tests/test_action.py`, `tests/test_action_pipeline.py`, `tests/test_action_api.py`); 526 passed on `claude` after the overall round; 502 passed on `claude` after video pose tracking (`tests/test_pose_tracking.py`); 492 passed after the post-keypoint bug hunt; 483 passed after keypoints (keypoints: `tests/test_keypoint.py`, `tests/test_keypoint_annotate.py`, `tests/test_keypoint_api.py`, `tests/test_pipeline_keypoint.py`); 437 passed (semantic segmentation branch after the bug hunt, about 2 min on 4 cores; 427 before the hunt; before the branch: 399) (about 2.5 min on 4 cores, CPU; export tests skip without onnxruntime). Semantic segmentation: `tests/test_semantic_seg.py`, `tests/test_semseg_annotate.py`, `tests/test_semseg_api.py`, `tests/test_pipeline_semseg.py`. Classification: `tests/test_classification.py`, `tests/test_classification_annotate.py`, `tests/test_pipeline_classify.py`, one flow in `tests/test_annotate_api.py`.
+- `cd web && npm run typecheck && npm test && npm run build` — 234 passed on `claude` after step 4 and its bug hunt, and the 5 browser flows of `npm run e2e`; 208 passed on `claude` after skeleton-assisted tracking; 186 passed on `claude` after the real-footage round (no web change, build not repeated); 184 passed on `claude` after the action recognition debug round; 182 passed after action recognition; 166 passed on `claude` after the overall round; 158 passed on `claude` after video pose tracking; 156 after the bug hunt; 151 after keypoints; 136 passed (131 before the bug hunt; before semantic segmentation: 106).
 - TrackEval cross-check (separate Python 3.10 venv with numpy < 1.24): `python scripts/check_trackeval.py --trackeval <TrackEval> --python <venv>/bin/python [--files name=gt,pred ...]` — matches.
 
 ## Next steps

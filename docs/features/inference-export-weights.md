@@ -49,6 +49,8 @@ flowchart LR
   `.params` files (also inside a zip) go through `cvlib/weights/mxnet.py`, a reader of plain dense arrays that checks
   every length and needs no MXNet. Checkpoints older than PyTorch 1.6 are refused by `weights_only=True`; they go through
   `cvlib/weights/legacy.py`, whose unpickler knows only containers and tensors.
+  `read_checkpoint` there reads both formats; a damaged file, or one that holds other objects, is a `ValueError` that
+  names it.
 - `load_into` loads matching names and shapes and reports the rest (`loaded`, `missing`, `unexpected`,
   `shape_mismatch`), so a changed graph or class count still loads what fits. `LoadReport.complete` is true
   only when nothing is left over.
