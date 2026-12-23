@@ -95,6 +95,7 @@ the annotation editor, fix them and export a MOTChallenge dataset.
 | **Training** | effective-batch planning with gradient accumulation, AMP, EMA, warmup + cosine / multi-step / flat-cosine, mosaic / mixup and DETR-style augmentation, resume, DDP on Linux |
 | **Tracking** | SORT, ByteTrack (default); detections cached per video so trackers are compared without re-running the model; detector, tracker and visualization timed separately |
 | **Terminal interface** | `cvlib` over SSH: GPUs, queue, curves and commands in colour; training goes on after the connection ends |
+| **Your own modules** | plain `nn.Module` classes from your files as components of the model editor; every run keeps a copy of the code ([guide](docs/features/own-modules.md)) |
 | **Experiment queue** | jobs start by priority on free GPUs, survive restarts and resume; pause, cancel, sweeps (e.g. SORT vs ByteTrack); live curves and logs |
 | **Benchmarks** | COCO evaluation, error breakdown, parameters, GFLOPs and latency, Markdown tables from saved records |
 | **Deployment** | ONNX export checked against onnxruntime |

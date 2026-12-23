@@ -89,6 +89,7 @@
 | **訓練** | 有效批次規劃與梯度累積、AMP、EMA、warmup + cosine / multi-step / flat-cosine、mosaic / mixup 與 DETR 式增強、續訓、Linux 上的 DDP |
 | **追蹤** | SORT、ByteTrack（預設）；偵測結果依影片快取，比較追蹤器時不必重跑模型；偵測、追蹤與視覺化分開計時 |
 | **終端介面** | 在 SSH 裡打 `cvlib`：彩色顯示 GPU、佇列、曲線與指令；連線中斷後訓練會繼續 |
+| **自己的模組** | 你檔案裡的一般 `nn.Module` 類別可直接當模型編輯器的元件；每次訓練都保存當時的程式碼（[說明](docs/features/own-modules.md)） |
 | **實驗佇列** | 依優先序在空閒 GPU 上啟動，重啟後保留並續訓；暫停、取消、超參數掃描（例如 SORT vs ByteTrack）；即時曲線與日誌 |
 | **基準測試** | COCO 評估、錯誤分析、參數量、GFLOPs 與延遲，從保存的紀錄產生 Markdown 表格 |
 | **部署** | 匯出 ONNX 並以 onnxruntime 核對 |

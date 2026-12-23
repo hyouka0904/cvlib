@@ -84,7 +84,7 @@ cvlib serve                     # prints http://127.0.0.1:8765/?token=…
 ```
 
 Options: `--host`, `--port`, `--db`, `--reserve`, `--max-cpu-jobs`, `--others-mb`, `--ignore-others`, `--no-scheduler`,
-`--no-token`, `--infer-device`, `--sam` and `--sam-weights` (smart selection in the mask editor).
+`--no-token`, `--own-modules`, `--infer-device`, `--sam` and `--sam-weights` (smart selection in the mask editor).
 
 When another program runs the queue already ([Scheduler](scheduler.md#one-scheduler-per-queue)), the server shows it and
 leaves the scheduling to that program.

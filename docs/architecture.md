@@ -72,6 +72,7 @@ lower layer never loads FastAPI.
 | `server`, `web/` | REST API, WebSocket, React GUI | [Server and GUI](features/server-and-gui.md) |
 | `tui` | Terminal interface on the scheduler database; no port | [Terminal interface](features/terminal-interface.md) |
 | `catalog.py`, `compare.py` | Recipes, graphs, weights and published results; several jobs side by side; used by `server` and `tui` | [Evaluation](features/evaluation-and-benchmarks.md) |
+| `custom` | The user's own `nn.Module` files as components, the copy of their code per run | [Own modules](features/own-modules.md) |
 | `cli` | `cvlib` command (`cvlib/cli/main.py`) | [USAGE.md](USAGE.md) |
 
 ## Model construction
@@ -157,6 +158,6 @@ flowchart LR
 | Path | Content |
 |---|---|
 | `configs/models/`, `configs/recipes/` | Built-in graphs and recipes (`builtin/…` config ids) |
-| `$CVLIB_HOME` (default `~/.cvlib`, private to its owner when cvlib creates it) | `cvlib.db`, `cvlib.db.scheduler.*` (lock, status and log of the program that runs the queue), `server_token`, `tui.json`, `tui_history`, `runs/`, `weights/`, `datasets/`, `configs/` (user graphs and recipes), `pipelines/`, `annotate/`, `uploads/`, `cache/` |
+| `$CVLIB_HOME` (default `~/.cvlib`, private to its owner when cvlib creates it) | `cvlib.db`, `cvlib.db.scheduler.*` (lock, status and log of the program that runs the queue), `server_token`, `tui.json`, `tui_history`, `modules.json` (own modules), `trusted_code/`, `runs/`, `weights/`, `datasets/`, `configs/` (user graphs and recipes), `pipelines/`, `annotate/`, `uploads/`, `cache/` |
 | `benchmarks/results/` | Result records; `benchmarks/TABLE.md` is generated from them |
 | `cvlib/server/static/` | Built GUI (git-ignored, produced by `npm run build`) |

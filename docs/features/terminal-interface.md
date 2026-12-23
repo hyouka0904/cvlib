@@ -66,6 +66,7 @@ From 120 columns on, all panels are visible; below that one at a time. The word 
 | `/watch [JOB]`, `/log [JOB]` | full-screen curves, log |
 | `/compare [JOB …] [--export FILE.md\|FILE.csv]` | side by side with the paper's numbers |
 | `/data …` | `cvlib annotate …`: `ls`, `new`, `add-images`, `import`, `export`, `snapshot` |
+| `/modules [ls\|add FILE\|rm NAME\|check COMPONENT]` | [own modules](own-modules.md) |
 | `/models [TASK or NAME]`, `/weights [list\|fetch NAME]` | recipes with published results, official weights |
 | `/gpu`, `/service [status\|start\|stop]` | processes on the GPUs, the background service |
 | `/theme`, `/lang`, `/help`, `/exit` | settings, help, leave |

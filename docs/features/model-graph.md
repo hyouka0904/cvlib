@@ -93,8 +93,10 @@ class Conv(nn.Module):
 - A class with `uses_targets = True` (the DETR decoders, for denoising queries) also receives `targets`
   and `image_size` in `forward`.
 - Components come from [`cvlib/modules/`](../../cvlib/modules/): `layers.py` (Conv, Focus, CSPLayer, SPP,
-  Upsample, Concat), `resnet.py`, `yolox.py`, `yolox_seg.py`, `rtdetr.py`, `dfine.py`, `fcos.py`, `rtmdet.py`,
+  Upsample, Concat, and Pick for one output of a component with several), `resnet.py`, `yolox.py`, `yolox_seg.py`, `rtdetr.py`, `dfine.py`, `fcos.py`, `rtmdet.py`,
   `temporal.py` (`SkeletonEmbed`, `TemporalConv` for keypoint sequences).
+
+- Classes of the user's own files are components too: [Own modules](own-modules.md).
 
 ## Tasks
 

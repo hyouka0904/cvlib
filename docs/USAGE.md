@@ -98,6 +98,17 @@ It starts a background service for the queue, so training goes on after you leav
 the keys, `/` opens the command line (`Tab` completes): `/new`, `/train yolox_s_coco`, `/eval 12`, `/compare 12 13`.
 All of it: [terminal interface](features/terminal-interface.md).
 
+## Your own modules
+
+```bash
+cvlib modules add attention.py          # a file or a folder with nn.Module classes
+cvlib modules                           # the classes and their arguments
+cvlib modules check attention.ChannelGate --in 256/16
+```
+
+They are then components of the model editor (*My modules*) and of graph files (`type: attention.ChannelGate`). Every
+training keeps a copy of the code. Tutorial and rules: [own modules](features/own-modules.md).
+
 ## Experiment queue
 
 Jobs (train, eval, bench, predict, export, prelabel) wait in a database and start
