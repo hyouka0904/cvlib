@@ -327,6 +327,32 @@ def _check_desktop() -> None:
         raise AppError('the window needs the app extra: pip install -e ".[app]"') from None
 
 
+# what Qt loads from the system and small installations lack; it ends the program without a word that helps
+QT_NEEDS = {
+    "libEGL.so.1": "libegl1", "libGL.so.1": "libgl1", "libnss3.so": "libnss3", "libXcomposite.so.1": "libxcomposite1",
+    "libXdamage.so.1": "libxdamage1", "libXrandr.so.2": "libxrandr2", "libXtst.so.6": "libxtst6",
+    "libgbm.so.1": "libgbm1",
+    "libasound.so.2": "libasound2", "libxkbfile.so.1": "libxkbfile1", "libxkbcommon-x11.so.0": "libxkbcommon-x11-0",
+    "libxcb-cursor.so.0": "libxcb-cursor0", "libxcb-icccm.so.4": "libxcb-icccm4", "libxcb-image.so.0": "libxcb-image0",
+    "libxcb-keysyms.so.1": "libxcb-keysyms1", "libxcb-render-util.so.0": "libxcb-render-util0",
+    "libxcb-shape.so.0": "libxcb-shape0", "libxcb-xkb.so.1": "libxcb-xkb1",
+}
+
+
+def _missing_libraries() -> list[str]:
+    import ctypes
+
+    missing = []
+    for library, package in QT_NEEDS.items():
+        try:
+            ctypes.CDLL(library)
+        except OSError:
+            missing.append(package)
+    if "libasound2" in missing and any(Path("/var/lib/dpkg/info").glob("libssl*t64.list")):  # its name since 2024
+        missing[missing.index("libasound2")] = "libasound2t64"
+    return missing
+
+
 def _sandbox_possible() -> bool:
     """Whether Linux lets the browser engine lock itself in. Where it does not (Ubuntu 24.04 for programs that were
     not installed with apt, root), the engine ends at once unless it is told to do without."""
@@ -345,6 +371,9 @@ def _gui() -> str | None:
         with contextlib.suppress(ImportError):
             import PySide6  # noqa: F401
 
+            if missing := _missing_libraries():
+                raise AppError("the window needs libraries of the system. Ubuntu, Debian: sudo apt install "
+                               + " ".join(missing))
             return "qt"
     return None
 
@@ -374,6 +403,7 @@ def run(host: str | None = None, command: str = "", local: bool = False) -> int:
     _check_desktop()
     import webview
 
+    gui = _gui()
     webview.settings["ALLOW_DOWNLOADS"] = True
     app = App()
     question = "Something is not saved yet. Close anyway? / 還有未儲存的變更，仍要關閉？"
@@ -395,7 +425,6 @@ def run(host: str | None = None, command: str = "", local: bool = False) -> int:
     app.window.events.closed += app.closed.set
     if local or host:
         app.connect("" if local else host or "", command or (hosts.entry(host).get("command", "") if host else ""))
-    gui = _gui()
     if gui == "qt":
         _save_with_qt()
     try:

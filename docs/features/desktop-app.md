@@ -34,6 +34,7 @@ cvlib app lab --command "~/envs/cv/bin/cvlib"   # how cvlib is started there, if
 - **Switching** to another machine: the button above *Settings*.
 - **File windows**: *Browse…* (or *File…* and *Folder…*) beside a path. On another machine the same button shows that
   machine's folders.
+- On Linux the window needs some libraries of the system; if any is missing, `cvlib app` names the packages to install.
 - Closing with unsaved changes asks first.
 
 ## Source
@@ -63,7 +64,7 @@ flowchart LR
   only. On this computer the server is started directly.
 - The server prints one JSON line (`cvlib_app`, `port`, `token`, `version`, `host`, `pid`, or `error`) and ends when its
   input closes, so none is left behind when the connection breaks.
-- The port on this computer stays the same per machine, so the pages keep their settings and go on after a reconnect.
+- The port on this computer stays the same per machine (a second window takes the next one), so the pages keep their settings and go on after a reconnect.
 - `ssh` starts `cvlib-askpass`, which hands the question to the window over a local socket protected by a random secret.
 - Every window has its own storage folder in `$CVLIB_HOME/app/`. `app.json` (readable by its owner only) holds names,
   commands and ports of machines, no passwords.

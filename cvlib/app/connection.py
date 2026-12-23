@@ -29,6 +29,7 @@ from cvlib.app import askpass, hosts
 from cvlib.app.hosts import AppError
 from cvlib.home import cvlib_home
 
+NEAR = 10  # ports to try from the usual one of a machine
 PORT_IN_USE = 98  # exit code of ``cvlib serve --for-app``
 NOT_FOUND = 127
 NO_INSTALL = "cvlib-not-found"
@@ -64,8 +65,9 @@ def ssh_args(host: str, local_port: int, remote_port: int, command: str = "") ->
 
 
 def free_port(wanted: int | None = None) -> int:
-    """A free local port, ``wanted`` if possible: a page keeps its settings per address."""
-    for port in (wanted or 0, 0):
+    """A free local port, ``wanted`` or one shortly after it if possible: a page keeps its settings per address, and
+    a second window for the same machine should get the same one each time, too."""
+    for port in (*(range(wanted, wanted + NEAR) if wanted else ()), 0):
         with socket.socket() as s:
             if sys.platform != "win32":  # else a port that was used a minute ago counts as taken
                 s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
@@ -170,7 +172,9 @@ class Connection:
                 if attempt == 3:
                     raise AppError("no free port was found on the other machine") from None
                 continue
-            hosts.remember(self.host, port=self.port, **({} if self.local else {"command": self.command}))
+            usual = hosts.entry(self.host).get("port")
+            usual = usual if isinstance(usual, int) and usual <= self.port < usual + NEAR else self.port
+            hosts.remember(self.host, port=usual, **({} if self.local else {"command": self.command}))
             return
 
     def _open_once(self, port: int, timeout: float) -> None:

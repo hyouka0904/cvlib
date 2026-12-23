@@ -105,6 +105,10 @@ def test_a_server_on_this_computer(home):
         assert (conn.port, conn.token) == (port, token) and get(conn, "/api/jobs")
     finally:
         proc = conn._proc
+        second = Connection()  # another window: the usual port stays that of the first
+        second.open()
+        assert port < second.port < port + connection.NEAR
+        second.close()
         conn.close()
     assert proc.poll() is not None and not conn.alive() and service.status()["kind"] == "daemon"
     assert hosts.entry("")["port"] == port
@@ -115,7 +119,7 @@ def test_a_port_that_is_taken(home):
 
     with socket.create_server(("127.0.0.1", 0)) as s:
         port = s.getsockname()[1]
-        assert connection.free_port(port) != port
+        assert port < connection.free_port(port) < port + connection.NEAR
         run = subprocess.run([sys.executable, "-m", "cvlib", "serve", "--for-app", "--port", str(port)],
                              capture_output=True, text=True, stdin=subprocess.DEVNULL)
         assert run.returncode == connection.PORT_IN_USE
@@ -335,6 +339,11 @@ def test_without_a_screen(monkeypatch, capsys):
         monkeypatch.delenv(name, raising=False)
     assert main(["app"]) == 1 and "no screen" in capsys.readouterr().err
     assert main(["app", "a b"]) == 1 and "not a machine" in capsys.readouterr().err
+
+
+def test_missing_libraries_are_named(monkeypatch):
+    monkeypatch.setattr(window, "QT_NEEDS", {"libno-such-thing.so.1": "libno1"})
+    assert window._missing_libraries() == ["libno1"]
 
 
 def test_a_notification_is_data(monkeypatch):
