@@ -198,3 +198,15 @@ def test_kits_render_live_pictures(name):
     for _ in range(2):
         image, result = render(np.random.default_rng(0).integers(0, 255, (96, 128, 3), np.uint8))
         assert image.ndim == 3 and json.dumps(result)
+
+
+def test_a_file_as_pictures(clip, tmp_path):
+    start = time.monotonic()
+    parts = list(stream.play(clip))
+    assert 0.8 < time.monotonic() - start < 5 and parts[-1] == b"--frame--\r\n"
+    assert 3 <= len(parts) <= 31 and all(p.startswith(b"--frame\r\nContent-Type: image/jpeg") for p in parts[:-1])
+    first = cv2.imdecode(np.frombuffer(parts[0].split(b"\r\n\r\n", 1)[1], np.uint8), cv2.IMREAD_COLOR)
+    assert first.shape == (48, 64, 3)
+    (tmp_path / "bad.mp4").write_bytes(b"no video")
+    with pytest.raises(ValueError, match=r"bad\.mp4"):
+        stream.play(tmp_path / "bad.mp4")

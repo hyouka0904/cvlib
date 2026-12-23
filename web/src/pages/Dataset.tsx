@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate, useParams } from "react-router-dom";
 
+import { Browse } from "../components/Browse";
 import { usePageCommands, type PaletteItem } from "../components/CommandPalette";
 import { Modal } from "../components/Modal";
 import { SkeletonEditor } from "../components/SkeletonEditor";
@@ -485,6 +486,7 @@ function AddImagesDialog({ open, onClose, id }: { open: boolean; onClose: () => 
           <h3 className="mt-0 mb-2 text-sm font-bold">{t("data.from_server")}</h3>
           <div className="flex gap-2">
             <input value={folder} onChange={(e) => setFolder(e.target.value)} placeholder="/data/images" aria-label={t("data.folder")} className={inputCls} />
+            <Browse kind="folder" value={folder} onPick={setFolder} />
             <Button type="submit" disabled={!folder.trim() || fromFolder.isPending}>{t("data.register")}</Button>
           </div>
           <p className="mb-0 text-xs text-muted">{t("data.from_server_hint")}</p>
@@ -631,7 +633,7 @@ function PrelabelDialog({ open, onClose, d }: { open: boolean; onClose: () => vo
               </select>
             </Field>
             <Field label={t("inf.weights")} htmlFor="pl-weights" hint={t(imageLevel ? "data.class_map_hint" : "data.class_match_hint")}>
-              <input id="pl-weights" value={weights} onChange={(e) => setWeights(e.target.value)} className={inputCls} />
+              <div className="flex gap-2"><input id="pl-weights" value={weights} onChange={(e) => setWeights(e.target.value)} className={inputCls} /><Browse kind="weights" onPick={setWeights} /></div>
             </Field>
           </>
         )}
@@ -713,7 +715,7 @@ export function TrainDialog({ open, onClose, d, snapshot }: { open: boolean; onC
         </Field>
         {!classify && !seg && !kpt && !action && (
           <Field label={t("data.init_weights")} htmlFor="tr-weights" hint={t("data.init_weights_hint")}>
-            <input id="tr-weights" value={weights} onChange={(e) => setWeights(e.target.value)} placeholder="yolox_s" className={inputCls} />
+            <div className="flex gap-2"><input id="tr-weights" value={weights} onChange={(e) => setWeights(e.target.value)} placeholder="yolox_s" className={inputCls} /><Browse kind="weights" onPick={setWeights} /></div>
           </Field>
         )}
         <Field label={t("data.epochs")} htmlFor="tr-epochs">

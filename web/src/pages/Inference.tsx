@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router-dom";
 import clsx from "clsx";
 
+import { Browse } from "../components/Browse";
 import { DetectionView } from "../components/DetectionView";
 import { KeypointOverlay } from "../components/KeypointOverlay";
 import { RecipeOptions } from "../components/RecipeOptions";
@@ -81,7 +82,7 @@ export function Inference() {
               </select>
             </Field>
             <Field label={t("inf.weights")} hint={t("inf.weights_hint")} htmlFor="inf-weights">
-              <input id="inf-weights" className={`${inputCls} font-mono`} value={weights} onChange={(e) => setWeights(e.target.value)} list="inf-sources" />
+              <div className="flex gap-2"><input id="inf-weights" className={`${inputCls} font-mono`} value={weights} onChange={(e) => setWeights(e.target.value)} list="inf-sources" /><Browse kind="weights" onPick={setWeights} /></div>
             </Field>
             <datalist id="inf-sources">{(board.data ?? []).map((r) => <option key={r.weights} value={r.weights} />)}</datalist>
             <Field label={`${t("inf.conf")} ${conf.toFixed(2)}`} htmlFor="inf-conf">

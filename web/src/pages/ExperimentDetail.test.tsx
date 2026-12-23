@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { describe, expect, it, vi } from "vitest";
 
@@ -75,5 +75,25 @@ describe("report requests follow the job's artifacts", () => {
     const calls = await run({ ...base, artifacts: ["errors.json"] });
     await waitFor(() => expect(calls).toContain("/api/jobs/5/files/errors.json"));
     expect(calls.some((c) => c.endsWith("/classification"))).toBe(false);
+  });
+});
+
+describe("a predicted video", () => {
+  it("comes as pictures when the browser cannot decode it", async () => {
+    const job = { id: 7, name: "v", kind: "predict", status: "done", priority: 0, gpus: 0, recipe: "/r.yaml", recipe_id: "r", overrides: [], extra_args: [], work_dir: "/w", sweep_id: null, created_at: 1, started_at: 2, finished_at: 3, pid: null, gpu_ids: [], exit_code: 0, error: "", resume: false, restarts: 0, latest: {}, command: ["cvlib", "predict", "--output", "/w/output.mp4"], task: "detect" };
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+      const path = url.split("?")[0];
+      const body = path === "/api/jobs/7" ? job : path === "/api/jobs/7/metrics" ? { names: [], last: 0, points: [] } : path === "/api/jobs/7/log" ? { text: "", offset: 0 } : null;
+      return body == null ? new Response("{}", { status: 404 }) : new Response(JSON.stringify(body), { headers: { "content-type": "application/json" } });
+    }));
+    vi.stubGlobal("WebSocket", class { close() {} });
+    setLang("en");
+    const { container } = render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><MemoryRouter initialEntries={["/experiments/7"]}><AppRoutes /></MemoryRouter></QueryClientProvider>);
+    await waitFor(() => expect(container.querySelector("video")).toBeTruthy());
+    fireEvent.error(container.querySelector("video")!);
+    expect((await screen.findByAltText("output.mp4")).getAttribute("src")).toBe("/api/jobs/7/play/output.mp4?n=1");
+    fireEvent.click(screen.getByRole("button", { name: "Play again" }));
+    expect(screen.getByAltText("output.mp4").getAttribute("src")).toContain("?n=2");
+    vi.unstubAllGlobals();
   });
 });

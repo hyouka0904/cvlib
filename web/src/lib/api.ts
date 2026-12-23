@@ -99,6 +99,8 @@ export interface OwnSource {
   name: string; path: string; stamp: string; components: OwnComponent[];
   problems: { message: string; file: string; line: number | null; component: string }[];
 }
+export type FileKind = "folder" | "image" | "video" | "media" | "python" | "weights" | "data" | "any";
+export interface FolderList { path: string; parent: string | null; separator: string; folders: string[]; files: string[]; more: boolean; places: { name: string; path: string }[] }
 export interface SchemaProp { type?: string; default?: unknown; anyOf?: SchemaProp[]; enum?: unknown[]; items?: SchemaProp; title?: string; description?: string }
 
 export interface LeaderRow {
@@ -288,6 +290,7 @@ export const api = {
   validateGraph: (yaml: string, scale?: string | null, params = false) => post<GraphInfo>("/graph/validate", { yaml, scale, params }),
   tasks: () => request<TaskInfo[]>("/tasks"),
   components: () => request<Component[]>("/components"),
+  files: (path: string, kind: FileKind) => request<FolderList>(`/files?${new URLSearchParams({ path, kind })}`),
   modules: () => request<{ enabled: boolean; sources: OwnSource[] }>("/modules"),
   addModule: (path: string) => post<OwnSource>("/modules", { path }),
   removeModule: (name: string) => request<void>(`/modules/${encodeURIComponent(name)}`, { method: "DELETE" }),
@@ -319,6 +322,8 @@ export const api = {
     return request<{ path: string; size: number; name: string }>("/uploads", { method: "POST", body: form });
   },
   // file names come from the user's images: "#", "?" and "%" must not end up as URL syntax
+  /** The same video as pictures, for a browser without its codec. */
+  playUrl: (id: number, name: string) => `/api/jobs/${id}/play/${name.split("/").map(encodeURIComponent).join("/")}`,
   fileUrl: (id: number, name: string) => `/api/jobs/${id}/files/${name.split("/").map(encodeURIComponent).join("/")}`,
   /** A text file of a job's folder; an ApiError when the server does not have it. */
   fileText: async (id: number, name: string) => {

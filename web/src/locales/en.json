@@ -1,5 +1,6 @@
 {
   "nav": {
+    "switch": "Switch machine",
     "overview": "Overview",
     "data": "Data & labels",
     "models": "Models",
@@ -324,7 +325,8 @@
     "video_hint": "The video is processed as a predict job; its page shows progress and the annotated video.",
     "download": "Download",
     "download_json": "Detections (JSON)",
-    "codec_hint": "If the browser cannot play it, download the file; OpenCV may have written MPEG-4 Part 2 instead of H.264.",
+    "codec_hint": "This browser cannot decode the file, so the server sends it as pictures. Download it to pause or skip.",
+    "play_again": "Play again",
     "drop_video": "Drop a video or click to choose",
     "masks": "Masks are drawn from each instance's outline (largest part, holes filled).",
     "classification": "Image class",
@@ -362,6 +364,20 @@
     "count_params": "Count parameters",
     "subtitle": "Open a model to see its nodes and parameters, then change it in the visual editor.",
     "task_filter": "Task"
+  },
+  "files": {
+    "browse": "Browse…",
+    "file": "File…",
+    "folder": "Folder…",
+    "title": "Choose a file",
+    "title_folder": "Choose a folder",
+    "path": "Path",
+    "go": "Open",
+    "up": "Up",
+    "home": "Home",
+    "use": "Use this folder",
+    "empty": "Nothing suitable here",
+    "more": "Only the first 2000 entries are shown; type the path to go further."
   },
   "own": {
     "title": "My modules",

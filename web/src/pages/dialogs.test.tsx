@@ -28,6 +28,38 @@ function open(path: string) {
 }
 const dialog = async () => within(await screen.findByRole("dialog"));
 
+describe("choosing a file", () => {
+  const list = (path: string, folders: string[], files: string[]) => ({ path, parent: path === "/" ? null : "/", separator: "/", folders, files, more: false, places: [{ name: "home", path: "/home/me" }, { name: "/", path: "/" }] });
+
+  it("shows the folders of the server, or the window of the desktop in the app", async () => {
+    const asked: string[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+      const u = new URL(url, "http://x");
+      if (u.pathname === "/api/files") { asked.push(`${u.searchParams.get("kind")} ${u.searchParams.get("path")}`); return new Response(JSON.stringify(u.searchParams.get("path") === "/home/me/code" ? list("/home/me/code", [], ["net.py"]) : list("/home/me", ["code"], [])), { headers: { "content-type": "application/json" } }); }
+      return new Response(u.pathname === "/api/modules" ? JSON.stringify({ enabled: true, sources: [] }) : "[]", { headers: { "content-type": "application/json" } });
+    }));
+    open("/components");
+    fireEvent.click(await screen.findByRole("button", { name: "Add a Python file or folder" }));
+    fireEvent.click(screen.getByRole("button", { name: "Browse…" }));
+    const d = await dialog();
+    fireEvent.click(await d.findByRole("button", { name: /code/ }));
+    fireEvent.click(await d.findByRole("button", { name: /net\.py/ }));
+    expect((screen.getByLabelText("Python file or folder") as HTMLInputElement).value).toBe("/home/me/code/net.py");
+    expect(asked).toEqual(["python ", "python /home/me/code"]);
+
+    const pick = vi.fn(async (kind: string) => (kind === "folder" ? ["/picked"] : []));
+    vi.stubGlobal("pywebview", { api: { pick } });
+    vi.stubGlobal("__cvlibApp", { local: true, home: () => {} });
+    fireEvent.change(screen.getByLabelText("Python file or folder"), { target: { value: "x" } });
+    fireEvent.click(screen.getByRole("button", { name: "File…" }));
+    fireEvent.click(screen.getByRole("button", { name: "Folder…" }));
+    await waitFor(() => expect((screen.getByLabelText("Python file or folder") as HTMLInputElement).value).toBe("/picked"));
+    expect(pick.mock.calls.map((c) => c[0])).toEqual(["python", "folder"]);
+    vi.unstubAllGlobals();
+    localStorage.removeItem("cvlib.folder");
+  });
+});
+
 describe("own modules", () => {
   const gate = { name: "blocks.Gate", category: "own", ports_in: 1, ports_out: null, uses_targets: false, doc: "", args_schema: { properties: { dim: { default: null } } }, scaled: {}, source: "blocks", line: 3, auto: "dim", unusable: "" };
   const source = { name: "blocks", path: "/x/blocks.py", stamp: "1", components: [gate, { ...gate, name: "blocks.Odd", unusable: "needs a module" }], problems: [{ message: "SyntaxError: oops", file: "/x/bad.py", line: 7, component: "" }] };

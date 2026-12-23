@@ -6,6 +6,7 @@ import { useTranslation } from "react-i18next";
 
 import { api, type OwnSource } from "../lib/api";
 import { useModules } from "../lib/modules";
+import { Browse } from "./Browse";
 import { Button, ErrorBox, compactCls } from "./ui";
 
 export function problemText(p: OwnSource["problems"][number]): string {
@@ -36,6 +37,7 @@ export function OwnModules({ children, narrow = false }: { children: (s: OwnSour
         <form className="mb-2 flex flex-col gap-1.5 rounded-md border border-line p-2" onSubmit={(e) => { e.preventDefault(); if (path.trim()) add.mutate(); }}>
           <label className="text-xs" htmlFor="own-path">{t("own.path")}</label>
           <input id="own-path" value={path} onChange={(e) => { setPath(e.target.value); add.reset(); }} placeholder="/home/me/attention.py" className={clsx(compactCls, "w-full font-mono")} autoFocus spellCheck={false} />
+          <div className="flex gap-1.5"><Browse kind="python" orFolder value={path} onPick={(p) => { setPath(p); add.reset(); }} /></div>
           <span className="text-[11px] text-muted">{t("own.path_hint")}</span>
           {add.error && <ErrorBox error={add.error} />}
           <Button type="submit" disabled={!path.trim() || add.isPending}>{add.isPending ? t("own.adding") : t("own.add_do")}</Button>

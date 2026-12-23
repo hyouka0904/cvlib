@@ -1,5 +1,6 @@
 {
   "nav": {
+    "switch": "切換主機",
     "overview": "總覽",
     "data": "資料與標註",
     "models": "模型",
@@ -322,7 +323,8 @@
     "video_hint": "影片會以推論工作執行，工作頁面會顯示進度與標好框的影片。",
     "download": "下載",
     "download_json": "偵測結果（JSON）",
-    "codec_hint": "如果瀏覽器無法播放，請下載檔案；OpenCV 可能以 MPEG-4 Part 2 而非 H.264 編碼。",
+    "codec_hint": "瀏覽器無法解碼這個檔案，改由伺服器逐張傳送畫面。要暫停或跳轉請下載。",
+    "play_again": "重播",
     "drop_video": "拖放影片或點擊選擇",
     "masks": "遮罩以每個實例的輪廓繪製（只取最大的一塊，孔洞會被填滿）。",
     "classification": "影像類別",
@@ -359,6 +361,20 @@
     "count_params": "計算參數量",
     "subtitle": "點開模型可看節點與參數，再進視覺化編輯器修改。",
     "task_filter": "任務"
+  },
+  "files": {
+    "browse": "瀏覽…",
+    "file": "檔案…",
+    "folder": "資料夾…",
+    "title": "選擇檔案",
+    "title_folder": "選擇資料夾",
+    "path": "路徑",
+    "go": "開啟",
+    "up": "上一層",
+    "home": "家目錄",
+    "use": "使用這個資料夾",
+    "empty": "這裡沒有可用的項目",
+    "more": "只顯示前 2000 項；可直接輸入路徑。"
   },
   "own": {
     "title": "我的模組",

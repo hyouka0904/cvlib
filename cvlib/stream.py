@@ -10,7 +10,7 @@ import threading
 import time
 import uuid
 from collections import deque
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
 
@@ -233,6 +233,37 @@ class LiveStream:
                                  "p95": round(float(np.percentile(delay, 95)), 1)}
             out["model_ms"] = round(float(np.mean([d[2] for d in done])) * 1000, 1)
         return out
+
+
+def play(path: Path) -> Iterator[bytes]:
+    """A video file as the parts of a Motion JPEG answer (boundary ``frame``), at the speed of the video. A slow
+    viewer gets fewer pictures. ``ValueError`` when it cannot be read."""
+    cap = cv2.VideoCapture(str(path))
+    fps = cap.get(cv2.CAP_PROP_FPS)
+    fps = fps if 0 < fps <= 240 else 25.0
+    ok, image = cap.read()
+    if not ok:
+        cap.release()
+        raise ValueError(f"{path.name} cannot be read as a video")
+
+    def parts() -> Iterator[bytes]:
+        ok, picture, n, start = True, image, 0, time.monotonic()
+        try:
+            while ok:
+                late = time.monotonic() - start - n / fps
+                if late < 0:
+                    time.sleep(-late)
+                if late <= 0.2 or n % 10 == 0:
+                    good, buf = cv2.imencode(".jpg", picture, [cv2.IMWRITE_JPEG_QUALITY, 85])
+                    if good:
+                        yield b"--frame\r\nContent-Type: image/jpeg\r\n\r\n" + buf.tobytes() + b"\r\n"
+                ok, picture = cap.read()
+                n += 1
+            yield b"--frame--\r\n"
+        finally:
+            cap.release()
+
+    return parts()
 
 
 class StreamManager:

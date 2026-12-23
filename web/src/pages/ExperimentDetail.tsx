@@ -157,13 +157,20 @@ export function predictOutput(command: string[] | null | undefined): { file: str
 function PredictOutput({ job }: { job: Job }) {
   const { t } = useTranslation();
   const out = predictOutput(job.command);
+  const [pictures, setPictures] = useState(0); // > 0: the browser cannot decode the video, the server sends pictures
   if (job.status !== "done" || !out) return null;
   const isVideo = /\.(mp4|avi|mov|mkv|webm|m4v)$/i.test(out.file);
   const url = api.fileUrl(job.id, out.file);
   return (
     <Card title={t("exp.result")} extra={<><a href={url} download>{t("inf.download")}</a>{out.json && <a href={api.fileUrl(job.id, out.json)} download>{t("inf.download_json")}</a>}</>}>
-      {isVideo ? <video src={url} controls className="w-full rounded-xl bg-inner" /> : <img src={url} alt="" className="w-full rounded-xl" />}
-      {isVideo && <p className="mb-0 text-xs text-muted">{t("inf.codec_hint")}</p>}
+      {!isVideo ? <img src={url} alt="" className="w-full rounded-xl" /> : pictures === 0
+        ? <video src={url} controls onError={() => setPictures(1)} className="w-full rounded-xl bg-inner" />
+        : (
+          <>
+            <img src={`${api.playUrl(job.id, out.file)}?n=${pictures}`} alt={out.file} className="w-full rounded-xl bg-inner" />
+            <p className="mb-0 flex items-center gap-3 text-xs text-muted"><Button onClick={() => setPictures((n) => n + 1)}>{t("inf.play_again")}</Button>{t("inf.codec_hint")}</p>
+          </>
+        )}
     </Card>
   );
 }

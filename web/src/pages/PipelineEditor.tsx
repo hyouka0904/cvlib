@@ -12,6 +12,7 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState, type DragEvent
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 
+import { Browse } from "../components/Browse";
 import { Modal } from "../components/Modal";
 import { SchemaFields } from "../components/SchemaForm";
 import { Button, ErrorBox, Field, Loading, Tag, compactCls, inputCls, textareaCls } from "../components/ui";
@@ -442,15 +443,19 @@ function ParamPicker({ field, id, node, category, value, onChange }: { field: st
   if (category === "model" && field === "weights") {
     return (
       <>
-        <input id={id} list={`${id}-list`} value={String(value ?? "")} onChange={(e) => onChange(e.target.value || undefined)} placeholder={t("pipe.weights_hint")} className={clsx(compactCls, "h-8 font-mono")} />
+        <div className="flex gap-1.5">
+          <input id={id} list={`${id}-list`} value={String(value ?? "")} onChange={(e) => onChange(e.target.value || undefined)} placeholder={t("pipe.weights_hint")} className={clsx(compactCls, "h-8 min-w-0 flex-1 font-mono")} />
+          <Browse kind="weights" onPick={onChange} className="h-8" />
+        </div>
         <datalist id={`${id}-list`}>{(weights.data ?? []).map((w) => <option key={w.name} value={w.name} />)}</datalist>
       </>
     );
   }
   if ((category === "input" && field === "path") || field === "ground_truth") {
     return (
-      <div className="flex gap-1.5">
-        <input id={id} value={String(value ?? "")} onChange={(e) => onChange(e.target.value || undefined)} placeholder={t("pipe.path_hint")} className={clsx(compactCls, "h-8 min-w-0 flex-1 font-mono")} />
+      <div className="flex flex-wrap gap-1.5">
+        <input id={id} value={String(value ?? "")} onChange={(e) => onChange(e.target.value || undefined)} placeholder={t("pipe.path_hint")} className={clsx(compactCls, "h-8 min-w-0 flex-1 basis-full font-mono")} />
+        <Browse kind={field === "ground_truth" || node === "pose_input" ? "any" : node === "video_input" ? "video" : "image"} orFolder={field === "path"} value={String(value ?? "")} onPick={onChange} className="h-8" />
         {field === "path" && node !== "pose_input" && (
           <>
             <input ref={file} type="file" className="hidden" accept={node === "video_input" ? "video/*" : "image/*"} aria-label={t("pipe.upload")}

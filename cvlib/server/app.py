@@ -35,17 +35,18 @@ from cvlib.assist.sam import SamAssistant
 from cvlib.custom.errors import CustomError
 from cvlib.custom.helper import own_components
 from cvlib.custom.sources import add_source, check_enabled, enabled, remove_source, set_enabled
+from cvlib.home import cvlib_home
 from cvlib.scheduler import JOB_KINDS, Scheduler
 from cvlib.scheduler.scheduler import ACTIVE, SchedulerConfig
 from cvlib.scheduler.service import SchedulerLock
 from cvlib.scheduler.service import status as service_status
 from cvlib.server.annotate_api import annotate_router
 from cvlib.server.auth import TokenAuth
+from cvlib.server.files import list_folder
 from cvlib.server.inference import InferenceService
 from cvlib.server.pipeline_api import pipeline_router
 from cvlib.server.system import gpu_status, system_info
 from cvlib.stream import LiveStream, StreamManager, source_kind
-from cvlib.weights.download import cvlib_home
 
 STATIC_DIR = Path(__file__).parent / "static"
 
@@ -61,6 +62,7 @@ class ServerConfig:
     infer_device: str | None = None
     static_dir: Path | None = None  # built web GUI; default cvlib/server/static
     own_modules: bool = True  # load and run the user's own modules (cvlib.custom)
+    browse_files: bool = True  # list the folders of this machine, for choosing a file
     paper_file: Path | None = None  # published results; default <repo>/benchmarks/paper.yaml
     token: str | None = None  # key every request must show (cvlib.server.auth); None: no check, for embedding and tests
     sam_variant: str = "sam_vit_b"  # smart selection in the mask editor (cvlib.assist.sam)
@@ -352,6 +354,16 @@ def create_app(cfg: ServerConfig | None = None) -> FastAPI:
     def remove_module(name: str) -> None:
         _own(lambda: remove_source(name))
 
+    # ------------------------------------------------------------------ choosing a file of this machine
+    @api.get("/files")
+    def files(path: str = "", kind: str = "any") -> dict[str, Any]:
+        if not cfg.browse_files:
+            raise HTTPException(403, "this server does not show its folders, because it answers everyone (--no-token)")
+        try:
+            return list_folder(path, kind)
+        except ValueError as e:
+            raise HTTPException(422, str(e)) from None
+
     @api.get("/tasks")
     def tasks() -> list[dict[str, Any]]:
         """The vision tasks: name, label, the metric that picks the best checkpoint and what prediction reads
@@ -598,11 +610,26 @@ def create_app(cfg: ServerConfig | None = None) -> FastAPI:
 
     @api.get("/jobs/{job_id}/files/{name:path}")
     def job_file(job_id: int, name: str) -> FileResponse:
+        return FileResponse(_job_path(job_id, name))
+
+    def _job_path(job_id: int, name: str) -> Path:
         wd = Path(_get_job(job_id).work_dir).resolve()
         path = (wd / name).resolve()
         if not path.is_relative_to(wd) or not path.is_file():
             raise HTTPException(404, f"no file '{name}'")
-        return FileResponse(path)
+        return path
+
+    @api.get("/jobs/{job_id}/play/{name:path}")
+    def play_file(job_id: int, name: str) -> StreamingResponse:
+        """A video as Motion JPEG at its own speed, once, for browsers that lack its codec."""
+        from cvlib.stream import play
+
+        try:
+            pictures = play(_job_path(job_id, name))
+        except ValueError as e:
+            raise HTTPException(422, str(e)) from None
+        return StreamingResponse(pictures, media_type="multipart/x-mixed-replace; boundary=frame",
+                                 headers={"Cache-Control": "no-store"})
 
     # ------------------------------------------------------------------ inference
     @api.post("/predict")

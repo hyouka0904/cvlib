@@ -123,6 +123,8 @@ def test_jobs_api(client):
     assert client.get("/api/jobs/1/result").json()["size"]["params"] > 0
     assert client.get("/api/jobs/1/files/job.json").json()["id"] == 1
     assert client.get("/api/jobs/1/files/..%2F..%2Fs.db").status_code == 404
+    assert client.get("/api/jobs/1/play/..%2F..%2Fs.db").status_code == 404
+    assert client.get("/api/jobs/1/play/job.json").status_code == 422
     assert client.get("/api/jobs/2/result").status_code == 404
 
 

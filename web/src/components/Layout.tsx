@@ -3,10 +3,11 @@ import type { ComponentType } from "react";
 import { useTranslation } from "react-i18next";
 import { NavLink, Outlet, useLocation } from "react-router-dom";
 
+import { useAppWindow } from "../lib/desktop";
 import { useLive } from "../lib/live";
 import { CommandPalette, usePalette } from "./CommandPalette";
 import { ErrorBoundary } from "./ErrorBoundary";
-import { IconSearch, IconSettings } from "./icons";
+import { IconSearch, IconSettings, IconSwitch } from "./icons";
 import { NAV } from "./nav";
 import { Tour } from "./Tour";
 
@@ -33,6 +34,7 @@ export function Layout({ full = false }: { full?: boolean }) {
   const open = usePalette((s) => s.setOpen);
   const connected = useLive((s) => s.connected);
   const at = useLocation().pathname;
+  const desktop = useAppWindow();
   return (
     <div className="flex min-h-full">
       <nav aria-label={t("nav.main")} className="sticky top-0 hidden h-screen w-[72px] shrink-0 flex-col items-center gap-2 border-r border-hover bg-rail py-[18px] md:flex">
@@ -42,6 +44,11 @@ export function Layout({ full = false }: { full?: boolean }) {
         <button type="button" data-tour="palette" onClick={() => open(true)} aria-label={t("palette.placeholder")} title="Ctrl K" className="flex h-11 w-11 items-center justify-center rounded-[10px] text-muted hover:bg-hover hover:text-text">
           <IconSearch />
         </button>
+        {desktop && (
+          <button type="button" onClick={() => desktop.home()} aria-label={t("nav.switch")} title={t("nav.switch")} className="flex h-11 w-11 items-center justify-center rounded-[10px] text-muted hover:bg-hover hover:text-text">
+            <IconSwitch />
+          </button>
+        )}
         <RailLink to="/settings" label={t("nav.settings")} Icon={IconSettings} tour="nav-settings" />
       </nav>
       <main className={clsx("min-w-0 flex-1", full ? "relative h-screen overflow-hidden" : "px-4 pt-6 pb-24 md:px-7 md:pb-10")}>

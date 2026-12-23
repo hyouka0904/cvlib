@@ -3,6 +3,7 @@ import clsx from "clsx";
 import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
+import { Browse } from "../components/Browse";
 import { RecipeOptions } from "../components/RecipeOptions";
 import { Button, Card, Empty, ErrorBox, Field, PageHeader, Tag, inputCls, textareaCls } from "../components/ui";
 import { api, type LiveStream } from "../lib/api";
@@ -77,7 +78,7 @@ export function Live() {
               {kind === "file" && (
                 <>
                   <Field label={t("live.path")} hint={t("live.path_hint")} htmlFor="live-file">
-                    <input id="live-file" required className={`${inputCls} font-mono`} value={source.file} onChange={(e) => setSource({ ...source, file: e.target.value })} />
+                    <div className="flex gap-2"><input id="live-file" required className={`${inputCls} font-mono`} value={source.file} onChange={(e) => setSource({ ...source, file: e.target.value })} /><Browse kind="video" value={source.file} onPick={(file) => setSource({ ...source, file })} /></div>
                   </Field>
                   <input ref={input} type="file" accept="video/*" hidden data-testid="live-upload" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) upload.mutate(f); }} />
                   <Button type="button" onClick={() => input.current?.click()} disabled={upload.isPending}>{upload.isPending ? t("live.uploading") : t("live.choose")}</Button>
@@ -91,7 +92,7 @@ export function Live() {
                 </select>
               </Field>
               <Field label={t("inf.weights")} hint={t("inf.weights_hint")} htmlFor="live-weights">
-                <input id="live-weights" className={`${inputCls} font-mono`} value={weights} onChange={(e) => setWeights(e.target.value)} list="live-sources" />
+                <div className="flex gap-2"><input id="live-weights" className={`${inputCls} font-mono`} value={weights} onChange={(e) => setWeights(e.target.value)} list="live-sources" /><Browse kind="weights" onPick={setWeights} /></div>
               </Field>
               <datalist id="live-sources">{(board.data ?? []).map((r) => <option key={r.weights} value={r.weights} />)}</datalist>
               <Field label={`${t("inf.conf")} ${conf.toFixed(2)}`} htmlFor="live-conf">
