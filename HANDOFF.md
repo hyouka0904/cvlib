@@ -299,7 +299,7 @@ Bug hunt after round 1 (merged into `main`):
 cvlib is a GUI tool that implements published models. Paper numbers are reproduced once a GPU machine is available, as a
 reference for users' own models. No own models, no tuning for better scores; without a GPU a feature only has to run.
 The purpose, restated by the user: in one visual interface, make a dataset (import and label your own images and videos), choose a
-model (built-in components and models, or your own code) and judge it on a benchmark. Annotation is a core part, not an extra.
+model (built-in components and models, or your own code), queue the training on the scheduler and judge it on a benchmark. Annotation and the scheduler are core parts.
 Order of work: [docs/PLAN.md](docs/PLAN.md), "開發計畫". Everything that needs a GPU:
 [docs/guides/gpu-verification.md](docs/guides/gpu-verification.md).
 
