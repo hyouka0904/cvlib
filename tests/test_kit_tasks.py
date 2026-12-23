@@ -83,6 +83,8 @@ def test_train_evaluate_predict(task, home, tmp_path, capsys):
     again = json.loads(save.read_text())["metrics"]
     if report["best_epoch"] == report["epoch"]:
         assert again == pytest.approx(report["metrics"], abs=2e-3)  # the checkpoint holds the whole model
+    resume = ["--resume", str(wd / "last.pt")]
+    assert main(["train", recipe, "--work-dir", str(wd), "--device", "cpu", *resume, *sets]) == 0
     if not source:  # runs in a pipeline: tests/test_person_nodes.py
         assert main(["predict", recipe, str(home / "x.jpg"), *weights]) == 2
         return

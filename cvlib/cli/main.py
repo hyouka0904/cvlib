@@ -59,7 +59,7 @@ def cmd_train(args: argparse.Namespace) -> int:
     trainer_cls = getattr(import_module(f"cvlib.{module}"), cls)
     try:
         trainer = trainer_cls(recipe, work_dir, device=args.device, resume=args.resume)
-    except ValueError as e:
+    except (ValueError, FileNotFoundError) as e:
         if not task.kit:
             raise
         print(f"error: {e}", file=sys.stderr)
@@ -713,8 +713,13 @@ def cmd_bench(args: argparse.Namespace) -> int:
 
 
 def cmd_export(args: argparse.Namespace) -> int:
+    from cvlib.core.config import load_recipe
     from cvlib.export.onnx import check_onnx, describe, export_onnx, load_for_export
+    from cvlib.tasks import recipe_task
 
+    task = recipe_task(load_recipe(args.recipe, args.set))
+    if task.kit:
+        raise SystemExit(f"error: ONNX export of the task '{task.name}' is not implemented")
     det, recipe, size, summary = load_for_export(args.recipe, args.weights, args.set)
     if not getattr(det.postprocess, "deploy_outputs", None):
         raise SystemExit(f"error: models with {type(det.postprocess).__name__} cannot be exported to ONNX")

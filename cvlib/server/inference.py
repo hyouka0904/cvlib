@@ -216,7 +216,7 @@ class InferenceService:
             return draw_detections(image, d, m.names, polygons), {"detections": self._detections(m, d, polygons)}
 
         if m.kit is not None and m.kit.kit.inputs not in ("image", "pair"):
-            raise ValueError(f"a {m.kit.kit.task} model needs a whole video or pose tracks, not a live picture")
+            raise ValueError(f"the task '{m.kit.kit.task}' needs a whole video or pose tracks, not a live picture")
         f = (kit if m.kit is not None else keypoints if m.keypointer is not None else segments
              if m.segmenter is not None else classes if m.classifier is not None else detections)
         return torch.no_grad()(f)
@@ -230,7 +230,7 @@ class InferenceService:
 
         kit = m.kit.kit
         if kit.inputs not in ("image", "pair"):
-            raise ValueError(f"a {kit.task} model reads a video, not one image: use the video mode")
+            raise ValueError(f"the task '{kit.task}' reads a video, not one image: use the video mode")
         if kit.inputs == "pair" and second is None:
             raise ValueError("this model compares two images: choose a second one")
         with m.lock:

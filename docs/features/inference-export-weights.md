@@ -9,7 +9,7 @@ converting official checkpoints.
   `InputSpec` says, `Detector.predict`, then `Detections.unresize` back to original pixels.
 - Official checkpoints are downloaded from their publishers, checked by SHA-256 and converted to cvlib
   parameter names. Weights are never committed to the repository.
-- ONNX export covers every task; Mask R-CNN is refused.
+- ONNX export covers every task except [task kits](task-kits.md); Mask R-CNN is refused too.
 
 ## Source
 

@@ -44,6 +44,12 @@ class PatchCoreHead(nn.Module):
         self.dim, self.patch = args.dim, args.patch
         self.register_buffer("bank", torch.zeros(args.bank_size, args.dim))
 
+    def _load_from_state_dict(self, state_dict, prefix, *args):  # noqa: ANN001, ANN002, ANN202
+        bank = state_dict.get(f"{prefix}bank")
+        if bank is not None and bank.ndim == 2 and bank.shape[1] == self.bank.shape[1]:  # a bank has any length
+            self.bank = self.bank.new_zeros(bank.shape)
+        super()._load_from_state_dict(state_dict, prefix, *args)
+
     def features(self, maps: tuple[torch.Tensor, ...]) -> torch.Tensor:
         """Every patch's neighbourhood, pooled to ``dim`` values per map and then over the maps."""
         b, _, h, w = maps[0].shape
