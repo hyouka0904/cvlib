@@ -4,11 +4,11 @@
   const zh = /^zh/i.test(document.documentElement.lang || navigator.language);
   const T = zh ? {
     lost: "和 {m} 的連線中斷。工作仍在那台主機上繼續，未儲存的變更留在此頁。", lostHere: "本機的 cvlib 伺服器已結束。工作仍會繼續。",
-    again: "重新連線", home: "回到起始頁", trying: "正在重新連線…", ok: "確定", cancel: "取消",
+    again: "重新連線", home: "回到起始頁", noGui: "那台主機的 cvlib 還沒有建置圖形介面。請在它的資料夾執行：cd web && npm ci && npm run build", trying: "正在重新連線…", ok: "確定", cancel: "取消",
     unsaved: "還有未儲存的變更，仍要離開？", answer: "回答",
   } : {
     lost: "The connection to {m} was lost. Its jobs go on; what you have not saved stays on this page.", lostHere: "The cvlib server on this computer has ended. Jobs go on.",
-    again: "Reconnect", home: "Start page", trying: "Reconnecting…", ok: "OK", cancel: "Cancel",
+    again: "Reconnect", home: "Start page", noGui: "The graphical interface of cvlib was not built on that machine. In its folder run: cd web && npm ci && npm run build", trying: "Reconnecting…", ok: "OK", cancel: "Cancel",
     unsaved: "Something is not saved yet. Leave anyway?", answer: "Answer",
   };
   const api = () => window.pywebview && window.pywebview.api;
@@ -47,13 +47,19 @@
     document.body.append(full);
   }, true);
 
+  const gui = () => !!document.getElementById("root"); // else the server's hint that the GUI was not built
   let shown = "";
   const overlay = (s) => {
     const key = JSON.stringify([s.lost, s.busy, s.error, s.prompt && s.prompt.id]);
     if (key === shown) return;
     shown = key;
     box.replaceChildren();
-    if (!s.lost) { root.remove(); return; }
+    if (!s.lost && gui()) { root.remove(); return; }
+    if (!s.lost) {
+      box.append(T.noGui, el("div", {}, el("button", { textContent: T.home, onclick: () => app.home() })));
+      document.body.append(root);
+      return;
+    }
     box.append(s.local ? T.lostHere : T.lost.replace("{m}", s.machine));
     if (s.error) box.append(el("pre", { textContent: s.error }));
     if (s.prompt) box.append(question(s.prompt, (a) => void api().answer(s.prompt.id, a)));
