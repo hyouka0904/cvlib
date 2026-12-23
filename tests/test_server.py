@@ -279,11 +279,16 @@ def test_impossible_numbers_and_names_are_refused(client):
 
 def test_wrong_input_that_json_cannot_repeat(client):
     head = {"content-type": "application/json"}
-    for value in ("NaN", "[Infinity]", '{"a": "\\ud800"}'):
+    for value in ("NaN", "[Infinity]"):
         r = client.post("/api/jobs", content=f'{{"recipe": {value}}}', headers=head)
         assert r.status_code == 422 and r.json()["detail"][0]["loc"] == ["body", "recipe"], value
     r = client.post("/api/streams", content='{"recipe": "\\ud800", "source": "0"}', headers=head)
-    assert r.status_code == 404 and "ud800" in r.text
+    assert r.status_code == 422 and "incomplete character" in r.text
+    r = client.post("/api/streams", content='{"recipe": "\\ud83d\\ude00", "source": "0"}', headers=head)
+    assert r.status_code == 404  # a whole one, sent in two halves
+    project = client.post("/api/annotate/projects", json={"name": "p", "dataset": "d"}).json()
+    r = client.post(f"/api/annotate/datasets/{project['datasets'][0]['id']}/folder", json={"path": "x" * 5000})
+    assert r.status_code == 422, r.text
 
 
 def test_numbers_that_json_has_not_are_null():

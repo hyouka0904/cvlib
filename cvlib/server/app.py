@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import errno
 import json
 import threading
 import time
@@ -24,6 +25,7 @@ from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, Res
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.exceptions import HTTPException as StarletteHTTPException
+from starlette.requests import HTTPConnection
 from starlette.websockets import WebSocketDisconnect
 
 from cvlib.annotate import AnnotationStore
@@ -122,6 +124,19 @@ class GraphIn(BaseModel):
     params: bool = False
 
 
+async def whole_characters(connection: HTTPConnection) -> None:
+    """Refuse JSON with half a character (``"\\ud800"``): it cannot be stored, used as a path or sent back."""
+    if isinstance(connection, Request) and "json" in connection.headers.get("content-type", ""):
+        body = await connection.body()
+        if b"\\ud" in body.lower():
+            try:
+                json.dumps(json.loads(body), ensure_ascii=False).encode()
+            except UnicodeEncodeError:
+                raise HTTPException(422, "the text has an incomplete character") from None
+            except ValueError:
+                pass  # not JSON: the route says so
+
+
 class SafeJSON(JSONResponse):
     """JSON in which a NaN or an infinity (a diverged model's output) is ``null``, not an error."""
 
@@ -179,13 +194,19 @@ def create_app(cfg: ServerConfig | None = None) -> FastAPI:
             thread.join(timeout=10)
 
     app = FastAPI(title="cvlib", version=__import__("cvlib").__version__, lifespan=lifespan,
-                  default_response_class=SafeJSON)
+                  default_response_class=SafeJSON, dependencies=[Depends(whole_characters)])
     app.state.scheduler, app.state.inference, app.state.config, app.state.streams = sch, infer, cfg, streams
 
     @app.exception_handler(OverflowError)
     async def too_large(request: Request, exc: OverflowError) -> JSONResponse:
         # an id or a frame beyond 64 bits: SQLite cannot even look for it
         return JSONResponse({"detail": "a number in the request is too large"}, 422)
+
+    @app.exception_handler(OSError)
+    async def bad_path(request: Request, exc: OSError) -> Response:
+        if exc.errno != errno.ENAMETOOLONG:
+            raise exc
+        return JSONResponse({"detail": "the path or file name is too long"}, 422)
 
     @app.exception_handler(StarletteHTTPException)
     async def refused(request: Request, exc: StarletteHTTPException) -> Response:
