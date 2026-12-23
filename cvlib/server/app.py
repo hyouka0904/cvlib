@@ -18,6 +18,8 @@ from typing import Annotated, Any, Literal
 import numpy as np
 from fastapi import APIRouter, Depends, FastAPI, File, Form, HTTPException, Query, Request, UploadFile, WebSocket
 from fastapi.concurrency import run_in_threadpool
+from fastapi.encoders import jsonable_encoder
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
@@ -120,6 +122,16 @@ class GraphIn(BaseModel):
     params: bool = False
 
 
+class SafeJSON(JSONResponse):
+    """JSON in which a NaN or an infinity (a diverged model's output) is ``null``, not an error."""
+
+    def render(self, content: Any) -> bytes:
+        try:
+            return super().render(content)
+        except ValueError:
+            return super().render(json.loads(json.dumps(content), parse_constant=lambda _: None))
+
+
 def _job(job: Any) -> dict[str, Any]:
     d = job.to_dict()
     d["recipe_id"] = catalog.config_id(Path(job.recipe))
@@ -166,13 +178,26 @@ def create_app(cfg: ServerConfig | None = None) -> FastAPI:
         if thread:
             thread.join(timeout=10)
 
-    app = FastAPI(title="cvlib", version=__import__("cvlib").__version__, lifespan=lifespan)
+    app = FastAPI(title="cvlib", version=__import__("cvlib").__version__, lifespan=lifespan,
+                  default_response_class=SafeJSON)
     app.state.scheduler, app.state.inference, app.state.config, app.state.streams = sch, infer, cfg, streams
 
     @app.exception_handler(OverflowError)
     async def too_large(request: Request, exc: OverflowError) -> JSONResponse:
         # an id or a frame beyond 64 bits: SQLite cannot even look for it
         return JSONResponse({"detail": "a number in the request is too large"}, 422)
+
+    @app.exception_handler(StarletteHTTPException)
+    async def refused(request: Request, exc: StarletteHTTPException) -> Response:
+        if exc.status_code in (204, 304):
+            return Response(status_code=exc.status_code, headers=exc.headers)
+        return Response(json.dumps({"detail": exc.detail}), exc.status_code, exc.headers, "application/json")
+
+    @app.exception_handler(RequestValidationError)
+    async def invalid(request: Request, exc: RequestValidationError) -> Response:
+        # the answer repeats the wrong input, which may hold NaN or half a character: neither can be sent as JSON
+        detail = json.loads(json.dumps(jsonable_encoder(exc.errors())), parse_constant=str)
+        return Response(json.dumps({"detail": detail}), 422, media_type="application/json")
 
     @app.middleware("http")
     async def auth(request: Request, call_next):

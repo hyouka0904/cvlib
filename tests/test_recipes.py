@@ -36,3 +36,15 @@ def test_recipe_resolves(path):
     build_optimizer(torch.nn.Linear(2, 2), optim, 1)
     src = (recipe.get("pretrained") or {}).get("source")
     assert src is None or src in SOURCES
+
+
+def test_checked_types_are_the_ones_that_can_be_built():
+    import torch
+
+    from cvlib.engine.base import build_lr_schedule, build_optimizer
+    from cvlib.tasks import OPTIMIZERS, SCHEDULES
+
+    for t in OPTIMIZERS:
+        assert type(build_optimizer(torch.nn.Linear(2, 2), {"type": t}, 1)).__name__ == t
+    for t in SCHEDULES:
+        assert build_lr_schedule({"type": t}, 0.1, 10, 5, 0)(20) > 0

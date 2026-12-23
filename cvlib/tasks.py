@@ -476,6 +476,10 @@ def _split_overlap(data_cfg: dict[str, Any]) -> list[str]:
     return [groups[0][g] for g in groups[0] if g in groups[1]]
 
 
+OPTIMIZERS = ("SGD", "AdamW", "Adam", "Adadelta")  # cvlib.engine.base.build_optimizer, default first
+SCHEDULES = ("cosine", "constant", "exponential", "multistep", "flat_cosine", "poly")  # build_lr_schedule
+
+
 def check_recipe(recipe: dict[str, Any], kind: str = "train", scan_limit: int | None = SCAN_LIMIT_BYTES,
                  scan_data: bool = True) -> tuple[list[str], list[str]]:
     """``(errors, warnings)`` for running ``kind`` (train / eval / predict / ...) with ``recipe``."""
@@ -487,6 +491,11 @@ def check_recipe(recipe: dict[str, Any], kind: str = "train", scan_limit: int | 
     except ValueError as exc:
         return [str(exc)], []
     errors = [msg for _, msg in check_graph(spec)] + check_compatibility(task, recipe)
+    if kind == "train":
+        for section, known in (("optim", OPTIMIZERS), ("schedule", SCHEDULES)):
+            value = (recipe.get(section) or {}).get("type", known[0])
+            if value not in known:
+                errors.append(f"unknown {section}.type '{value}' (expected {', '.join(known)})")
     if task.kit:
         return _check_kit(task, recipe, kind, errors)
     errors += [] if errors else check_head(spec, recipe)

@@ -275,3 +275,24 @@ def test_impossible_numbers_and_names_are_refused(client):
     assert client.get(f"/api/annotate/items/{10**30}").status_code == 422
     assert client.get("/api/jobs/1/files/%00").status_code == 422
     assert client.get("/api/jobs", params={"x": "\0"}).status_code == 422
+
+
+def test_wrong_input_that_json_cannot_repeat(client):
+    head = {"content-type": "application/json"}
+    for value in ("NaN", "[Infinity]", '{"a": "\\ud800"}'):
+        r = client.post("/api/jobs", content=f'{{"recipe": {value}}}', headers=head)
+        assert r.status_code == 422 and r.json()["detail"][0]["loc"] == ["body", "recipe"], value
+    r = client.post("/api/streams", content='{"recipe": "\\ud800", "source": "0"}', headers=head)
+    assert r.status_code == 404 and "ud800" in r.text
+
+
+def test_numbers_that_json_has_not_are_null():
+    from cvlib.server.app import SafeJSON
+
+    assert json.loads(SafeJSON({"a": [float("nan"), 1.5], "b": float("inf")}).body) == {"a": [None, 1.5], "b": None}
+
+
+def test_unknown_optimizer_and_schedule_are_refused_when_queued(client):
+    for section in ("optim", "schedule"):
+        r = client.post("/api/jobs", json={"recipe": SMOKE, "overrides": [f"{section}.type=Foo"]})
+        assert r.status_code == 422 and f"unknown {section}.type 'Foo'" in r.text
