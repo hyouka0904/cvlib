@@ -419,3 +419,15 @@ Add a new record at the end when a choice is made or changed; keep superseded re
   half the images would look like a weak model).
 - **Trade-offs**: output layouts outside the known formats need a new decoder, or a prediction file. What the user declares
   about training and size is shown but cannot be verified.
+
+## D37. Comparison report: groups instead of one ranking
+
+- **Background**: a table with a paper's 40.5 on COCO above a user's 71.3 on their own images invites a wrong conclusion,
+  and so do two runs with different input sizes or speeds measured on different machines.
+- **Decision**: rows are grouped by metric and by the content of the evaluation data; a best score exists only inside a
+  group. Every other difference is listed with who has which value. Unknown is shown as unknown. One Python function makes
+  rows, rounding and text for the terminal, the GUI and the files.
+- **Alternatives**: refusing to show such models together (people then compare by hand, without the warnings); a single
+  fairness score (hides which condition differs); building the table in each interface (numbers drift apart).
+- **Trade-offs**: folders are recognised by their place, not by content, because hashing a whole image set on each display
+  is too slow. The text of the checks is translated on the server, next to the GUI's own locale files.

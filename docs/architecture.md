@@ -71,7 +71,8 @@ lower layer never loads FastAPI.
 | `pipeline` | Node graphs for video inference and tracking; crop, classification, segmentation and keypoint nodes; action nodes on finished pose tracks and their end-to-end score | [Pipelines](features/pipelines.md), [Classification](features/classification.md), [Semantic segmentation](features/semantic-segmentation.md), [Keypoints](features/keypoint-estimation.md), [Actions](features/action-recognition.md) |
 | `server`, `web/` | REST API, WebSocket, React GUI | [Server and GUI](features/server-and-gui.md) |
 | `tui` | Terminal interface on the scheduler database; no port | [Terminal interface](features/terminal-interface.md) |
-| `catalog.py`, `compare.py` | Recipes, graphs, weights and published results; several jobs side by side; used by `server` and `tui` | [Evaluation](features/evaluation-and-benchmarks.md) |
+| `catalog.py` | Recipes, graphs, weights and published results; used by `server` and `tui` | [Evaluation](features/evaluation-and-benchmarks.md) |
+| `compare.py`, `fairness.py` | Several jobs and published models side by side, with what differs between them; used by `server` and `tui` | [Comparison report](features/comparison-report.md) |
 | `app` | Desktop window around the GUI; starts the server here or through `ssh` on another machine | [Desktop app](features/desktop-app.md) |
 | `custom` | The user's own `nn.Module` files as components, the copy of their code per run | [Own modules](features/own-modules.md) |
 | `external` | Scores of models from outside cvlib: prediction files and ONNX files | [External models](features/external-models.md) |

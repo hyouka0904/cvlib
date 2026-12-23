@@ -26,7 +26,7 @@ machines without a screen that are reached over SSH.
 | [`cvlib/tui/data.py`](../../cvlib/tui/data.py) | `Backend`: `refresh()` → `Snapshot`, `run_view(job)` → `RunView` |
 | [`cvlib/tui/panels.py`](../../cvlib/tui/panels.py), [`draw.py`](../../cvlib/tui/draw.py) | Pure functions from data to coloured lines; meters, braille graphs, banner |
 | [`cvlib/tui/theme.py`](../../cvlib/tui/theme.py), [`i18n.py`](../../cvlib/tui/i18n.py), [`settings.py`](../../cvlib/tui/settings.py) | Colours, texts (English, Traditional Chinese), what is remembered |
-| [`cvlib/compare.py`](../../cvlib/compare.py) | `Results`: best value, paper number, size and speed per job; Markdown and CSV tables |
+| [`cvlib/compare.py`](../../cvlib/compare.py) | `Results`: best value, paper number, size and speed per job ([comparison report](comparison-report.md)) |
 
 ## Using it
 
@@ -65,7 +65,7 @@ From 120 columns on, all panels are visible; below that one at a time. The word 
 | `/queue [all\|active\|done\|failed]` | what the queue panel shows |
 | `/pause`, `/resume`, `/cancel [JOB …]`, `/priority JOB N` | without a number: the selected job |
 | `/watch [JOB]`, `/log [JOB]` | full-screen curves, log |
-| `/compare [JOB …] [--export FILE.md\|FILE.csv]` | side by side with the paper's numbers |
+| `/compare [JOB … PUBLISHED_MODEL …] [--export FILE.md\|FILE.csv]` | [side by side](comparison-report.md), with what makes them hard to compare |
 | `/data …` | `cvlib annotate …`: `ls`, `new`, `add-images`, `import`, `export`, `snapshot` |
 | `/modules [ls\|add FILE\|rm NAME\|check COMPONENT]` | [own modules](own-modules.md) |
 | `/models [TASK or NAME]`, `/weights [list\|fetch NAME]` | recipes with published results, official weights |

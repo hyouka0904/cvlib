@@ -19,7 +19,9 @@ After each milestone: a round of debugging, repeated until it finds nothing new.
   [external-models.md](docs/features/external-models.md). Checked with small synthetic models: the same model scored by
   `cvlib eval`, from its predictions and from its ONNX file gives the same numbers for all five tasks. Found on the way: a
   detection recipe without `num_classes` was exported with a random head of 80 classes.
-- Next: M6 (comparison report).
+- **M6 done** (comparison report: groups of the same data, what differs, Markdown and CSV): decision D37,
+  [comparison-report.md](docs/features/comparison-report.md).
+- Next: M8 (installation and first-run guide).
 
 ## Where things are
 Module map, architecture and one document per feature: [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).

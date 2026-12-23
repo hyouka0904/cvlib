@@ -624,6 +624,12 @@ cvlib external run results.json --task detect --ann val.json --images val/ --nam
 In the GUI: *Compare* → *Evaluate an external model*. Formats and settings:
 [docs/features/external-models.md](features/external-models.md).
 
+## Compare models
+
+Mark experiments in the GUI and press *Compare selected*, or type `/compare 12 13 yolox_s_coco --export report.md` in the
+terminal interface. The report ranks scores only on the same data and lists what else differs:
+[docs/features/comparison-report.md](features/comparison-report.md).
+
 ## ONNX export
 
 ```bash
