@@ -111,7 +111,7 @@ CPU jobs get `--device cpu`. Extra arguments and `--set` overrides are appended.
 - `detect_gpus()`: `CVLIB_GPUS` (comma list, may be empty), else the GPUs in `CUDA_VISIBLE_DEVICES`, else all of them. The
   numbers are those of `nvidia-smi`.
 - A GPU on which programs outside cvlib hold more than 1000 MB (`--others-mb`) gets no job until they are gone;
-  `--ignore-others` turns that off. cvlib processes of the same user do not count. In a container `nvidia-smi` names no
+  `--ignore-others` turns that off. The user's own `cvlib serve` does not count; a training started by hand does. In a container `nvidia-smi` names no
   processes; then all used memory counts. Without `nvidia-smi` nothing is held back.
 - `reserved_gpus` (`--reserve`) are never handed out, e.g. to keep one free for GUI inference.
 - Default `gpus` for a job: 1 if the machine has a GPU, else 0. Pipelines without a model node get 0.

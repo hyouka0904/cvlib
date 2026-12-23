@@ -7,14 +7,15 @@ drops it from the address. Programs send ``Authorization: Bearer <key>``.
 from __future__ import annotations
 
 import hmac
+import html
 import os
 import secrets
 from pathlib import Path
 from typing import Any
-from urllib.parse import parse_qsl, urlencode
+from urllib.parse import parse_qsl, quote, urlencode
 
 from starlette.requests import HTTPConnection
-from starlette.responses import HTMLResponse, JSONResponse, RedirectResponse
+from starlette.responses import HTMLResponse, JSONResponse
 
 from cvlib.weights.download import cvlib_home
 
@@ -75,7 +76,11 @@ class TokenAuth:
             rest = urlencode([(k, v) for k, v in parse_qsl(scope["query_string"].decode("latin-1"),
                                                            keep_blank_values=True) if k != "token"])
             path = "/" + scope["path"].lstrip("/\\")  # never an address of another host ("//host")
-            answer: Any = RedirectResponse(path + (f"?{rest}" if rest else ""), 303)
+            # a page that moves on by itself, not a redirect: after a click on another site a redirect would still count
+            # as coming from there, and the browser would hold the cookie back
+            target = html.escape(quote(path) + (f"?{rest}" if rest else ""))
+            answer: Any = HTMLResponse(f'<!doctype html><meta http-equiv="refresh" content="0;url={target}">',
+                                       headers={"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"})
             answer.set_cookie(cookie, self.token.decode(), max_age=60 * 60 * 24 * 365, httponly=True, samesite="strict")
             await answer(scope, receive, send)
         elif ok:

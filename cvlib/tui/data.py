@@ -17,8 +17,8 @@ import psutil
 from cvlib import catalog
 from cvlib.compare import Results
 from cvlib.scheduler import Job, Metric, Scheduler, service
-from cvlib.scheduler.gpu import gpu_status, is_cvlib, process_info, taken_by_others
-from cvlib.scheduler.scheduler import ACTIVE, FINAL, SchedulerConfig
+from cvlib.scheduler.gpu import gpu_status, is_server, process_info, taken_by_others
+from cvlib.scheduler.scheduler import ACTIVE, FINAL, SchedulerConfig, detect_gpus
 from cvlib.weights.download import cvlib_home
 
 FILTERS = {"all": None, "active": (*ACTIVE, "queued", "paused"), "done": ("done",), "failed": ("failed", "cancelled")}
@@ -159,6 +159,7 @@ class Backend:
         self._seen: Any = None
         self._shown = ""
         self._watch: Any = None
+        self._own_gpus: list[int] | None = None
         self._view: tuple[Any, RunView | None] | None = None
         self._lock = threading.Lock()
         self._curves: dict[int, _Curves] = {}
@@ -183,7 +184,10 @@ class Backend:
     # ------------------------------------------------------------------ refresh
     def refresh(self) -> Snapshot:
         info = service.status(self.db)
-        self.sch.cfg.gpus = list((info or {}).get("gpus") or [])  # what a new job gets by default
+        if info and "gpus" in info:  # what a new job gets by default
+            self.sch.cfg.gpus = list(info["gpus"] or [])
+        elif self._own_gpus is None:  # nobody runs the queue yet
+            self._own_gpus = self.sch.cfg.gpus = detect_gpus()
         version = self._version()
         if version is None or version != self._seen or self.filter != self._shown:
             self._jobs, self._counts = self._read_jobs(), self.sch.counts()
@@ -260,7 +264,7 @@ class Backend:
                 owner, who = "job", f"#{job.id} {job.name}"
             elif taken_by_others(g, SchedulerConfig.shared_gpu_mb or 0):
                 infos = [process_info(p["pid"]) for p in g.get("processes") or []]
-                users = sorted({i["user"] for i in infos if i and not is_cvlib(i)})
+                users = sorted({i["user"] for i in infos if i and not is_server(i)})
                 owner, who = "others", ", ".join(users)
             elif g["index"] in reserved:
                 owner = "reserved"

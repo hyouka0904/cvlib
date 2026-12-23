@@ -191,10 +191,12 @@ def test_process_info():
     me = gpu.process_info(os.getpid())
     assert me["mine"] and me["command"]
     assert gpu.process_info(2**22 + 12345) is None
-    assert gpu.is_cvlib({"mine": True, "command": ["/usr/bin/python3", "/x/bin/cvlib", "train"]})
-    assert gpu.is_cvlib({"mine": True, "command": ["python", "-m", "cvlib.scheduler.worker"]})
-    assert not gpu.is_cvlib({"mine": True, "command": ["python", "/home/me/cvlib/play.py"]})
-    assert not gpu.is_cvlib(None)
+    assert gpu.is_server({"mine": True, "command": ["/usr/bin/python3", "/x/bin/cvlib", "serve", "--port", "80"]})
+    assert gpu.is_server({"mine": True, "command": ["python", "-m", "cvlib", "serve"]})
+    for command in (["python", "-m", "cvlib", "train", "serve.yaml"], ["python", "/home/me/cvlib/play.py", "serve"],
+                    ["python", "-m", "cvlib.scheduler.worker"], []):
+        assert not gpu.is_server({"mine": True, "command": command})
+    assert not gpu.is_server({"mine": False, "command": ["cvlib", "serve"]}) and not gpu.is_server(None)
 
 
 def test_gpu_numbers_are_those_of_the_machine(monkeypatch, smi):
@@ -254,10 +256,11 @@ def test_the_server_wants_its_key(tmp_path, home):
         assert c.get("/api/health", headers={"Authorization": "Bearer wrong"}).status_code == 401
 
         r = c.get(f"/experiments?token={key}&tab=1", follow_redirects=False)
-        assert r.status_code == 303 and r.headers["location"] == "/experiments?tab=1"
+        assert r.status_code == 200 and 'content="0;url=/experiments?tab=1"' in r.text and key not in r.text
         assert "httponly" in r.headers["set-cookie"].lower() and "samesite=strict" in r.headers["set-cookie"].lower()
-        away = c.get(f"//evil.example/x?token={key}", follow_redirects=False)
-        assert not away.headers.get("location", "/").startswith("//")
+        for path in ("//evil.example/x", "/%5C/evil.example", '/"><script>'):
+            away = c.get(f"{path}?token={key}&a=%22%3E", follow_redirects=False)
+            assert "url=//" not in away.text and "url=/\\" not in away.text and "<script>" not in away.text
         assert c.get("/").text == "GUI" and c.get("/api/health").json()["ok"]  # the cookie
         with c.websocket_connect("/api/ws") as ws:
             assert ws.receive_json()["type"] in ("jobs", "gpus")
@@ -299,3 +302,27 @@ def test_status_file_that_is_damaged(home):
     service.service_files()["json"].write_text("{")
     assert service.describe(service.status()) == "another scheduler"
     lock.release()
+
+
+def test_a_new_service_adopts_the_jobs_of_a_crashed_one(home):
+    first = service.start(None, ["--interval", "0.2"])
+    try:
+        sch = Scheduler(None, SchedulerConfig(gpus=[]))
+        job = sch.add(RECIPE, kind="bench", extra_args=["--iters", "400", "--warmup", "0"])
+        end = time.time() + 60
+        while sch.get(job.id).status != "running" and time.time() < end:
+            time.sleep(0.05)
+        import psutil
+
+        crashed = psutil.Process(first["pid"])
+        crashed.kill()
+        crashed.wait(20)
+        pid = sch.get(job.id).pid
+        assert service.status() is None and psutil.pid_exists(pid)
+        assert service.start(None, ["--interval", "0.2"])["pid"] != first["pid"]
+        while sch.get(job.id).status == "running" and time.time() < end + 60:
+            time.sleep(0.1)
+        done = sch.get(job.id)
+        assert (done.status, done.restarts) == ("done", 0), (Path(done.work_dir) / "job.log").read_text()[-2000:]
+    finally:
+        service.stop()

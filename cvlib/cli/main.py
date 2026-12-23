@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import math
 import sys
@@ -1173,7 +1174,8 @@ def _run_daemon(args: argparse.Namespace) -> int:
             except Exception as e:  # noqa: BLE001  (one bad round, e.g. a full disk, must not end the service)
                 if repr(e) != failed:  # not the same line every second
                     failed = repr(e)
-                    print(f"{time.strftime('%Y-%m-%d %H:%M:%S')} a round failed: {failed}", flush=True)
+                    with contextlib.suppress(OSError):  # its terminal may be gone
+                        print(f"{time.strftime('%Y-%m-%d %H:%M:%S')} a round failed: {failed}", flush=True)
             time.sleep(args.interval)
     except KeyboardInterrupt:
         pass

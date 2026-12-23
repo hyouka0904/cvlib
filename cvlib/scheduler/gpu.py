@@ -114,15 +114,18 @@ def _same_user(p: Any) -> bool:
     return p.username() == psutil.Process().username()
 
 
-def is_cvlib(info: dict[str, Any] | None) -> bool:
-    """A process of this user that runs cvlib: the queue (or its server) may share the GPU with it."""
+def is_server(info: dict[str, Any] | None) -> bool:
+    """This user's ``cvlib serve``: the model it keeps for quick inference does not block the queue. A training started
+    by hand, or by another queue, does."""
     if not info or not info["mine"]:
         return False
-    return any(Path(c).stem == "cvlib" or c.startswith("cvlib.") for c in info["command"][:8])
+    head = info["command"][:8]
+    at = next((i for i, c in enumerate(head) if Path(c).stem == "cvlib"), None)
+    return at is not None and "serve" in head[at + 1:at + 2]
 
 
 def taken_by_others(gpu: dict[str, Any], limit_mb: float) -> bool:
-    """Whether processes that are not cvlib's hold more than ``limit_mb`` of this GPU.
+    """Whether other processes hold more than ``limit_mb`` of this GPU, on which no job of the queue runs.
 
     ``nvidia-smi`` lists no processes inside a container; then all the memory in use counts, unless this very process
     has a model on the GPU."""
@@ -131,7 +134,7 @@ def taken_by_others(gpu: dict[str, Any], limit_mb: float) -> bool:
         return False
     known = [p for p in gpu.get("processes") or [] if p["memory"] is not None]
     if known:
-        own = sum(p["memory"] for p in known if is_cvlib(process_info(p["pid"])))
+        own = sum(p["memory"] for p in known if is_server(process_info(p["pid"])))
         return used - own > limit_mb
     return not _uses_gpu(gpu["index"])
 
