@@ -292,7 +292,8 @@ def shortcut(root: Path, state: State) -> None:
 
         # WScript.Shell writes a .lnk but knows only the letters of the system's code page; Shell.Application knows all,
         # but only changes an existing one. So: an empty one in a folder with a plain name, change it, move it.
-        script = ("$ErrorActionPreference = 'Stop'; $name = 'cvlib-' + $PID + '.lnk'; $tmp = Join-Path $env:PUBLIC $name; "
+        script = ("$ErrorActionPreference = 'Stop'; $name = 'cvlib-' + $PID + '.lnk'; "
+                  "$tmp = Join-Path $env:PUBLIC $name; "
                   "$s = (New-Object -ComObject WScript.Shell).CreateShortcut($tmp); "
                   "$s.TargetPath = \"$env:WINDIR\\explorer.exe\"; $s.Save(); "
                   "$l = (New-Object -ComObject Shell.Application).NameSpace($env:PUBLIC).ParseName($name).GetLink; "

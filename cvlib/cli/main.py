@@ -1606,7 +1606,7 @@ def cmd_self(args: argparse.Namespace) -> int:
 
     root = inst.current_root()
     state = inst.read_state(root) if root else None
-    if args.self_cmd == "info":
+    if args.self_cmd in (None, "info"):
         print(f"cvlib {__version__}\nprogram: {root or Path(sys.prefix)}\ndata:    {cvlib_home()}")
         if state:
             print(f"extras:  {', '.join(state.extras)}\nadded:   {', '.join(state.packages) or '-'}")
@@ -2059,7 +2059,7 @@ def build_parser() -> argparse.ArgumentParser:
     ui.set_defaults(func=cmd_tui)
 
     me = sub.add_parser("self", help="this installation: info / update / add / remove / repair / uninstall")
-    mes = me.add_subparsers(dest="self_cmd", required=True)
+    mes = me.add_subparsers(dest="self_cmd")
     mes.add_parser("info", help="version, folders and packages")
     a = mes.add_parser("update", help="install the newest release beside this one, then switch to it")
     a.add_argument("--version", help="this release instead of the newest")
