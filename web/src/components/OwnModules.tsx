@@ -1,0 +1,61 @@
+// "My modules": add, list and remove the user's Python files (cvlib.custom).
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import clsx from "clsx";
+import { useState, type ReactNode } from "react";
+import { useTranslation } from "react-i18next";
+
+import { api, type OwnSource } from "../lib/api";
+import { useModules } from "../lib/modules";
+import { Button, ErrorBox, compactCls } from "./ui";
+
+export function problemText(p: OwnSource["problems"][number]): string {
+  const file = p.file.split(/[\\/]/).at(-1);
+  return file ? `${file}${p.line ? `:${p.line}` : ""} ${p.message}` : p.message;
+}
+
+/** ``children`` draws the components of one file. */
+export function OwnModules({ children, narrow = false }: { children: (s: OwnSource) => ReactNode; narrow?: boolean }) {
+  const { t } = useTranslation();
+  const qc = useQueryClient();
+  const own = useModules();
+  const [path, setPath] = useState("");
+  const [open, setOpen] = useState(false);
+  const done = () => qc.invalidateQueries({ queryKey: ["modules"] });
+  const add = useMutation({ mutationFn: () => api.addModule(path.trim()), onSuccess: async () => { setPath(""); setOpen(false); await done(); } });
+  const remove = useMutation({ mutationFn: api.removeModule, onSuccess: done });
+  if (own.data && !own.data.enabled) return <p className="m-0 p-1 text-[11px] text-muted">{t("own.off")}</p>;
+  const sources = own.data?.sources ?? [];
+  return (
+    <section aria-label={t("own.title")} className="mb-3">
+      <div className="flex items-center gap-1 px-1 py-1">
+        <span className="text-[11px] font-bold tracking-wider text-muted uppercase">{t("own.title")}</span>
+        <button type="button" onClick={() => setOpen(!open)} aria-expanded={open} aria-label={t("own.add")} title={t("own.add")} className="ml-auto h-6 w-6 rounded-md text-base leading-none hover:bg-hover">+</button>
+        {sources.length > 0 && <button type="button" onClick={() => void own.refetch()} disabled={own.isFetching} aria-label={t("own.reload")} title={t("own.reload")} className="h-6 w-6 rounded-md text-sm leading-none hover:bg-hover disabled:opacity-40">↻</button>}
+      </div>
+      {open && (
+        <form className="mb-2 flex flex-col gap-1.5 rounded-md border border-line p-2" onSubmit={(e) => { e.preventDefault(); if (path.trim()) add.mutate(); }}>
+          <label className="text-xs" htmlFor="own-path">{t("own.path")}</label>
+          <input id="own-path" value={path} onChange={(e) => setPath(e.target.value)} placeholder="/home/me/attention.py" className={clsx(compactCls, "w-full font-mono")} autoFocus spellCheck={false} />
+          <span className="text-[11px] text-muted">{t("own.path_hint")}</span>
+          {add.error && <ErrorBox error={add.error} />}
+          <Button type="submit" disabled={!path.trim() || add.isPending}>{add.isPending ? t("own.adding") : t("own.add_do")}</Button>
+        </form>
+      )}
+      {own.error && <ErrorBox error={own.error} />}
+      {own.isLoading && <p className="m-0 px-1 text-[11px] text-muted">{t("common.loading")}</p>}
+      {own.data && sources.length === 0 && !open && <p className="m-0 px-1 text-[11px] text-muted">{t("own.none")}</p>}
+      {sources.map((s) => (
+        <div key={s.name} className="mb-1">
+          <div className="flex items-center gap-1 px-1 text-[11px] text-muted" title={s.path}>
+            <span className="truncate font-mono">{narrow ? s.name : s.path}</span>
+            <button type="button" onClick={() => { if (window.confirm(t("own.remove_sure", { name: s.name }))) remove.mutate(s.name); }} aria-label={t("own.remove", { name: s.name })} title={t("own.remove", { name: s.name })} className="ml-auto h-5 w-5 shrink-0 rounded hover:bg-hover">×</button>
+          </div>
+          {s.problems.map((p, i) => <p key={i} role="alert" className="m-0 px-1 py-0.5 text-[11px] break-words text-red">{problemText(p)}</p>)}
+          {s.components.length === 0 && s.problems.length === 0 && <p className="m-0 px-1 text-[11px] text-muted">{t("own.empty")}</p>}
+          {children(s)}
+        </div>
+      ))}
+      {remove.error && <ErrorBox error={remove.error} />}
+    </section>
+  );
+}

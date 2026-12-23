@@ -28,6 +28,37 @@ function open(path: string) {
 }
 const dialog = async () => within(await screen.findByRole("dialog"));
 
+describe("own modules", () => {
+  const gate = { name: "blocks.Gate", category: "own", ports_in: 1, ports_out: null, uses_targets: false, doc: "", args_schema: { properties: { dim: { default: null } } }, scaled: {}, source: "blocks", line: 3, auto: "dim", unusable: "" };
+  const source = { name: "blocks", path: "/x/blocks.py", stamp: "1", components: [gate, { ...gate, name: "blocks.Odd", unusable: "needs a module" }], problems: [{ message: "SyntaxError: oops", file: "/x/bad.py", line: 7, component: "" }] };
+
+  it("adds a file in the editor and puts its component on the canvas", async () => {
+    let sources: unknown[] = [];
+    const sent: string[] = [];
+    routes["GET /api/modules"] = () => ({ body: { enabled: true, sources } });
+    routes["POST /api/modules"] = (b) => { sent.push((b as { path: string }).path); if (sent.length === 1) return { status: 422, body: { detail: "nope" } }; sources = [source]; return { status: 201, body: source }; };
+    routes["POST /api/graph/validate"] = () => ({ body: { name: "g", task: "detect", valid: true, issues: [], nodes: [], outputs: [], scales: {}, scale: null, layout: {} } });
+    open("/editor");
+    const panel = within(await screen.findByRole("region", { name: "My modules" }));
+    fireEvent.click(panel.getByRole("button", { name: "Add a Python file or folder" }));
+    fireEvent.change(panel.getByRole("textbox"), { target: { value: " /x/blocks.py " } });
+    fireEvent.click(panel.getByRole("button", { name: "Add" }));
+    await panel.findByText(/nope/);
+    fireEvent.click(panel.getByRole("button", { name: "Add" }));
+    await panel.findByText("bad.py:7 SyntaxError: oops");
+    expect(sent).toEqual(["/x/blocks.py", "/x/blocks.py"]);
+    expect((panel.getByRole("button", { name: /Odd/ }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(panel.getByRole("button", { name: /Gate/ }));
+    await waitFor(() => expect((screen.getAllByRole("button", { name: "Undo" })[0] as HTMLButtonElement).disabled).toBe(false));
+  });
+
+  it("says when they are switched off", async () => {
+    routes["GET /api/modules"] = () => ({ body: { enabled: false, sources: [] } });
+    open("/editor");
+    await screen.findByText(/modules are off/);
+  });
+});
+
 describe("dialogs start fresh", () => {
   it("offers to save a graph again after an earlier save", async () => {
     routes["POST /api/graph/validate"] = () => ({ body: { name: "new_model", task: "detect", valid: true, issues: [], nodes: [], outputs: [], groups: {}, scales: [], scale: null, layout: {} } });

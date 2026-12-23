@@ -88,11 +88,16 @@ export interface Component {
   name: string;
   category: string;
   ports_in: number | "*";
-  ports_out: number;
+  ports_out: number | null; // null: an own module, known once it is connected
   uses_targets: boolean;
   doc: string;
   args_schema: { properties?: Record<string, SchemaProp>; required?: string[] };
   scaled: Record<string, "width" | "depth">;
+}
+export interface OwnComponent extends Component { source: string; line: number; auto: string | null; unusable: string }
+export interface OwnSource {
+  name: string; path: string; stamp: string; components: OwnComponent[];
+  problems: { message: string; file: string; line: number | null; component: string }[];
 }
 export interface SchemaProp { type?: string; default?: unknown; anyOf?: SchemaProp[]; enum?: unknown[]; items?: SchemaProp; title?: string; description?: string }
 
@@ -282,6 +287,9 @@ export const api = {
   validateGraph: (yaml: string, scale?: string | null, params = false) => post<GraphInfo>("/graph/validate", { yaml, scale, params }),
   tasks: () => request<TaskInfo[]>("/tasks"),
   components: () => request<Component[]>("/components"),
+  modules: () => request<{ enabled: boolean; sources: OwnSource[] }>("/modules"),
+  addModule: (path: string) => post<OwnSource>("/modules", { path }),
+  removeModule: (name: string) => request<void>(`/modules/${encodeURIComponent(name)}`, { method: "DELETE" }),
   saveGraph: (name: string, yaml: string, overwrite = false) =>
     post<{ id: string; valid: boolean; issues: Issue[] }>("/graphs", { name, yaml, overwrite }),
   deriveRecipe: (base: string, graph: string, name: string, overwrite = false) => post<Recipe>("/recipes", { base, graph, name, overwrite }),

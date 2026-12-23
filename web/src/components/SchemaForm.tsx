@@ -62,7 +62,7 @@ export function SchemaFields({ schema, values, onChange, idPrefix, custom, tag, 
         const has = k in values;
         const v = values[k];
         const id = `${idPrefix}-${k}`;
-        const help = [p.default !== undefined && !has ? `${t("editor.default")} ${JSON.stringify(p.default)}` : null, hint?.(k) ?? null].filter(Boolean).join(" · ");
+        const help = [p.default !== undefined && p.default !== null && !has ? `${t("editor.default")} ${JSON.stringify(p.default)}` : null, hint?.(k) ?? null].filter(Boolean).join(" · ");
         const errs = errors?.[k] ?? [];
         const own = custom?.(k, id);
         return (

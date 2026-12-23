@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { expect, test as base, type Page } from "@playwright/test";
 
 // every page starts in English without the guided tour, and must not log an error
@@ -181,4 +182,19 @@ test("watch a video file as a live picture and stop it", async ({ page }) => {
   await expect(page.getByTestId("live-list").getByText("stopped")).toBeVisible();
   await page.getByRole("button", { name: /^Remove/ }).click();
   await expect(page.getByText(/No streams yet/)).toBeVisible();
+});
+
+test("use a module of one's own in the model editor", async ({ page }) => {
+  await page.goto("/editor");
+  const own = page.getByRole("region", { name: "My modules" });
+  await own.getByRole("button", { name: "Add a Python file or folder" }).click();
+  await own.getByRole("textbox").fill(fileURLToPath(new URL("../../examples/own_modules/blocks.py", import.meta.url)));
+  await own.getByRole("button", { name: "Add", exact: true }).click();
+  await own.getByRole("button", { name: /DownBlock/ }).click();
+  await expect(page.locator(".react-flow__node", { hasText: "DownBlock" })).toBeVisible();
+  await page.getByLabel("out_channels").fill("32");
+  await page.getByLabel("out_channels").press("Enter");
+  await own.getByRole("button", { name: /ChannelGate/ }).click();
+  await expect(page.locator(".react-flow__node", { hasText: "ChannelGate" })).toContainText("32×/2");
+  if (process.env.CVLIB_SHOT) await page.screenshot({ path: process.env.CVLIB_SHOT });
 });

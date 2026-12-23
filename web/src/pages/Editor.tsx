@@ -12,20 +12,23 @@ import { Link, useNavigate, useSearchParams } from "react-router-dom";
 
 import { usePageCommands, type PaletteItem } from "../components/CommandPalette";
 import { Modal } from "../components/Modal";
+import { OwnModules } from "../components/OwnModules";
 import { SchemaFields } from "../components/SchemaForm";
 import { Button, ErrorBox, Field, Loading, Tag, compactCls, inputCls, textareaCls } from "../components/ui";
-import { api, type Component, type GraphInfo, type GraphNode } from "../lib/api";
+import { api, type Component, type GraphInfo, type GraphNode, type OwnComponent } from "../lib/api";
 import { fmtParams } from "../lib/format";
 import {
   addNode, autoLayout, connect, copyNodes, createsCycle, disconnect, groupNote, moveInput, parseDoc, pasteNodes, removeNodes, renameNode,
   toYaml, updateNode, type Clip, type GDoc, type GNode,
 } from "../lib/graph";
+import { shortName, useAllComponents } from "../lib/modules";
 import { useTheme } from "../lib/theme";
 
 const GROUPS = ["backbone", "neck", "head"];
 const GROUP_COLOR: Record<string, string> = { backbone: "var(--blue)", neck: "var(--accent)", head: "var(--gold)" };
 // tasks a graph can declare (cvlib/tasks.py); the task decides which criterion, postprocess and metrics apply
 const TASKS = ["detect"]; // until the server has answered
+const OWN_COLOR = "#b18cf0";
 const EMPTY: GDoc = { name: "new_model", task: "detect", scale: { depth: 1, width: 1 }, inputs: [{ id: "image", channels: 3 }], nodes: [], outputs: [], layout: { image: [0, 0] } };
 
 interface CompData extends Record<string, unknown> { node: GNode; comp?: Component; info?: GraphNode; issues: string[]; output: boolean }
@@ -56,7 +59,8 @@ const CompNode = memo(function CompNode({ data, selected }: NodeProps<Node<CompD
           style={{ left: `${((i + 1) / (Math.max(slots, 1) + 1)) * 100}%`, background: i < node.in.length ? "var(--text)" : "transparent", border: "1.5px solid var(--muted)" }} />
       ))}
       <div className="flex items-center gap-1.5">
-        <span className="font-bold text-text">{node.type}</span>
+        {node.type.includes(".") && <span className="h-2 w-2 shrink-0 rounded-sm" style={{ background: OWN_COLOR }} />}
+        <span className="font-bold text-text">{shortName(node.type)}</span>
         {output && <span className="rounded bg-gold-soft px-1 text-[10px] text-gold">out</span>}
       </div>
       <div className="font-mono text-[11px] text-muted">{node.id}</div>
@@ -122,8 +126,8 @@ function EditorInner() {
   const rf = useReactFlow();
 
   const raw = useQuery({ queryKey: ["graph-raw", source], queryFn: () => api.graphRaw(source!), enabled: !!source, staleTime: Infinity, retry: false });
-  const comps = useQuery({ queryKey: ["components"], queryFn: api.components, staleTime: Infinity });
-  const compByName = useMemo(() => new Map((comps.data ?? []).map((c) => [c.name, c])), [comps.data]);
+  const { builtin: comps, all, stamp } = useAllComponents();
+  const compByName = useMemo(() => new Map(all.map((c) => [c.name, c])), [all]);
 
   const [doc, setDoc] = useState<GDoc | null>(null);
   const [past, setPast] = useState<GDoc[]>([]);
@@ -191,7 +195,7 @@ function EditorInner() {
     return () => window.clearTimeout(h);
   }, [yamlText]);
   const check = useQuery({
-    queryKey: ["graph-check", checked, scale],
+    queryKey: ["graph-check", checked, scale, /type: "?[^\s"]+\./.test(checked) ? stamp : ""],
     queryFn: () => api.validateGraph(checked, scale || null, true),
     enabled: !!checked,
     placeholderData: (prev) => prev,
@@ -329,8 +333,9 @@ function EditorInner() {
     let id = "";
     edit((d) => {
       // connect the selected node to the new one, which is how chains are usually built
-      const from = sel && sel !== id ? [sel] : [];
-      const below = !screen && sel && d.layout[sel] ? freeSpot(d.layout, [d.layout[sel][0], d.layout[sel][1] + 96]) : null;
+      const after = sel ?? (d.nodes.length === 0 && d.inputs.length === 1 ? d.inputs[0].id : null); // the first one follows the image
+      const from = after && after !== id ? [after] : [];
+      const below = !screen && after && d.layout[after] ? freeSpot(d.layout, [d.layout[after][0], d.layout[after][1] + 96]) : null;
       const [next, nid] = addNode(d, type, group ?? (d.nodes.find((n) => n.id === sel)?.group ?? null), below ?? [at.x, at.y], from);
       id = nid;
       return next;
@@ -398,9 +403,9 @@ function EditorInner() {
       { id: "ed:all", group: g, label: t("editor.select_all"), hint: "Ctrl A", run: selectAll },
       { id: "ed:save", group: g, label: t("editor.save"), hint: "Ctrl S", run: () => setDialog("save") },
       { id: "ed:train", group: g, label: t("editor.train"), run: () => setDialog("train") },
-      ...(comps.data ?? []).map((c) => ({ id: `ed:add:${c.name}`, group: t("editor.add"), label: c.name, hint: c.category, run: () => add(c.name) })),
+      ...all.map((c) => ({ id: `ed:add:${c.name}`, group: t("editor.add"), label: c.name, hint: c.category, run: () => add(c.name) })),
     ];
-  }, [t, comps.data, edit, add, paste, selectAll]);
+  }, [t, all, edit, add, paste, selectAll]);
   usePageCommands("editor", commands);
 
   if (loadError || raw.error) return <div className="p-6"><ErrorBox error={loadError ?? raw.error} onRetry={raw.error ? () => void raw.refetch() : undefined} /></div>;
@@ -455,7 +460,7 @@ function EditorInner() {
         </div>
         <aside className="flex w-80 shrink-0 flex-col overflow-y-auto border-l border-line bg-panel">
           {yamlOpen ? <YamlPanel text={yamlText} onApply={(d) => edit(() => d)} /> : selNode ? (
-            <Inspector key={selNode.id} doc={doc} node={selNode} comp={compByName.get(selNode.type)} comps={comps.data ?? []} info={infoById.get(selNode.id)}
+            <Inspector key={selNode.id} doc={doc} node={selNode} comp={compByName.get(selNode.type)} comps={all} info={infoById.get(selNode.id)}
               issues={issuesById.get(selNode.id) ?? []} edit={edit} onRenamed={setSel} onDelete={() => { edit((d) => removeNodes(d, [selNode.id])); setSel(null); }} />
           ) : compPicked.length > 1 ? (
             <SelectionPanel count={compPicked.length} onCopy={copy} onDuplicate={duplicate} onDelete={removePicked}
@@ -483,6 +488,16 @@ function PalettePanel({ comps, onAdd }: { comps: Component[]; onAdd: (name: stri
     <aside className="flex w-52 shrink-0 flex-col border-r border-line bg-panel" aria-label={t("editor.components")}>
       <div className="p-2"><input value={q} onChange={(e) => setQ(e.target.value)} placeholder={t("editor.search")} aria-label={t("editor.search")} className={clsx(compactCls, "w-full")} /></div>
       <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-2">
+        <OwnModules narrow>
+          {(s) => s.components.filter((c) => !q || `${c.name} ${c.doc}`.toLowerCase().includes(q.toLowerCase())).map((c) => (
+            <button key={c.name} type="button" disabled={!!c.unusable} draggable={!c.unusable} onDragStart={(e) => e.dataTransfer.setData("application/x-cvlib-component", c.name)}
+              onClick={() => onAdd(c.name)} title={c.unusable || c.doc || c.name} className="flex h-8 w-full items-center gap-2 rounded-md px-2 text-left text-[13px] hover:bg-hover disabled:opacity-50">
+              <span className="h-2 w-2 shrink-0 rounded-sm" style={{ background: OWN_COLOR }} />
+              <span className="truncate">{shortName(c.name)}</span>
+              <span className="ml-auto text-[10px] text-muted">{c.unusable ? t("own.unusable") : `${c.ports_in === "*" ? "n" : c.ports_in}→${c.ports_out ?? "?"}`}</span>
+            </button>
+          ))}
+        </OwnModules>
         {groups.map(([cat, cs]) => (
           <div key={cat} className="mb-2">
             <div className="px-1 py-1 text-[11px] font-bold tracking-wider text-muted uppercase">{t(`group.${cat}`, { defaultValue: cat })}</div>
@@ -556,7 +571,8 @@ function Inspector({ doc, node, comp, comps, info, issues, edit, onRenamed, onDe
       <div className="grid grid-cols-2 gap-2">
         <Field label={t("editor.type")} htmlFor="ins-type">
           <select id="ins-type" value={node.type} onChange={(e) => edit((d) => updateNode(d, node.id, { type: e.target.value }))} className={clsx(compactCls, "h-8")}>
-            {comps.map((c) => <option key={c.name}>{c.name}</option>)}
+            {!comps.some((c) => c.name === node.type) && <option key={node.type}>{node.type}</option>}
+            {comps.map((c) => <option key={c.name} disabled={!!(c as Partial<OwnComponent>).unusable}>{c.name}</option>)}
             {!comp && <option>{node.type}</option>}
           </select>
         </Field>

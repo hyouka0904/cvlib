@@ -152,7 +152,7 @@ function uniqueIn(ids: Set<string>, base: string): string {
 }
 
 export function addNode(doc: GDoc, type: string, group: string | null, at: [number, number], inputs: string[] = []): [GDoc, string] {
-  const id = uniqueId(doc, type.replace(/([a-z0-9])([A-Z])/g, "$1_$2").replace(/([A-Z]+)([A-Z][a-z])/g, "$1_$2").toLowerCase());
+  const id = uniqueId(doc, type.split(".").at(-1)!.replace(/([a-z0-9])([A-Z])/g, "$1_$2").replace(/([A-Z]+)([A-Z][a-z])/g, "$1_$2").toLowerCase());
   return [{ ...doc, nodes: [...doc.nodes, { id, type, in: inputs, args: {}, group }], layout: { ...doc.layout, [id]: at } }, id];
 }
 

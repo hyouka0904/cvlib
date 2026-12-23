@@ -360,6 +360,22 @@
     "subtitle": "點開模型可看節點與參數，再進視覺化編輯器修改。",
     "task_filter": "任務"
   },
+  "own": {
+    "title": "我的模組",
+    "intro": "你自己的檔案裡的一般 PyTorch 類別，用法和內建元件相同。[方括號] 中的參數由輸入決定。",
+    "add": "加入 Python 檔案或資料夾",
+    "add_do": "加入",
+    "adding": "載入中…",
+    "path": "Python 檔案或資料夾",
+    "path_hint": "cvlib 所在主機上的路徑。會執行該檔案以找出其中的 nn.Module。",
+    "reload": "重新讀取檔案",
+    "none": "加入含有 nn.Module 類別的 .py 檔。",
+    "empty": "沒有 nn.Module 類別",
+    "remove": "移除 {{name}}",
+    "remove_sure": "不再使用 {{name}}？檔案會留在磁碟上。",
+    "unusable": "無法使用",
+    "off": "其他機器可以連到這個伺服器，因此自己的模組已停用。"
+  },
   "comp": {
     "title": "元件庫",
     "search": "篩選元件",

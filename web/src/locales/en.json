@@ -363,6 +363,22 @@
     "subtitle": "Open a model to see its nodes and parameters, then change it in the visual editor.",
     "task_filter": "Task"
   },
+  "own": {
+    "title": "My modules",
+    "intro": "Plain PyTorch classes from your own files, used like the built-in components. Arguments in [brackets] are taken from the input.",
+    "add": "Add a Python file or folder",
+    "add_do": "Add",
+    "adding": "Loading…",
+    "path": "Python file or folder",
+    "path_hint": "Path on the machine cvlib runs on. The file is run to find its nn.Module classes.",
+    "reload": "Read the files again",
+    "none": "Add a .py file with your nn.Module classes.",
+    "empty": "no nn.Module class",
+    "remove": "Remove {{name}}",
+    "remove_sure": "Stop using {{name}}? The file stays on the disk.",
+    "unusable": "unusable",
+    "off": "Your own modules are off, because other machines can reach this server."
+  },
   "comp": {
     "title": "Components",
     "search": "Filter components",
