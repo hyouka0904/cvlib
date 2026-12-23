@@ -5,6 +5,7 @@ import { Link, useSearchParams } from "react-router-dom";
 
 import { BenchmarkBoard } from "../components/Benchmark";
 import { LineChartView, type Series } from "../components/Chart";
+import { CompareReport } from "../components/CompareReport";
 import { ExternalCard } from "../components/ExternalModels";
 import { Card, Empty, Loading, PageHeader, compactCls } from "../components/ui";
 import { api, UNFINISHED } from "../lib/api";
@@ -47,11 +48,18 @@ function RunCompare({ ids }: { ids: number[] }) {
 
 export function Compare() {
   const { t } = useTranslation();
-  const [params] = useSearchParams();
+  const [params, setParams] = useSearchParams();
   const ids = (params.get("jobs") ?? "").split(",").map(Number).filter((n) => Number.isInteger(n) && n > 0);
+  const papers = (params.get("papers") ?? "").split(",").filter(Boolean);
+  const setPapers = (names: string[]) => setParams((p) => {
+    if (names.length) p.set("papers", names.join(","));
+    else p.delete("papers");
+    return p;
+  }, { replace: true });
   return (
     <>
       <PageHeader title={t("cmp.title")} subtitle={t("cmp.hint")} />
+      {(ids.length > 0 || papers.length > 0) && <CompareReport jobs={ids} papers={papers} onPapers={setPapers} />}
       {ids.length > 0 ? <RunCompare ids={ids} /> : <Card title={t("cmp.runs")}><Empty><Link to="/experiments">{t("cmp.none_selected")}</Link></Empty></Card>}
       <Card title={t("cmp.board")} extra={<span className="text-xs text-muted">{t("overview.bench_hint")}</span>}><BenchmarkBoard /></Card>
       <ExternalCard />

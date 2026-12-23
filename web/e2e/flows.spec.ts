@@ -63,6 +63,17 @@ test("queue a training job and read its results", async ({ page }) => {
   const metrics = page.getByTestId("cls-metrics");
   await expect(metrics).toBeVisible();
   await expect(metrics).toContainText("Top-1");
+  // side by side with a published model: another metric and other data, so nothing is ranked
+  await page.goto("/experiments");
+  await page.getByRole("checkbox", { name: new RegExp(`#${id}$`) }).check();
+  await page.getByRole("button", { name: "Compare selected (1)" }).click();
+  await expect(page.getByRole("link", { name: `#${id} e2e action model` })).toBeVisible();
+  await page.getByLabel("Add a published model").selectOption("resnet50_imagenet");
+  const fair = page.getByRole("region", { name: "Can they be compared?" });
+  await expect(fair).toContainText("different metrics");
+  await expect(page.getByText("★ is the best")).toBeVisible();
+  const [file] = await Promise.all([page.waitForEvent("download"), page.getByRole("link", { name: "Export Markdown" }).click()]);
+  expect(file.suggestedFilename()).toBe("comparison.md");
 });
 
 test("track poses, and see the recognised actions as they are exported", async ({ page }) => {

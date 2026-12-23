@@ -291,6 +291,18 @@ export const pipelines = {
     post<{ item_id: number; dataset_id: number; project_id: number; tracks: number; keyframes: number; id_offset: number }>(`/jobs/${job}/tracking/to-annotation`, body),
 };
 
+/** One model of a comparison report (cvlib/fairness.py). Models with the same `group` have scores that compare. */
+export interface CompareRow {
+  id: number | null; label: string; kind: string; recipe: string | null; status: JobStatus; task: string | null; metric: string | null; score: string; paper_score: string;
+  group: string | null; best: boolean; trial: boolean; external: boolean; epoch: number | null; gflops: number | null; size_text: string; speed_text: string;
+  data: string; images: number | null; input: string | null; training: string | null; hardware: string | null; source: string; note: string | null;
+  errors: Record<string, number> | null;
+}
+export interface CompareCheck { key: string; title: string; level: "bad" | "note" | "ok"; text: string; groups: { value: string; models: string }[] }
+export interface Comparison { rows: CompareRow[]; checks: CompareCheck[] }
+
+const compareQuery = (jobs: number[], papers: string[], lang: string) => new URLSearchParams({ jobs: jobs.join(","), papers: papers.join(","), lang }).toString();
+
 export const api = {
   system: () => request<SystemInfo>("/system"),
   recipes: () => request<Recipe[]>("/recipes"),
@@ -313,6 +325,8 @@ export const api = {
   externalData: () => request<ExternalData[]>("/external/data"),
   checkExternal: (body: ExternalBody) => post<ExternalCheck>("/external/check", body),
   addExternal: (body: ExternalBody) => post<Job>("/external", body),
+  compare: (jobs: number[], papers: string[], lang: string) => request<Comparison>(`/compare?${compareQuery(jobs, papers, lang)}`),
+  compareExportUrl: (jobs: number[], papers: string[], lang: string, format: "md" | "csv") => `/api/compare/export?${compareQuery(jobs, papers, lang)}&format=${format}`,
   leaderboard: () => request<LeaderRow[]>("/leaderboard"),
   runLeaderboard: (body: { recipes: string[]; kind: "eval" | "bench"; limit: number | null }) =>
     post<{ jobs: Job[]; errors: { recipe: string; error: string }[] }>("/leaderboard/run", body),
