@@ -71,13 +71,6 @@ cvlib 的特色是把「元件編輯 → 訓練排程 → 和論文數字比較 
 | 產出 | YAML 圖檔，直接交給排程器訓練 | 生成 PyTorch 程式碼並執行 |
 | 匯出成純 PyTorch 程式碼 | 沒有 | 有 |
 
-## 之後可做（依價值排序）
+## 之後要做的事
 
-| 項目 | 參考 | 卡在哪裡 |
-| --- | --- | --- |
-| 在 COCO 上驗證權重 | mmdetection 模型庫 | images.cocodataset.org、download.pytorch.org 被擋 |
-| SAM 2 互動式分割與影片追蹤 | CVAT、X-AnyLabeling | 權重在 huggingface.co / Meta 主機 |
-| 標註審核流程（審核者、退回、意見） | CVAT | 可做，等多人需求確定 |
-| 圖檔匯出成獨立 PyTorch 程式碼 | ml_forge | 可做 |
-| 更多匯出格式（KITTI、CVAT XML） | CVAT | 可做，價值較低 |
-| TensorRT 匯出 | PaddleDetection、mmdeploy | 需要 GPU |
+排序與取捨見 [PLAN.md 的開發計畫](PLAN.md#開發計畫依序)。

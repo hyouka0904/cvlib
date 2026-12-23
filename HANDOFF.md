@@ -298,6 +298,8 @@ Bug hunt after round 1 (merged into `main`):
 ## Direction (set by the user)
 cvlib is a GUI tool that implements published models. Paper numbers are reproduced once a GPU machine is available, as a
 reference for users' own models. No own models, no tuning for better scores; without a GPU a feature only has to run.
+The purpose, restated by the user: a visual interface to plug in their own models, and a benchmark to judge them; annotation or
+data-management features beyond what exists are not planned.
 Order of work: [docs/PLAN.md](docs/PLAN.md), "開發計畫". Everything that needs a GPU:
 [docs/guides/gpu-verification.md](docs/guides/gpu-verification.md).
 
@@ -309,6 +311,8 @@ Order of work: [docs/PLAN.md](docs/PLAN.md), "開發計畫". Everything that nee
 - Benchmark trial run (24 COCO images, CPU): every model whose weights can be downloaded here evaluates, every family trains
   one epoch; table in the GPU guide. It showed that a record of a subset looked like full val2017 and could count as
   "verified" on the leaderboard: records now carry the image count.
+
+The steps below are those of the previous plan; the current plan starts at "Next steps".
 
 ### Step 1 of the development plan: benchmark tools (done on `claude`)
 - Leaderboard for detection, instance segmentation, classification, semantic segmentation and keypoints, fed by saved
@@ -410,11 +414,13 @@ product decisions: [docs/PLAN.md](docs/PLAN.md).
 - TrackEval cross-check (separate Python 3.10 venv with numpy < 1.24): `python scripts/check_trackeval.py --trackeval <TrackEval> --python <venv>/bin/python [--files name=gt,pred ...]` — matches.
 
 ## Next steps
-Steps 1–4 of the development plan in [docs/PLAN.md](docs/PLAN.md) are done; step 5 needs a GPU. Everything that waits for a GPU,
-with commands and pass conditions: [docs/guides/gpu-verification.md](docs/guides/gpu-verification.md). Merge `claude`
-into `main` when the user asks.
+The plan in [docs/PLAN.md](docs/PLAN.md) was rewritten at the user's request; none of its five steps has started. First: let users
+load their own `nn.Module` file as editor components. Today a new component means editing `cvlib/modules/`, and there is no
+way to score a model from outside cvlib (step 2: predictions file, then ONNX). Step 4 needs a GPU:
+[docs/guides/gpu-verification.md](docs/guides/gpu-verification.md). Merge `claude` into `main` when the user asks.
+- The PyPI package named `cvlib` is an unrelated project. The user decided to ignore it and keep our name: release from GitHub.
 - With `download.pytorch.org` / `download.openmmlab.com` reachable: fetch `fcos_r50_fpn_torchvision`, `resnet18_imagenet_tv`
   and `rtmdet_*`, record the full SHA-256 and check that every tensor loads.
 - RT-DETR-R18: compare with 46.4 from `rtdetr_pytorch`, not 46.5 from the paper.
 - **Release reminder (tell the user when this comes up):** once COCO AP is verified, suggest tagging `v0.1.0` (GitHub Release with the wheel, GUI prebuilt; no PyPI or standalone installer yet; `0.x` = no compatibility promise). Before that, check how the annotation database handles schema changes (add migrations if needed); recipe / graph YAML and `nodes.<id>.*` names also bind users.
-- Doable at any time: export a graph as standalone PyTorch code, an annotation review workflow, KITTI / CVAT XML export, a licence check in CI.
+- Doable at any time: export a graph as standalone PyTorch code, a licence check in CI.

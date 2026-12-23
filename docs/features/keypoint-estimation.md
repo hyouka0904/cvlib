@@ -36,7 +36,7 @@ On top of these they add:
   - bottom-up (multi-person, box-free) models;
   - several categories with different skeletons in one project.
 
-  These are on the roadmap in [PLAN.md](../PLAN.md).
+  These are not in the current plan ([PLAN.md](../PLAN.md)).
 
 ## Source
 

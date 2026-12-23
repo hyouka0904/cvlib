@@ -17,7 +17,7 @@ report with error pixels, and pipeline nodes that write masks and overlays.
   - video segmentation
   - multi-label pixels
 
-  These are on the roadmap in [PLAN.md](../PLAN.md).
+  These are not in the current plan ([PLAN.md](../PLAN.md)).
 
 ## Source
 
