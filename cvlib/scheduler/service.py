@@ -7,6 +7,7 @@ file beside it says who holds it and with which settings.
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import os
@@ -53,6 +54,8 @@ class SchedulerLock:
             time.sleep(0.05)
         if not self.held and got:
             self.held = True
+            with contextlib.suppress(OSError):  # of a holder that crashed; Windows: somebody is reading it
+                self.files["json"].unlink(missing_ok=True)
             self.files["stop"].unlink(missing_ok=True)
             tmp = self.files["json"].with_name(f"{self.files['json'].name}.{os.getpid()}")
             tmp.write_text(json.dumps({"kind": self.kind, "pid": os.getpid(), "host": socket.gethostname(),
@@ -81,9 +84,19 @@ def status(db: str | Path | None = None) -> dict[str, Any] | None:
         return None
     try:
         info = json.loads(files["json"].read_text(encoding="utf-8"))
-        return info if isinstance(info, dict) else {"kind": "unknown"}
+        known = isinstance(info, dict) and not (info.get("host") == socket.gethostname() and _is_gone(info.get("pid")))
+        return info if known else {"kind": "unknown"}
     except (OSError, ValueError):  # just starting, or just stopping
         return {"kind": "unknown"}
+
+
+def _is_gone(pid: Any) -> bool:
+    """The file can still be that of a holder that crashed, while the next one is about to write its own."""
+    try:
+        import psutil
+    except ImportError:  # comes with the terminal interface
+        return False
+    return isinstance(pid, int) and not psutil.pid_exists(pid)
 
 
 KIND_NAMES = {"daemon": "the background service (cvlib daemon)", "serve": "cvlib serve", "queue": "cvlib queue run"}

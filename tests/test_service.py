@@ -328,6 +328,18 @@ def test_a_new_service_adopts_the_jobs_of_a_crashed_one(home):
         service.stop()
 
 
+def test_the_note_of_a_crashed_holder_is_not_taken_for_the_next(home):
+    lock = service.SchedulerLock(None, "daemon")
+    assert lock.acquire() and service.status()["pid"] == os.getpid()
+    file = service.service_files(None)["json"]
+    info = json.loads(file.read_text())
+    gone = subprocess.Popen([sys.executable, "-c", ""])
+    gone.wait()
+    file.write_text(json.dumps({**info, "pid": gone.pid}))
+    assert service.status() == {"kind": "unknown"}
+    lock.release()
+
+
 def test_programs_can_make_the_database_at_the_same_time(tmp_path):
     code = ("import sys, time\nfrom cvlib.scheduler.db import open_db\n"
             "time.sleep(max(float(sys.argv[2]) - time.time(), 0))\nopen_db(sys.argv[1])")
