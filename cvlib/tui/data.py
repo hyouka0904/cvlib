@@ -176,10 +176,7 @@ class Backend:
         return out
 
     def recipe_path(self, name: str) -> Path | None:
-        path = Path(name).expanduser()
-        if path.suffix in (".yaml", ".yml") and path.is_file():
-            return path.resolve()
-        return self.recipes().get(name.removesuffix(".yaml"))
+        return catalog.find_recipe(name)
 
     # ------------------------------------------------------------------ refresh
     def refresh(self) -> Snapshot:

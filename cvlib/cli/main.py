@@ -1579,6 +1579,97 @@ PROJECT_TASKS = ("detect", "classify", "semantic_seg", "keypoint", "action", "ro
 FORMATS = ("coco", "yolo", "voc", "mot", "masks", "dota", "icdar", "mvtec", "davis")
 
 
+def cmd_self(args: argparse.Namespace) -> int:
+    from cvlib import __version__
+    from cvlib import selfinstall as inst
+    from cvlib.home import cvlib_home
+
+    root = inst.current_root()
+    state = inst.read_state(root) if root else None
+    if args.self_cmd == "info":
+        print(f"cvlib {__version__}\nprogram: {root or Path(sys.prefix)}\ndata:    {cvlib_home()}")
+        if state:
+            print(f"extras:  {', '.join(state.extras)}\nadded:   {', '.join(state.packages) or '-'}")
+        else:
+            print("Not set up by the installer: update it with the tool you installed it with.")
+        return 0
+    if root is None or state is None:
+        print("error: this cvlib was not set up by the installer; use git, uv or pip to change it", file=sys.stderr)
+        return 2
+    try:
+        if args.self_cmd == "add":
+            inst.add(root, state, args.packages)
+            print(f"added: {', '.join(args.packages)}")
+        elif args.self_cmd == "remove":
+            inst.drop(root, state, args.packages)
+            print(f"removed: {', '.join(args.packages)}")
+        elif args.self_cmd == "uninstall":
+            return _uninstall(root, args.yes)
+        elif args.self_cmd == "repair":
+            if args.app is not None:
+                state.extras = [e for e in state.extras if e != "app"] + (["app"] if args.app else [])
+            state.torch = args.torch or state.torch
+            kept = inst.kept_wheel(root, state.version)
+            inst.update(root, state, version=state.version, wheel=str(kept) if kept else None)
+            print(f"cvlib {state.version} is installed anew")
+        elif inst.update(root, state, args.version, args.wheel):
+            print(f"cvlib {state.version} is installed")
+            _restart_service(root, state)
+        else:
+            print(f"cvlib {state.version} is the newest version")
+    except inst.InstallError as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 1
+    return 0
+
+
+def _restart_service(root: Path, state: Any) -> None:
+    """Hand the queue over to the new version. Running jobs go on with the files they started with."""
+    import subprocess
+
+    from cvlib.scheduler import service
+    from cvlib.selfinstall import env_python
+
+    info = service.status()
+    if not info:
+        return
+    if info.get("kind") != "daemon":
+        print(f"Restart {service.describe(info)} to use it.")
+        return
+    try:
+        service.stop()
+        subprocess.run([str(env_python(root, state.env)), "-m", "cvlib", "daemon", "start"], check=True,
+                       stdin=subprocess.DEVNULL)
+    except (RuntimeError, OSError, subprocess.SubprocessError) as e:
+        print(f"The background service could not be restarted ({e}); run: cvlib daemon start", file=sys.stderr)
+
+
+def _uninstall(root: Path, yes: bool) -> int:
+    from cvlib import selfinstall as inst
+    from cvlib.home import cvlib_home
+    from cvlib.scheduler import service
+
+    home = cvlib_home().resolve()
+    if home.is_relative_to(root.resolve()):
+        raise ValueError(f"your data is inside the program's folder: move {home} away first")
+    if info := service.status():
+        from cvlib.scheduler import Scheduler
+
+        busy = len(Scheduler().list(("running", "pausing", "cancelling"), limit=1000))
+        if busy or info.get("kind") != "daemon":
+            raise ValueError(f"{service.describe(info)} is at work ({busy} running jobs); stop it first")
+    print(f"This removes {root}\nYour data stays: {home}")
+    if not yes and input("Remove cvlib? [y/N] ").strip().lower() not in ("y", "yes"):
+        print("nothing was removed")
+        return 1
+    service.stop()
+    if left := inst.uninstall(root):
+        print("still in use, delete later: " + ", ".join(left), file=sys.stderr)
+        return 1
+    print(f"cvlib is removed. To delete the data as well, delete {home}")
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     from cvlib.scheduler.scheduler import JOB_KINDS
 
@@ -1933,6 +2024,23 @@ def build_parser() -> argparse.ArgumentParser:
     ui = sub.add_parser("ui", help="the terminal interface (also: `cvlib` alone)")
     ui.add_argument("--db", help="database file or SQLAlchemy URL (default $CVLIB_HOME/cvlib.db)")
     ui.set_defaults(func=cmd_tui)
+
+    me = sub.add_parser("self", help="this installation: info / update / add / remove / repair / uninstall")
+    mes = me.add_subparsers(dest="self_cmd", required=True)
+    mes.add_parser("info", help="version, folders and packages")
+    a = mes.add_parser("update", help="install the newest release beside this one, then switch to it")
+    a.add_argument("--version", help="this release instead of the newest")
+    a.add_argument("--wheel", help="this wheel file instead of a release")
+    a = mes.add_parser("add", help="add Python packages for your own modules, e.g. timm; an update keeps them")
+    a.add_argument("packages", nargs="+")
+    a = mes.add_parser("remove", help="remove packages that you added")
+    a.add_argument("packages", nargs="+")
+    a = mes.add_parser("repair", help="build the environment anew with the same version and packages")
+    a.add_argument("--app", action=argparse.BooleanOptionalAction, help="with or without the desktop app")
+    a.add_argument("--torch", metavar="BACKEND", help="another PyTorch build: auto, cpu, cu126, ...")
+    a = mes.add_parser("uninstall", help="remove cvlib; your data, runs and weights stay")
+    a.add_argument("--yes", action="store_true", help="do not ask")
+    me.set_defaults(func=cmd_self)
 
     ap = sub.add_parser("app", help="open the graphical interface in a window, for this computer or another one (SSH)")
     ap.add_argument("host", nargs="?", help="user@host, user@host:port or a name from ~/.ssh/config")

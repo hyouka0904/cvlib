@@ -1,0 +1,154 @@
+# Builds what users install, tries it on clean machines without Node.js, and publishes it for a tag v*.
+# Without a tag (started by hand, or when the installer changes) nothing is published.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+    branches: [claude]
+    paths: ["install.*", "packaging/**", "setup.py", "pyproject.toml", "cvlib/selfinstall.py", ".github/workflows/release.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci && npm run build
+        working-directory: web
+      - name: Collect the release
+        env:
+          TAG: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || '' }}
+        run: uv run --no-project python packaging/make_release.py release ${TAG:+--tag "$TAG"}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release
+          path: release
+
+  linux:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    # an image with neither Python nor Node.js
+    container: ubuntu:24.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: release
+          path: rel/latest/download
+      - run: apt-get update && apt-get install -y --no-install-recommends curl ca-certificates libgl1 libglib2.0-0
+      - name: Install, use, repair, remove
+        run: |
+          set -eux
+          ! command -v node && ! command -v python3
+          export CVLIB_RELEASES="file://$PWD/rel" PATH="$HOME/.local/bin:$PATH"
+          sh rel/latest/download/install.sh
+          cd /
+          cvlib self info
+          cvlib annotate practice
+          cvlib annotate train 1 yolox_synthetic_smoke --set schedule.epochs=1
+          cvlib queue run --exit-when-idle
+          cvlib queue ls --all | grep done
+          cvlib self add einops
+          cvlib self update | grep "newest version"
+          cvlib self repair
+          cvlib self info | grep einops
+          cvlib self uninstall --yes
+          test ! -e "$HOME/.local/share/cvlib" && test -f "$HOME/.cvlib/cvlib.db"
+
+  windows:
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: release
+          path: rel/latest/download
+      - name: Install with the script, use, remove
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'; $PSNativeCommandUseErrorActionPreference = $true
+          $env:CVLIB_RELEASES = ([Uri](Resolve-Path rel).Path).AbsoluteUri
+          $env:CVLIB_INSTALLER = (Resolve-Path rel/latest/download/installer.py).Path
+          powershell -NoProfile -ExecutionPolicy Bypass -Command "Get-Content rel/latest/download/install.ps1 -Raw | iex"
+          $env:PATH = "$env:LOCALAPPDATA\cvlib\bin;C:\Windows\System32;C:\Windows;C:\Windows\System32\WindowsPowerShell\v1.0"
+          Push-Location $env:USERPROFILE
+          cvlib self info
+          cvlib annotate practice
+          cvlib annotate train 1 yolox_synthetic_smoke --set schedule.epochs=1
+          cvlib queue run --exit-when-idle
+          if (-not (cvlib queue ls --all | Select-String done)) { throw 'the training did not finish' }
+          cvlib self add einops
+          cvlib self repair
+          if (-not (Test-Path "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\cvlib.lnk")) { throw 'no menu entry' }
+          cvlib self uninstall --yes
+          Start-Sleep 20
+          if (Test-Path "$env:LOCALAPPDATA\cvlib\envs") { throw 'the program is still there' }
+          if (-not (Test-Path "$env:USERPROFILE\.cvlib\cvlib.db")) { throw 'the data is gone' }
+          Pop-Location
+      - name: Build cvlib-setup.exe
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'; $PSNativeCommandUseErrorActionPreference = $true
+          if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) { choco install innosetup -y --no-progress }
+          $uv = 'https://github.com/astral-sh/uv/releases/latest/download/uv-x86_64-pc-windows-msvc.zip'
+          Invoke-WebRequest $uv -OutFile uv.zip
+          Invoke-WebRequest "$uv.sha256" -OutFile uv.sha256
+          if ((Get-FileHash uv.zip).Hash -ne ((Get-Content uv.sha256 -Raw) -split '\s+')[0]) { throw 'uv is damaged' }
+          Copy-Item -Recurse rel/latest/download setup
+          Expand-Archive uv.zip setup
+          Copy-Item LICENSE setup
+          $version = (Get-Content setup/latest.json | ConvertFrom-Json).version
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DVersion=$version" "/DFiles=$((Resolve-Path setup).Path)" /O. packaging\windows.iss
+      - name: Install with cvlib-setup.exe, remove
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $p = Start-Process -Wait -PassThru .\cvlib-setup.exe '/VERYSILENT', '/SUPPRESSMSGBOXES', '/LOG=setup.log'
+          Get-Content setup.log | Select-Object -Last 30
+          if ($p.ExitCode) { throw "setup ended with $($p.ExitCode)" }
+          & "$env:LOCALAPPDATA\cvlib\bin\cvlib.cmd" self info
+          if ($LASTEXITCODE) { throw 'cvlib does not start' }
+          Start-Process -Wait "$env:LOCALAPPDATA\cvlib-setup\unins000.exe" '/VERYSILENT', '/SUPPRESSMSGBOXES'
+          Start-Sleep 20
+          if (Test-Path "$env:LOCALAPPDATA\cvlib\envs") { throw 'the program is still there' }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: setup
+          path: cvlib-setup.exe
+
+  publish:
+    needs: [linux, windows]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: release
+          path: release
+      - uses: actions/download-artifact@v4
+        with:
+          name: setup
+          path: release
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" release/* --repo "$GITHUB_REPOSITORY" --title "cvlib $GITHUB_REF_NAME" --generate-notes

@@ -13,9 +13,10 @@ from sqlalchemy import func, select
 
 from cvlib import catalog
 from cvlib.core.config import load_recipe
+from cvlib.home import share_dir
 from cvlib.scheduler import Job, Metric, Scheduler
 
-PAPER_FILE = Path(__file__).resolve().parents[1] / "benchmarks" / "paper.yaml"
+PAPER_FILE = share_dir() / "benchmarks" / "paper.yaml"
 MODEL_KINDS = ("train", "eval", "bench", "predict", "export", "prelabel")
 HASH_LIMIT = 200 << 20  # larger annotation files are told apart by name and size
 IMAGE_ENDS = (".jpg", ".jpeg", ".png", ".bmp", ".webp", ".tif", ".tiff")

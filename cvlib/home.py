@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import sys
 from pathlib import Path
 
 
@@ -16,6 +17,17 @@ def cvlib_home() -> Path:
         except OSError:  # a read-only place: whoever writes there says so
             pass
     return home
+
+
+def share_dir() -> Path:
+    """The folder with ``configs`` and ``benchmarks``: the repository, or what the installed package brings along."""
+    package = Path(__file__).resolve().parent
+    if (package.parent / "pyproject.toml").is_file() and (package.parent / "configs").is_dir():
+        return package.parent
+    # an installation of cvlib.selfinstall keeps them outside the environment, which an update removes
+    env = Path(sys.prefix)
+    kept = env.parent.parent / "share" / env.name
+    return kept if env.parent.name == "envs" and (kept / "configs").is_dir() else package / "share"
 
 
 def home_is_shared() -> bool:

@@ -16,14 +16,13 @@ from typing import Any
 
 import yaml
 
-import cvlib
 from cvlib.core.config import PATH_KEYS, expand_vars, load_recipe, load_yaml
-from cvlib.home import cvlib_home
+from cvlib.home import cvlib_home, share_dir
 
 
 def config_roots() -> dict[str, Path]:
     roots = {}
-    builtin = Path(cvlib.__file__).resolve().parents[1] / "configs"
+    builtin = share_dir() / "configs"
     if builtin.is_dir():
         roots["builtin"] = builtin
     roots["user"] = cvlib_home() / "configs"
@@ -48,12 +47,27 @@ def resolve_config(ref: str) -> Path:
     raise KeyError(f"no config '{ref}'")
 
 
+def find_recipe(name: str) -> Path | None:
+    """A recipe by the short name to type, or by its file; a user's recipe hides a built-in one of that name."""
+    path = Path(name).expanduser()
+    if path.suffix in (".yaml", ".yml") and path.is_file():
+        return path.resolve()
+    found = {rid.split("/recipes/", 1)[1]: p for rid, p in _files("recipes")}
+    return found.get(f"{name.removesuffix('.yaml')}.yaml")
+
+
 def config_id(path: Path) -> str | None:
     path = Path(path).resolve()
     for name, root in config_roots().items():
         root = root.resolve()
         if path.is_relative_to(root):
             return f"{name}/{path.relative_to(root).as_posix()}"
+    # a job of an earlier version: its recipe is kept beside the ones of this version (cvlib.selfinstall)
+    share = share_dir()
+    if share.parent.name == "share" and path.is_relative_to(share.parent.resolve()):
+        parts = path.relative_to(share.parent.resolve()).parts
+        if len(parts) > 2 and parts[1] == "configs":
+            return f"builtin/{'/'.join(parts[2:])}"
     return None
 
 

@@ -35,7 +35,7 @@ from cvlib.assist.sam import SamAssistant
 from cvlib.custom.errors import CustomError
 from cvlib.custom.helper import own_components
 from cvlib.custom.sources import add_source, check_enabled, enabled, remove_source, set_enabled
-from cvlib.home import cvlib_home
+from cvlib.home import cvlib_home, share_dir
 from cvlib.scheduler import JOB_KINDS, Scheduler
 from cvlib.scheduler.scheduler import ACTIVE, SchedulerConfig
 from cvlib.scheduler.service import SchedulerLock
@@ -44,6 +44,7 @@ from cvlib.server.annotate_api import annotate_router
 from cvlib.server.auth import TokenAuth
 from cvlib.server.files import list_folder
 from cvlib.server.inference import InferenceService
+from cvlib.server.install_api import install_router
 from cvlib.server.pipeline_api import pipeline_router
 from cvlib.server.system import gpu_status, system_info
 from cvlib.stream import LiveStream, StreamManager, source_kind
@@ -76,7 +77,6 @@ def current_user(request: Request) -> int:
     return request.state.user_id
 
 
-REPO = Path(__file__).resolve().parents[2]
 
 
 # ---------------------------------------------------------------------------- request bodies
@@ -204,9 +204,9 @@ def create_app(cfg: ServerConfig | None = None) -> FastAPI:
     assistant = SamAssistant(cfg.sam_variant, cfg.sam_weights, cfg.infer_device)
     results_dir = cfg.results_dir
     if results_dir is None:
-        repo_results = REPO / "benchmarks" / "results"
+        repo_results = share_dir() / "benchmarks" / "results"
         results_dir = repo_results if repo_results.is_dir() else None
-    paper_file = cfg.paper_file or REPO / "benchmarks" / "paper.yaml"
+    paper_file = cfg.paper_file or share_dir() / "benchmarks" / "paper.yaml"
     set_enabled(cfg.own_modules)
     stop = threading.Event()
     lock = SchedulerLock(cfg.db, "serve", {"gpus": sch.cfg.gpus, "reserved": sch.cfg.reserved_gpus,
@@ -485,7 +485,7 @@ def create_app(cfg: ServerConfig | None = None) -> FastAPI:
             row = rows[name]
             extra = ["--weights", row["weights"]]
             if body.kind == "eval":
-                extra += [str(REPO / a) if a.startswith("configs/") else a for a in row["eval_args"]]
+                extra += [str(share_dir() / a) if a.startswith("configs/") else a for a in row["eval_args"]]
             if body.kind == "eval" and body.limit:
                 extra += ["--limit", str(body.limit)]
             if body.kind == "bench" and body.half:
@@ -848,6 +848,7 @@ def create_app(cfg: ServerConfig | None = None) -> FastAPI:
     app.state.annotations = store
     api.include_router(annotate_router(store, sch, _recipe_path, _job, assistant))
     api.include_router(pipeline_router(sch, _job, store))
+    api.include_router(install_router())
     app.include_router(api)
 
     # ------------------------------------------------------------------ live updates
