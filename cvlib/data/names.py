@@ -48,6 +48,22 @@ def recipe_class_names(recipe: dict[str, Any]) -> list[str] | None:
     return {80: COCO80, 20: VOC20}.get(n)
 
 
+def fill_num_classes(recipe: dict[str, Any], default: int = 80) -> int:
+    """The class count of a detection recipe that names none: its class names, then the categories of the data it was
+    trained on (as training does), else ``default``. Sets and returns ``recipe["num_classes"]``."""
+    if recipe.get("num_classes") is None:
+        n = len(recipe.get("class_names") or [])
+        for split in ("train", "val"):
+            ann = ((recipe.get("data") or {}).get(split) or {}).get("ann_file")
+            if not n and ann and Path(str(ann)).is_file():
+                try:
+                    n = len(json.loads(Path(str(ann)).read_text(encoding="utf-8")).get("categories") or [])
+                except (OSError, ValueError, AttributeError):
+                    continue
+        recipe["num_classes"] = n or default
+    return int(recipe["num_classes"])
+
+
 def ade20k_classes() -> list[str]:
     """The 150 classes of the ADE20K scene parsing challenge in id order (1..150)."""
     return Path(__file__).with_name("ade20k_classes.txt").read_text(encoding="utf-8").splitlines()

@@ -686,7 +686,7 @@ def cmd_bench(args: argparse.Namespace) -> int:
     recipe.pop("pretrained", None)
     task = recipe_task(recipe)
     if not task.kit:
-        recipe.setdefault("num_classes", 80)
+        fill_num_classes(recipe)
     device = torch.device(args.device or ("cuda" if torch.cuda.is_available() else "cpu"))
     det = detector_from_recipe(recipe, with_criterion=False).to(device).eval()
     if args.weights:  # weights do not change speed, but a real model makes score-dependent NMS realistic
@@ -765,6 +765,7 @@ def cmd_report(args: argparse.Namespace) -> int:
     return 0
 
 
+    from cvlib.data.names import fill_num_classes
 VIDEO_SUFFIXES = {".mp4", ".avi", ".mov", ".mkv", ".webm", ".m4v"}
 
 
@@ -837,7 +838,7 @@ def cmd_predict(args: argparse.Namespace) -> int:
 
     from cvlib.api import detector_from_recipe, load_pretrained
     from cvlib.core.config import load_recipe
-    from cvlib.data.names import recipe_class_names
+    from cvlib.data.names import fill_num_classes, recipe_class_names
     from cvlib.data.transforms import resize_image
     from cvlib.engine.predictor import input_size, weights_spec
     from cvlib.imageio import imread, imwrite
@@ -858,7 +859,9 @@ def cmd_predict(args: argparse.Namespace) -> int:
              "keypoint": _predict_keypoints}.get(recipe_task(recipe).name)
     if other:
         return other(args)
-    recipe.setdefault("num_classes", args.num_classes)
+    if args.num_classes is not None:
+        recipe.setdefault("num_classes", args.num_classes)
+    fill_num_classes(recipe)
     recipe["postprocess"] = {**recipe.get("postprocess", {}), "score_thr": args.conf}
     device = torch.device(args.device or ("cuda" if torch.cuda.is_available() else "cpu"))
     det = detector_from_recipe(recipe, with_criterion=False).to(device).eval()
@@ -1573,7 +1576,7 @@ def build_parser() -> argparse.ArgumentParser:
     pr.add_argument("--output", help="annotated image / video")
     pr.add_argument("--save", help="write all detections (JSON) here instead of printing per-frame lines")
     pr.add_argument("--conf", type=float, default=0.3)
-    pr.add_argument("--num-classes", type=int, default=80)
+    pr.add_argument("--num-classes", type=int, help="if the recipe names none (default: as its data, else 80)")
     pr.add_argument("--boxes", help="keypoint models: boxes per image (COCO file, results list or {file: boxes})")
     pr.add_argument("--det-recipe", help="keypoint models: detector recipe that finds the boxes")
     pr.add_argument("--det-weights", help="keypoint models: detector weights")

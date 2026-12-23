@@ -167,6 +167,7 @@ def load_for_export(recipe_path: str | Path, weights: str | None, overrides: lis
     from cvlib.core.config import load_recipe
     from cvlib.engine import predictor as P
     from cvlib.tasks import recipe_task
+    from cvlib.data.names import fill_num_classes
 
     recipe = load_recipe(recipe_path, overrides, weights)
     task = recipe_task(recipe).name
@@ -182,7 +183,12 @@ def load_for_export(recipe_path: str | Path, weights: str | None, overrides: lis
         if weights:
             P.resolve_classes(recipe, weights)
         det = detector_from_recipe(recipe, with_criterion=False)
-        summary = load_pretrained(det, P.weights_spec(weights)).summary() if weights else ""
+        summary = ""
+        if weights:
+            report = load_pretrained(det, P.weights_spec(weights))
+            P.check_whole_load(report, Path(recipe_path).name, f"model with {recipe['num_classes']} classes")
+            summary = report.summary()
+        fill_num_classes(recipe)
     if task == "action":
         from cvlib.data.action import SequenceConfig
 

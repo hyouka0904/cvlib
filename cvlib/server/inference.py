@@ -12,6 +12,7 @@ from typing import Any
 
 import numpy as np
 
+from cvlib.data.names import fill_num_classes
 from cvlib.data.names import recipe_class_names as class_names
 
 
@@ -88,11 +89,11 @@ class InferenceService:
             loaded.num_classes = None if task == "keypoint" else pred.num_classes
             setattr(loaded, attr, pred)
         else:
-            recipe.setdefault("num_classes", 80)
+            loaded_classes = fill_num_classes(recipe)
             det = detector_from_recipe(recipe, with_criterion=False)
             report = load_pretrained(det, P.weights_spec(weights)).summary() if weights else "random initialisation"
             loaded = _Loaded(det.to(device).eval(), P.input_size(recipe), class_names(recipe), device, report)
-            loaded.num_classes = int(recipe["num_classes"])
+            loaded.num_classes = loaded_classes
         with self._lock:
             self._cache[key] = loaded
             while len(self._cache) > self.cache_size:

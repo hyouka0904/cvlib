@@ -402,11 +402,12 @@ class ModelNode(RecipeNode):
     def _check_checkpoint(node_id: str, recipe: dict, spec: dict, p: ModelParams) -> list[Issue]:
         """Load the checkpoint into the model built from the recipe: every tensor must fit."""
         from cvlib.api import detector_from_recipe, load_pretrained
+        from cvlib.data.names import fill_num_classes
 
         recipe = dict(recipe)
         if p.num_classes is not None:
             recipe["num_classes"] = p.num_classes
-        recipe.setdefault("num_classes", 80)
+        fill_num_classes(recipe)
         try:
             det = detector_from_recipe(recipe, with_criterion=False)
             rep = load_pretrained(det, spec)
@@ -437,14 +438,14 @@ class ModelNode(RecipeNode):
         """Class names and model signature without loading weights (for cache hits)."""
         if self._recipe is None:
             from cvlib.core.config import load_recipe
-            from cvlib.data.names import recipe_class_names
+            from cvlib.data.names import fill_num_classes, recipe_class_names
             from cvlib.engine.predictor import model_signature
 
             p: ModelParams = self.p  # type: ignore[assignment]
             r = load_recipe(self.recipe_path, self.overrides, self.weights)
             if p.num_classes is not None:
                 r["num_classes"] = p.num_classes
-            r.setdefault("num_classes", 80)
+            fill_num_classes(r)
             r["postprocess"] = {**(r.get("postprocess") or {}), "score_thr": float(p.conf)}
             self._recipe = (recipe_class_names(r), model_signature(r))
         return self._recipe

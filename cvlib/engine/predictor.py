@@ -134,13 +134,13 @@ class Predictor:
                  device: str | None = None, conf: float = 0.05, num_classes: int | None = None) -> None:
 
         from cvlib.core.config import load_recipe
-        from cvlib.data.names import recipe_class_names
+        from cvlib.data.names import fill_num_classes, recipe_class_names
         from cvlib.tasks import recipe_task
 
         recipe = load_recipe(recipe_path, overrides, weights)
         if num_classes is not None:
             recipe["num_classes"] = num_classes
-        recipe.setdefault("num_classes", 80)
+        fill_num_classes(recipe)
         recipe["postprocess"] = {**(recipe.get("postprocess") or {}), "score_thr": float(conf)}
         self.recipe = recipe
         self.task = recipe_task(recipe).name

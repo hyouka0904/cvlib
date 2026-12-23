@@ -61,6 +61,8 @@ flowchart LR
 
 - `Predictor(recipe_path, weights, overrides=None, device=None, conf=0.05, num_classes=None)`: calling it on a
   BGR `uint8` image returns `(Detections, polygons)`, with polygons only for instance segmentation.
+- A detection recipe without `num_classes` takes the number from its `class_names` or the annotation files of its data,
+  else 80. `cvlib export` refuses weights that do not fit the whole model.
 - `cvlib predict <recipe> <image|video> --weights … [--output annotated] [--save all.json] [--conf 0.3]`
   prints one JSON line per frame, or writes them all with `--save`. Without `--weights` the model is random
   and a warning is printed.
