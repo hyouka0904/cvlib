@@ -825,7 +825,8 @@
     "rotated": "旋轉框偵測",
     "panoptic": "全景分割",
     "multitask": "分割＋深度",
-    "ocr": "文字辨識（OCR）"
+    "ocr": "文字辨識（OCR）",
+    "vos": "影片物件分割"
   },
   "pipe": {
     "title": "Pipeline",
@@ -1302,6 +1303,9 @@
     "col_depth": "深度（公尺）",
     "col_pixels": "像素數",
     "texts": "文字",
-    "col_text": "文字"
+    "col_text": "文字",
+    "per_object": "各物件",
+    "col_video": "影片",
+    "col_object": "物件"
   }
 }

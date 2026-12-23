@@ -31,6 +31,7 @@ SMOKE: dict[str, tuple[str, list[str], str, list[str]]] = {
     "interaction": ("stgcn_interaction", [], "", []),
     "rotated": ("rotated_fcos", [], "synthetic_rotated/images/val_000.png", []),
     "panoptic": ("panoptic_deeplab", [], "synthetic_panoptic/images/val_000.jpg", []),
+    "vos": ("stcn", [], "synthetic_vos/val00.mp4", ["--mask", "@/datasets/synthetic_vos/masks/val00/00000.png"]),
     "ocr": ("crnn", [], "synthetic_ocr/words/val_0000.png", []),
     "multitask": ("multitask", [], "synthetic_multitask/images/val_000.png", []),
 }
@@ -485,3 +486,62 @@ def test_packed_checkpoint(tmp_path):
         z.write(tmp_path / "m.pth", "folder/m.pth")
     assert read_state_dict(tmp_path / "m.zip")["a"].tolist() == [1, 1]
     assert read_state_dict(tmp_path / "m.pth")["a"].tolist() == [1, 1]
+
+
+# ---------------------------------------------------------------------------- video object segmentation
+
+
+def test_region_and_outline_scores():
+    from cvlib.kits.vos import outline, outline_agreement, region_overlap
+
+    a, b, none = (np.zeros((100, 100), bool) for _ in range(3))
+    a[20:60, 20:60], b[20:60, 40:80] = True, True
+    assert region_overlap(a, b) == pytest.approx(1 / 3) and region_overlap(none, none) == 1
+    assert outline(a).sum() == 4 * 40
+    assert outline_agreement(a, a) == 1 and outline_agreement(none, none) == 1 and outline_agreement(a, none) == 0
+    assert outline_agreement(a, np.roll(a, 2, 1)) == 1 and outline_agreement(a, np.roll(a, 3, 1)) < 1  # radius 2
+
+
+def test_memory_reads_the_matching_place():
+    from cvlib.modules.stcn import STCN, soft_aggregate
+
+    keys = torch.eye(8) * 20  # eight places with their own key
+    query = keys[:, [3, 5]].view(8, 1, 2)
+    values = torch.arange(16.0).view(2, 1, 8)
+    for k in (0, 2):
+        assert torch.allclose(STCN.read(keys, query, values, k)[:, 0, 0], torch.tensor([[3.0, 5], [11, 13]]), atol=1e-3)
+    p = soft_aggregate(torch.tensor([[0.9], [0.1]])).softmax(0)[:, 0]
+    assert p[1] > 0.9 and p.sum() == pytest.approx(1)
+
+
+def test_masks_of_the_first_frame(tmp_path, home):
+    from PIL import Image
+
+    from cvlib.kits.vos import read_object_mask
+
+    m = np.zeros((4, 4), np.uint8)
+    m[0, 0], m[1, 1], m[2, 2] = 255, 3, 1
+    Image.fromarray(m, mode="L").save(tmp_path / "ids.png")
+    assert read_object_mask(tmp_path / "ids.png").tolist() == [[0] * 4, [0, 3, 0, 0], [0, 0, 1, 0], [0] * 4]
+    Image.fromarray((m == 3).astype(np.uint8) * 255, mode="L").save(tmp_path / "white.png")
+    assert read_object_mask(tmp_path / "white.png").sum() == 1
+    Image.fromarray(np.stack([m == 3] * 3, 2).astype(np.uint8) * 200).save(tmp_path / "colour.png")
+    assert read_object_mask(tmp_path / "colour.png").sum() == 1
+    recipe = str(RECIPES / "stcn_synthetic_smoke.yaml")
+    assert main(["predict", recipe, str(home / "datasets/synthetic_vos/val00.mp4"), "--device", "cpu"]) == 2
+
+
+def test_memory_keeps_the_first_frame():
+    from cvlib.api import detector_from_recipe
+    from cvlib.kits.vos import Propagator
+
+    net = detector_from_recipe(load_recipe(RECIPES / "stcn_synthetic_smoke.yaml"), with_criterion=False).eval()
+    p = Propagator(net, torch.device("cpu"), every=1, max_frames=3)
+    img, mask = np.random.default_rng(0).integers(0, 255, (50, 70, 3), np.uint8), np.zeros((50, 70), np.uint8)
+    mask[10:30, 10:30], mask[35:45, 40:60] = 4, 9
+    p.start(img, mask)
+    first = p.keys[0]
+    for _ in range(5):
+        out = p.step(img)
+        assert out.shape == (50, 70) and set(np.unique(out)) <= {0, 4, 9}
+    assert len(p.keys) == 3 and p.keys[0] is first

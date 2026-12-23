@@ -30,6 +30,7 @@ actions) keep their own trainers and pages.
 | `panoptic` | [Panoptic segmentation](panoptic-segmentation.md) |
 | `multitask` | [Segmentation and depth from one model](multi-task.md) |
 | `ocr` | [Text recognition (OCR)](text-recognition.md) |
+| `vos` | [Video object segmentation](video-object-segmentation.md) |
 
 ## How a kit runs
 

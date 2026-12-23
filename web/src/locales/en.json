@@ -848,7 +848,8 @@
     "rotated": "Rotated detection",
     "panoptic": "Panoptic segmentation",
     "multitask": "Segmentation + depth",
-    "ocr": "Text recognition (OCR)"
+    "ocr": "Text recognition (OCR)",
+    "vos": "Video object segmentation"
   },
   "pipe": {
     "title": "Pipelines",
@@ -1335,6 +1336,9 @@
     "col_depth": "Depth (m)",
     "col_pixels": "Pixels",
     "texts": "Text",
-    "col_text": "Text"
+    "col_text": "Text",
+    "per_object": "Per object",
+    "col_video": "Video",
+    "col_object": "Object"
   }
 }

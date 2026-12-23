@@ -1,0 +1,10 @@
+# STCN (Cheng et al., NeurIPS 2021): carries the masks of the first frame through a video. Keys from ResNet-50, values
+# from ResNet-18. The input is a clip [B, 3, T, H, W] in training.
+name: stcn
+task: vos
+inputs:
+  - {id: image, channels: 3}
+nodes:
+  # ---------------------------------------------------------------- head
+  - {id: stcn, type: STCN, in: [image], group: head}
+outputs: [stcn]

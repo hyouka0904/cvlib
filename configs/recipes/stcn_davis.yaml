@@ -1,0 +1,18 @@
+# STCN (Cheng et al., NeurIPS 2021) on DAVIS 2017. Evaluation with the published weights (stcn) needs no training:
+#   cvlib eval configs/recipes/stcn_davis.yaml --weights stcn
+# "train" fine-tunes them with the paper's main-stage settings: three frames, crops of 384, Adam at 1e-5. The paper
+# trains on still images first and then on DAVIS and YouTube-VOS together (150 000 steps); DAVIS alone does not repeat it.
+model: ../models/stcn.yaml
+pretrained: {source: stcn}
+input: {color: rgb, scale: 0.00392156862745098, mean: [0.485, 0.456, 0.406], std: [0.229, 0.224, 0.225]}
+criterion: {type: PropagationLoss, top: 0.15, full_steps: 0, end_steps: 1000}
+propagation: {size: 480, every: 5, top_k: 20, max_frames: 0}  # 0: remember every fifth frame of the whole video
+data:
+  img_size: 384
+  num_workers: 4
+  train: {img_dir: "${CVLIB_HOME}/datasets/DAVIS/JPEGImages/480p", mask_dir: "${CVLIB_HOME}/datasets/DAVIS/Annotations/480p", list: "${CVLIB_HOME}/datasets/DAVIS/ImageSets/2017/train.txt", repeat: 20}
+  val: {img_dir: "${CVLIB_HOME}/datasets/DAVIS/JPEGImages/480p", mask_dir: "${CVLIB_HOME}/datasets/DAVIS/Annotations/480p", list: "${CVLIB_HOME}/datasets/DAVIS/ImageSets/2017/val.txt"}
+augment: {pipeline: vos, max_skip: 25, area: [0.36, 1.0], degrees: 15, hflip: 0.5, hsv: true}
+optim: {type: Adam, lr: 1.0e-5, base_batch: 8, weight_decay: 1.0e-7}
+schedule: {type: constant, epochs: 10, warmup_epochs: 0}
+train: {batch: 8, amp: auto, ema: false, eval_interval: 1, save_interval: 0}

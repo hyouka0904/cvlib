@@ -442,6 +442,12 @@ def crnn_easyocr(sd: dict[str, torch.Tensor]) -> dict[str, torch.Tensor]:
           for a, b in (("rnn", "rnn"), ("linear", "project")))])
 
 
+@register("stcn")
+def stcn(sd: dict[str, torch.Tensor]) -> dict[str, torch.Tensor]:
+    """The authors' STCN checkpoint; the component keeps its names."""
+    return {"nodes.stcn." + k.removeprefix("module."): v for k, v in sd.items()}
+
+
 @register("craft")
 def craft(sd: dict[str, torch.Tensor]) -> dict[str, torch.Tensor]:
     """The authors' CRAFT checkpoint. Its VGG layers keep their numbers in the whole network."""

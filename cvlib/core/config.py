@@ -17,7 +17,7 @@ import yaml
 
 from cvlib.weights.download import cvlib_home
 
-PATH_KEYS = {"model", "ann_file", "img_dir", "mask_dir", "depth_dir", "ann_dir", "root", "path"}
+PATH_KEYS = {"model", "ann_file", "img_dir", "mask_dir", "depth_dir", "ann_dir", "list", "root", "path"}
 
 
 class _Loader(yaml.SafeLoader):

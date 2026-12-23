@@ -252,6 +252,13 @@ SOURCES: dict[str, WeightSource] = {
         "r2plus1d_gluon",
         "Apache-2.0",
     ),
+    "stcn": WeightSource(  # video object segmentation, static images then DAVIS and YouTube-VOS
+        "stcn",
+        "https://github.com/hkchengrex/STCN/releases/download/1.0/stcn.pth",
+        "b3023459bb3c61c622d486d66f80701cdfdf0da4d113d16ec86b02146734bb12",
+        "stcn",
+        "MIT",
+    ),
     "craft_mlt_25k": WeightSource(  # text detection, the authors' general model
         "craft_mlt_25k",
         "https://github.com/JaidedAI/EasyOCR/releases/download/pre-v1.1.6/craft_mlt_25k.zip",

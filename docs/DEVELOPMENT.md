@@ -62,6 +62,7 @@ Details: [architecture.md](architecture.md).
 | Panoptic segmentation (Panoptic-DeepLab) | `cvlib/kits/panoptic.py`, `cvlib/modules/panoptic.py` | [features/panoptic-segmentation.md](features/panoptic-segmentation.md) |
 | Segmentation and depth from one model (uncertainty weighting) | `cvlib/kits/multitask.py` | [features/multi-task.md](features/multi-task.md) |
 | Text recognition (CRAFT and CRNN) | `cvlib/kits/ocr.py`, `cvlib/modules/ocr.py` | [features/text-recognition.md](features/text-recognition.md) |
+| Video object segmentation (STCN) | `cvlib/kits/vos.py`, `cvlib/modules/stcn.py` | [features/video-object-segmentation.md](features/video-object-segmentation.md) |
 
 ## Directory structure
 

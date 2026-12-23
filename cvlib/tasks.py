@@ -76,6 +76,8 @@ TASKS: dict[str, Task] = {
                         heads=("ClassifierHead",), kit="interaction:InteractionKit"),
     "rotated": Task("rotated", "Rotated object detection", (), "AP50", criteria=("RotatedFCOSCriterion",),
                     heads=("RotatedFCOSHead",), kit="rotated:RotatedKit"),
+    "vos": Task("vos", "Video object segmentation", (), "JF", criteria=("PropagationLoss",), heads=("STCN",),
+                kit="vos:VOSKit"),
     "ocr": Task("ocr", "Text recognition", (), "word_acc", criteria=("CTCCriterion",), heads=("CTCHead", "CRAFT"),
                 kit="ocr:OCRKit"),
     "panoptic": Task("panoptic", "Panoptic segmentation", (), "PQ", criteria=("PanopticDeepLabCriterion",),

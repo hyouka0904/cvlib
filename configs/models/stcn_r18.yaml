@@ -1,0 +1,9 @@
+# STCN with ResNet-18 for the keys and narrow values: small enough for a CPU.
+name: stcn_r18
+task: vos
+inputs:
+  - {id: image, channels: 3}
+nodes:
+  # ---------------------------------------------------------------- head
+  - {id: stcn, type: STCN, in: [image], args: {key: resnet18, key_dim: 32, width: 64}, group: head}
+outputs: [stcn]

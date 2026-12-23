@@ -279,6 +279,39 @@ def multitask(out: Path, scale: float, seed: int) -> None:
             encoding="utf-8")
 
 
+@maker
+def vos(out: Path, scale: float, seed: int) -> None:
+    """DAVIS layout: a disc and a square cross a textured background; their masks have the numbers 1 and 2."""
+    from PIL import Image
+
+    from cvlib.viz import video_writer
+
+    rng = np.random.default_rng(seed)
+    for split, n in (("train", count(8, scale)), ("val", count(3, scale))):
+        names = [f"{split}{i:02d}" for i in range(n)]
+        (out / f"{split}.txt").parent.mkdir(parents=True, exist_ok=True)
+        (out / f"{split}.txt").write_text("\n".join(names) + "\n", encoding="utf-8")
+        for name in names:
+            for d in ("images", "masks"):
+                (out / d / name).mkdir(parents=True, exist_ok=True)
+            back = texture(rng, 96, 128) // 4
+            y, v = rng.uniform(20, 76, 2), rng.uniform(-2, 2, 2)
+            w = video_writer(out / f"{name}.mp4", 10.0, (128, 96))
+            for t in range(10):
+                m = np.zeros((96, 128), np.uint8)
+                cv2.circle(m, (24 + 8 * t, int(y[0] + v[0] * t)), 13, 1, -1)
+                x, u = 104 - 8 * t, int(y[1] + v[1] * t)
+                cv2.rectangle(m, (x - 11, u - 11), (x + 11, u + 11), 2, -1)
+                img = back.copy()
+                img[m == 1], img[m == 2] = (60, 90, 240), (240, 200, 60)
+                imwrite(out / "images" / name / f"{t:05d}.jpg", img)
+                p = Image.fromarray(m, mode="P")  # DAVIS masks have a palette
+                p.putpalette([0, 0, 0, 128, 0, 0, 0, 128, 0])
+                p.save(out / "masks" / name / f"{t:05d}.png")
+                w.write(img)
+            w.release()
+
+
 def write_word(rng: np.random.Generator, text: str) -> np.ndarray:
     """A word in one of OpenCV's fonts, dark on bright, cut close."""
     font = [cv2.FONT_HERSHEY_SIMPLEX, cv2.FONT_HERSHEY_DUPLEX, cv2.FONT_HERSHEY_COMPLEX][int(rng.integers(3))]
