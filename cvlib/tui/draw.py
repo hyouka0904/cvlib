@@ -43,6 +43,7 @@ def printable(text: str) -> str:
 def wrap(text: str, width: int) -> list[str]:
     """Lines of at most ``width`` cells, broken at spaces where there are some."""
     out: list[str] = []
+    width = max(width, 2)  # one Chinese character
     for part in text.splitlines() or [""]:
         line = ""
         for word in re.findall(r"\s+|[^\s]+", part.expandtabs(4)):

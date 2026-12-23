@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import re
 import textwrap
 from collections.abc import Callable
@@ -82,11 +83,24 @@ class Pager(Static, can_focus=True):
             self.follow = True
             self.draw_rows()
         elif event.key in ("left", "right"):
-            self.left = max(self.left + (8 if event.key == "right" else -8), 0)
+            end = max((len(r) for r in self.rows), default=0) - 8  # something stays in sight
+            self.left = max(min(self.left + (8 if event.key == "right" else -8), end), 0)
             self.draw_rows()
         else:
             return
         event.stop()
+
+
+class Choices(OptionList):
+    """Textual looks up lines it has not laid out yet when a page key arrives before the first drawing."""
+
+    def action_page_down(self) -> None:
+        with contextlib.suppress(KeyError):
+            super().action_page_down()
+
+    def action_page_up(self) -> None:
+        with contextlib.suppress(KeyError):
+            super().action_page_up()
 
 
 class Page(Screen[None]):
@@ -147,7 +161,7 @@ class Page(Screen[None]):
             return
         pen, pager = self.app.pen, self.query_one(Pager)
         now = pager.content_size
-        rows = [pen.line((error, pen.p.bad))] if error else self.rows(data, now.width, now.height)
+        rows = [pen.line((error, pen.p.bad))] if error else self.rows(data, max(now.width, 20), max(now.height, 1))
         pager.set_rows([pen.plain(r) for r in rows])
 
     def load(self) -> Any:
@@ -338,7 +352,7 @@ class NewPage(Screen[None]):
         with Vertical(id="new"):
             yield Static(id="new-steps")
             yield Input(id="new-filter", compact=True)
-            yield OptionList(id="new-list", compact=True)
+            yield Choices(id="new-list", compact=True)
             yield Vertical(id="new-form")
             yield Static(id="new-note")
         yield Static(id="page-keys")

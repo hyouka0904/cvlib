@@ -482,3 +482,36 @@ def test_cpu_jobs_share_the_cores(tmp_path, monkeypatch):
         job = sch.add(RECIPE, gpus=0)
         assert wait_for(sch, job.id, ("done", "failed")) == "done"
         assert f"threads {expected}" in (Path(sch.get(job.id).work_dir) / "job.log").read_text()
+
+
+def test_a_stale_pid_is_never_signalled(tmp_path, monkeypatch):
+    """After a restart of the machine the pid of a job may be another program's."""
+    from cvlib.scheduler import proc
+    from cvlib.scheduler import scheduler as module
+
+    ended = []
+    monkeypatch.setattr(module, "terminate_tree", lambda pid, force=False: ended.append(pid))
+    sch = make(tmp_path, launcher=FakeLauncher())
+    job = sch.add(RECIPE)
+    sch.tick()
+    pid = sch.get(job.id).pid
+    other = make(tmp_path)  # another program, e.g. the terminal interface
+    assert other.cancel(job.id).status == "cancelling" and ended == []
+    sch.tick()  # the scheduler knows its worker: it was only just starting
+    sch.tick()
+    assert ended == [pid]
+
+    late = sch.add(RECIPE)
+    sch._launch.started[0][3].code = 1
+    sch.tick()
+    assert sch.get(job.id).status == "cancelled" and sch.get(late.id).status == "running"
+    after = make(tmp_path)  # the machine was restarted: no worker, only its number in the database
+    after.cancel(late.id)
+    after.tick()
+    assert after.get(late.id).status == "cancelled" and ended == [pid]
+
+    if sys.platform != "win32":
+        monkeypatch.setattr(proc.os, "killpg", lambda *a: ended.append(a))
+        proc.terminate_tree(1, force=True)
+        proc.terminate_tree(0)
+        assert ended == [pid]

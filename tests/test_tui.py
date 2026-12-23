@@ -147,8 +147,17 @@ def test_too_small_says_so_and_recovers():
             await wait_for(pilot, lambda: "██████" in picture(app)[0])
             await pilot.resize_terminal(1, 1)
             await pilot.pause()
+            for opened in (app.open_help, lambda: app.open_compare([]), app.open_new):  # no room for one letter
+                opened()
+                await pilot.pause(.2)
+                await pilot.press("pagedown", "pageup", "escape")
+                await wait_for(pilot, lambda: len(app.screen_stack) == 1)
 
     asyncio.run(go())
+
+
+def test_wrap_needs_no_width():
+    assert draw.wrap("ab 中", 0) == ["ab", "中"]
 
 
 def test_drawings():

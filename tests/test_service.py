@@ -326,3 +326,14 @@ def test_a_new_service_adopts_the_jobs_of_a_crashed_one(home):
         assert (done.status, done.restarts) == ("done", 0), (Path(done.work_dir) / "job.log").read_text()[-2000:]
     finally:
         service.stop()
+
+
+def test_programs_can_make_the_database_at_the_same_time(tmp_path):
+    code = ("import sys, time\nfrom cvlib.scheduler.db import open_db\n"
+            "time.sleep(max(float(sys.argv[2]) - time.time(), 0))\nopen_db(sys.argv[1])")
+    for n in range(3):
+        at = str(time.time() + 4)
+        procs = [subprocess.Popen([sys.executable, "-c", code, str(tmp_path / f"{n}.db"), at], stderr=subprocess.PIPE,
+                                  text=True) for _ in range(4)]
+        for p in procs:
+            assert not p.communicate(timeout=60)[1]

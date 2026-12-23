@@ -8,6 +8,7 @@ from typing import Any
 
 from sqlalchemy import JSON, Boolean, Float, ForeignKey, Index, Integer, String, Text, create_engine, event
 from sqlalchemy.engine import Engine
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, sessionmaker
 
 
@@ -73,8 +74,8 @@ class Metric(Base):
 
 def _sqlite_pragmas(dbapi_conn: Any, _: Any) -> None:
     cur = dbapi_conn.cursor()
+    cur.execute("PRAGMA busy_timeout=10000")  # first: changing the journal mode can meet a lock too
     cur.execute("PRAGMA journal_mode=WAL")
-    cur.execute("PRAGMA busy_timeout=10000")
     cur.execute("PRAGMA foreign_keys=ON")
     cur.close()
 
@@ -94,8 +95,15 @@ def open_db(url_or_path: str | Path | None = None) -> sessionmaker:
         event.listen(engine, "connect", _sqlite_pragmas)
     import cvlib.annotate.db  # noqa: F401  (annotation tables live in the same database)
 
-    Base.metadata.create_all(engine)
-    _add_missing_columns(engine)
+    for attempt in range(50):
+        try:
+            Base.metadata.create_all(engine)
+            _add_missing_columns(engine)
+            break
+        except OperationalError:  # another program is making the same tables right now (a new service and its caller)
+            if attempt == 49:
+                raise
+            time.sleep(0.02)
     return sessionmaker(engine, expire_on_commit=False)
 
 

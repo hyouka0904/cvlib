@@ -318,7 +318,10 @@ class Scheduler:
             elif job.status == "running":
                 job.status = stopping
                 job.stop_requested_at = time.time()
-                if job.pid:
+                # the number may belong to another program by now (the machine was restarted): only while the worker
+                # shows that it lives. One that is just starting is stopped by the scheduler's next round.
+                if job.pid and (job.id in self._procs or is_locked(Path(job.work_dir))):
+                    self._stopped.add(job.pid)
                     terminate_tree(job.pid)
             elif job.status == "pausing" and final == "cancelled":  # already stopping: end as cancelled
                 job.status = stopping
@@ -365,15 +368,16 @@ class Scheduler:
     def _reap(self, job: Job) -> None:
         alive, code = self._alive(job)
         if alive:
-            if job.status in ("pausing", "cancelling") and job.pid and sys.platform == "win32" \
-                    and job.pid not in self._stopped:
-                # asked from another console (`cvlib queue cancel`), which cannot reach the job's process group
+            if job.status in ("pausing", "cancelling") and job.pid and job.pid not in self._stopped:
+                # asked from another program, which on Windows cannot reach the job's process group, or which came
+                # before the worker held its lock
                 self._stopped.add(job.pid)
                 terminate_tree(job.pid)
             if job.status in ("pausing", "cancelling") and job.pid and job.stop_requested_at \
                     and time.time() - job.stop_requested_at > self.cfg.kill_grace:
                 terminate_tree(job.pid, force=True)
             return
+        self._stopped.discard(job.pid or 0)
         job.pid, job.gpu_ids = None, []
         if code == 0:  # also when it finished while it was being stopped
             job.status, job.exit_code, job.finished_at = "done", 0, time.time()
