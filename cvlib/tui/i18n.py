@@ -37,7 +37,7 @@ TEXTS: dict[str, tuple[str, str]] = {
     "queued": ("waiting", "等待"), "running": ("running", "執行中"), "paused": ("paused", "已暫停"),
     "done": ("done", "完成"), "failed": ("failed", "失敗"), "cancelled": ("cancelled", "已取消"),
     "pausing": ("pausing", "暫停中"), "cancelling": ("stopping", "取消中"),
-    "no_jobs": ("No experiments yet. Press n for a new one, or type /new", "還沒有實驗。按 n 建立，或輸入 /new"),
+    "no_jobs": ("No experiments yet. First time here? Type /guide", "還沒有實驗。第一次使用？輸入 /guide"),
     "no_run": ("Select an experiment in the queue", "在佇列選一個實驗"),
     "no_metrics": ("no measurements yet", "還沒有數據"), "no_log": ("the log is empty", "沒有日誌"),
     "waiting_gpu": ("waits for {n} free GPU(s)", "等待 {n} 張空閒的 GPU"),
@@ -129,6 +129,32 @@ TEXTS: dict[str, tuple[str, str]] = {
     "c_cancel": ("cancel a job", "取消工作"),
     "c_priority": ("move a waiting job; higher runs first", "調整優先順序，數字大的先跑"),
     "c_watch": ("curves of a job", "看工作的曲線"), "c_log": ("log of a job", "看工作的日誌"),
+    "c_guide": ("the first steps: data, model, training, comparison", "第一次使用的步驟：資料、模型、訓練、比較"),
+    "guide_intro": ("From data to a comparison in four steps. Type each command below.",
+                    "四個步驟，從資料到比較。照著輸入下面的指令即可。"),
+    "guide_1": ("Make a dataset", "準備資料集"),
+    "guide_1_how": ("/data practice                  a small labelled one to try with\n"
+                    "/data new cars --labels car     your own: then /data add-images ID FOLDER, and\n"
+                    "                                /data import ID FILE --format coco (or label in the desktop app)",
+                    "/data practice                  先用內建的小型練習資料\n"
+                    "/data new cars --labels car     用自己的：接著 /data add-images 編號 資料夾，再\n"
+                    "                                /data import 編號 檔案 --format coco（或在桌面 APP 裡標註）"),
+    "guide_2": ("Choose a model and queue the training", "選擇模型並排入訓練"),
+    "guide_2_how": ("/data ls                        the number of your dataset\n"
+                    "/data train 1 yolox_synthetic_smoke      a tiny model, minutes on a CPU\n"
+                    "/models                         all models; /modules for your own code",
+                    "/data ls                        查看資料集編號\n"
+                    "/data train 1 yolox_synthetic_smoke      很小的模型，CPU 幾分鐘就能跑完\n"
+                    "/models                         所有模型；自己寫的用 /modules"),
+    "guide_3": ("Watch it train", "觀看訓練"),
+    "guide_3_how": ("/watch {id}                        curves and time left; you can close the terminal meanwhile",
+                    "/watch {id}                        曲線與剩餘時間；期間可以關閉終端機"),
+    "guide_4": ("Compare", "比較結果"),
+    "guide_4_how": ("/compare {id} yolox_s_coco         beside a published model, with what differs\n"
+                    "/data train 1 RECIPE            train another model, then compare both",
+                    "/compare {id} yolox_s_coco         和論文模型並排，並列出條件差異\n"
+                    "/data train 1 配方              再訓練另一個模型，然後比較兩者"),
+    "guide_end": ("Every command: /help", "所有指令：/help"),
     "c_compare": ("compare experiments and paper numbers", "並排比較實驗和論文數字"),
     "c_data": ("projects and datasets: list, import, export, snapshot", "專案與資料集：清單、匯入、匯出、快照"),
     "c_models": ("built-in models and their published results", "內建模型與論文數字"),

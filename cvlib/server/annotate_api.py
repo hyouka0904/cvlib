@@ -257,6 +257,13 @@ def annotate_router(store: AnnotationStore, scheduler: Any, recipe_path: Callabl
         p["datasets"] = [store.create_dataset(p["id"], body.dataset)] if body.dataset else []
         return p
 
+    @r.post("/practice")
+    def practice() -> dict[str, Any]:
+        """A small labelled dataset for the first steps; made on the first call."""
+        from cvlib.annotate.practice import practice_dataset
+
+        return guard(lambda: practice_dataset(store))
+
     @r.get("/skeleton-templates")
     def skeleton_templates() -> dict[str, Any]:
         from cvlib.data.keypoints import COORDINATES, TEMPLATES, VISIBILITY

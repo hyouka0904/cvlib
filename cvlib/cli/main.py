@@ -918,6 +918,26 @@ def cmd_annotate(args: argparse.Namespace) -> int:
         snap = store.snapshot(args.dataset, args.name, args.val, args.seed, args.frame_step)
         print(json.dumps(snap, indent=2))
         print("train on it with: --set " + " ".join(store.snapshot_overrides(snap["id"])))
+    elif args.action == "practice":
+        from cvlib.annotate.practice import RECIPE, practice_dataset
+
+        d = practice_dataset(store)
+        print(f"dataset {d['id']}: {d['project']['name']}, {d['items']} images\n"
+              f"train on it: cvlib annotate train {d['id']} {RECIPE}")
+    elif args.action == "train":
+        from cvlib.catalog import find_recipe
+        from cvlib.scheduler import Scheduler
+
+        recipe = find_recipe(args.recipe)
+        if recipe is None:
+            raise ValueError(f"no recipe {args.recipe}")
+        snap = store.snapshot(args.dataset, args.name, args.val)
+        job = Scheduler(args.db).add(recipe, name=args.name or f"snapshot-{snap['id']}", overrides=[
+            *store.snapshot_overrides(snap["id"]), *(args.set or [])],
+            extra_args=["--weights", args.weights] if args.weights else [])
+        print(f"snapshot {snap['id']}, queued job {job.id}")
+        for w in getattr(job, "warnings", []):
+            print(f"warning: {w}", file=sys.stderr)
     return 0
 
 
@@ -1873,6 +1893,14 @@ def build_parser() -> argparse.ArgumentParser:
     a.add_argument("--val", type=float, default=0.2)
     a.add_argument("--seed", type=int, default=0)
     a.add_argument("--frame-step", type=int, default=5, help="videos: every n-th frame a track covers")
+    ans.add_parser("practice", help="make a small labelled dataset of coloured shapes to try things with")
+    a = ans.add_parser("train", help="freeze finished items and queue a training on them")
+    a.add_argument("dataset", type=int)
+    a.add_argument("recipe", help="name or file of a recipe; its data paths and classes are replaced")
+    a.add_argument("--name")
+    a.add_argument("--val", type=float, default=0.2, help="share of the images kept for validation")
+    a.add_argument("--weights", help="start weights")
+    a.add_argument("--set", nargs="*", help="override recipe values, e.g. schedule.epochs=20")
     an.set_defaults(func=cmd_annotate)
 
     w = sub.add_parser("weights", help="list or download official weights")

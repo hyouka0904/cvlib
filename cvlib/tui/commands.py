@@ -436,11 +436,11 @@ def _cvlib(ctx: Context, *args: str) -> list[str]:
     return lines or [ctx.t("output_ok")]
 
 
-DATA_ACTIONS = ("ls", "new", "add-images", "import", "export", "snapshot")
+DATA_ACTIONS = ("ls", "practice", "new", "add-images", "import", "train", "export", "snapshot")
 
 
-@command("data", "[ls | new NAME --labels … | add-images ID FOLDER | import ID PATH --format F | export ID FILE | "
-                 "snapshot ID]", _words(*DATA_ACTIONS), slow=True)
+@command("data", "[ls | practice | new NAME --labels … | add-images ID FOLDER | import ID PATH --format F | "
+                 "train ID RECIPE | export ID FILE | snapshot ID]", _words(*DATA_ACTIONS), slow=True)
 def _data(ctx: Context, args: list[str]) -> list[str]:
     args = args or ["ls"]
     if args[0] not in DATA_ACTIONS:
@@ -591,6 +591,25 @@ def _new(ctx: Context, args: list[str]) -> list[str]:
     return []
 
 
+@command("guide")
+def _guide(ctx: Context, args: list[str]) -> list[str]:
+    """The four first steps, with a mark on those that are done."""
+    from cvlib.annotate import AnnotationStore
+
+    jobs = ctx.backend.sch.list(limit=1000)
+    trained = [j for j in jobs if j.kind == "train"]
+    done = [j for j in trained if j.status == "done"]
+    have = any(p["items"] for p in AnnotationStore(ctx.backend.db).list_projects())
+    last = done[0].id if done else trained[0].id if trained else 1
+    lines = [ctx.t("guide_intro"), ""]
+    for n, (ok, values) in enumerate(((have, {}), (bool(trained), {}), (bool(done), {"id": last}),
+                                      (len(done) > 1, {"id": last})), 1):
+        lines += [f"[{'x' if ok else ' '}] {ctx.t(f'guide_{n}', **values)}",
+                  *(f"      {x}" for x in ctx.t(f"guide_{n}_how", **values).split("\n")), ""]
+    ctx.ui.show_text("/guide", [*lines, ctx.t("guide_end")])
+    return []
+
+
 @command("help")
 def _help(ctx: Context, args: list[str]) -> list[str]:
     ctx.ui.open_help()
@@ -606,5 +625,5 @@ def _exit(ctx: Context, args: list[str]) -> list[str]:
 # the order in which they are listed
 _ORDER = ("new", "train", "eval", "predict", "export", "bench", "external", "sweep", "queue", "pause",
           "resume", "cancel", "priority", "watch", "log", "compare", "data", "models", "modules", "weights",
-          "gpu", "service", "theme", "lang", "help", "exit")
+          "gpu", "service", "theme", "lang", "guide", "help", "exit")
 COMMANDS = {n: COMMANDS[n] for n in _ORDER}
