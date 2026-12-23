@@ -29,7 +29,7 @@ A FastAPI server with the REST API under `/api`, live updates on `/api/ws`, and 
 | Area | Routes |
 |---|---|
 | System | `GET /health`, `GET /system` |
-| Catalog | `GET /recipes`, `GET /recipes/{ref}`, `POST /recipes` (derive), `GET /graphs`, `GET /graphs/{ref}`, `POST /graphs` (save), `POST /graph/validate`, `GET /components`, `GET /weights`, `GET /benchmarks`, `GET /leaderboard` |
+| Catalog | `GET /recipes`, `GET /recipes/{ref}`, `POST /recipes` (derive), `GET /graphs`, `GET /graphs/{ref}`, `POST /graphs` (save), `POST /graph/validate`, `GET /components`, `GET /weights`, `GET /benchmarks`, `GET /leaderboard`, `POST /leaderboard/run` (queue evaluations of several models) |
 | Jobs | `GET /jobs`, `POST /jobs`, `POST /sweeps`, `GET /jobs/{id}` (with `command`, the recipe's model `task` and `artifacts`, the report files the job has written), `POST /jobs/{id}/{action}` (cancel / pause / resume), `GET /jobs/{id}/log`, `/metrics`, `/result`, `/files/{name}` |
 | Classification reports | `GET /jobs/{id}/classification` (confusion matrix, per-class counts, every validation image's prediction; `include_predictions=false` leaves those out), `GET /jobs/{id}/classification/samples/{index}` (the image of one prediction) |
 | Segmentation reports | `GET /jobs/{id}/segmentation` (metrics, per-class IoU, the mIoU rule, every validation image's scores; `include_samples=false` leaves those out), `GET /jobs/{id}/segmentation/samples/{index}/{kind}` (PNG: `image`, `gt`, `pred`, `error`, `overlay`) |

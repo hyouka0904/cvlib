@@ -13,12 +13,12 @@ Rules for the numbers are in [PLAN.md](../PLAN.md#復現與基準規則), record
 | Part | State |
 |---|---|
 | Detection models with a paper number | 22 in [`benchmarks/paper.yaml`](../../benchmarks/paper.yaml): YOLOX 6, RTMDet 5, RT-DETR 5, D-FINE 5, FCOS 1 |
-| Other models with official weights | `simplepose_r18_coco`, `simplepose_r50_coco` (no entry in `paper.yaml` yet) |
+| Other tasks with a paper number | instance segmentation 1 (Mask R-CNN), classification 4 (ResNet A1), semantic segmentation 3 (1 on ADE20K; 2 on VOC, whose number is of the hidden test set), keypoints 2 (SimpleBaseline) |
 | Size table (parameters, GFLOPs) | done for the 22 models: [`benchmarks/TABLE.md`](../../benchmarks/TABLE.md) |
 | Recipes | COCO recipes for all of the above; VOC recipes for YOLOX-S, RT-DETR-R18 and RT-DETR-R50 only |
-| Leaderboard | box AP only; other tasks have no table |
+| Leaderboard | one table per task, with batch evaluation: [Leaderboard](../features/evaluation-and-benchmarks.md#leaderboard) |
 | Speed in TensorRT | not implemented |
-| No paper baseline yet | classification, semantic segmentation and own-skeleton keypoints ship cvlib's small ResNet-18 models, `pose_tcn` is cvlib's own; they have no published number to reproduce |
+| No published number | `resnet18_seg`, `keypoint_r18`, YOLOX-Seg and `pose_tcn` are cvlib's own small models |
 
 Hosts to reach: `github.com` (YOLOX, RT-DETR, D-FINE weights), `download.openmmlab.com` (RTMDet),
 `download.pytorch.org` (FCOS, torchvision backbones), `s3.amazonaws.com` (COCO). For VOC and MOT17 also
@@ -49,18 +49,20 @@ commit, recipe hash, GPU, driver, CUDA and PyTorch versions by itself.
 
 | # | What | Hardware, data, weights | Command | Pass | Record |
 |---|---|---|---|---|---|
-| G1 | Official weights reach their published AP | 1 GPU; COCO val2017; official weights | `cvlib eval configs/recipes/<name>.yaml --weights <weights> --save benchmarks/results/coco/<name>.json --errors` for each line of `paper.yaml` | \|AP − published\| ≤ 0.3 | AP, AP50, AP75, APs/m/l |
+| G1 | Official weights reach their published AP | 1 GPU; COCO val2017; official weights | `cvlib eval configs/recipes/<name>.yaml --weights <weights> --save benchmarks/results/coco/<name>.json --errors` for each detector of `paper.yaml` and `mask_rcnn_r50_fpn_coco` (mask AP); or GUI → Compare → Leaderboard → select all → *Full evaluation* | \|AP − published\| ≤ 0.3 | AP, AP50, AP75, APs/m/l |
 | G2 | Inference speed | 1 GPU, nothing else running | `cvlib bench configs/recipes/<name>.yaml --half --warmup 100 --iters 1000 --save benchmarks/results/<gpu>/<name>.json`, and once without `--half` | runs; FP16 is not slower than FP32 | latency, FPS |
 | G3 | FP16 and FP32 give the same AP | as G1 | G1 with `--amp fp16`, `--amp bf16` and `--amp fp32` on YOLOX-S and RT-DETR-R18 | AP differs by ≤ 0.1 | AP of each |
 | G4 | One-GPU training with AMP | 1 GPU; COCO train2017; ImageNet backbone weights | `cvlib train configs/recipes/yolox_s_coco.yaml --work-dir runs/yolox_s --set schedule.epochs=1` | no NaN, `last.pt` resumes with `--resume` | loss curve, images/s, peak VRAM, time per epoch |
 | G5 | DDP | 2 GPUs, Linux (NCCL) | `torchrun --standalone --nproc_per_node=2 -m cvlib train configs/recipes/yolox_s_coco.yaml --work-dir runs/yolox_s_ddp --set schedule.epochs=1` | validation counts 5000 images; both ranks end | images/s against G4, VRAM per GPU |
 | G6 | VOC at one common setting | 1 GPU; VOC 07+12 | `cvlib train configs/recipes/<name>_voc.yaml` | finishes; same epochs, size and augmentation for every model | AP50, AP |
 | G7 | Full reproduction | several GPUs; COCO train2017 | `cvlib train configs/recipes/<name>.yaml` as shipped (300 epochs for YOLOX-S) | \|AP − published\| ≤ 0.5 | AP, training time |
-| G8 | Keypoints on COCO | 1 GPU; COCO val2017 | `cvlib eval configs/recipes/simplepose_r50_coco.yaml --weights simplepose_r50_coco --det-boxes <detections.json>` | no fixed bar: published numbers use a flip test and other person boxes, neither is in cvlib | OKS AP, the boxes used |
+| G8 | Keypoints on COCO | 1 GPU; COCO val2017 | `cvlib eval configs/recipes/simplepose_r50_coco.yaml --weights simplepose_r50_coco --det-recipe configs/recipes/yolox_x_coco.yaml --det-weights yolox_x --save benchmarks/results/coco/simplepose_r50.json`, and R18 | \|AP − published\| ≤ 1.0 (published with another person detector) | OKS AP |
 | G9 | Segmentation, classification, keypoint and action training | 1 GPU; the synthetic sets | the `*_synthetic_smoke` recipes with `--device cuda` | same metric as on the CPU within 0.02 | metric, time, VRAM |
 | G10 | Pipelines on long videos | 1 GPU; a video of 30 minutes or more | GUI → Pipelines → *Track objects and their keypoints* | memory does not grow with time; outputs complete | ms per frame of each stage, VRAM, process memory |
 | G11 | Scheduler with real GPUs | 2 GPUs | GUI: queue three training jobs; `cvlib serve --reserve 0` | one job per GPU, GPU 0 stays free with `--reserve 0`, cancel frees the memory | — |
 | G12 | Real-time streams | 1 GPU | not implemented yet: PLAN, development plan step 4 | — | latency, dropped frames, FPS |
+| G13 | Classifiers on ImageNet | 1 GPU; ImageNet-1k val in class folders | `cvlib eval configs/recipes/resnet50_imagenet.yaml --weights resnet50_a1_in1k --save benchmarks/results/imagenet/resnet50.json`, and R18, R34, R101 | \|top-1 − published\| ≤ 0.3 | top-1, top-5 |
+| G14 | Segmenters on ADE20K | 1 GPU; ADEChallengeData2016 through `scripts/seg_dataset.py ade20k` | `cvlib eval configs/recipes/deeplabv3_r50_ade20k.yaml --weights deeplabv3_r50_ade20k --save benchmarks/results/ade20k/deeplabv3_r50.json` | \|mIoU − 42.5\| ≤ 0.5; whole images instead of windows may cost more: record it | mIoU, pixel accuracy |
 
 Peak VRAM: `nvidia-smi --query-gpu=memory.used --format=csv -l 1` while the job runs, or the GUI's system card.
 Afterwards `cvlib report benchmarks/results --output benchmarks/TABLE.md`; the GUI leaderboard reads the same records.

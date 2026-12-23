@@ -13,7 +13,7 @@ import threading
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 import numpy as np
 from fastapi import APIRouter, Depends, FastAPI, File, Form, HTTPException, Query, Request, UploadFile, WebSocket
@@ -57,6 +57,9 @@ def current_user(request: Request) -> int:
     return request.state.user_id
 
 
+REPO = Path(__file__).resolve().parents[2]
+
+
 # ---------------------------------------------------------------------------- request bodies
 class JobIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -67,6 +70,15 @@ class JobIn(BaseModel):
     priority: int | None = None
     overrides: list[str] = Field(default_factory=list)
     extra_args: list[str] = Field(default_factory=list)
+
+
+class BoardRunIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    recipes: list[str] = Field(min_length=1, max_length=200, description="recipe names of the table")
+    kind: Literal["eval", "bench"] = "eval"
+    limit: int | None = Field(None, ge=1, le=10**9, description="evaluate this many images only (a trial run)")
+    gpus: int | None = Field(None, ge=0, le=1)
+    half: bool = Field(False, description="bench: FP16 (GPU only)")
 
 
 class SweepIn(JobIn):
@@ -112,9 +124,9 @@ def create_app(cfg: ServerConfig | None = None) -> FastAPI:
     infer = InferenceService(cfg.infer_device)
     results_dir = cfg.results_dir
     if results_dir is None:
-        repo_results = Path(__file__).resolve().parents[2] / "benchmarks" / "results"
+        repo_results = REPO / "benchmarks" / "results"
         results_dir = repo_results if repo_results.is_dir() else None
-    paper_file = cfg.paper_file or Path(__file__).resolve().parents[2] / "benchmarks" / "paper.yaml"
+    paper_file = cfg.paper_file or REPO / "benchmarks" / "paper.yaml"
     stop = threading.Event()
 
     def loop() -> None:
@@ -231,7 +243,37 @@ def create_app(cfg: ServerConfig | None = None) -> FastAPI:
 
     @api.get("/leaderboard")
     def leaderboard() -> list[dict[str, Any]]:
-        return catalog.leaderboard(results_dir, paper_file)
+        done = [j for j in sch.list(("done",), limit=2000) if j.kind in ("eval", "bench")]
+        return catalog.leaderboard(results_dir, paper_file, catalog.job_records(done[::-1]))
+
+    @api.post("/leaderboard/run", status_code=201)
+    def run_leaderboard(body: BoardRunIn) -> dict[str, Any]:
+        """Queue the evaluation (or speed measurement) of several models of the table, each with its official
+        weights. A model whose recipe cannot run here (missing data) is reported, the others are queued."""
+        rows = {r["recipe"]: r for r in catalog.leaderboard(None, paper_file)}
+        unknown = [r for r in body.recipes if r not in rows]
+        if unknown:
+            raise HTTPException(422, f"not in the table: {', '.join(unknown)}")
+        jobs, errors = [], []
+        for name in dict.fromkeys(body.recipes):
+            row = rows[name]
+            extra = ["--weights", row["weights"]]
+            if body.kind == "eval":
+                extra += [str(REPO / a) if a.startswith("configs/") else a for a in row["eval_args"]]
+            if body.kind == "eval" and body.limit:
+                extra += ["--limit", str(body.limit)]
+            if body.kind == "bench" and body.half:
+                extra += ["--half"]
+            try:
+                path = _recipe_path(row["recipe_id"])
+                if body.kind == "eval" and (missing := catalog.missing_data(path)):
+                    raise ValueError(f"no validation data at {missing}")
+                label = "trial" if body.kind == "eval" and body.limit else body.kind
+                jobs.append(_job(sch.add(path, kind=body.kind, name=f"{row['name']} {label}", gpus=body.gpus,
+                                         extra_args=extra)))
+            except (ValueError, HTTPException) as e:
+                errors.append({"recipe": name, "error": str(getattr(e, "detail", e))})
+        return {"jobs": jobs, "errors": errors}
 
     @api.get("/weights")
     def weights() -> list[dict[str, Any]]:

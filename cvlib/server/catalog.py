@@ -7,6 +7,7 @@ directory and ``user/...`` for ``$CVLIB_HOME/configs``. Ids never escape their r
 
 from __future__ import annotations
 
+import json
 import os
 import re
 from fractions import Fraction
@@ -16,7 +17,7 @@ from typing import Any
 import yaml
 
 import cvlib
-from cvlib.core.config import PATH_KEYS, expand_vars, load_yaml
+from cvlib.core.config import PATH_KEYS, expand_vars, load_recipe, load_yaml
 from cvlib.weights.download import cvlib_home
 
 
@@ -245,12 +246,20 @@ def derive_recipe(base_ref: str, graph_ref: str, name: str, overwrite: bool = Fa
 def _check_task(recipe: dict[str, Any], graph: Path, base_ref: str) -> None:
     """Refuse a base recipe whose criterion / postprocess / augmentation do not fit the graph's task."""
     from cvlib.graph.spec import load_graph_spec
-    from cvlib.tasks import check_compatibility, get_task
+    from cvlib.tasks import check_compatibility, check_head, get_task, output_heads
 
-    task = get_task(load_graph_spec(graph).task)
-    errors = check_compatibility(task, recipe)
+    spec = load_graph_spec(graph)
+    task, heads = get_task(spec.task), output_heads(spec)
+    errors = check_compatibility(task, recipe) or check_head(spec, recipe)
     if errors:
-        fitting = [r["name"] for r in list_recipes() if r.get("task") == task.name and not r.get("error")]
+        def same_head(ref: str) -> bool:
+            try:
+                return output_heads(load_graph_spec(resolve_config(ref))) == heads
+            except (OSError, ValueError):
+                return False
+
+        fitting = [r["name"] for r in list_recipes() if r.get("task") == task.name and not r.get("error")
+                   and r.get("model") and same_head(r["model"])]
         hint = f" Pick a base recipe made for {task.label.lower()}" + (f", e.g. {', '.join(fitting[:3])}." if fitting
                                                                        else ".")
         raise ValueError(f"base recipe {base_ref} does not fit this graph: {'; '.join(errors)}.{hint}")
@@ -293,30 +302,76 @@ def weights() -> list[dict[str, Any]]:
     return out
 
 
-PAPER_DATASET = ("instances_val2017", 5000)  # what the published box AP is measured on
-
-
-def leaderboard(results_dir: Path | None, paper_file: Path | None) -> list[dict[str, Any]]:
-    """Published AP per model, joined with cvlib's own records (size / speed from bench, AP from eval).
-    A record of another dataset or of a part of COCO val2017 (a trial run) says nothing about the published AP."""
+def _paper(paper_file: Path | None) -> tuple[dict[str, Any], list[dict[str, Any]]]:
     if paper_file is None or not Path(paper_file).is_file():
-        return []
-    models = (yaml.safe_load(Path(paper_file).read_text(encoding="utf-8")) or {}).get("models") or []
-    records = benchmark_records(results_dir)
+        return {}, []
+    data = yaml.safe_load(Path(paper_file).read_text(encoding="utf-8")) or {}
+    return data.get("protocols") or {}, data.get("models") or []
+
+
+def leaderboard(results_dir: Path | None, paper_file: Path | None,
+                jobs: list[dict[str, Any]] | None = None) -> list[dict[str, Any]]:
+    """Published numbers per model and task, joined with cvlib's own records: those in ``results_dir`` and the ones of
+    finished jobs (``jobs``). ``measured`` is the best result on the whole validation set of the paper's protocol; a
+    record of another dataset or of a part of it says nothing about the published number and goes to ``trial``."""
+    protocols, models = _paper(paper_file)
+    records = benchmark_records(results_dir) + list(jobs or [])
     out = []
     for m in models:
+        task = m.get("task", "detect")
+        proto = protocols.get(task) or {}
+        metric = proto.get("metric", "AP")
         mine = [r for r in records if Path(str(r.get("recipe", ""))).stem == m["recipe"]]
-        bench = next((r for r in reversed(mine) if r["kind"] == "bench"), None)
-        evals = [r for r in mine if r["kind"] == "eval" and (r.get("metrics") or {}).get("AP") is not None
-                 and (r.get("dataset"), r.get("images")) == PAPER_DATASET]
-        best = max(evals, key=lambda r: r["metrics"]["AP"], default=None)
+        sizes = [r["size"] for r in mine if r["kind"] == "bench" and r.get("size")]
         speed = [r["speed"] for r in mine if r["kind"] == "bench" and r.get("speed")]
-        size = (bench or {}).get("size", {})
+        evals = [r for r in mine if r["kind"] == "eval" and (r.get("metrics") or {}).get(metric) is not None]
+        full = [r for r in evals if m.get("comparable", True) and r.get("dataset") == proto.get("dataset")
+                and r.get("images") == proto.get("images")
+                and r.get("protocol") == proto.get("protocol")]
+        best = max(full, key=lambda r: r["metrics"][metric], default=None)
+        measured = float(best["metrics"][metric]) * 100 if best else None
+        other = [r for r in evals if r not in full]
         out.append({
-            **m, "recipe_id": f"builtin/recipes/{m['recipe']}.yaml",
-            "params": size.get("params"), "gflops": size.get("gflops"),
-            "speed": speed[-1] if speed else None,
-            "cvlib_ap": round(best["metrics"]["AP"] * 100, 1) if best else None,
-            "verified": bool(best) and abs(best["metrics"]["AP"] * 100 - float(m["ap"])) <= 0.3,
+            "note": None, **m, "task": task, "recipe_id": f"builtin/recipes/{m['recipe']}.yaml", "metric": metric,
+            "metric_label": proto.get("label", metric), "set": proto.get("set"),
+            "comparable": bool(m.get("comparable", True)), "images": proto.get("images"),
+            "params": sizes[-1].get("params") if sizes else None, "gflops": sizes[-1].get("gflops") if sizes else None,
+            "speed": speed[-1] if speed else None, "measured": None if measured is None else round(measured, 1),
+            "verified": measured is not None and abs(measured - float(m["published"])) <= proto.get("tolerance", 0.3),
+            "eval_args": list(proto.get("args") or []),
+            "trial": {"value": round(float(other[-1]["metrics"][metric]) * 100, 1), "images": other[-1].get("images"),
+                      "job": other[-1].get("_job")} if other else None,
         })
-    return sorted(out, key=lambda r: -float(r["ap"]))
+    order = {t: i for i, t in enumerate(protocols)}
+    return sorted(out, key=lambda r: (order.get(r["task"], len(order)), -float(r["published"])))
+
+
+def job_records(jobs: list[Any]) -> list[dict[str, Any]]:
+    """Result records of finished eval / bench jobs that ran a recipe as it is: settings that do not change what is
+    measured (data loading, device, paths) are allowed, anything else makes it another experiment."""
+    harmless = ("data.num_workers", "train.", "optim.", "schedule.", "data.val.", "data.train.")
+    out = []
+    for j in jobs:
+        if j.kind not in ("eval", "bench") or j.status != "done":
+            continue
+        if any(not str(o).startswith(harmless) for o in j.overrides or []):
+            continue
+        ref = config_id(Path(j.recipe))
+        if not ref or not ref.startswith("builtin/"):
+            continue
+        try:
+            rec = json.loads((Path(j.work_dir) / "result.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if isinstance(rec, dict) and rec.get("kind") in ("eval", "bench"):
+            out.append({**rec, "_job": j.id})
+    return out
+
+
+def missing_data(recipe_path: Path) -> str | None:
+    """The first validation path of a recipe that does not exist, or ``None``."""
+    val = (load_recipe(recipe_path).get("data") or {}).get("val") or {}
+    for key in ("root", "ann_file", "img_dir"):
+        if val.get(key) and not Path(str(val[key])).exists():
+            return str(val[key])
+    return None

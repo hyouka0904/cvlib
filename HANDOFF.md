@@ -316,6 +316,15 @@ Order of work: [docs/PLAN.md](docs/PLAN.md), "開發計畫". Everything that nee
   one epoch; table in the GPU guide. It showed that a record of a subset looked like full val2017 and could count as
   "verified" on the leaderboard: records now carry the image count.
 
+### Step 1 of the development plan: benchmark tools (done on `claude`)
+- Leaderboard for detection, instance segmentation, classification, semantic segmentation and keypoints, fed by saved
+  records and by finished GUI jobs; batch queue (trial run / full evaluation / speed) on the Compare page; `cvlib eval --limit N`.
+- Paper models added with official weights, all load completely: ResNet-18/34/50/101 (A1), Mask R-CNN R50-FPN, DeepLabV3-R50
+  (ADE20K), DeepLabV3-R101 and FCN-R101 (VOC). Trial runs on a few images only; numbers wait for a GPU (G1, G8, G13, G14).
+- Bug fixed: `postprocess.shift` was not applied by keypoint evaluation and prediction, so every point of the official human
+  models was 2.75 px off since they were added (a test covers it now). Skeletons saved earlier keep the offset.
+- Published numbers were checked by web search (GluonCV zoo page, timm model cards); the pages themselves are blocked here.
+
 ## Key decisions
 Technical decisions with reasons and trade-offs: [docs/design/decisions.md](docs/design/decisions.md);
 product decisions: [docs/PLAN.md](docs/PLAN.md).

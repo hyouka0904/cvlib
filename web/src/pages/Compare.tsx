@@ -1,50 +1,13 @@
-import { useQueries, useQuery } from "@tanstack/react-query";
+import { useQueries } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useSearchParams } from "react-router-dom";
 
+import { BenchmarkBoard } from "../components/Benchmark";
 import { LineChartView, type Series } from "../components/Chart";
-import { Card, Empty, ErrorBox, Loading, PageHeader, Tag, compactCls } from "../components/ui";
+import { Card, Empty, Loading, PageHeader, compactCls } from "../components/ui";
 import { api, UNFINISHED } from "../lib/api";
-import { fmtParams } from "../lib/format";
 import { HIDDEN_METRICS, loadAll, seriesOf } from "../lib/useJobMetrics";
-
-function FullBoard() {
-  const { t } = useTranslation();
-  const board = useQuery({ queryKey: ["leaderboard"], queryFn: api.leaderboard });
-  if (board.isLoading) return <Loading />;
-  if (board.error) return <ErrorBox error={board.error} />;
-  const rows = board.data ?? [];
-  return (
-    <div className="overflow-x-auto">
-      <table className="w-full min-w-[820px] border-separate border-spacing-0 text-sm">
-        <thead>
-          <tr className="text-left text-xs tracking-wider text-muted">
-            {[t("overview.model_col"), t("cmp.published"), t("cmp.cvlib"), t("overview.params"), t("cmp.gflops"), t("cmp.latency"), t("cmp.input"), t("cmp.source")].map((h) => (
-              <th key={h} scope="col" className="border-b border-line px-2.5 py-3 font-medium">{h}</th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((r) => (
-            <tr key={r.name}>
-              <th scope="row" className="border-b border-line px-2.5 py-2.5 text-left font-medium">
-                <div>{r.name}</div><div className="text-xs font-normal text-muted">{t(`family.${r.family}`)} · <Link to={`/experiments?new=${encodeURIComponent(r.recipe_id)}`}>{r.recipe}</Link></div>
-              </th>
-              <td className="num border-b border-line px-2.5 py-2.5">{r.ap.toFixed(1)}</td>
-              <td className="border-b border-line px-2.5 py-2.5">{r.cvlib_ap == null ? <Tag>{t("overview.pending")}</Tag> : <Tag tone={r.verified ? "accent" : "red"}>{r.cvlib_ap.toFixed(1)}</Tag>}</td>
-              <td className="num border-b border-line px-2.5 py-2.5">{fmtParams(r.params)}</td>
-              <td className="num border-b border-line px-2.5 py-2.5">{r.gflops ?? "—"}</td>
-              <td className="num border-b border-line px-2.5 py-2.5 text-muted">{r.speed?.latency_ms ? `${r.speed.latency_ms.toFixed(1)} ms` : "—"}</td>
-              <td className="num border-b border-line px-2.5 py-2.5 text-muted">{r.input}</td>
-              <td className="border-b border-line px-2.5 py-2.5 text-xs text-muted">{r.source}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
-  );
-}
 
 function RunCompare({ ids }: { ids: number[] }) {
   const { t } = useTranslation();
@@ -89,7 +52,7 @@ export function Compare() {
     <>
       <PageHeader title={t("cmp.title")} subtitle={t("cmp.hint")} />
       {ids.length > 0 ? <RunCompare ids={ids} /> : <Card title={t("cmp.runs")}><Empty><Link to="/experiments">{t("cmp.none_selected")}</Link></Empty></Card>}
-      <Card title={t("cmp.board")} extra={<span className="text-xs text-muted">{t("overview.bench_hint")}</span>}><FullBoard /></Card>
+      <Card title={t("cmp.board")} extra={<span className="text-xs text-muted">{t("overview.bench_hint")}</span>}><BenchmarkBoard /></Card>
     </>
   );
 }

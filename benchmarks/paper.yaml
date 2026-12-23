@@ -1,26 +1,50 @@
-# Published COCO val2017 box AP of each model, from its paper or official model zoo.
-# The GUI shows these next to cvlib's own results until cvlib has verified them.
-# recipe: configs/recipes/<recipe>.yaml; weights: weight source name (cvlib weights list).
+# Published numbers of the models cvlib implements, from the papers or the official model zoos.
+# The GUI shows them next to cvlib's own results until cvlib has verified them.
+#
+# protocols: how a task's number is measured. A cvlib record counts as a reproduction only when it covers that dataset
+#   completely: dataset = file (or folder) name of the validation set in the recipe, images = its size.
+#   protocol: the record must have been measured with it; args: extra `cvlib eval` options.
+#   tolerance: |cvlib - published| up to this many points is "verified".
+# models: task (default detect); recipe: configs/recipes/<recipe>.yaml; weights: weight source name (cvlib weights list);
+#   published: percent; comparable: false when cvlib cannot measure the same thing (a hidden test set);
+#   note: a difference in how the published number was measured.
+protocols:
+  detect: {metric: AP, label: "box AP", set: "COCO val2017", dataset: instances_val2017, images: 5000, tolerance: 0.3}
+  instance_seg: {metric: mask_AP, label: "mask AP", set: "COCO val2017", dataset: instances_val2017, images: 5000, tolerance: 0.3}
+  classify: {metric: top1, label: "Top-1", set: "ImageNet-1k val", dataset: val, images: 50000, tolerance: 0.3}
+  semantic_seg: {metric: mIoU, label: "mIoU", set: "ADE20K val", dataset: val, images: 2000, tolerance: 0.5}
+  keypoint: {metric: OKS_AP, label: "OKS AP", set: "COCO val2017 person", dataset: person_keypoints_val2017, images: 5000, tolerance: 1.0,
+             protocol: coco, args: [--det-recipe, configs/recipes/yolox_x_coco.yaml, --det-weights, yolox_x]}
 models:
-  - {name: YOLOX-Nano, family: yolo, recipe: yolox_nano_coco, weights: yolox_nano, ap: 25.8, input: 416, source: "YOLOX model zoo"}
-  - {name: YOLOX-Tiny, family: yolo, recipe: yolox_tiny_coco, weights: yolox_tiny, ap: 32.8, input: 416, source: "YOLOX model zoo"}
-  - {name: YOLOX-S, family: yolo, recipe: yolox_s_coco, weights: yolox_s, ap: 40.5, input: 640, source: "YOLOX model zoo"}
-  - {name: YOLOX-M, family: yolo, recipe: yolox_m_coco, weights: yolox_m, ap: 46.9, input: 640, source: "YOLOX model zoo"}
-  - {name: YOLOX-L, family: yolo, recipe: yolox_l_coco, weights: yolox_l, ap: 49.7, input: 640, source: "YOLOX model zoo"}
-  - {name: YOLOX-X, family: yolo, recipe: yolox_x_coco, weights: yolox_x, ap: 51.1, input: 640, source: "YOLOX model zoo"}
-  - {name: RTMDet-Tiny, family: yolo, recipe: rtmdet_tiny_coco, weights: rtmdet_tiny, ap: 41.1, input: 640, source: "MMDetection model zoo"}
-  - {name: RTMDet-S, family: yolo, recipe: rtmdet_s_coco, weights: rtmdet_s, ap: 44.6, input: 640, source: "MMDetection model zoo"}
-  - {name: RTMDet-M, family: yolo, recipe: rtmdet_m_coco, weights: rtmdet_m, ap: 49.4, input: 640, source: "MMDetection model zoo"}
-  - {name: RTMDet-L, family: yolo, recipe: rtmdet_l_coco, weights: rtmdet_l, ap: 51.5, input: 640, source: "MMDetection model zoo"}
-  - {name: RTMDet-X, family: yolo, recipe: rtmdet_x_coco, weights: rtmdet_x, ap: 52.8, input: 640, source: "MMDetection model zoo"}
-  - {name: RT-DETR-R18, family: detr, recipe: rtdetr_r18vd_coco, weights: rtdetr_r18vd, ap: 46.5, input: 640, source: "RT-DETR paper"}
-  - {name: RT-DETR-R34, family: detr, recipe: rtdetr_r34vd_coco, weights: rtdetr_r34vd, ap: 48.9, input: 640, source: "RT-DETR paper"}
-  - {name: RT-DETR-R50-M, family: detr, recipe: rtdetr_r50vd_m_coco, weights: rtdetr_r50vd_m, ap: 51.3, input: 640, source: "RT-DETR paper"}
-  - {name: RT-DETR-R50, family: detr, recipe: rtdetr_r50vd_coco, weights: rtdetr_r50vd, ap: 53.1, input: 640, source: "RT-DETR paper"}
-  - {name: RT-DETR-R101, family: detr, recipe: rtdetr_r101vd_coco, weights: rtdetr_r101vd, ap: 54.3, input: 640, source: "RT-DETR paper"}
-  - {name: D-FINE-N, family: detr, recipe: dfine_n_coco, weights: dfine_n, ap: 42.8, input: 640, source: "D-FINE paper"}
-  - {name: D-FINE-S, family: detr, recipe: dfine_s_coco, weights: dfine_s, ap: 48.5, input: 640, source: "D-FINE paper"}
-  - {name: D-FINE-M, family: detr, recipe: dfine_m_coco, weights: dfine_m, ap: 52.3, input: 640, source: "D-FINE paper"}
-  - {name: D-FINE-L, family: detr, recipe: dfine_l_coco, weights: dfine_l, ap: 54.0, input: 640, source: "D-FINE paper"}
-  - {name: D-FINE-X, family: detr, recipe: dfine_x_coco, weights: dfine_x, ap: 55.8, input: 640, source: "D-FINE paper"}
-  - {name: FCOS-R50-FPN, family: classic, recipe: fcos_r50_fpn_coco, weights: fcos_r50_fpn_torchvision, ap: 39.2, input: "800x1333", source: "torchvision"}
+  - {name: YOLOX-Nano, family: yolo, recipe: yolox_nano_coco, weights: yolox_nano, published: 25.8, input: 416, source: "YOLOX model zoo"}
+  - {name: YOLOX-Tiny, family: yolo, recipe: yolox_tiny_coco, weights: yolox_tiny, published: 32.8, input: 416, source: "YOLOX model zoo"}
+  - {name: YOLOX-S, family: yolo, recipe: yolox_s_coco, weights: yolox_s, published: 40.5, input: 640, source: "YOLOX model zoo"}
+  - {name: YOLOX-M, family: yolo, recipe: yolox_m_coco, weights: yolox_m, published: 46.9, input: 640, source: "YOLOX model zoo"}
+  - {name: YOLOX-L, family: yolo, recipe: yolox_l_coco, weights: yolox_l, published: 49.7, input: 640, source: "YOLOX model zoo"}
+  - {name: YOLOX-X, family: yolo, recipe: yolox_x_coco, weights: yolox_x, published: 51.1, input: 640, source: "YOLOX model zoo"}
+  - {name: RTMDet-Tiny, family: yolo, recipe: rtmdet_tiny_coco, weights: rtmdet_tiny, published: 41.1, input: 640, source: "MMDetection model zoo"}
+  - {name: RTMDet-S, family: yolo, recipe: rtmdet_s_coco, weights: rtmdet_s, published: 44.6, input: 640, source: "MMDetection model zoo"}
+  - {name: RTMDet-M, family: yolo, recipe: rtmdet_m_coco, weights: rtmdet_m, published: 49.4, input: 640, source: "MMDetection model zoo"}
+  - {name: RTMDet-L, family: yolo, recipe: rtmdet_l_coco, weights: rtmdet_l, published: 51.5, input: 640, source: "MMDetection model zoo"}
+  - {name: RTMDet-X, family: yolo, recipe: rtmdet_x_coco, weights: rtmdet_x, published: 52.8, input: 640, source: "MMDetection model zoo"}
+  - {name: RT-DETR-R18, family: detr, recipe: rtdetr_r18vd_coco, weights: rtdetr_r18vd, published: 46.5, input: 640, source: "RT-DETR paper"}
+  - {name: RT-DETR-R34, family: detr, recipe: rtdetr_r34vd_coco, weights: rtdetr_r34vd, published: 48.9, input: 640, source: "RT-DETR paper"}
+  - {name: RT-DETR-R50-M, family: detr, recipe: rtdetr_r50vd_m_coco, weights: rtdetr_r50vd_m, published: 51.3, input: 640, source: "RT-DETR paper"}
+  - {name: RT-DETR-R50, family: detr, recipe: rtdetr_r50vd_coco, weights: rtdetr_r50vd, published: 53.1, input: 640, source: "RT-DETR paper"}
+  - {name: RT-DETR-R101, family: detr, recipe: rtdetr_r101vd_coco, weights: rtdetr_r101vd, published: 54.3, input: 640, source: "RT-DETR paper"}
+  - {name: D-FINE-N, family: detr, recipe: dfine_n_coco, weights: dfine_n, published: 42.8, input: 640, source: "D-FINE paper"}
+  - {name: D-FINE-S, family: detr, recipe: dfine_s_coco, weights: dfine_s, published: 48.5, input: 640, source: "D-FINE paper"}
+  - {name: D-FINE-M, family: detr, recipe: dfine_m_coco, weights: dfine_m, published: 52.3, input: 640, source: "D-FINE paper"}
+  - {name: D-FINE-L, family: detr, recipe: dfine_l_coco, weights: dfine_l, published: 54.0, input: 640, source: "D-FINE paper"}
+  - {name: D-FINE-X, family: detr, recipe: dfine_x_coco, weights: dfine_x, published: 55.8, input: 640, source: "D-FINE paper"}
+  - {name: FCOS-R50-FPN, family: classic, recipe: fcos_r50_fpn_coco, weights: fcos_r50_fpn_torchvision, published: 39.2, input: "800x1333", source: "torchvision"}
+  - {task: instance_seg, name: Mask R-CNN R50, family: classic, recipe: mask_rcnn_r50_fpn_coco, weights: mask_rcnn_r50_fpn_coco, published: 35.4, input: "800-1333", source: "GluonCV model zoo"}
+  - {task: classify, name: ResNet-18, family: resnet, recipe: resnet18_imagenet, weights: resnet18_a1_in1k, published: 71.5, input: 224, source: "ResNet strikes back (A1)"}
+  - {task: classify, name: ResNet-34, family: resnet, recipe: resnet34_imagenet, weights: resnet34_a1_in1k, published: 76.4, input: 224, source: "ResNet strikes back (A1)"}
+  - {task: classify, name: ResNet-50, family: resnet, recipe: resnet50_imagenet, weights: resnet50_a1_in1k, published: 80.4, input: 224, source: "ResNet strikes back (A1)"}
+  - {task: classify, name: ResNet-101, family: resnet, recipe: resnet101_imagenet, weights: resnet101_a1_in1k, published: 81.5, input: 224, source: "ResNet strikes back (A1)"}
+  - {task: semantic_seg, name: DeepLabV3-R50, family: dilated, recipe: deeplabv3_r50_ade20k, weights: deeplabv3_r50_ade20k, published: 42.5, input: 640, source: "GluonCV model zoo", note: "ADE20K; sliding windows over 6 scales and flip, cvlib averages whole images"}
+  - {task: semantic_seg, name: DeepLabV3-R101, family: dilated, recipe: deeplabv3_r101_voc, weights: deeplabv3_r101_voc, published: 86.2, input: 480, source: "GluonCV model zoo", comparable: false, note: "VOC 2012 test server; cannot be measured on the validation set"}
+  - {task: semantic_seg, name: FCN-R101, family: dilated, recipe: fcn_r101_voc, weights: fcn_r101_voc, published: 83.6, input: 480, source: "GluonCV model zoo", comparable: false, note: "VOC 2012 test server; cannot be measured on the validation set"}
+  - {task: keypoint, name: SimpleBaseline-R18, family: topdown, recipe: simplepose_r18_coco, weights: simplepose_r18_coco, published: 68.4, input: "192x256", source: "GluonCV model zoo", note: "flip test; the published boxes come from another person detector, cvlib takes those of YOLOX-X"}
+  - {task: keypoint, name: SimpleBaseline-R50, family: topdown, recipe: simplepose_r50_coco, weights: simplepose_r50_coco, published: 72.2, input: "192x256", source: "GluonCV model zoo", note: "flip test; the published boxes come from another person detector, cvlib takes those of YOLOX-X"}

@@ -253,3 +253,21 @@ Add a new record at the end when a choice is made or changed; keep superseded re
   segment IoU metrics as in action detection (one more threshold, hard to read with a few dozen segments).
 - **Trade-offs**: somebody has to draw boxes at key frames. Long segments weigh more, so the segment outcomes are given
   next to the frames. With several cameras or frames the units are not independent.
+
+## D22. A paper number is compared only under the paper's own protocol
+
+- **Background**: the leaderboard covers several tasks. The same metric name can mean different measurements: keypoint AP
+  with ground-truth boxes or with detected ones, mIoU on a public validation set or on a hidden test server.
+- **Decision**: `benchmarks/paper.yaml` states each task's set, size and protocol next to the numbers. A record that differs
+  in any of them is a trial, never "verified". Published numbers of a hidden test set are shown with `comparable: false`.
+- **Alternatives**: compare whatever has the same metric name (misleading); leave such models out (their weights are useful).
+- **Trade-offs**: a new protocol needs an entry in the file and a field in the record.
+
+## D23. Paper baselines use weights that can be redistributed and downloaded without an account
+
+- **Decision**: ResNet from timm's *ResNet strikes back* release and Mask R-CNN, DeepLabV3, FCN and SimpleBaseline from
+  GluonCV: Apache-2.0, stable URLs with a hash in the name, published accuracy.
+- **Alternatives**: torchvision and OpenMMLab weights (newer; hosts not reachable from every environment, already used for
+  FCOS and RTMDet); weights without a licence or for non-commercial use (refused).
+- **Trade-offs**: older training recipes than the state of the art. Old formats need readers: MXNet `.params` and PyTorch
+  files from before 1.6, both read without executing pickled code.

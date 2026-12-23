@@ -153,16 +153,17 @@ def test_a_trial_run_on_a_few_images_does_not_verify_a_paper_number(tmp_path):
     from cvlib.server.catalog import leaderboard
 
     paper = tmp_path / "paper.yaml"
-    paper.write_text("models:\n  - {name: M, family: yolo, recipe: m_coco, weights: m, ap: 40.5, input: 640}\n")
+    paper.write_text("protocols:\n  detect: {metric: AP, dataset: instances_val2017, images: 5000}\n"
+                     "models:\n  - {name: M, family: yolo, recipe: m_coco, weights: m, published: 40.5, input: 640}\n")
     rec = {"kind": "eval", "name": "m_coco", "recipe": "configs/recipes/m_coco.yaml", "dataset": "instances_val2017",
            "metrics": {"AP": 0.405}}
     results = tmp_path / "results"
     for images in ({"images": 24}, {}, {"images": 5000, "dataset": "instances_val"}):
         save_record(results / "m.json", {**rec, **images})
         row = leaderboard(results, paper)[0]
-        assert row["cvlib_ap"] is None and not row["verified"], images
+        assert row["measured"] is None and not row["verified"], images
     save_record(results / "m.json", {**rec, "images": 24})
     assert "instances_val2017 (24 images)" in build_tables(load_records([results]))
     save_record(results / "m.json", {**rec, "images": 5000})
     row = leaderboard(results, paper)[0]
-    assert row["cvlib_ap"] == 40.5 and row["verified"]
+    assert row["measured"] == 40.5 and row["verified"]

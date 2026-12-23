@@ -52,8 +52,9 @@ def test_catalog(client):
     assert any(w["name"] == "yolox_s" for w in client.get("/api/weights").json())
     board = client.get("/api/leaderboard").json()
     top = {b["name"]: b for b in board}
-    assert board[0]["ap"] >= board[-1]["ap"] and top["YOLOX-S"]["params"] == 8968255
-    assert top["YOLOX-S"]["cvlib_ap"] is None and not top["YOLOX-S"]["verified"]
+    assert {b["task"] for b in board} >= {"detect", "classify"} and board[0]["published"] >= board[1]["published"]
+    assert top["YOLOX-S"]["metric_label"] == "box AP" and top["YOLOX-S"]["params"] == 8968255
+    assert top["YOLOX-S"]["measured"] is None and not top["YOLOX-S"]["verified"]
     sysinfo = client.get("/api/system").json()
     assert sysinfo["scheduler"]["gpus"] == [] and sysinfo["cpu_count"] > 0
     assert "web GUI is not built" in client.get("/").text

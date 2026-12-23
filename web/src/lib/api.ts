@@ -102,13 +102,20 @@ export interface LeaderRow {
   recipe: string;
   recipe_id: string;
   weights: string;
-  ap: number;
+  task: string;
+  metric: string;
+  metric_label: string;
+  set: string | null;
+  images: number | null;
+  published: number;
+  note: string | null;
   input: number | string;
   source: string;
   params: number | null;
   gflops: number | null;
   speed: { latency_ms?: number; fps?: number; device?: string } | null;
-  cvlib_ap: number | null;
+  measured: number | null;
+  trial: { value: number; images: number | null; job: number | null } | null;
   verified: boolean;
 }
 
@@ -263,6 +270,8 @@ export const api = {
     post<{ id: string; valid: boolean; issues: Issue[] }>("/graphs", { name, yaml, overwrite }),
   deriveRecipe: (base: string, graph: string, name: string, overwrite = false) => post<Recipe>("/recipes", { base, graph, name, overwrite }),
   leaderboard: () => request<LeaderRow[]>("/leaderboard"),
+  runLeaderboard: (body: { recipes: string[]; kind: "eval" | "bench"; limit: number | null }) =>
+    post<{ jobs: Job[]; errors: { recipe: string; error: string }[] }>("/leaderboard/run", body),
   weights: () => request<{ name: string; url: string; license: string; downloaded: boolean }[]>("/weights"),
   jobs: (opts: { status?: JobStatus[]; before?: number | null; limit?: number; sweep?: number } = {}) => {
     const q = new URLSearchParams();

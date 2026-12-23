@@ -6,6 +6,7 @@ import { Link } from "react-router-dom";
 import { DetectionView } from "../components/DetectionView";
 import { IconUpload } from "../components/icons";
 import { NewJobDialog } from "../components/NewJobDialog";
+import { MeasuredTag } from "../components/Benchmark";
 import { Bar, Button, Card, Empty, ErrorBox, GROUP_TONE, Loading, PageHeader, StatusBadge, Tag, compactCls } from "../components/ui";
 import { api, UNFINISHED, type Job, type LeaderRow } from "../lib/api";
 import { ann } from "../lib/annotate";
@@ -122,7 +123,7 @@ const RANK_STYLE = ["bg-gold-soft text-gold", "bg-accent-soft text-accent", "bg-
 
 export function Leaderboard({ rows, limit }: { rows: LeaderRow[]; limit?: number }) {
   const { t } = useTranslation();
-  const max = Math.max(...rows.map((r) => r.ap), 1);
+  const max = Math.max(...rows.map((r) => r.published), 1);
   return (
     <div className="overflow-x-auto">
       <table className="w-full min-w-[560px] border-separate border-spacing-0 text-sm">
@@ -137,12 +138,12 @@ export function Leaderboard({ rows, limit }: { rows: LeaderRow[]; limit?: number
               <td className="border-b border-line px-2.5 py-3"><span className={`num inline-flex h-[30px] w-[30px] items-center justify-center rounded-lg font-bold ${RANK_STYLE[i] ?? "bg-line text-muted"}`}>{i + 1}</span></td>
               <th scope="row" className="border-b border-line px-2.5 py-3 text-left font-medium"><div>{r.name}</div><div className="text-xs font-normal text-muted">{t(`family.${r.family}`)}</div></th>
               <td className="border-b border-line px-2.5 py-3">
-                <div className="flex items-center gap-2.5"><div className="flex-1"><Bar value={r.ap / max} color={i === 0 ? "gold" : r.family === "detr" ? "accent" : "blue"} /></div><span className="num w-9">{r.ap.toFixed(1)}</span></div>
+                <div className="flex items-center gap-2.5"><div className="flex-1"><Bar value={r.published / max} color={i === 0 ? "gold" : r.family === "detr" ? "accent" : "blue"} /></div><span className="num w-9">{r.published.toFixed(1)}</span></div>
               </td>
               <td className="num border-b border-line px-2.5 py-3">{fmtParams(r.params)}</td>
               <td className="num border-b border-line px-2.5 py-3 text-muted">{r.speed?.latency_ms ? `${r.speed.latency_ms.toFixed(1)} ms` : "—"}</td>
               <td className="border-b border-line px-2.5 py-3">
-                {r.cvlib_ap == null ? <Tag>{t("overview.pending")}</Tag> : <Tag tone={r.verified ? "accent" : "red"}>{r.verified ? t("overview.ok") : t("overview.off")} {r.cvlib_ap.toFixed(1)}</Tag>}
+                <MeasuredTag row={r} />
               </td>
             </tr>
           ))}
@@ -243,7 +244,7 @@ export function Overview() {
       </div>
       <div className="flex flex-wrap gap-5">
         <Card title={t("overview.bench")} extra={<><span className="text-xs text-muted">{t("overview.bench_hint")}</span><Link to="/compare">{t("overview.full_table")}</Link></>} className="flex-[2_1_560px]" tour="bench">
-          {board.isLoading ? <Loading /> : board.error ? <ErrorBox error={board.error} onRetry={() => board.refetch()} /> : <Leaderboard rows={board.data ?? []} limit={6} />}
+          {board.isLoading ? <Loading /> : board.error ? <ErrorBox error={board.error} onRetry={() => board.refetch()} /> : <Leaderboard rows={(board.data ?? []).filter((r) => r.task === "detect")} limit={6} />}
         </Card>
         <QueueCard jobs={jobs} onNew={() => setNewOpen(true)} />
       </div>

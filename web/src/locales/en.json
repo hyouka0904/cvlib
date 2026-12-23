@@ -53,7 +53,10 @@
   "family": {
     "yolo": "YOLO family",
     "detr": "DETR family",
-    "classic": "Classic"
+    "classic": "Classic",
+    "resnet": "ResNet",
+    "dilated": "Dilated ResNet",
+    "topdown": "Top-down"
   },
   "group": {
     "backbone": "Backbone",
@@ -272,13 +275,28 @@
     "metric": "Metric",
     "board": "Leaderboard",
     "runs": "Runs",
-    "published": "Published AP",
-    "cvlib": "cvlib AP",
+    "published": "Published",
+    "cvlib": "cvlib",
     "gflops": "GFLOPs",
     "latency": "Latency",
     "source": "Source",
     "input": "Input",
-    "none_selected": "Select at least one experiment."
+    "none_selected": "Select at least one experiment.",
+    "protocol": "Published {{metric}} on {{set}} ({{n}} images). A result counts as verified only when it covers all of them.",
+    "what": "What to run",
+    "run_trial": "Trial run",
+    "run_eval": "Full evaluation",
+    "run_bench": "Speed test",
+    "trial_n": "images per model",
+    "queue": "Queue {{n}} models",
+    "queued": "{{n}} jobs queued.",
+    "see_jobs": "See the queue",
+    "pick_all": "Select all models",
+    "pick": "Select {{name}}",
+    "trial": "Trial",
+    "trial_ok": "Runs",
+    "images": "{{n}} images",
+    "no_board": "The table of published numbers is not part of this installation."
   },
   "inf": {
     "title": "Inference",

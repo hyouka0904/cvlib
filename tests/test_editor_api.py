@@ -146,6 +146,10 @@ def test_instance_seg_template_in_the_editor(client, synthetic_dataset, tmp_path
     r = client.post("/api/recipes", json={"base": "builtin/recipes/yolox_synthetic_smoke.yaml",
                                           "graph": saved["id"], "name": "wrong"})
     assert r.status_code == 422 and "yolox_seg_synthetic_smoke" in r.json()["detail"]
+    # nor does a recipe of another segmentation head
+    r = client.post("/api/recipes", json={"base": "builtin/recipes/mask_rcnn_synthetic_smoke.yaml",
+                                          "graph": saved["id"], "name": "wrong"})
+    assert r.status_code == 422 and "MaskRCNNCriterion cannot read" in r.json()["detail"]
     rec = client.post("/api/recipes", json={"base": "builtin/recipes/yolox_seg_synthetic_smoke.yaml",
                                             "graph": saved["id"], "name": "seg_edit_smoke"}).json()
     assert rec["task"] == "instance_seg"

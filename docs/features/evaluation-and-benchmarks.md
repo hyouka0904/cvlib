@@ -23,7 +23,7 @@ the benchmark tables. Tracking metrics are documented with [Tracking](tracking.m
 | [`cvlib/engine/bench.py`](../../cvlib/engine/bench.py) | `count_params`, `count_flops`, `measure_speed` |
 | [`cvlib/engine/provenance.py`](../../cvlib/engine/provenance.py) | `provenance`, `recipe_hash`, `git_info`, `gpu_info`, `environment_info` |
 | [`cvlib/engine/report.py`](../../cvlib/engine/report.py) | `save_record`, `load_records`, `build_tables` |
-| [`benchmarks/`](../../benchmarks/) | `results/` (records), `TABLE.md` (generated), `paper.yaml` (published AP to reproduce) |
+| [`benchmarks/`](../../benchmarks/) | `results/` (records), `TABLE.md` (generated), `paper.yaml` (published numbers to reproduce) |
 
 ## Evaluation
 
@@ -61,9 +61,45 @@ flowchart LR
 ```
 
 A record holds `kind` (`eval` / `bench`), `name`, the metrics and a `provenance` block. `build_tables`
-groups them into accuracy, size and per-device speed tables. A detection `eval` record also holds `images`, the number of
-images evaluated; the table shows it, and the leaderboard compares a record with the paper only when it covers all 5000
-images of COCO val2017, so a trial run on a subset never counts as verified.
+groups them into accuracy, size and per-device speed tables. An `eval` record also holds `images`, the number of images
+(or samples) evaluated; the table shows it.
+
+## Leaderboard
+
+[`benchmarks/paper.yaml`](../../benchmarks/paper.yaml) lists the published models of every task and, under `protocols`,
+how each task's number is measured:
+
+| Task | Metric | Set | Models | Tolerance |
+|---|---|---|---|---|
+| Detection | box AP | COCO val2017 (5000 images) | YOLOX, RTMDet, RT-DETR, D-FINE, FCOS | 0.3 |
+| Instance segmentation | mask AP | COCO val2017 (5000) | Mask R-CNN R50-FPN | 0.3 |
+| Classification | top-1 | ImageNet-1k val (50000) | ResNet-18, 34, 50, 101 (*ResNet strikes back*, A1) | 0.3 |
+| Semantic segmentation | mIoU | ADE20K val (2000) | DeepLabV3-R50; DeepLabV3-R101 and FCN-R101 on VOC (test-server numbers, `comparable: false`) | 0.5 |
+| Keypoints | OKS AP, protocol `coco` | COCO val2017 (5000) | SimpleBaseline-R18, R50 | 1.0 |
+
+`leaderboard()` in [`cvlib/server/catalog.py`](../../cvlib/server/catalog.py) joins them with the records in
+`benchmarks/results/` and with the results of finished *eval* and *bench* jobs of the built-in recipes (a job whose
+overrides change the experiment is left out). Only a record that covers the whole set, with the task's protocol, is
+compared with the paper; anything else is shown as a trial with its image count and never counts as verified.
+
+In the GUI: *Compare → Leaderboard*. Choose a task, tick models and queue a trial run (N images per model), the full
+evaluation or a speed test; every model runs as its own job with its official weights. A model without validation data
+is reported and the others are queued. The same over HTTP: `POST /api/leaderboard/run` with
+`{"recipes": ["yolox_s_coco"], "kind": "eval", "limit": 50}`. On the command line, `cvlib eval ... --limit 50` evaluates
+50 images spread over the set, in every task.
+
+## Keypoint protocol of the papers
+
+`cvlib eval` on a keypoint recipe normally scores each labelled person at the ground-truth box (or at the matched box of
+`--det-boxes`). `--protocol coco` measures AP as the papers do: every person detection is cropped, whether it matches a
+person or not; heatmaps are averaged with those of the mirrored crop; an instance's score is the box score times the mean
+confidence of its keypoints above 0.2; poses closer than OKS 0.9 to a better one are dropped; areas are the annotated
+ones. The boxes come from `--det-boxes` or from `--det-recipe` with `--det-weights`.
+
+```bash
+cvlib eval configs/recipes/simplepose_r50_coco.yaml --weights simplepose_r50_coco \
+    --det-recipe configs/recipes/yolox_x_coco.yaml --det-weights yolox_x --limit 24
+```
 
 `cvlib bench` measures a model at its own input: `data.img_size` (square), `data.input_size` for a keypoint model
 (`[width, height]` in the record) or `[keypoints, samples]` for an action model. `--size` asks for another square.
@@ -89,7 +125,7 @@ print(count_params(det) / 1e6, count_flops(det, 640) / 1e9)   # about 8.97 M par
 
 ## Tests
 
-[`tests/test_bench.py`](../../tests/test_bench.py) (FLOPs, records, tables), [`tests/test_errors.py`](../../tests/test_errors.py)
+[`tests/test_bench.py`](../../tests/test_bench.py) (FLOPs, records, tables), [`tests/test_paper_models.py`](../../tests/test_paper_models.py) (leaderboard, batch queue, paper protocols), [`tests/test_errors.py`](../../tests/test_errors.py)
 (error breakdown), [`tests/test_data_and_engine.py`](../../tests/test_data_and_engine.py) (evaluator),
 [`tests/test_instance_seg.py`](../../tests/test_instance_seg.py) (mask metrics).
 

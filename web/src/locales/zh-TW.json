@@ -53,7 +53,10 @@
   "family": {
     "yolo": "YOLO 系",
     "detr": "DETR 系",
-    "classic": "經典"
+    "classic": "經典",
+    "resnet": "ResNet",
+    "dilated": "空洞卷積 ResNet",
+    "topdown": "由上而下"
   },
   "group": {
     "backbone": "骨幹",
@@ -270,13 +273,28 @@
     "metric": "指標",
     "board": "跑分表",
     "runs": "實驗",
-    "published": "論文 AP",
-    "cvlib": "cvlib AP",
+    "published": "論文",
+    "cvlib": "cvlib",
     "gflops": "GFLOPs",
     "latency": "延遲",
     "source": "來源",
     "input": "輸入",
-    "none_selected": "請至少選擇一個實驗。"
+    "none_selected": "請至少選擇一個實驗。",
+    "protocol": "論文在 {{set}}（{{n}} 張）上的 {{metric}}。只有完整跑完全部圖片的結果才會和論文比對。",
+    "what": "要執行什麼",
+    "run_trial": "試跑",
+    "run_eval": "完整評估",
+    "run_bench": "測速",
+    "trial_n": "張圖片／每個模型",
+    "queue": "排入 {{n}} 個模型",
+    "queued": "已排入 {{n}} 個工作。",
+    "see_jobs": "查看佇列",
+    "pick_all": "全選模型",
+    "pick": "選取 {{name}}",
+    "trial": "試跑",
+    "trial_ok": "可執行",
+    "images": "{{n}} 張",
+    "no_board": "這個安裝沒有附論文數字表。"
   },
   "inf": {
     "title": "推論",
