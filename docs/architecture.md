@@ -60,6 +60,8 @@ lower layer never loads FastAPI.
 | `data` | COCO datasets, augmentation pipelines, loaders; class-id masks; skeletons and keypoint crops; windows of pose tracks | [Training](features/data-and-training.md), [Semantic segmentation](features/semantic-segmentation.md), [Keypoints](features/keypoint-estimation.md), [Actions](features/action-recognition.md) |
 | `engine` | Trainer, evaluator, error breakdown, bench, provenance, predictor; classification, segmentation, keypoint and action trainers and reports | [Training](features/data-and-training.md), [Evaluation](features/evaluation-and-benchmarks.md), [Classification](features/classification.md), [Semantic segmentation](features/semantic-segmentation.md), [Keypoints](features/keypoint-estimation.md), [Actions](features/action-recognition.md) |
 | `weights`, `export`, `api` | Official checkpoints and converters, ONNX, recipe → detector | [Inference and export](features/inference-export-weights.md) |
+| `kits` | Newer tasks as one class each, with one shared trainer, evaluation, prediction and report | [Task kits](features/task-kits.md) |
+| `stream` | Newest-frame reading and a worker thread per live picture; used by the server and `cvlib stream` | [Live streams](features/live-stream.md) |
 | `scheduler` | SQLite job queue, worker processes, GPUs | [Scheduler](features/scheduler.md) |
 | `annotate` | Annotation store, formats, pre-labelling, video tracks, pixel masks, keypoint instances, action segments of tracks | [Annotation](features/annotation.md), [Actions](features/action-recognition.md) |
 | `assist` | Segment Anything as a labelling assistant, called by the server | [Semantic segmentation](features/semantic-segmentation.md) |
@@ -94,6 +96,9 @@ macro F1, the confusion matrix and `classification.json`). The class map travels
 points are mapped back with the inverse); validation writes PCK, per-keypoint errors and `keypoints.json`,
 `best.pt` follows PCK, and the skeleton and crop settings travel with the checkpoint. See
 [Keypoint estimation](features/keypoint-estimation.md).
+
+Tasks with a *kit* (`Task.kit` in `tasks.py`) share `KitTrainer` instead; the kit supplies the data, the metrics and the
+prediction. See [Task kits](features/task-kits.md) and [D28](design/decisions.md).
 
 ## Queue and GUI
 

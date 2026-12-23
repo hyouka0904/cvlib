@@ -543,9 +543,29 @@ cvlib pipeline run actions.yaml --out runs/actions
 - **Unknown.** Too little data or a score below the threshold gives an unknown segment with the reason.
 - **Copies of a video** that were re-encoded or cut need the same *Group* text on the dataset page, so that they stay on
   one side of the split.
-- **Not supported yet:** RGB action models, interactions between people, live inference.
+- **Related:** actions from pixels ([video classification](features/video-classification.md)), two people together
+  ([interaction](features/interaction.md)). Actions on a live picture are not supported.
 
 Preprocessing, rules and file formats: [docs/features/action-recognition.md](features/action-recognition.md).
+
+## Other tasks
+
+Multi-label classification, image retrieval, anomaly detection, depth, optical flow, video classification, two-person
+interaction, rotated boxes, panoptic segmentation, segmentation with depth, text recognition, video object segmentation and
+3-D pose all train, evaluate and predict with the same commands and pages:
+
+```bash
+cvlib train configs/recipes/midas_small_nyu.yaml --work-dir runs/depth
+cvlib eval configs/recipes/midas_small_nyu.yaml --weights runs/depth/best.pt --save runs/depth/eval/result.json
+cvlib predict configs/recipes/crnn_english.yaml sign.jpg --weights crnn_english_g2 --output read.jpg
+```
+
+Data layouts, weights and metrics of each: [docs/features/task-kits.md](features/task-kits.md#tasks).
+
+## Live streams
+
+GUI → *Live*, or `cvlib stream 0 configs/recipes/dfine_s_coco.yaml --weights dfine_s`, runs a model on a camera, an RTSP /
+HTTP stream or a playing video. Details: [docs/features/live-stream.md](features/live-stream.md).
 
 ## ONNX export
 

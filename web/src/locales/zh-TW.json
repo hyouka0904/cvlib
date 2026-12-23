@@ -7,6 +7,7 @@
     "experiments": "實驗",
     "compare": "比較",
     "inference": "推論",
+    "live": "即時",
     "settings": "設定",
     "main": "主選單",
     "pipelines": "Pipeline"
@@ -1312,5 +1313,43 @@
     "per_joint": "各關節",
     "col_action": "動作",
     "col_joint": "關節"
+  },
+  "live": {
+    "title": "即時",
+    "subtitle": "在攝影機、網路串流或播放中的影片上執行模型。來不及處理的畫面會略過。",
+    "source": "來源",
+    "kind_camera": "攝影機",
+    "kind_url": "網址",
+    "kind_file": "影片檔",
+    "camera": "攝影機編號",
+    "camera_hint": "接在伺服器上的攝影機，不是這台裝置的。第一台是 0。",
+    "url": "網址",
+    "url_hint": "RTSP 或 HTTP，例如 rtsp://user:password@192.168.1.20/stream",
+    "path": "伺服器上的檔案",
+    "path_hint": "輸入路徑，或選擇檔案上傳。",
+    "choose": "選擇檔案",
+    "uploading": "上傳中…",
+    "loop": "播完後重頭播放",
+    "start": "開始",
+    "starting": "正在載入模型…",
+    "stop": "停止",
+    "remove": "移除",
+    "streams": "串流",
+    "none": "還沒有串流。選好來源和配方後按「開始」。",
+    "picture": "即時畫面",
+    "fps": "每秒畫面數",
+    "latency": "延遲",
+    "p95": "95 % 低於 {{ms}} 毫秒",
+    "model": "模型時間",
+    "skipped": "略過",
+    "of_source": "來源：{{fps}}",
+    "result": "最新結果",
+    "state": {
+      "starting": "啟動中",
+      "running": "執行中",
+      "ended": "已結束",
+      "failed": "失敗",
+      "stopped": "已停止"
+    }
   }
 }

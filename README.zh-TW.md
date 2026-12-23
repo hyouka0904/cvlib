@@ -136,6 +136,12 @@ NumPy）。遺失的幀維持空白，不會補值。說明見 [Video pose track
 驗收（[結果](benchmarks/real_action/RESULTS.md)）。說明見
 [Skeleton action recognition](docs/USAGE.md#skeleton-action-recognition)。
 
+**更多任務。** 每項任務一個已發表的模型，在同一套頁面訓練、評估與推論：多標籤分類、影像檢索、異常偵測、單圖深度、光流、
+影片分類、雙人互動、旋轉框、全景分割、分割加深度、文字辨識、影片物件分割與 3D 人體姿態。目前只確認在小資料上能執行，
+尚未復現論文準確率。見[任務套件](docs/features/task-kits.md#tasks)。
+
+**即時串流。** 在攝影機、RTSP 串流或播放中的影片上執行模型，並在瀏覽器觀看結果。見[即時串流](docs/features/live-stream.md)。
+
 **追蹤。** 在合成影片上以訓練好的 YOLOX-Tiny 權重實測（CPU，非官方基準）：
 ByteTrack HOTA 79.4 / IDF1 89.4，SORT 68.6 / 68.7。見
 [`benchmarks/tracking_synthetic.md`](benchmarks/tracking_synthetic.md) 與

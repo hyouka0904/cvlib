@@ -15,6 +15,7 @@ export const IconFlask = (p: P) => <svg {...base(p)}><path d="M9 3h6M10 3v6l-5 9
 export const IconCompare = (p: P) => <svg {...base(p)}><path d="M4 19V9M10 19V5M16 19v-7M22 19H2" /></svg>;
 export const IconPipeline = (p: P) => <svg {...base(p)}><rect x="2" y="4" width="6" height="6" rx="1" /><rect x="16" y="4" width="6" height="6" rx="1" /><rect x="9" y="14" width="6" height="6" rx="1" /><path d="M8 7h8M5 10v4a3 3 0 0 0 3 3h1M19 10v4a3 3 0 0 1-3 3h-1" /></svg>;
 export const IconPlay = (p: P) => <svg {...base(p)}><path d="M7 4l12 8-12 8z" /></svg>;
+export const IconLive = (p: P) => <svg {...base(p)}><rect x="3" y="7" width="12" height="10" rx="2" /><path d="M15 11l6-3v8l-6-3" /></svg>;
 export const IconSettings = (p: P) => (
   <svg {...base(p)}><circle cx="12" cy="12" r="3" /><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-2.9 1.2V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-2.9-1.2l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1A1.7 1.7 0 0 0 3 14a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.2-2.9l-.1-.1A2 2 0 1 1 7 4.2l.1.1A1.7 1.7 0 0 0 10 3.1V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 2.9 1.2l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1A1.7 1.7 0 0 0 21 10h.1a2 2 0 1 1 0 4z" /></svg>
 );

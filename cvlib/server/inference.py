@@ -6,6 +6,7 @@ import math
 import threading
 import time
 from collections import OrderedDict
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -100,10 +101,6 @@ class InferenceService:
                 second: np.ndarray | None = None) -> dict[str, Any]:
         """``boxes`` (keypoint models): instance boxes ``[x, y, w, h]``; without them the whole image is one.
         ``second``: the second image of a model that compares two (optical flow)."""
-        import torch
-
-        from cvlib.data.transforms import resize_image
-
         m = self.load(recipe_path, weights, overrides)
         t0 = time.perf_counter()
         if m.kit is not None:
@@ -142,14 +139,30 @@ class InferenceService:
             return {"width": int(image.shape[1]), "height": int(image.shape[0]), "detections": [],
                     "classification": res, "time_ms": round((time.perf_counter() - t0) * 1000, 1),
                     "device": str(m.device), "weights": m.weights, "class_names": m.names, "task": "classify"}
+        d, polygons, ms = self._detect(m, image, conf)
+        dets = self._detections(m, d, polygons)
+        return {"width": int(image.shape[1]), "height": int(image.shape[0]), "detections": dets,
+                "time_ms": round(ms, 1), "device": str(m.device), "weights": m.weights, "class_names": m.names,
+                "task": "instance_seg" if d.masks is not None else "detect"}
+
+    @staticmethod
+    def _detect(m: _Loaded, image: np.ndarray, conf: float) -> tuple[Any, list[list[float] | None] | None, float]:
+        """``(Detections, mask outlines or None, milliseconds without the outlines)``."""
+        import torch
+
+        from cvlib.data.transforms import resize_image
+
+        t0 = time.perf_counter()
         with m.lock, torch.inference_mode():
             img, r = resize_image(image, m.size, m.det.input_spec.resize, m.det.input_spec.resize_pad_value())
             x = torch.from_numpy(img).permute(2, 0, 1).float()[None].to(m.device)
             d = m.det.predict(x)[0].to("cpu").unresize(r)
         ms = (time.perf_counter() - t0) * 1000
-        keep = d.scores >= conf
-        d = d.pick(keep)
-        polygons = detection_polygons(d, r, image.shape[:2])
+        d = d.pick(d.scores >= conf)
+        return d, detection_polygons(d, r, image.shape[:2]), ms
+
+    @staticmethod
+    def _detections(m: _Loaded, d: Any, polygons: list[list[float] | None] | None) -> list[dict[str, Any]]:
         dets = []
         for i, (b, s, lab) in enumerate(zip(d.boxes.tolist(), d.scores.tolist(), d.labels.tolist())):
             lab = int(lab)
@@ -157,10 +170,56 @@ class InferenceService:
             dets.append({"box": [round(v, 1) for v in b], "score": round(s, 4), "label": lab, "name": name})
             if polygons is not None:  # instance segmentation: the mask outline, or None when it is empty
                 dets[-1]["polygon"] = polygons[i]
-        return {"width": int(image.shape[1]), "height": int(image.shape[0]), "detections": dets,
-                "time_ms": round(ms, 1), "device": str(m.device), "weights": m.weights, "class_names": m.names,
-                "task": "instance_seg" if d.masks is not None else "detect"}
+        return dets
 
+    def renderer(self, recipe_path: Path, weights: str | None, conf: float = 0.3, overrides: list[str] | None = None
+                 ) -> Callable[[np.ndarray], tuple[np.ndarray, dict[str, Any]]]:
+        """For live pictures: a function from a picture to the annotated picture and the result. A keypoint model reads
+        the whole picture as one instance; optical flow compares a picture with the one before."""
+        import torch
+
+        from cvlib.data.segmentation import overlay
+        from cvlib.viz import draw_classification, draw_detections, draw_keypoints
+
+        m = self.load(recipe_path, weights, overrides)
+        before: list[np.ndarray] = []
+
+        def kit(image: np.ndarray) -> tuple[np.ndarray, dict[str, Any]]:
+            source: Any = image
+            if m.kit.kit.inputs == "pair":
+                source = [before[0] if before and before[0].shape == image.shape else image, image]
+                before[:] = [image]
+            with m.lock:
+                m.kit.kit.conf = conf
+                p = m.kit.predict(source)
+            return (p.image if p.image is not None else image), p.data
+
+        def keypoints(image: np.ndarray) -> tuple[np.ndarray, dict[str, Any]]:
+            box = [0.0, 0.0, float(image.shape[1]), float(image.shape[0])]
+            with m.lock:
+                k = m.keypointer.predict(image, [box])[0]
+            sk = m.keypointer.skeleton
+            return draw_keypoints(image, [{"keypoints": k.tolist()}], sk.edges, conf), m.keypointer.describe(k)
+
+        def segments(image: np.ndarray) -> tuple[np.ndarray, dict[str, Any]]:
+            with m.lock:
+                ids = m.segmenter.to_ids(m.segmenter.segment(image)[0])
+            return overlay(image, ids, m.segmenter.classes), m.segmenter.describe(ids)
+
+        def classes(image: np.ndarray) -> tuple[np.ndarray, dict[str, Any]]:
+            with m.lock:
+                res = m.classifier.describe(m.classifier.classify([image])[0], 5)
+            return draw_classification(image, res), res
+
+        def detections(image: np.ndarray) -> tuple[np.ndarray, dict[str, Any]]:
+            d, polygons, _ = self._detect(m, image, conf)
+            return draw_detections(image, d, m.names, polygons), {"detections": self._detections(m, d, polygons)}
+
+        if m.kit is not None and m.kit.kit.inputs not in ("image", "pair"):
+            raise ValueError(f"a {m.kit.kit.task} model needs a whole video or pose tracks, not a live picture")
+        f = (kit if m.kit is not None else keypoints if m.keypointer is not None else segments
+             if m.segmenter is not None else classes if m.classifier is not None else detections)
+        return torch.no_grad()(f)
 
     @staticmethod
     def _predict_kit(m: _Loaded, image: np.ndarray, second: np.ndarray | None, conf: float, t0: float

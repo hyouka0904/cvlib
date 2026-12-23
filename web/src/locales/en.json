@@ -7,6 +7,7 @@
     "experiments": "Experiments",
     "compare": "Compare",
     "inference": "Inference",
+    "live": "Live",
     "settings": "Settings",
     "main": "Main menu",
     "pipelines": "Pipelines"
@@ -1345,5 +1346,43 @@
     "per_joint": "Per joint",
     "col_action": "Action",
     "col_joint": "Joint"
+  },
+  "live": {
+    "title": "Live",
+    "subtitle": "Run a model on a camera, a network stream or a video while it plays. The server skips pictures it cannot keep up with.",
+    "source": "Source",
+    "kind_camera": "Camera",
+    "kind_url": "Address",
+    "kind_file": "Video file",
+    "camera": "Camera number",
+    "camera_hint": "A camera on the server, not on this device. The first one is 0.",
+    "url": "Address",
+    "url_hint": "RTSP or HTTP, for example rtsp://user:password@192.168.1.20/stream",
+    "path": "File on the server",
+    "path_hint": "Type a path, or choose a file to upload.",
+    "choose": "Choose file",
+    "uploading": "Uploading…",
+    "loop": "Start over when it ends",
+    "start": "Start",
+    "starting": "Loading the model…",
+    "stop": "Stop",
+    "remove": "Remove",
+    "streams": "Streams",
+    "none": "No streams yet. Choose a source and a recipe, then press Start.",
+    "picture": "Live picture",
+    "fps": "Pictures per second",
+    "latency": "Delay",
+    "p95": "95 % under {{ms}} ms",
+    "model": "Model time",
+    "skipped": "Skipped",
+    "of_source": "source: {{fps}}",
+    "result": "Latest result",
+    "state": {
+      "starting": "starting",
+      "running": "running",
+      "ended": "ended",
+      "failed": "failed",
+      "stopped": "stopped"
+    }
   }
 }

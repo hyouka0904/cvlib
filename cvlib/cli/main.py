@@ -70,10 +70,10 @@ def cmd_train(args: argparse.Namespace) -> int:
     return 0
 
 
-def _user_errors(command: Any, args: argparse.Namespace, recipe: dict[str, Any]) -> int:
+def _user_errors(command: Any, *args: Any) -> int:
     """Run a command; wrong input is one line, not a traceback."""
     try:
-        return command(args, recipe)
+        return command(*args)
     except (ValueError, FileNotFoundError) as e:
         print(f"error: {e}", file=sys.stderr)
         return 2
@@ -701,7 +701,7 @@ def cmd_bench(args: argparse.Namespace) -> int:
         size = kit_of(recipe).example()
     gflops = count_flops(det, size) / 1e9
     stats = {"params": count_params(det.model), "gflops": round(gflops, 2 if gflops >= 0.1 else 5),
-             "input": (size if isinstance(size, int) else [size[1], size[0]] if isinstance(size, tuple)  # width, height
+             "input": (size if isinstance(size, int) else [size[1], size[0]] if not hasattr(size, "shape")  # width, height
                        else list(size.shape[1:]))}
     speed = measure_speed(det, size, args.warmup, args.iters, half=args.half).to_dict() if args.iters > 0 else None
     record = {"kind": "bench", "name": args.name or Path(args.recipe).stem, "recipe": str(args.recipe),
@@ -925,6 +925,63 @@ def _det_json(d, names: list[str] | None = None, polygons: list | None = None) -
     return out
 
 
+def cmd_stream(args: argparse.Namespace) -> int:
+    return _user_errors(_stream, args)
+
+
+def _stream(args: argparse.Namespace) -> int:
+    from cvlib.server.inference import InferenceService
+    from cvlib.stream import LiveStream, VideoRecorder, source_kind
+
+    if source_kind(args.source) == "file" and not Path(args.source).is_file():
+        raise ValueError(f"no video file {args.source}")
+    render = InferenceService(args.device).renderer(Path(args.recipe), args.weights, args.conf, args.set)
+    video = VideoRecorder(args.output) if args.output else None
+    if args.save:
+        Path(args.save).parent.mkdir(parents=True, exist_ok=True)
+    lines = open(args.save, "w", encoding="utf-8") if args.save else None  # noqa: SIM115  (closed below)
+    start = 0.0
+
+    def keep(n: int, at: float, image: Any, result: dict[str, Any]) -> None:
+        nonlocal start
+        start = start or at
+        if video:
+            video.add(at, image)
+        if lines:
+            lines.write(json.dumps({"frame": n, "time": round(at - start, 3), **result}) + "\n")
+        if args.frames and s.frames >= args.frames:
+            s.stop()
+
+    s = LiveStream(args.source, lambda: render, {"recipe": args.recipe, "weights": args.weights}, args.loop, keep,
+                   encode=False)
+    t0 = shown = time.monotonic()
+    s.start()
+    try:
+        while s.active:
+            s.join(0.1)
+            now = time.monotonic()
+            if args.seconds and now - t0 >= args.seconds:
+                s.stop()
+            elif now - shown >= 2:
+                shown, st = now, s.status()
+                print(f"{st['state']}: {st['frames']} frames, {st.get('fps', 0)} fps, "
+                      f"{(st.get('latency_ms') or {}).get('mean', '-')} ms, {st['skipped']} skipped", file=sys.stderr,
+                      flush=True)
+    except KeyboardInterrupt:
+        s.stop()
+    s.join(15)
+    if video:
+        video.close()
+    if lines:
+        lines.close()
+    st = s.status()
+    print(json.dumps(st, indent=2))
+    if s.state == "failed":
+        print(f"error: {s.error}", file=sys.stderr)
+        return 1
+    return 0
+
+
 def cmd_weights(args: argparse.Namespace) -> int:
     from cvlib.weights.download import SOURCES, fetch
 
@@ -1035,7 +1092,15 @@ def cmd_serve(args: argparse.Namespace) -> int:
         print("warning: the server has no authentication yet; anyone who can reach "
               f"{args.host}:{args.port} can start jobs", file=sys.stderr)
     print(f"cvlib server on http://{args.host}:{args.port} (API docs at /docs)", file=sys.stderr)
-    uvicorn.run(create_app(cfg), host=args.host, port=args.port, log_level=args.log_level)
+    app = create_app(cfg)
+
+    class Server(uvicorn.Server):
+        def handle_exit(self, sig: int, frame: Any) -> None:
+            app.state.streams.stop_all()  # an open live picture would keep the server from ending
+            super().handle_exit(sig, frame)
+
+    Server(uvicorn.Config(app, host=args.host, port=args.port, log_level=args.log_level,
+                          timeout_graceful_shutdown=5)).run()
     return 0
 
 
@@ -1338,6 +1403,20 @@ def build_parser() -> argparse.ArgumentParser:
     pr.add_argument("--device")
     pr.add_argument("--set", nargs="*")
     pr.set_defaults(func=cmd_predict)
+
+    st = sub.add_parser("stream", help="run a model on a camera, a network stream or a video file as it plays")
+    st.add_argument("source", help="camera number, rtsp:// or http:// address, or a video file")
+    st.add_argument("recipe")
+    st.add_argument("--weights", help="source name, checkpoint or path:converter (default: random initialisation)")
+    st.add_argument("--conf", type=float, default=0.3)
+    st.add_argument("--output", help="annotated video")
+    st.add_argument("--save", help="results, one JSON object per line and picture")
+    st.add_argument("--seconds", type=float, help="stop after this time")
+    st.add_argument("--frames", type=int, help="stop after this many processed pictures")
+    st.add_argument("--loop", action="store_true", help="start a video file over when it ends")
+    st.add_argument("--device")
+    st.add_argument("--set", nargs="*")
+    st.set_defaults(func=cmd_stream)
 
     pl = sub.add_parser("prelabel", help="pre-label a dataset with a model, or analyse its errors")
     pl.add_argument("recipe")

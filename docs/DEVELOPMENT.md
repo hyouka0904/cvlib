@@ -41,6 +41,7 @@ Details: [architecture.md](architecture.md).
 | COCO evaluation, error breakdown, benchmarks | `cvlib/engine`, `benchmarks/` | [features/evaluation-and-benchmarks.md](features/evaluation-and-benchmarks.md) |
 | Inference, ONNX export, official weights | `cvlib/engine/predictor.py`, `cvlib/export`, `cvlib/weights` | [features/inference-export-weights.md](features/inference-export-weights.md) |
 | Experiment scheduler | `cvlib/scheduler` | [features/scheduler.md](features/scheduler.md) |
+| Live streams (camera, RTSP, video file) | `cvlib/stream.py`, `web/src/pages/Live.tsx` | [features/live-stream.md](features/live-stream.md) |
 | Server and web GUI | `cvlib/server`, `web/` | [features/server-and-gui.md](features/server-and-gui.md) |
 | Annotation tool | `cvlib/annotate` | [features/annotation.md](features/annotation.md) |
 | Multi-object tracking | `cvlib/tracking` | [features/tracking.md](features/tracking.md) |

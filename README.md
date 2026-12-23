@@ -148,6 +148,15 @@ or JSON Lines. Checked on synthetic videos and in one small round on real footag
 ([results](benchmarks/real_action/RESULTS.md)). See
 [Skeleton action recognition](docs/USAGE.md#skeleton-action-recognition).
 
+**More tasks.** One published model each, trained, evaluated and run from the same pages: multi-label classification,
+image retrieval, anomaly detection, monocular depth, optical flow, video classification, two-person interaction,
+rotated boxes, panoptic segmentation, segmentation with depth, text recognition, video object segmentation and 3-D
+pose. They run on small data; no published accuracy has been reproduced yet. See
+[Task kits](docs/features/task-kits.md#tasks).
+
+**Live streams.** Run a model on a camera, an RTSP stream or a playing video and watch the result in the browser. See
+[Live streams](docs/features/live-stream.md).
+
 **Tracking.** Measured on synthetic videos with trained YOLOX-Tiny weights (CPU, not an official benchmark):
 ByteTrack HOTA 79.4 / IDF1 89.4, SORT 68.6 / 68.7. See
 [`benchmarks/tracking_synthetic.md`](benchmarks/tracking_synthetic.md) and

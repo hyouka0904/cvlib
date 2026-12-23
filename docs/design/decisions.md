@@ -312,3 +312,25 @@ Add a new record at the end when a choice is made or changed; keep superseded re
   (needs training data of its own); smoothing inside the keypoint node (it would hide the original points); a filter that
   looks ahead (smoother, but needs the whole video in memory and cannot run live).
 - **Trade-offs**: keypoints are estimated before tracking, also for detections that never become a track.
+
+## D28. New tasks are kits on one shared trainer
+
+- **Background**: fourteen more tasks were planned. The older ones each have their own trainer, report format, API routes and
+  report page, about a thousand lines per task and layer.
+- **Decision**: a new task is one `Kit` class (data, metrics, prediction) with a model graph and a recipe. `KitTrainer`, the
+  record, `report.json`, the prediction command and one report page are shared and do not know the task.
+- **Alternatives**: a trainer and a page per task as before (richer viewers, but the same loop copied fourteen times); moving
+  the older tasks to kits too (a rewrite of working code without a gain for users).
+- **Trade-offs**: the shared page shows tables and pictures only, without task-specific viewers; two ways to add a task
+  exist side by side.
+
+## D29. Live pictures run inside the server and drop frames
+
+- **Background**: a queued job reads a whole video and writes files; a camera needs an answer now.
+- **Decision**: a stream is a pair of threads in the server process. The reader keeps the newest frame only, the model takes
+  it when it is free, and the browser gets Motion JPEG in an `<img>`.
+- **Alternatives**: a queue of frames (nothing is lost, but the delay grows without end when the model is slower); a job in
+  its own process (isolation, but it loads the model again and needs a second channel for pictures); WebRTC (less traffic
+  and the browser's own camera, but a large dependency and signalling).
+- **Trade-offs**: Motion JPEG needs more bandwidth than H.264; only cameras of the server work; a crash inside a video
+  driver would take the server with it, so at most four streams run.

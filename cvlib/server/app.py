@@ -18,7 +18,7 @@ from typing import Annotated, Any, Literal
 import numpy as np
 from fastapi import APIRouter, Depends, FastAPI, File, Form, HTTPException, Query, Request, UploadFile, WebSocket
 from fastapi.concurrency import run_in_threadpool
-from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, Response
+from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.exceptions import HTTPException as StarletteHTTPException
@@ -33,6 +33,7 @@ from cvlib.server.annotate_api import annotate_router
 from cvlib.server.inference import InferenceService
 from cvlib.server.pipeline_api import pipeline_router
 from cvlib.server.system import gpu_status, system_info
+from cvlib.stream import LiveStream, StreamManager, source_kind
 from cvlib.weights.download import cvlib_home
 
 STATIC_DIR = Path(__file__).parent / "static"
@@ -101,6 +102,17 @@ class RecipeDeriveIn(BaseModel):
     overwrite: bool = False
 
 
+class StreamIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    source: str = Field(min_length=1, max_length=2000, description="camera number, rtsp:// or http:// address, or the "
+                                                                   "path of a video file on the server")
+    recipe: str
+    weights: str | None = None
+    conf: float = Field(0.3, ge=0, le=1)
+    overrides: list[str] = Field(default_factory=list)
+    loop: bool = Field(False, description="start a video file over when it ends")
+
+
 class GraphIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     yaml: str
@@ -125,6 +137,7 @@ def create_app(cfg: ServerConfig | None = None) -> FastAPI:
     cfg = cfg or ServerConfig()
     sch = Scheduler(cfg.db, cfg.scheduler)
     infer = InferenceService(cfg.infer_device)
+    streams = StreamManager()
     assistant = SamAssistant(cfg.sam_variant, cfg.sam_weights, cfg.infer_device)
     results_dir = cfg.results_dir
     if results_dir is None:
@@ -149,11 +162,12 @@ def create_app(cfg: ServerConfig | None = None) -> FastAPI:
             thread.start()
         yield
         stop.set()
+        streams.close()
         if thread:
             thread.join(timeout=10)
 
     app = FastAPI(title="cvlib", version=__import__("cvlib").__version__, lifespan=lifespan)
-    app.state.scheduler, app.state.inference, app.state.config = sch, infer, cfg
+    app.state.scheduler, app.state.inference, app.state.config, app.state.streams = sch, infer, cfg, streams
 
     @app.exception_handler(OverflowError)
     async def too_large(request: Request, exc: OverflowError) -> JSONResponse:
@@ -518,6 +532,79 @@ def create_app(cfg: ServerConfig | None = None) -> FastAPI:
                                  overrides=[o.strip() for o in (overrides or "").splitlines() if o.strip()])
         except (KeyError, FileNotFoundError, RuntimeError, ValueError) as e:
             raise HTTPException(422, str(e)) from None
+
+    # ------------------------------------------------------------------ live pictures
+    def get_stream(stream_id: str) -> LiveStream:
+        try:
+            return streams.get(stream_id)
+        except KeyError:
+            raise HTTPException(404, f"no stream {stream_id}") from None
+
+    @api.get("/streams")
+    def list_streams() -> list[dict[str, Any]]:
+        return [s.status() for s in streams.list()]
+
+    @api.post("/streams", status_code=201)
+    def start_stream(body: StreamIn) -> dict[str, Any]:
+        """Run a model on a camera, a network stream or a video file; watch it at ``/streams/{id}/video``."""
+        path = _recipe_path(body.recipe)
+        if source_kind(body.source) == "file" and not Path(body.source.strip()).is_file():
+            raise HTTPException(422, f"no video file {body.source.strip()} on the server")
+        info = {"recipe": body.recipe, "weights": body.weights or None, "conf": body.conf}
+        try:
+            return streams.start(lambda: LiveStream(
+                body.source, lambda: infer.renderer(path, body.weights or None, body.conf, body.overrides), info,
+                body.loop)).status()
+        except ValueError as e:
+            raise HTTPException(409, str(e)) from None
+
+    @api.get("/streams/{stream_id}")
+    def stream_status(stream_id: str) -> dict[str, Any]:
+        """The status with the newest ``result``."""
+        s = get_stream(stream_id)
+        return {**s.status(), "result": s.result}
+
+    @api.post("/streams/{stream_id}/stop")
+    def stop_stream(stream_id: str) -> dict[str, Any]:
+        s = get_stream(stream_id)
+        s.stop()
+        return s.status()
+
+    @api.delete("/streams/{stream_id}", status_code=204)
+    def remove_stream(stream_id: str) -> None:
+        get_stream(stream_id)
+        streams.remove(stream_id)
+
+    @api.get("/streams/{stream_id}/video")
+    async def stream_video(stream_id: str) -> StreamingResponse:
+        """The annotated pictures as Motion JPEG, which an ``<img>`` shows. A viewer that is slow misses pictures."""
+        s = get_stream(stream_id)
+
+        async def pictures():
+            sent, idle = 0, 0.0
+            while True:
+                active, jpeg = s.active, s.jpeg  # in this order: the last picture comes before the end
+                if jpeg and (jpeg[0] != sent or idle > 5):  # sent again now and then, to notice a viewer who left
+                    sent, idle = jpeg[0], 0.0
+                    yield (b"--frame\r\nContent-Type: image/jpeg\r\nContent-Length: " + str(len(jpeg[1])).encode()
+                           + b"\r\n\r\n" + jpeg[1] + b"\r\n")
+                elif not active:
+                    yield b"--frame--\r\n"
+                    return
+                else:
+                    await asyncio.sleep(0.01)
+                    idle += 0.01
+
+        return StreamingResponse(pictures(), media_type="multipart/x-mixed-replace; boundary=frame",
+                                 headers={"Cache-Control": "no-store"})
+
+    @api.get("/streams/{stream_id}/picture")
+    def stream_picture(stream_id: str) -> Response:
+        """The newest annotated picture."""
+        jpeg = get_stream(stream_id).jpeg
+        if jpeg is None:
+            raise HTTPException(404, "the stream has no picture yet")
+        return Response(jpeg[1], media_type="image/jpeg", headers={"Cache-Control": "no-store"})
 
     @api.post("/uploads", status_code=201)
     def upload(file: Annotated[UploadFile, File()]) -> dict[str, Any]:

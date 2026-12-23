@@ -37,6 +37,7 @@ A FastAPI server with the REST API under `/api`, live updates on `/api/ws`, and 
 | Action reports | `GET /jobs/{id}/classification` with `task: "action"`: one prediction per window, with its pose job, track and frames ([details](action-recognition.md#training-and-metrics)) |
 | Actions | `GET /pose-jobs`, `/annotate/datasets/{id}/actions…`, `/annotate/actions/…`, `GET /jobs/{id}/tracking/actions`, `GET /jobs/{id}/actions` ([details](action-recognition.md#api)) |
 | Inference | `POST /predict` (a classifier answers with `classification`, a segmenter with `segmentation`: classes with pixel shares and a colour mask; neither with detections; a keypoint model takes an optional `boxes` field, JSON `[[x, y, w, h], ...]`, and answers with `keypoints` per box and the `skeleton`), `POST /uploads` |
+| Live streams | `POST /streams`, `GET /streams`, `GET /streams/{id}`, `/video` (Motion JPEG), `/picture`, `POST /streams/{id}/stop`, `DELETE /streams/{id}` ([details](live-stream.md#api)) |
 | Annotation | `/annotate/projects…` (`task`: `detect`, `classify`, `semantic_seg`, `keypoint` with a `skeleton`, or `action`), `GET /annotate/skeleton-templates`, `/annotate/datasets…` (item listings carry each image's accepted and pending `tags`), `/annotate/items…` (semantic segmentation: `GET/PUT /annotate/items/{id}/mask?layer=label|pending`, zlib bytes with `X-Width` / `X-Height`; `GET …/mask.png`; `POST …/assist`: the object at clicks or a box; keypoints in videos: `?frame=` on `GET /annotate/items/{id}` and `PUT …/annotations`, `GET …/keypoint-frames`, `POST …/tracks`, `POST /annotate/datasets/{id}/poses`), `/annotate/snapshots/{id}/train` |
 | Pipelines and tracking | `/pipeline/nodes`, `/pipeline/templates`, `/pipeline/validate`, `/pipeline/run`, `/pipelines/{name}`, `/jobs/{id}/tracking…` |
 
@@ -69,6 +70,7 @@ web/src/
 | `/models`, `/models/*`, `/components`, `/editor` | Recipes and graphs, model detail, component library, graph editor |
 | `/experiments`, `/experiments/:id`, `/compare` | Job list, job detail (metrics, log, errors), comparison |
 | `/inference` | Image inference and video predict jobs |
+| `/live` | A model on a camera, a network stream or a playing video ([Live streams](live-stream.md)) |
 | `/pipelines`, `/pipelines/edit/:name`, `/tracking/:id` | Pipeline list, pipeline editor, tracking result viewer |
 | `/settings` | Language, theme, onboarding tour |
 

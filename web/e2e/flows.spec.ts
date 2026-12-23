@@ -164,3 +164,21 @@ test("correct a point of a tracked object in the video", async ({ page }) => {
   await expect(circle).toBeVisible();
   expect((await json(page, url)).annotations[0].attributes.keypoints).toEqual(after);
 });
+
+test("watch a video file as a live picture and stop it", async ({ page }) => {
+  await page.goto("/live");
+  await page.getByRole("radio", { name: "Video file" }).click();
+  const home = process.env.E2E_HOME ?? "e2e-home";
+  await page.getByTestId("live-upload").setInputFiles(`${home}/datasets/synthetic_action/videos/action-000.mp4`);
+  await expect(page.locator("#live-file")).toHaveValue(/\.mp4$/);
+  await page.getByLabel("Start over when it ends").check();
+  await page.locator("#live-recipe").selectOption("builtin/recipes/yolox_synthetic_smoke.yaml");
+  await page.getByRole("button", { name: "Start", exact: true }).click();
+  const picture = page.getByTestId("live-picture");
+  await expect(picture).toBeVisible({ timeout: 60_000 });
+  await expect.poll(() => picture.evaluate((e: HTMLImageElement) => e.naturalWidth)).toBeGreaterThan(0);
+  await page.getByRole("button", { name: "Stop", exact: true }).click();
+  await expect(page.getByTestId("live-list").getByText("stopped")).toBeVisible();
+  await page.getByRole("button", { name: /^Remove/ }).click();
+  await expect(page.getByText(/No streams yet/)).toBeVisible();
+});

@@ -138,6 +138,12 @@ export interface MetricPoint { step: number; phase: string; name: string; value:
 export interface Detection { box: [number, number, number, number]; score: number; label: number; name: string; polygon?: number[] | null }
 export interface ClassResult { label: number; name: string; score: number; class_id?: number; top: { label: number; name: string; score: number }[] }
 export interface TaskInfo { name: string; label: string; metric: string; better: "higher" | "lower"; kit: boolean; inputs: "image" | "pair" | "video" | "video_mask" | "poses"; frames: boolean }
+export interface LiveStream {
+  id: string; source: string; kind: "camera" | "url" | "file"; state: "starting" | "running" | "ended" | "failed" | "stopped"; error: string | null;
+  created: number; frames: number; skipped: number; source_fps: number; width: number | null; height: number | null; recipe: string; weights: string | null; conf: number;
+  fps?: number; latency_ms?: { mean: number; p95: number }; model_ms?: number;
+}
+export interface NewStream { source: string; recipe: string; weights?: string; conf: number; overrides?: string[]; loop?: boolean }
 export interface ReportTable { title: string; columns: string[]; rows: (string | number | null)[][] }
 export interface TaskReport {
   task: string; best_metric: string; metrics: Record<string, number>;
@@ -319,6 +325,11 @@ export const api = {
   keypoints: (id: number) => request<KeypointReport>(`/jobs/${id}/keypoints`),
   kptSampleUrl: (id: number, index: number) => `/api/jobs/${id}/keypoints/samples/${index}/image`,
   segSampleUrl: (id: number, index: number, kind: SegSampleKind) => `/api/jobs/${id}/segmentation/samples/${index}/${kind}`,
+  streams: () => request<LiveStream[]>("/streams"),
+  stream: (id: string) => request<LiveStream & { result: unknown }>(`/streams/${id}`),
+  startStream: (body: NewStream) => post<LiveStream>("/streams", body),
+  stopStream: (id: string) => post<LiveStream>(`/streams/${id}/stop`, {}),
+  removeStream: (id: string) => request<void>(`/streams/${id}`, { method: "DELETE" }),
   predict: (file: Blob, recipe: string, weights: string, conf: number, boxes?: string, second?: Blob, overrides?: string) => {
     const form = new FormData();
     form.append("file", file);
