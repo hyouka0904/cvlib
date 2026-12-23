@@ -60,9 +60,32 @@ commit, recipe hash, GPU, driver, CUDA and PyTorch versions by itself.
 | G9 | Segmentation, classification, keypoint and action training | 1 GPU; the synthetic sets | the `*_synthetic_smoke` recipes with `--device cuda` | same metric as on the CPU within 0.02 | metric, time, VRAM |
 | G10 | Pipelines on long videos | 1 GPU; a video of 30 minutes or more | GUI → Pipelines → *Track objects and their keypoints* | memory does not grow with time; outputs complete | ms per frame of each stage, VRAM, process memory |
 | G11 | Scheduler with real GPUs | 2 GPUs | GUI: queue three training jobs; `cvlib serve --reserve 0` | one job per GPU, GPU 0 stays free with `--reserve 0`, cancel frees the memory | — |
-| G12 | Real-time streams | 1 GPU | not implemented yet: PLAN, development plan step 4 | — | latency, dropped frames, FPS |
+| G12 | Real-time streams | 1 GPU; a camera or an RTSP address | `cvlib stream <source> configs/recipes/dfine_s_coco.yaml --weights dfine_s --seconds 600` | delay does not grow; the stream survives unplugging the camera | latency, skipped frames, FPS |
 | G13 | Classifiers on ImageNet | 1 GPU; ImageNet-1k val in class folders | `cvlib eval configs/recipes/resnet50_imagenet.yaml --weights resnet50_a1_in1k --save benchmarks/results/imagenet/resnet50.json`, and R18, R34, R101 | \|top-1 − published\| ≤ 0.3 | top-1, top-5 |
 | G14 | Segmenters on ADE20K | 1 GPU; ADEChallengeData2016 through `scripts/seg_dataset.py ade20k` | `cvlib eval configs/recipes/deeplabv3_r50_ade20k.yaml --weights deeplabv3_r50_ade20k --save benchmarks/results/ade20k/deeplabv3_r50.json` | \|mIoU − 42.5\| ≤ 0.5; whole images instead of windows may cost more: record it | mIoU, pixel accuracy |
+
+### Tasks added in step 4
+
+One GPU each. `cvlib train configs/recipes/<recipe>.yaml --work-dir runs/<recipe>`, then `cvlib eval` with `best.pt` and
+`--save`; the ones with official weights are evaluated directly. Take the number to compare with from the paper itself and
+note its source in the record: none of these numbers is written down in cvlib yet. The recipes follow the papers' settings
+as far as cvlib supports them; each recipe's header names what differs.
+
+| # | What | Data | Recipe | Metric |
+|---|---|---|---|---|
+| G15 | Multi-label | COCO 2014 split as in the paper, or 2017 | `resnet101_multilabel_coco` | mAP |
+| G16 | Image retrieval | CUB-200-2011 | `proxy_anchor_r50_cub` | R@1 |
+| G17 | Anomaly detection | MVTec AD, one run per category (nothing is trained) | `patchcore_wrn50_mvtec` | image and pixel AUROC, mean over categories |
+| G18 | Depth | NYU Depth v2 | `midas_small_nyu` | abs_rel, delta1 |
+| G19 | Optical flow | Sintel or KITTI to evaluate `raft_things`; FlyingChairs / FlyingThings3D to train | `raft_things` | EPE |
+| G20 | Video classification | Kinetics-400 val (evaluation of the official weights); UCF101 (training) | `r2plus1d_r18_k400` | top-1, top-5 |
+| G21 | Two-person interaction | NTU RGB+D through `scripts/convert_ntu_skeletons.py` | `stgcn_interaction` | top-1 |
+| G22 | Rotated boxes | DOTA v1.0 | `rotated_fcos_r50_dota` | AP50 |
+| G23 | Panoptic segmentation | COCO panoptic | `panoptic_deeplab_r50_coco` | PQ |
+| G24 | Segmentation and depth | NYU Depth v2 with 40 classes | `multitask_r50_nyu` | mIoU, abs_rel |
+| G25 | Text recognition | MJSynth to train, IIIT5K / SVT / IC13 to evaluate | `crnn_mjsynth` | word accuracy |
+| G26 | Video object segmentation | DAVIS 2017 val; weights `stcn`, no training | `stcn_davis` | JF |
+| G27 | 3-D pose | Human3.6M through `scripts/convert_human36m.py` | `lifting_mlp_h36m` | MPJPE, P-MPJPE |
 
 Peak VRAM: `nvidia-smi --query-gpu=memory.used --format=csv -l 1` while the job runs, or the GUI's system card.
 Afterwards `cvlib report benchmarks/results --output benchmarks/TABLE.md`; the GUI leaderboard reads the same records.

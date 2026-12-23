@@ -237,23 +237,18 @@ packages, scripts and web pages were read through. Commits: `git log --oneline 5
 
 ## Unfinished / unverified
 - **Keypoint estimation:** verified on the synthetic kite set only (CPU). Not done: COCO keypoints (host blocked;
-  the ImageNet-initialised `resnet18_kpt` recipe needs download.pytorch.org); 3D pose,
-  action recognition, bottom-up models, several skeletons per project, ONNX export of keypoint models; GPU timings.
-  The Playwright flows are scripts against a local server, not part of CI.
+  the ImageNet-initialised `resnet18_kpt` recipe needs download.pytorch.org); bottom-up models, several skeletons per
+  project; GPU timings.
 - **Semantic segmentation:** verified on the synthetic shapes set only (CPU). Not done: VOC / Cityscapes or another
   public benchmark (the ImageNet-initialised `resnet18_seg` recipe needs download.pytorch.org, blocked here);
-  panoptic, video, multi-label pixels, ONNX export of segmenters (refused); brush / SAM tools in the mask editor
-  (polygons only); GPU timings. The Playwright flow is a script run against a local server, not part of CI.
+  semantic segmentation of videos, multi-label pixels; GPU timings.
 - **Image classification:** verified on synthetic colour images only (CPU). Not done: ImageNet or another public
   benchmark (the `resnet18_imagenet_tv` download from download.pytorch.org is blocked, so the ImageNet-initialised
-  recipe has not been trained here); multi-label, video classification, joint multitask models, ONNX export of
-  classifiers (refused with a message); GPU timings. The Playwright flows were run as scripts against a local
-  server and are not part of CI.
+  recipe has not been trained here); GPU timings.
 - **Tracking:** verified only on synthetic videos (CPU). Not done: MOT17 / MOT20 / DanceTrack (downloads
   blocked); GPU timings; appearance-based trackers (DeepSORT, BoT-SORT); mask IoU matching (seg tracks match
   on boxes); resuming a pipeline half way (it restarts from frame 0 and says so); per-frame track edits in the
-  tracking viewer itself (edits happen in the annotation editor); Windows run of a pipeline job (CI covers the
-  unit tests on Windows; the scheduler cancel test is skipped there).
+  tracking viewer itself (edits happen in the annotation editor).
 - **No COCO accuracy verified yet.** Official checkpoints load tensor for tensor (YOLOX, RT-DETR, D-FINE) and give the right detections on `dog.jpg`, but COCO val2017 is blocked here. GPU speed numbers and TensorRT are not done (no GPU).
 - FCOS (`download.pytorch.org`) and RTMDet (`download.openmmlab.com`) weights could not be fetched: sources are checked only by the hash prefix in their file names; FCOS matches torchvision numerically with random weights; the RTMDet converter is tested on keys written from MMDetection's layout. The CSPNeXt ImageNet backbones have no hash; tiny / s recipes load them from `$CVLIB_HOME/weights/`. RTMDet-X-P6 is not implemented.
 - Not registered: Objects365 checkpoints (RT-DETR, D-FINE); D-FINE `layer_scale` > 1 (no COCO model uses it).
@@ -263,7 +258,6 @@ packages, scripts and web pages were read through. Commits: `git log --oneline 5
 - **Instance segmentation (merged in hyouka0904/cvlib#2):** verified only on the synthetic set (CPU). Not done:
   - COCO training / Mask AP of `yolox_s_seg_coco` (no paper number to compare; cvlib baseline);
   - GPU speed and AMP;
-  - ONNX export (refused with a message);
   - mosaic / mixup / multi-scale for masks (refused);
   - masks on videos (videos are pre-labelled with boxes);
   - polygons with holes or several parts: pre-labelling keeps the largest part and fills holes.
@@ -325,13 +319,29 @@ Order of work: [docs/PLAN.md](docs/PLAN.md), "開發計畫". Everything that nee
   models was 2.75 px off since they were added (a test covers it now). Skeletons saved earlier keep the offset.
 - Published numbers were checked by web search (GluonCV zoo page, timm model cards); the pages themselves are blocked here.
 
-### Step 2: completing existing functions (in progress on `claude`)
+### Step 2: completing existing functions (done on `claude`)
 - Done: ONNX export of every task (D22–D24); mask editor brush and Segment Anything selection (D25; the official weights could
   not be fetched here, `dl.fbaipublicfiles.com` is blocked, so the network was compared with Meta's code on random weights
   only); keypoints in videos per frame and Track ID (D26), tried in a browser on a real pose-tracking result (732 frames).
 - The GUI tour starts by itself on the overview page only; before, it took a first-time visitor away from a direct link.
 - Done: skeleton-assisted association (`bytetrack_pose`) and keypoint smoothing (D27), template `track-keypoints-pose`; tested
   on synthetic data only.
+
+### Step 3: automated acceptance (done on `claude`)
+- Browser flows (`web/e2e`, `npm run e2e`) run in CI against a real server with small models; logs and screenshots are kept
+  when they fail. A CPU pipeline job, its cancellation included, runs through the real scheduler on Windows.
+
+### Step 4: new tasks (done on `claude`)
+- Shared base for new tasks (D28): [docs/features/task-kits.md](docs/features/task-kits.md). One published model each:
+  multi-label (ResNet-101 + ASL), retrieval (Proxy-Anchor), anomaly (PatchCore), depth (MiDaS v2.1 small), flow (RAFT), video
+  (R(2+1)D), interaction (ST-GCN), rotated boxes (Rotated FCOS), panoptic (Panoptic-DeepLab), multi-task, OCR (CRAFT + CRNN),
+  video objects (STCN), 3-D pose (lifting network). Live streams (D29): `cvlib stream`, GUI page *Live*.
+- Only checked: every task trains, evaluates, predicts and benches on tiny synthetic data, and official weights load
+  completely (CRAFT, CRNN, STCN, RAFT, MiDaS, R(2+1)D, backbones). CRAFT and CRNN give the outputs of the EasyOCR code.
+- Not checked: any published number; Human3.6M, NTU, MVTec, DOTA, NYU, CUB, MJSynth and DAVIS files themselves (the readers
+  follow the documented layouts); a physical camera or an RTSP server (an HTTP stream and a simulated camera were used).
+- There are no published 3-D pose weights cvlib can load: that model must be trained before it can predict.
+- Commands and data for the GPU runs: G12 and G15–G27 in the GPU guide.
 
 ## Key decisions
 Technical decisions with reasons and trade-offs: [docs/design/decisions.md](docs/design/decisions.md);
@@ -380,12 +390,12 @@ product decisions: [docs/PLAN.md](docs/PLAN.md).
 
 ## Test commands and results
 - `uvx ruff check .` — passes.
-- `uv run --no-sync pytest -n auto` — 663 passed on `claude` after skeleton-assisted tracking; 588 passed on `claude` after the real-footage round (`tests/test_simplepose.py`, `tests/test_action_eval.py`); 570 passed on `claude` after the action recognition debug round; 562 passed after action recognition (`tests/test_action.py`, `tests/test_action_pipeline.py`, `tests/test_action_api.py`); 526 passed on `claude` after the overall round; 502 passed on `claude` after video pose tracking (`tests/test_pose_tracking.py`); 492 passed after the post-keypoint bug hunt; 483 passed after keypoints (keypoints: `tests/test_keypoint.py`, `tests/test_keypoint_annotate.py`, `tests/test_keypoint_api.py`, `tests/test_pipeline_keypoint.py`); 437 passed (semantic segmentation branch after the bug hunt, about 2 min on 4 cores; 427 before the hunt; before the branch: 399) (about 2.5 min on 4 cores, CPU; export tests skip without onnxruntime). Semantic segmentation: `tests/test_semantic_seg.py`, `tests/test_semseg_annotate.py`, `tests/test_semseg_api.py`, `tests/test_pipeline_semseg.py`. Classification: `tests/test_classification.py`, `tests/test_classification_annotate.py`, `tests/test_pipeline_classify.py`, one flow in `tests/test_annotate_api.py`.
-- `cd web && npm run typecheck && npm test && npm run build` — 208 passed on `claude` after skeleton-assisted tracking; 186 passed on `claude` after the real-footage round (no web change, build not repeated); 184 passed on `claude` after the action recognition debug round; 182 passed after action recognition; 166 passed on `claude` after the overall round; 158 passed on `claude` after video pose tracking; 156 after the bug hunt; 151 after keypoints; 136 passed (131 before the bug hunt; before semantic segmentation: 106).
+- `uv run --no-sync pytest -n auto` — 802 tests on `claude` after step 4 (one failure, a rectangular input size in `cvlib bench`, fixed and rerun); 663 passed on `claude` after skeleton-assisted tracking; 588 passed on `claude` after the real-footage round (`tests/test_simplepose.py`, `tests/test_action_eval.py`); 570 passed on `claude` after the action recognition debug round; 562 passed after action recognition (`tests/test_action.py`, `tests/test_action_pipeline.py`, `tests/test_action_api.py`); 526 passed on `claude` after the overall round; 502 passed on `claude` after video pose tracking (`tests/test_pose_tracking.py`); 492 passed after the post-keypoint bug hunt; 483 passed after keypoints (keypoints: `tests/test_keypoint.py`, `tests/test_keypoint_annotate.py`, `tests/test_keypoint_api.py`, `tests/test_pipeline_keypoint.py`); 437 passed (semantic segmentation branch after the bug hunt, about 2 min on 4 cores; 427 before the hunt; before the branch: 399) (about 2.5 min on 4 cores, CPU; export tests skip without onnxruntime). Semantic segmentation: `tests/test_semantic_seg.py`, `tests/test_semseg_annotate.py`, `tests/test_semseg_api.py`, `tests/test_pipeline_semseg.py`. Classification: `tests/test_classification.py`, `tests/test_classification_annotate.py`, `tests/test_pipeline_classify.py`, one flow in `tests/test_annotate_api.py`.
+- `cd web && npm run typecheck && npm test && npm run build` — 234 passed on `claude` after step 4, and the 5 browser flows of `npm run e2e`; 208 passed on `claude` after skeleton-assisted tracking; 186 passed on `claude` after the real-footage round (no web change, build not repeated); 184 passed on `claude` after the action recognition debug round; 182 passed after action recognition; 166 passed on `claude` after the overall round; 158 passed on `claude` after video pose tracking; 156 after the bug hunt; 151 after keypoints; 136 passed (131 before the bug hunt; before semantic segmentation: 106).
 - TrackEval cross-check (separate Python 3.10 venv with numpy < 1.24): `python scripts/check_trackeval.py --trackeval <TrackEval> --python <venv>/bin/python [--files name=gt,pred ...]` — matches.
 
 ## Next steps
-Follow the development plan in [docs/PLAN.md](docs/PLAN.md) from step 1 (benchmark tools). Everything that waits for a GPU,
+Steps 1–4 of the development plan in [docs/PLAN.md](docs/PLAN.md) are done; step 5 needs a GPU. Everything that waits for a GPU,
 with commands and pass conditions: [docs/guides/gpu-verification.md](docs/guides/gpu-verification.md). Merge `claude`
 into `main` when the user asks.
 - With `download.pytorch.org` / `download.openmmlab.com` reachable: fetch `fcos_r50_fpn_torchvision`, `resnet18_imagenet_tv`
