@@ -51,7 +51,7 @@ export function KeypointAnnotate({ id, status, dataset }: { id: number; status?:
 
   const [params, setParams] = useSearchParams();
   const wanted = Math.max(0, Math.floor(Number(params.get("frame")) || 0));
-  const data = useQuery({ queryKey: ["ann", "item", id, status, wanted], queryFn: () => ann.item(id, status, wanted), staleTime: 0, gcTime: 0 });
+  const data = useQuery({ queryKey: ["ann", "item", id, status, wanted], queryFn: () => ann.item(id, status, wanted), staleTime: 0, gcTime: 0, refetchOnReconnect: false });
   const [frame, setFrame] = useState(0); // the frame the shown instances belong to
   const [item, setItem] = useState<Item | null>(null);
   const [insts, setInsts] = useState<Inst[]>([]);

@@ -31,7 +31,7 @@ export function VideoMaskAnnotate({ id, status, dataset }: { id: number; status?
   const { t } = useTranslation();
   const navigate = useNavigate();
   const qc = useQueryClient();
-  const data = useQuery({ queryKey: ["ann", "item", id, status], queryFn: () => ann.item(id, status, 0), staleTime: 0, gcTime: 0 });
+  const data = useQuery({ queryKey: ["ann", "item", id, status], queryFn: () => ann.item(id, status, 0), staleTime: 0, gcTime: 0, refetchOnReconnect: false });
   const [item, setItem] = useState<Item | null>(null);
   const marks = useQuery({ queryKey: ["ann", "mask-frames", id], queryFn: () => ann.maskFrames(id), staleTime: 0 });
   const rows = useMemo(() => marks.data?.frames ?? [], [marks.data]);
@@ -59,7 +59,9 @@ export function VideoMaskAnnotate({ id, status, dataset }: { id: number; status?
   const { region, reset } = r;
 
   // ------------------------------------------------------------------ saving: a frame that was edited is confirmed
-  const unsaved = useRef<{ id: number; frame: number; data: Uint8Array } | null>(null);
+  // by video and frame: a frame whose save failed waits here while others are drawn on
+  const unsaved = useRef(new Map<string, { id: number; frame: number; data: Uint8Array }>());
+  const waiting = (f = frame) => unsaved.current.get(`${id}:${f}`);
   const queue = useRef<Promise<unknown>>(Promise.resolve());
   const current = useRef(id);
   const refresh = useCallback((of: number) => {
@@ -69,24 +71,28 @@ export function VideoMaskAnnotate({ id, status, dataset }: { id: number; status?
   }, [qc]);
   const flush = useCallback((): Promise<boolean> => {
     const run = async () => {
-      const job = unsaved.current;
-      unsaved.current = null;
-      if (!job) return true;
+      const jobs = [...unsaved.current];
+      if (!jobs.length) return true;
       setSave("saving");
+      const touched = new Set<number>();
       try {
-        const next = await ann.saveFrameMask(job.id, job.frame, job.data);
-        if (current.current === job.id) {
-          setItem(next);
-          setShown((s) => (s && s.frame === job.frame ? { ...s, state: "confirmed" } : s));
-          setSave(unsaved.current ? "dirty" : "saved");
+        for (const [key, job] of jobs) {
+          const next = await ann.saveFrameMask(job.id, job.frame, job.data);
+          if (unsaved.current.get(key) === job) unsaved.current.delete(key); // else it was drawn on again meanwhile
+          touched.add(job.id);
+          if (current.current === job.id) {
+            setItem(next);
+            setShown((s) => (s && s.frame === job.frame ? { ...s, state: "confirmed" } : s));
+          }
         }
-        refresh(job.id);
+        setSave(unsaved.current.size ? "dirty" : "saved");
         return true;
-      } catch (e) {
-        unsaved.current ??= job; // tried again with the next save
+      } catch (e) { // what is left is tried again with the next save
         setSave("error");
         setMessage(e instanceof Error ? e.message : String(e));
         return false;
+      } finally {
+        touched.forEach(refresh);
       }
     };
     const p = queue.current.then(run, run);
@@ -100,7 +106,7 @@ export function VideoMaskAnnotate({ id, status, dataset }: { id: number; status?
   }, [save, shown, flush]);
   useEffect(() => () => { void flush(); }, [flush]);
   useEffect(() => {
-    const warn = (e: BeforeUnloadEvent) => { if (unsaved.current) e.preventDefault(); };
+    const warn = (e: BeforeUnloadEvent) => { if (unsaved.current.size) e.preventDefault(); };
     window.addEventListener("beforeunload", warn);
     return () => window.removeEventListener("beforeunload", warn);
   }, []);
@@ -109,7 +115,7 @@ export function VideoMaskAnnotate({ id, status, dataset }: { id: number; status?
     if (!data.data) return;
     if (current.current !== data.data.item.id) void flush();
     current.current = data.data.item.id;
-    setItem(data.data.item); setFrame(0); setShown(null); setSave("saved"); setPlaying(false); setObject(1); setMessage("");
+    setItem(data.data.item); setFrame(0); setShown(null); setSave(unsaved.current.size ? "dirty" : "saved"); setPlaying(false); setObject(1); setMessage("");
   }, [data.data]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // the picture and the mask of a frame appear together
@@ -120,7 +126,8 @@ export function VideoMaskAnnotate({ id, status, dataset }: { id: number; status?
     const url = ann.frameUrl(item.id, frame);
     const picture = new Promise<void>((done) => { const img = new Image(); img.onload = img.onerror = () => done(); img.src = url; });
     queue.current.then(() => Promise.all([ann.frameMask(item.id, frame), picture])).then(([m]) => { // after the save of an edit on it
-      if (live) setShown({ frame, url, ...m });
+      const mine = waiting(frame); // not on the server yet
+      if (live) setShown({ frame, url, ...(mine ? { data: mine.data, state: "" as const } : m) });
     }).catch((e) => live && setLoadError(e));
     if (frame + 1 < frames) new Image().src = ann.frameUrl(item.id, frame + 1);
     return () => { live = false; };
@@ -154,7 +161,7 @@ export function VideoMaskAnnotate({ id, status, dataset }: { id: number; status?
   const put = (next: Uint8Array) => {
     if (!ready) return;
     setShown({ ...ready, data: next });
-    unsaved.current = { id, frame, data: next };
+    unsaved.current.set(`${id}:${frame}`, { id, frame, data: next });
     setSave("dirty");
   };
   const edit = (next: Uint8Array) => {
@@ -179,21 +186,23 @@ export function VideoMaskAnnotate({ id, status, dataset }: { id: number; status?
   const newObject = () => { const n = Math.max(0, ...objects) + 1; if (n <= MAX_OBJECTS) { setObject(n); setTool("fill"); } };
   const pickAt = (x: number, y: number) => { const v = ready && size ? ready.data[Math.min(size.h - 1, Math.floor(y)) * size.w + Math.min(size.w - 1, Math.floor(x))] : 0; if (v) { setObject(v); setTool("fill"); } };
 
+  const at = useRef(frame);
+  at.current = frame;
   /** Keep the mask of this frame as it is: it is no longer the model's guess. */
   const confirm = async (advance = false) => {
     if (!ready) return;
     // going on (Enter) says nothing about a frame without a mask; that no object is visible there is said with C
-    const nothing = advance && !ready.state && !unsaved.current;
-    if (!nothing && (ready.state !== "confirmed" || unsaved.current)) { unsaved.current = { id, frame, data: ready.data }; if (!(await flush())) return; }
-    if (advance) seek(nextOf(rows, "propagated", frame) ?? frame + 1);
+    const nothing = advance && !ready.state && !waiting();
+    if (!nothing && (ready.state !== "confirmed" || waiting())) { unsaved.current.set(`${id}:${frame}`, { id, frame, data: ready.data }); if (!(await flush())) return; }
+    if (advance && at.current === frame) seek(nextOf(rows, "propagated", frame) ?? frame + 1);
   };
   const review = useMutation({
-    mutationFn: async (body: { accept: boolean; start?: number; end?: number }) => { await flush(); return ann.resolveFrames(id, body); },
+    mutationFn: async (body: { accept: boolean; start?: number; end?: number }) => { if (!(await flush())) throw new Error(t("annotate.error")); return ann.resolveFrames(id, body); },
     onSuccess: () => { refresh(id); setTurn((n) => n + 1); },
     onError: (e) => setMessage(e.message),
   });
   const clearFrame = useMutation({
-    mutationFn: async () => { unsaved.current = null; await queue.current; return ann.deleteFrameMask(id, frame); },
+    mutationFn: async () => { unsaved.current.delete(`${id}:${frame}`); await queue.current; return ann.deleteFrameMask(id, frame); },
     onSuccess: (it) => { setItem(it); setSave("saved"); refresh(id); setTurn((n) => n + 1); },
     onError: (e) => setMessage(e.message),
   });
@@ -219,7 +228,7 @@ export function VideoMaskAnnotate({ id, status, dataset }: { id: number; status?
   }, [jobId, progress, job.data?.status, id, qc]);
   const arrived = rows.find((f) => f.frame === frame);
   useEffect(() => { // the open frame got a mask, and nobody drew on it
-    if (jobId != null && ready && !unsaved.current && !region && !r.path && !r.busy && !r.points.length && !r.clicks.length && ready.state !== "confirmed" && arrived?.state === "propagated") setTurn((n) => n + 1);
+    if (jobId != null && ready && !waiting() && !region && !r.path && !r.busy && !r.points.length && !r.clicks.length && ready.state !== "confirmed" && arrived?.state === "propagated") setTurn((n) => n + 1);
   }, [marks.dataUpdatedAt]); // eslint-disable-line react-hooks/exhaustive-deps
   const propagate = useMutation({
     mutationFn: async () => {

@@ -61,6 +61,11 @@ test("draw, turn, resize and undo a rotated box", async ({ page }) => {
   await expect.poll(async () => (await anns(page, url))[0].geometry.map(Math.round)).toEqual([100, 90, 100, 40, 90]);
   await page.keyboard.press("]");
   await expect.poll(async () => Math.round((await anns(page, url))[0].geometry[4])).toBe(91);
+  await page.mouse.move(...(await p.at(20, 120))); await page.mouse.down(); await page.mouse.move(...(await p.at(50, 150)), { steps: 3 });
+  await page.keyboard.press("s"); // another tool while drawing: nothing is drawn, above all no upright box
+  await page.mouse.up();
+  await page.keyboard.press("r");
+  await expect(page.getByTestId("rotated-box")).toHaveCount(1);
   for (let i = 0; i < 3; i++) await page.keyboard.press("Control+z");
   await expect.poll(async () => (await anns(page, url))[0].geometry.map(Math.round)).toEqual([100, 80, 80, 40, 0]);
 });
@@ -72,6 +77,7 @@ test("one click with the smart tool makes a shape that more clicks correct", asy
     const q = route.request().postDataJSON();
     asked.push(q);
     const n = q.points.length * 10;
+    await new Promise((done) => setTimeout(done, 200));
     await route.fulfill({ json: { geometry: q.shape === "bbox" ? [50, 50, 40 + n, 40] : [50, 50, 90 + n, 50, 70, 90], score: 0.9 } });
   });
   const p = await pointer(page, page.getByRole("application").locator("image").first());
@@ -89,6 +95,12 @@ test("one click with the smart tool makes a shape that more clicks correct", asy
   await p.click(180, 130);
   await expect.poll(async () => (await anns(page, url)).map((a: { shape_type: string }) => a.shape_type)).toEqual(["bbox", "polygon"]);
   expect(asked.at(-1)!.points).toHaveLength(1);
+  await p.click(200, 40); await p.click(20, 140); // two objects, the second before the answer to the first
+  await expect.poll(async () => (await anns(page, url)).length).toBe(4);
+  await page.keyboard.press("Delete");
+  await page.keyboard.down("Shift"); await p.click(30, 140); await page.keyboard.up("Shift"); // the shape is gone: a new one, not a change of another
+  await expect.poll(async () => (await anns(page, url)).length).toBe(4);
+  expect(asked.at(-1)!.points).toHaveLength(1);
 });
 
 test("type the texts of boxes one after another", async ({ page }) => {
@@ -104,6 +116,10 @@ test("type the texts of boxes one after another", async ({ page }) => {
   await field.fill("second");
   await field.press("Enter");
   const texts = async () => (await anns(page, url)).map((a: { shape_type: string; attributes: { text?: string } }) => [a.shape_type, a.attributes.text]);
+  await expect.poll(texts).toEqual([["rotated_box", "AB 12"], ["rotated_box", "second"]]);
+  await page.keyboard.press("Control+z"); // one step back is one text back
+  await expect.poll(texts).toEqual([["rotated_box", "AB 12"], ["rotated_box", ""]]);
+  await page.keyboard.press("Control+Shift+z");
   await expect.poll(texts).toEqual([["rotated_box", "AB 12"], ["rotated_box", "second"]]);
   await page.keyboard.press("Enter"); // nothing selected: done, next image
   await expect.poll(async () => (await json(page, url)).item.status).toBe("done");

@@ -37,6 +37,7 @@ type Drag =
 interface View { s: number; ox: number; oy: number }
 type SaveState = "saved" | "dirty" | "saving" | "error";
 type Tool = "rotated" | "box" | "polygon" | "smart";
+interface Prompt { clicks: [number, number, number][]; box: number[] | null; key: string | null; busy: boolean }
 const TOOL_KEYS: Record<Tool, string> = { rotated: "R", box: "B", polygon: "G", smart: "S" };
 /** The tools of a project's task, the first one being the usual one, and the shapes a click with the smart tool can make. */
 const TOOLS: Record<string, readonly Tool[]> = { rotated: ["rotated", "smart"], ocr: ["rotated", "polygon", "box", "smart"], anomaly: ["polygon", "box", "smart"] };
@@ -76,7 +77,7 @@ function ShapeAnnotate() {
   const navigate = useNavigate();
   const qc = useQueryClient();
 
-  const data = useQuery({ queryKey: ["ann", "item", id, status], queryFn: () => ann.item(id, status), staleTime: 0, gcTime: 0 });
+  const data = useQuery({ queryKey: ["ann", "item", id, status], queryFn: () => ann.item(id, status), staleTime: 0, gcTime: 0, refetchOnReconnect: false });
   const dsId = data.data?.item.dataset_id;
   const ds = useQuery({ queryKey: ["ann", "dataset", dsId], queryFn: () => ann.dataset(dsId!), enabled: dsId != null });
   const labels = useMemo(() => ds.data?.project.labels ?? [], [ds.data]);
@@ -179,6 +180,7 @@ function ShapeAnnotate() {
   }, []);
 
   const history = (fn: (h: History) => History) => {
+    forget(); // the clicks no longer say what the shape is
     setHist((h) => {
       const next = fn(h);
       if (next !== h && loadedFor.current != null) {
@@ -220,11 +222,13 @@ function ShapeAnnotate() {
   const [smartShape, setSmartShape] = useState<AssistShape>(() => (localStorage.getItem(SMART_KEY) === "polygon" ? "polygon" : "bbox"));
   const smartAs = smartShapes.includes(smartShape) ? smartShape : smartShapes[0];
   // the smart tool: the clicks and box that made the shape ``key``, which more clicks refine
-  const [prompt, setPrompt] = useState<{ clicks: [number, number, number][]; box: number[] | null; key: string | null; busy: boolean } | null>(null);
+  const [prompt, setPrompt] = useState<Prompt | null>(null);
   const asked = useRef(0);
-  useEffect(() => { asked.current++; setPrompt(null); }, [item?.id, frame]);
+  const dropped = useRef(0); // answers to questions up to this one are not wanted any more
+  const forget = () => { dropped.current = asked.current; setPrompt(null); };
+  useEffect(forget, [item?.id, frame]);
   const [poly, setPoly] = useState<number[] | null>(null); // the polygon being drawn
-  const setTool = (v: Tool) => { setToolState(v); setPoly(null); asked.current++; setPrompt(null); localStorage.setItem(TOOL_KEY, v); };
+  const setTool = (v: Tool) => { setToolState(v); setPoly(null); setDrag(null); setDraft(null); forget(); localStorage.setItem(TOOL_KEY, v); };
   const textRef = useRef<HTMLInputElement>(null);
   const wrap = useRef<HTMLDivElement | null>(null);
   const [wrapEl, setWrapEl] = useState<HTMLDivElement | null>(null); // the canvas mounts after the data loads
@@ -272,7 +276,7 @@ function ShapeAnnotate() {
     e.currentTarget.setPointerCapture?.(e.pointerId);
     if (!classify && tool === "smart" && !space.current && (e.button === 2 || (e.button === 0 && e.altKey))) { // leave this part out
       const [x, y] = toImage(e);
-      if (prompt) ask([...prompt.clicks, [x, y, 0]], prompt.box, prompt.key);
+      if (refining) ask([...refining.clicks, [x, y, 0]], refining.box, refining);
       return;
     }
     if (e.button === 1 || e.button === 2 || space.current || classify) { // a classification image is only looked at
@@ -362,24 +366,28 @@ function ShapeAnnotate() {
     return `i:${before.length}`;
   }
   /** Ask Segment Anything for the object at the clicks: a new shape, or another outline for the shape ``key``. */
-  function ask(clicks: [number, number, number][], box: number[] | null, key: string | null) {
+  function ask(clicks: Prompt["clicks"], box: number[] | null, last: Prompt | null) {
     if (current == null || !item) return;
     const n = ++asked.current;
-    setPrompt({ clicks, box, key, busy: true });
+    if (last?.busy) dropped.current = n - 1; // this question takes the place of the one before
+    const q: Prompt = { clicks, box, key: last?.key ?? null, busy: true };
+    setPrompt(q);
     setMessage("");
     ann.assistShape(item.id, clicks, box, smartAs, frame).then(
-      (geometry) => { if (asked.current === n) smartRef.current(geometry, clicks, box, key); },
-      (e) => { if (asked.current === n) { setPrompt(null); setMessage((e as Error).message); } });
+      (geometry) => { if (n > dropped.current) smartRef.current(geometry, q, asked.current === n); },
+      (e) => { if (n > dropped.current) { if (asked.current === n) setPrompt(null); setMessage((e as Error).message); } });
   }
+  /** The shape that another click corrects: the last one, while it is selected or still being looked for. */
+  const refining = prompt && (prompt.key ? prompt.key === selKey : prompt.busy) ? prompt : null;
   // called when the answer is there, with the annotations as they are then
-  const smartRef = useRef<(geometry: number[] | null, clicks: [number, number, number][], box: number[] | null, key: string | null) => void>(() => {});
-  smartRef.current = (geometry, clicks, box, key) => {
-    if (!geometry) { setPrompt(null); setMessage(t("annotate.smart_nothing")); return; }
+  const smartRef = useRef<(geometry: number[] | null, q: Prompt, last: boolean) => void>(() => {});
+  smartRef.current = (geometry, { clicks, box, key }, last) => {
+    if (!geometry) { if (last) setPrompt(null); setMessage(t("annotate.smart_nothing")); return; }
     const at = key ? shown.findIndex((x) => x.key === key) : -1;
     let made = key;
     if (at >= 0 && key) { patchShown(at, { geometry: geometry.map((v) => Math.round(v * 10) / 10) }); setSelKey(key); }
     else if (current != null) made = addShape({ ...newShape(smartAs, geometry, current), source: "sam" });
-    setPrompt({ clicks, box, key: made, busy: false });
+    if (last) setPrompt({ clicks, box, key: made, busy: false }); // else the next object is being looked for already
   };
   function closePolygon(points: number[]) {
     if (points.length >= 6 && polygonArea(points) > 1 && current != null) addShape(newPolygon(points, current));
@@ -389,9 +397,8 @@ function ShapeAnnotate() {
   const onUp = (e: RPointerEvent<SVGSVGElement>) => {
     shiftRef.current = e.shiftKey;
     if (drag?.kind === "ask") {
-      const refine = prompt && prompt.key === selKey && prompt.key ? prompt : null;
       if (draft && draft[2] >= MIN_BOX && draft[3] >= MIN_BOX) ask([], [draft[0], draft[1], draft[0] + draft[2], draft[1] + draft[3]], null);
-      else if (refine && shiftRef.current) ask([...refine.clicks, [drag.x, drag.y, 1]], refine.box, refine.key);
+      else if (refining && shiftRef.current) ask([...refining.clicks, [drag.x, drag.y, 1]], refining.box, refining);
       else ask([[drag.x, drag.y, 1]], null, null);
     } else if (drag && draft) {
       const round = () => draft.map((n) => Math.round(n * 10) / 10);
@@ -432,19 +439,21 @@ function ShapeAnnotate() {
     if (tid != null) update((a) => removeTrack(a, tid));
     else if (index >= 0) update((a) => a.filter((_, j) => j !== index));
     setSelKey(null);
+    forget(); // shapes are numbered anew
   };
   /** The text a person typed or confirmed for a box; it is not a prediction any more. The box is looked up as it was then: the
    * field can report a moment after another one was selected. */
-  const typed = (box: Ann, text: string) => update((a) => a.map((v) => (v === box ? { ...v, status: "accepted", attributes: { ...v.attributes, text } } : v)));
+  const typed = (box: Ann, text: string) => update((a) => (!a.includes(box) ? a : a.map((v) => (v === box ? { ...v, status: "accepted", attributes: { ...v.attributes, text } } : v))));
   /** Say no to a prediction: the shape goes, or only the text that a model read in a box somebody drew. */
   const reject = (i: number) => {
     const x = shown[i], back = x && trackOf(i) == null ? rejected(x.ann) : null;
     if (back) update((a) => a.map((v, j) => (j === x.index ? back : v))); else remove(i);
   };
+  const settle = (a: Ann[]) => (anomaly && a.some((v) => v.status === "accepted" && !(v.shape_type === "tag" && v.label_id === GOOD_TAG)) ? withDefect(a) : a);
   const acceptAt = (i?: number) => {
-    if (i === undefined) update((a) => accept(a));
+    if (i === undefined) update((a) => settle(accept(a)));
     else if (trackOf(i) != null) { const tid = trackOf(i); update((a) => a.map((v) => (v.track_id === tid && v.status === "pending" ? { ...v, status: "accepted", flag: "" } : v))); }
-    else if (shown[i]?.index >= 0) update((a) => accept(a, shown[i].index));
+    else if (shown[i]?.index >= 0) update((a) => settle(accept(a, shown[i].index)));
   };
   /** Apply a whole-track edit; a merge that would put two boxes on one frame is refused with a message. */
   const trackEdit = (fn: (a: Ann[]) => Ann[], keepSelection = true) => {
@@ -523,7 +532,7 @@ function ShapeAnnotate() {
         return;
       }
       if (ocr && k === "Enter" && sel >= 0) { e.preventDefault(); textRef.current?.focus(); return; }
-      if (tool === "smart" && prompt && k === "Backspace" && prompt.clicks.length > 1 && prompt.key === selKey) { e.preventDefault(); ask(prompt.clicks.slice(0, -1), prompt.box, prompt.key); return; }
+      if (tool === "smart" && refining && k === "Backspace" && refining.clicks.length > (refining.box ? 0 : 1)) { e.preventDefault(); ask(refining.clicks.slice(0, -1), refining.box, refining); return; }
       if (video && (k === "," || k === "." || k === "ArrowLeft" || k === "ArrowRight")) {
         e.preventDefault();
         setPlaying(false);
@@ -537,7 +546,7 @@ function ShapeAnnotate() {
       if (video && (k === "Home" || k === "End")) { e.preventDefault(); seek(k === "Home" ? 0 : frames - 1); return; }
       if (/^[1-9]$/.test(k) && labels[Number(k) - 1]) setLabel(labels[Number(k) - 1].id);
       else if ((k === "Delete" || k === "Backspace") && sel >= 0) remove(sel);
-      else if (k === "Escape") { setSel(-1); setDrag(null); setDraft(null); setPoly(null); asked.current++; setPrompt(null); }
+      else if (k === "Escape") { setSel(-1); setDrag(null); setDraft(null); setPoly(null); forget(); }
       else if (k === "a" || k === "A") acceptAt(e.shiftKey || sel < 0 ? undefined : sel);
       else if (k === "x" || k === "X") { if (sel >= 0 && shown[sel].ann.status === "pending") reject(sel); else if (e.shiftKey) rejectPending(); }
       else if (k === "h" || k === "H") setShowPending((v) => !v);
@@ -849,7 +858,7 @@ function TextField({ value, pending, onChange, onDone, ref }: { value: string; p
   const now = useRef({ text, value, onChange });
   now.current = { text, value, onChange };
   useEffect(() => setText(value), [value]);
-  const store = () => { const n = now.current; if (n.text !== n.value) n.onChange(n.text.trim()); };
+  const store = () => { const n = now.current, v = n.text.trim(); if (v !== n.value) { n.value = v; n.onChange(v); } };
   useEffect(() => () => store(), []); // eslint-disable-line react-hooks/exhaustive-deps -- a click on the canvas takes the field away before it loses the focus
   return (
     <div className="mb-2">
@@ -857,7 +866,7 @@ function TextField({ value, pending, onChange, onDone, ref }: { value: string; p
       <input id="box-text" ref={ref} autoFocus={!value || pending} value={text} onChange={(e) => setText(e.target.value)} onBlur={store} autoComplete="off" spellCheck={false}
         onKeyDown={(e) => {
           if (e.nativeEvent.isComposing) return; // Enter picks a word of an input method
-          if (e.key === "Enter") { e.preventDefault(); onDone(text.trim()); }
+          if (e.key === "Enter") { e.preventDefault(); now.current.value = text.trim(); onDone(text.trim()); }
           else if (e.key === "Escape") { now.current.text = value; setText(value); e.currentTarget.blur(); }
         }} className={clsx(compactCls, "h-9 w-full")} />
       <p className="mt-1 mb-0 text-[11px] text-muted">{t("annotate.text_hint")}</p>

@@ -37,7 +37,7 @@ export function MaskAnnotate({ id, status, dataset }: { id: number; status?: str
   const byId = useMemo(() => new Map(classes.map((c) => [c.id, c])), [classes]);
   const classTable = useMemo<SegmentTable>(() => Object.fromEntries(classes.map((c) => [c.id, c.id])), [classes]); // semantic: a value is its class
 
-  const data = useQuery({ queryKey: ["ann", "item", id, status], queryFn: () => ann.item(id, status), staleTime: 0, gcTime: 0 });
+  const data = useQuery({ queryKey: ["ann", "item", id, status], queryFn: () => ann.item(id, status), staleTime: 0, gcTime: 0, refetchOnReconnect: false });
   const [item, setItem] = useState<Item | null>(null);
   const [size, setSize] = useState<Size | null>(null);
   const [layers, setLayers] = useState<Layers | null>(null);
