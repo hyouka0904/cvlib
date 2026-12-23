@@ -2,7 +2,7 @@
 // trails, ground truth and states, the track list, the error list (each error jumps to its frame), metrics,
 // timings, outputs, a comparison with the other runs of a sweep, and sending tracks to the annotation tool.
 // On pose tracks also: action labels of time segments and the recognised actions.
-import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import clsx from "clsx";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -139,7 +139,8 @@ function Viewer({ job, info, seq, node, hasGt }: { job: number; info: TrackingIn
   const errors = useQuery({ queryKey: ["tracking-errors", job, seq], queryFn: () => pipelines.errors(job, seq), enabled: hasGt, staleTime: Infinity, retry: false });
   // keypoints of these tracks (a track-keypoints pipeline): the JSON output fed by this tracker
   const poseNode = Object.entries(info.poses ?? {}).find(([, p]) => p.tracker === node)?.[0];
-  const poses = useQuery({ queryKey: ["poses", job, seq, poseNode], queryFn: () => pipelines.poses(job, seq, poseNode), enabled: !!poseNode, staleTime: Infinity });
+  const [rawPoints, setRawPoints] = useState(false); // a smoothed run keeps the points before smoothing
+  const poses = useQuery({ queryKey: ["poses", job, seq, poseNode, rawPoints], queryFn: () => pipelines.poses(job, seq, poseNode, rawPoints), enabled: !!poseNode, staleTime: Infinity, placeholderData: keepPreviousData });
   const [skeletons, setSkeletons] = useState(true);
   const [minScore, setMinScore] = useState<number | null>(null);
   const index = useMemo(() => new TrackIndex(tracks.data?.frames ?? []), [tracks.data]);
@@ -224,6 +225,7 @@ function Viewer({ job, info, seq, node, hasGt }: { job: number; info: TrackingIn
             ))}
             {hasGt && <label className="flex items-center gap-1.5"><input type="checkbox" checked={opts.gt} onChange={(e) => setOpts((o) => ({ ...o, gt: e.target.checked }))} />{t("trk.show_gt")}</label>}
             {pd && <label className="flex items-center gap-1.5"><input type="checkbox" checked={skeletons} onChange={(e) => setSkeletons(e.target.checked)} data-testid="show-skeletons" />{t("trk.show_skeletons")}</label>}
+            {pd?.smoothed && skeletons && <label className="flex items-center gap-1.5"><input type="checkbox" checked={rawPoints} onChange={(e) => setRawPoints(e.target.checked)} data-testid="raw-points" />{t("trk.raw_points")}</label>}
             {acts.results && <label className="flex items-center gap-1.5"><input type="checkbox" checked={showActions} onChange={(e) => setShowActions(e.target.checked)} data-testid="show-actions" />{t("act.show")}</label>}
             {pd && skeletons && (
               <label className="flex items-center gap-1.5" title={t("trk.kpt_min_score_hint")}>{t("trk.kpt_min_score")}
@@ -258,7 +260,7 @@ function Viewer({ job, info, seq, node, hasGt }: { job: number; info: TrackingIn
         </Card>
         {poseNode && <ActionPanel {...acts} track={track} frame={frame} labels={labels.current?.labels} onRun={() => setRecognise(true)} onChoose={setChosenRun} onJump={(f, id) => jump(f, [id])} />}
         {poseNode && <LabelPanel labels={labels} job={job} seq={seq} node={poseNode} track={track} frame={frame} span={span ? { start: span.start, end: span.end } : null} fps={record.fps} onJump={(f, id) => jump(f, [id])} />}
-        {poseNode && <PosePanel job={job} seq={seq} node={poseNode} poses={pd} error={poses.error} frame={frame} track={focus.ids[0] ?? null} names={names} index={index} />}
+        {poseNode && <PosePanel job={job} seq={seq} node={poseNode} poses={pd} raw={rawPoints} error={poses.error} frame={frame} track={focus.ids[0] ?? null} names={names} index={index} />}
         {hasGt && <ErrorList events={errors.data?.events} error={errors.error} onPick={(e) => jump(e.frame, [e.pred_id, e.prev_pred_id].filter((v): v is number => v != null), e.gt_id != null ? [e.gt_id] : [])} />}
       </div>
       {poseNode && <RecogniseDialog open={recognise} onClose={() => setRecognise(false)} onQueued={() => setChosenRun(null)} job={job} seq={seq} node={poseNode} several={info.sequences.length > 1} />}
@@ -352,8 +354,8 @@ function Filmstrip({ job, seq, frames, frame, record, index, opts, gt, names, on
 
 /** The selected track's keypoints on the current frame, read from the run's JSON Lines file (the values the
  * export holds), with downloads of this track's series and of every track. */
-function PosePanel({ job, seq, node, poses, error, frame, track, names, index }: {
-  job: number; seq: string; node: string; poses?: PoseFrames; error: unknown; frame: number; track: number | null;
+function PosePanel({ job, seq, node, poses, raw, error, frame, track, names, index }: {
+  job: number; seq: string; node: string; poses?: PoseFrames; raw: boolean; error: unknown; frame: number; track: number | null;
   names: string[] | null; index: TrackIndex;
 }) {
   const { t } = useTranslation();
@@ -374,7 +376,7 @@ function PosePanel({ job, seq, node, poses, error, frame, track, names, index }:
             {trackRow && <span className="text-muted">{names?.[trackRow[6]] ?? trackRow[6]}</span>}
             <span className="num text-muted">{t("trk.frame")} {frame}</span>
             {row && <Tag tone={row[1] === "tracked" ? "accent" : "gold"}>{t(`trk.pose_state_${row[1] === "tracked" ? "tracked" : "lost"}`)}</Tag>}
-            <a className="ml-auto text-accent" href={pipelines.poseSeriesUrl(job, seq, track, node)} download data-testid="pose-track-csv">{t("trk.pose_download_track")}</a>
+            <a className="ml-auto text-accent" href={pipelines.poseSeriesUrl(job, seq, track, node, "csv", raw)} download data-testid="pose-track-csv">{t("trk.pose_download_track")}</a>
           </div>
           <p className="m-0 text-xs text-muted" data-testid="pose-source">{t("trk.pose_source", { file: poses.file, sequence: seq, frame, track })}</p>
           {!row ? <p className="m-0 text-muted" data-testid="pose-missing">{t("trk.pose_absent")}</p>

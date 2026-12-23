@@ -589,6 +589,58 @@ class TrackerNode(Node):
         return {"tracker": self.tracker_name, "params": self.p.model_dump()}
 
 
+class PoseTrackerNode(TrackerNode):
+    """A tracker that also compares skeletons: keypoints per detection go in, keypoints per track come out."""
+
+    inputs = {"keypoints": Port("Keypoints", description="the keypoints of each detection of the frame, from a "
+                                                         "Keypoint Model whose Crop node is fed by the detector")}
+    outputs = {"tracks": "Tracks", "keypoints": "Keypoints"}
+
+    @classmethod
+    def check(cls, node_id: str, p: Args, ctx: CheckContext) -> list[Issue]:
+        from cvlib.pipeline.kpt_nodes import keypoint_track_source
+
+        kp = ctx.upstream(node_id, "keypoints")
+        src = keypoint_track_source(ctx, kp.id) if kp is not None else None
+        if src is not None:
+            return [_err(node_id, f"these keypoints already belong to the tracks of '{src}'; feed the Crop node with "
+                                  "the detector's detections", "keypoints")]
+        return []
+
+    def process(self, frame: Frame, inputs: dict[str, Any]) -> dict[str, Any]:
+        kp: KeypointResult = inputs["keypoints"]
+        src = kp.source
+        if src is None or kp.tracks is not None:
+            raise ValueError(f"'{self.id}' needs the keypoints of detections")
+        k = len(kp.skeleton.get("keypoints") or [])
+        pts = np.full((len(src.dets.boxes), k, 3), np.nan)
+        for it in kp.items:
+            pts[it["index"]] = [[q["x"], q["y"], q["score"]] for q in it["keypoints"]]
+        src.dets.keypoints, src.dets.sigmas = pts, kp.skeleton.get("sigmas") or None
+        tr: TrackResult = super().process(frame, {"detections": src})["tracks"]
+        return {"tracks": tr, "keypoints": keypoints_by_track(kp, tr)}
+
+
+def keypoints_by_track(kp: KeypointResult, tr: TrackResult) -> KeypointResult:
+    """The keypoints of a frame's detections as those of the tracks matched to them: row ``i`` is track row ``i``."""
+    from cvlib.tracking.base import FrameDetections
+
+    t = tr.tracks
+    by_det = {it["index"]: it for it in kp.items}
+    why = {s["index"]: s["reason"] for s in kp.skipped}
+    boxes = np.asarray(t.boxes, np.float64).reshape(-1, 4).copy()
+    items, skipped = [], []
+    for i, d in enumerate(t.det_index.tolist()):
+        if d >= 0:
+            boxes[i] = kp.source.dets.boxes[d]  # type: ignore[union-attr]
+        if d in by_det:
+            items.append({**by_det[d], "index": i})
+        else:
+            skipped.append({"index": i, "reason": why.get(d, "no keypoints") if d >= 0 else "no_detection"})
+    source = DetectionResult(FrameDetections(boxes, t.scores, t.labels), tr.names)
+    return KeypointResult(items, kp.skeleton, source, skipped, tr, kp.min_score)
+
+
 def _register_trackers() -> None:
     import cvlib.tracking  # noqa: F401  (registers the built-in trackers)
 
@@ -596,9 +648,11 @@ def _register_trackers() -> None:
         if entry.name in PIPELINE_NODES:
             continue
         tcls = entry.obj
-        label = {"sort": "SORT", "bytetrack": "ByteTrack"}.get(entry.name, entry.name)
+        label = {"sort": "SORT", "bytetrack": "ByteTrack",
+                 "bytetrack_pose": "ByteTrack + keypoints"}.get(entry.name, entry.name)
         doc = (tcls.__module__ and (__import__(tcls.__module__, fromlist=["_"]).__doc__ or "")).strip().split("\n")[0]
-        node = type(f"{tcls.__name__}Node", (TrackerNode,), {
+        base = PoseTrackerNode if getattr(tcls, "uses_keypoints", False) else TrackerNode
+        node = type(f"{tcls.__name__}Node", (base,), {
             "type": entry.name, "label": label, "Params": tcls.Params, "tracker_name": entry.name,
             "description": doc + (" (default tracker)" if entry.meta.get("default") else "")})
         register(node)
@@ -755,7 +809,7 @@ class Visualization(Node):
 def check_keypoints_match_tracks(node_id: str, ctx: CheckContext) -> list[Issue]:
     """Keypoints of one tracker's tracks drawn or written next to another tracker's tracks would pair IDs wrongly."""
     kp, tr = ctx.upstream(node_id, "keypoints"), ctx.upstream(node_id, "tracks")
-    if kp is None or tr is None or kp.type != "keypoint_model":
+    if kp is None or tr is None:
         return []
     from cvlib.pipeline.kpt_nodes import keypoint_track_source
 

@@ -350,7 +350,8 @@ function Inspector({ id, spec, types, issues, edit, onRenamed, onDelete }: {
   const ty = types.get(node.type);
   const [name, setName] = useState(id);
   const [nameErr, setNameErr] = useState("");
-  const siblings = [...types.values()].filter((n) => n.category === ty?.category);
+  const siblings = [...types.values()].filter((n) => n.category === ty?.category
+    && (n.category !== "tracker" || Object.keys(n.inputs).join() === Object.keys(ty.inputs).join())); // a tracker of keypoints cannot take detections
   const fieldErrors: Record<string, string[]> = {};
   for (const i of issues) if (i.field) (fieldErrors[i.field] ??= []).push(i.message);
   const rename = () => {

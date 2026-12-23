@@ -14,14 +14,13 @@ keypoint checkpoint can be combined.
     for cvlib's own [action recognition](action-recognition.md).
   - Check a keypoint model on video, and see where tracking breaks.
 - **Version 1:** inference, viewing and export:
-  - the `track-keypoints` template;
+  - the `track-keypoints` template (association on boxes) and `track-keypoints-pose` (boxes and skeletons, smoothed);
   - the JSON Lines output with a meta file;
   - the result page with skeletons and track IDs;
   - per-track CSV / JSON / zip downloads;
   - `read_pose_series` for Python.
 - **Not implemented** (roadmap):
-  - temporal smoothing or filling of keypoints;
-  - association helped by the skeleton (tracks are matched on boxes only);
+  - filling in keypoints on frames without a detection;
   - 3D pose.
 
 ## Source
@@ -29,7 +28,8 @@ keypoint checkpoint can be combined.
 | File | Role |
 |---|---|
 | [`cvlib/pipeline/classify_nodes.py`](../../cvlib/pipeline/classify_nodes.py) | `crop` takes `tracks` (or `detections`): `track_crops` crops each track matched on the frame |
-| [`cvlib/pipeline/kpt_nodes.py`](../../cvlib/pipeline/kpt_nodes.py) | `keypoint_model`; checks that keypoints and tracks come from the same tracker |
+| [`cvlib/tracking/bytetrack_pose.py`](../../cvlib/tracking/bytetrack_pose.py) | ByteTrack that also compares skeletons |
+| [`cvlib/pipeline/kpt_nodes.py`](../../cvlib/pipeline/kpt_nodes.py) | `keypoint_model`, `keypoint_smoothing`; checks that keypoints and tracks come from the same tracker |
 | [`cvlib/pipeline/types.py`](../../cvlib/pipeline/types.py) | `KeypointResult.objects()`: one record per track, with keypoints or a `skip_reason` |
 | [`cvlib/pipeline/nodes.py`](../../cvlib/pipeline/nodes.py) | `visualization` (skeletons in track colours), `json_output` (meta file via `Node.finish`) |
 | [`cvlib/pipeline/pose.py`](../../cvlib/pipeline/pose.py) | `pose_meta`, `iter_frames`, `read_pose_series`, `series_array`, `series_csv`, `evaluate_pose` |
@@ -84,6 +84,47 @@ In the GUI:
 2. Upload the video on the input node, pick the two recipes and weights (or jobs), and Check, Save, Run.
 3. The run opens on its result page.
 
+## Skeleton-assisted association
+
+`track-keypoints-pose` estimates the keypoints first and tracks afterwards, so that skeletons help where boxes overlap:
+
+```text
+video → detector → crop (detections) → keypoints → bytetrack_pose → keypoint_smoothing → visualization, JSON, MOT
+```
+
+`bytetrack_pose` is ByteTrack with `similarity = (1 - pose_weight) · IoU + pose_weight · OKS`. The OKS (COCO's keypoint
+similarity, with the skeleton's sigmas) compares the detection with the track's last pose, moved and scaled with its
+predicted box ([Simple Baselines](https://arxiv.org/abs/1804.06208), section 3, uses OKS with optical flow instead).
+
+| Parameter | Default | Effect |
+|---|---|---|
+| `pose_weight` | 0.5 | share of the OKS; 0 is ByteTrack |
+| `keypoint_thresh` | 0.3 | points below this confidence are not compared |
+| `min_keypoints` | 3 | with fewer points in common, only the box counts |
+
+The other parameters are ByteTrack's. Keypoints are estimated for every detection, also for those that never become a
+track, so a run costs more than `track-keypoints`. To compare the two associations on a video, give both templates the
+same `--ground-truth` and look at IDF1 and IDSW on the result pages.
+
+## Smoothing
+
+`keypoint_smoothing` takes keypoints of tracks from either template and applies the
+[One Euro filter](https://gery.casiez.net/1euro/) to every point: it removes jitter at rest and follows fast motion with
+little lag. It only looks back, never forward. In `track-keypoints` add the node between the keypoint model and the
+visualization and JSON nodes; `track-keypoints-pose` contains it.
+
+| Parameter | Default | Effect |
+|---|---|---|
+| `min_cutoff` | 1.0 Hz | lower: less jitter, more lag |
+| `beta` | 5.0 | higher: less lag in fast motion. Speed is measured in object sizes per second |
+| `d_cutoff` | 1.0 Hz | smoothing of the speed estimate |
+| `min_score` | 0.1 | points below it pass unchanged |
+| `max_gap` | 0.5 s | after a longer gap the filter starts again |
+
+The estimated points stay in the JSON as `keypoints_raw`; `keypoints` holds the smoothed ones, and those are what the
+video, action recognition and annotation use. On the result page *Original points* switches the view and the track's CSV.
+In Python: `read_pose_series(path, raw=True)`; API: `raw=true` on `/tracking/poses` and `/poses/series`.
+
 ## Output: `poses.jsonl`
 
 One JSON line per frame, also for frames without any track. Each line holds `sequence`, `frame`, `time`,
@@ -117,6 +158,7 @@ One JSON line per frame, also for frames without any track. Each line holds `seq
   - a crop reason for a matched track: `outside`, `empty`, `small`, `limit`, `class` or `invalid`.
 
   Keypoints are never filled in from other frames.
+- `keypoints_raw`: only after smoothing, the points as estimated on this frame.
 - A frame with no tracks has `keypoints: []`. Tracks that are still tentative or already removed are not listed.
 
 **`poses.meta.json`** holds:
@@ -129,7 +171,7 @@ One JSON line per frame, also for frames without any track. Each line holds `seq
 
 ## IDs: kept, new, missing
 
-The tracker owns the IDs. Pose tracking adds no association of its own.
+The tracker owns the IDs. The table is for association on boxes (`track-keypoints`).
 
 | Situation | Result |
 |---|---|
@@ -218,6 +260,7 @@ keypoints on that footage, because it has no such ground truth.
 | File | Covers |
 |---|---|
 | `tests/test_pose_tracking.py` | template and checks. Per frame: index, time, blank frames, exact coordinates from known boxes, track ↔ crop mapping with skipped and off-image boxes, lost frames left empty, ID kept / new after occlusion and gaps, meta file, series, CSV and evaluation. Also: batched crops equal one by one, every video restarting IDs, the overlay colours and threshold, and the API (frames, series, CSV, zip) |
+| `tests/test_pose_association.py` | `bytetrack_pose`: keeps IDs where the boxes cannot, equals ByteTrack without usable points; the One Euro filter; the whole `track-keypoints-pose` pipeline with original points kept; checks |
 | `web/src/lib/tracking.test.ts` | `drawPoses` (colour, scale, threshold, lost tracks), `trackAt` |
 
 ## Related

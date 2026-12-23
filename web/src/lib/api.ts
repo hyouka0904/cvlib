@@ -202,7 +202,7 @@ export interface PoseSkeleton { name?: string; keypoints: string[]; edges: [numb
 export interface PoseOutput { file: string; meta: string; tracker: string | null; keypoint_node: string; skeleton: PoseSkeleton; min_score: number }
 /** A track's keypoints on one frame: [track id, state, [x, y, score, ...] or null, skip reason]. */
 export type PoseRow = [number, string, number[] | null, string | null];
-export interface PoseFrames { node: string; sequence: string; tracker: string | null; skeleton: PoseSkeleton; min_score: number; file: string; frames: Record<string, PoseRow[]> }
+export interface PoseFrames { node: string; sequence: string; tracker: string | null; skeleton: PoseSkeleton; min_score: number; smoothed?: boolean; file: string; frames: Record<string, PoseRow[]> }
 /** One frame of a tracker's output: rows of [id, x1, y1, x2, y2, score, class, state ("t" tracked / "l" lost), det index]. */
 export interface TrackFrame { f: number; t: [number, number, number, number, number, number, number, string, number][] }
 export interface TrackError {
@@ -243,10 +243,10 @@ export const pipelines = {
     request<{ node: string; frames: TrackFrame[] }>(`/jobs/${job}/tracking/tracks?${new URLSearchParams({ sequence, ...(node ? { node } : {}) })}`),
   gt: (job: number, sequence: string) => request<{ frames: Record<string, [number, number, number, number, number, number, number][]> }>(`/jobs/${job}/tracking/gt?${new URLSearchParams({ sequence })}`),
   errors: (job: number, sequence: string) => request<{ events: TrackError[]; counts: Record<string, number>; loc_thresh: number }>(`/jobs/${job}/tracking/errors?${new URLSearchParams({ sequence })}`),
-  poses: (job: number, sequence: string, node?: string) =>
-    request<PoseFrames>(`/jobs/${job}/tracking/poses?${new URLSearchParams({ sequence, ...(node ? { node } : {}) })}`),
-  poseSeriesUrl: (job: number, sequence: string, track: number, node?: string, format: "csv" | "json" = "csv") =>
-    `/api/jobs/${job}/tracking/poses/series?${new URLSearchParams({ sequence, track: String(track), format, ...(node ? { node } : {}) })}`,
+  poses: (job: number, sequence: string, node?: string, raw = false) =>
+    request<PoseFrames>(`/jobs/${job}/tracking/poses?${new URLSearchParams({ sequence, ...(node ? { node } : {}), ...(raw ? { raw: "true" } : {}) })}`),
+  poseSeriesUrl: (job: number, sequence: string, track: number, node?: string, format: "csv" | "json" = "csv", raw = false) =>
+    `/api/jobs/${job}/tracking/poses/series?${new URLSearchParams({ sequence, track: String(track), format, ...(node ? { node } : {}), ...(raw ? { raw: "true" } : {}) })}`,
   poseExportUrl: (job: number, node?: string) => `/api/jobs/${job}/tracking/poses/export${node ? `?${new URLSearchParams({ node })}` : ""}`,
   poseJobs: () => request<PoseJob[]>("/pose-jobs"),
   actionRuns: (job: number, node?: string) => request<ActionRun[]>(`/jobs/${job}/tracking/actions${node ? `?${new URLSearchParams({ node })}` : ""}`),

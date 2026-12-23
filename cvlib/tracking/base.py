@@ -45,6 +45,8 @@ class FrameDetections:
     scores: np.ndarray  # [N]
     labels: np.ndarray  # [N] int
     features: np.ndarray | None = None  # [N, D] appearance embeddings, for trackers that use them
+    keypoints: np.ndarray | None = None  # [N, K, 3] x, y, confidence (NaN: none), for trackers that use them
+    sigmas: list[float] | None = None  # [K] OKS sigmas of the skeleton
 
     def __post_init__(self) -> None:
         self.boxes = np.asarray(self.boxes, np.float64).reshape(-1, 4)

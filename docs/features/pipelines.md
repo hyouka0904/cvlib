@@ -56,6 +56,8 @@ Inputs reference `<node>.<port>`. `position` (editor layout) is optional. `--set
 | `mask_output` | output | `mask`, `image`? → `masks/*.png`, `overlay/*.jpg`, `classes.json` |
 | `crop` | transform | `image`, `detections` or `tracks` → `crops` (each linked to its detection, or to its track when fed by a tracker: only tracks matched on the frame) |
 | `sort`, `bytetrack` | tracker | `detections` → `tracks` |
+| `bytetrack_pose` | tracker | `keypoints` (of detections) → `tracks`, `keypoints` (of the tracks) |
+| `keypoint_smoothing` | transform | `keypoints` (of tracks) → `keypoints`, with the original points kept |
 | `visualization` | visualization | `image`, `detections`?, `tracks`?, `classifications`?, `keypoints`? → `rendered` |
 | `video_output` | output | `frames` → `tracked.mp4` |
 | `json_output` | output | `detections`?, `tracks`?, `classifications`?, `keypoints`? → JSON lines |
@@ -70,7 +72,7 @@ takes `recipe` and `weights`, or `job` (a finished training job's recipe and `be
 classification nodes, the `classify-images` and `detect-classify` templates and the box ↔ class JSON are
 described in [Image classification](classification.md); the segmentation nodes and the `segment-images`
 template in [Semantic segmentation](semantic-segmentation.md); the keypoint node and the `detect-keypoints`
-template in [Keypoint estimation](keypoint-estimation.md); keypoints per track and the `track-keypoints` template in
+template in [Keypoint estimation](keypoint-estimation.md); keypoints per track and the `track-keypoints` templates in
 [Video pose tracking](video-pose-tracking.md); the `recognize-actions` template and its three nodes in
 [Skeleton action recognition](action-recognition.md).
 

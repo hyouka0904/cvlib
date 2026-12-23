@@ -15,6 +15,7 @@ model) and ``<file>.meta.json`` beside it. Conventions (also written into the me
   ``keypoints: null`` with a ``skip_reason``: ``no_detection`` (``state: lost``: the tracker still keeps the track
   but no detection matched; its ``track_box`` is the motion model's prediction), or a crop reason (``outside``,
   ``empty``, ``small``, ``limit``, ``class``, ``invalid``). Keypoints are never filled in from other frames.
+* With a ``keypoint_smoothing`` node ``keypoints`` are the smoothed points and ``keypoints_raw`` the estimated ones.
 * Every keypoint keeps its confidence ``score``, also below the drawing threshold.
 """
 
@@ -39,6 +40,7 @@ CONVENTIONS = {
     "det_box": "[x1, y1, x2, y2] the keypoints were cropped at (the matched detection, or the track box)",
     "box": "[x, y, w, h] the keypoints were estimated in (unclipped; null when there are no keypoints)",
     "keypoints": "[{name, x, y, score}] in skeleton order, or null when the track has no keypoints on this frame",
+    "keypoints_raw": "only with smoothing: the points as estimated on this frame, before smoothing",
     "skip_reason": "why a track has no keypoints on a frame: no_detection (lost), or a crop reason "
                    "(outside, empty, small, limit, class, invalid)",
     "empty_frames": "a frame without tracks has keypoints: []",
@@ -87,12 +89,13 @@ def iter_frames(path: str | Path, sequence: str | None = None):
 
 
 def read_pose_series(path: str | Path, sequence: str | None = None,
-                     track_ids: set[int] | list[int] | None = None) -> dict[str, dict[int, dict[str, Any]]]:
+                     track_ids: set[int] | list[int] | None = None,
+                     raw: bool = False) -> dict[str, dict[int, dict[str, Any]]]:
     """One time series per track: ``{sequence: {track_id: {"frames", "time", "state", "class", "name",
     "track_box", "box", "score", "keypoints"}}}``. The lists are aligned: entry ``n`` is the track on
     ``frames[n]``; ``keypoints[n]`` is ``[[x, y, score], ...]`` in skeleton order, or ``None`` (lost, or not
     cropped: see ``skip_reason``). Frames where the tracker did not report the track at all are not listed;
-    :func:`series_array` fills them with NaN."""
+    :func:`series_array` fills them with NaN. ``raw``: the points before smoothing, where the run smoothed them."""
     want = {int(t) for t in track_ids} if track_ids is not None else None
     out: dict[str, dict[int, dict[str, Any]]] = {}
     for rec in iter_frames(path, sequence):
@@ -115,7 +118,7 @@ def read_pose_series(path: str | Path, sequence: str | None = None,
             s["track_box"].append(o.get("track_box"))
             s["box"].append(o.get("box"))
             s["score"].append(o.get("score"))
-            kps = o.get("keypoints")
+            kps = o.get("keypoints_raw") if raw and o.get("keypoints_raw") else o.get("keypoints")
             s["keypoints"].append([[q["x"], q["y"], q["score"]] for q in kps] if kps is not None else None)
             s["skip_reason"].append(o.get("skip_reason"))
     return out
@@ -265,9 +268,12 @@ def pose_outputs(result: dict[str, Any], outputs: Path) -> dict[str, dict[str, A
         if tracker is None:  # the tracker the keypoints' crops came from
             tracker = next((n for n, m in meta.get("nodes", {}).items()
                             if m.get("provenance", {}).get("tracker")), None)
+        model = next((n for n, m in meta.get("nodes", {}).items() if m.get("type") == "keypoint_model"), kp)
         out[nid] = {"file": s["file"], "meta": s["meta"], "tracker": tracker, "keypoint_node": kp,
                     "skeleton": meta.get("skeleton"),
-                    "min_score": (nodes.get(kp, {}).get("params") or {}).get("min_score", 0.0), "meta_data": meta}
+                    "min_score": (nodes.get(model, {}).get("params") or {}).get("min_score", 0.0),
+                    "smoothed": any(m.get("type") == "keypoint_smoothing" for m in meta.get("nodes", {}).values()),
+                    "meta_data": meta}
     return out
 
 

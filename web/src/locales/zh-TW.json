@@ -864,6 +864,7 @@
     "tpl_segment-images": "語意分割圖片（類別遮罩）",
     "tpl_detect-keypoints": "先偵測，再估計關鍵點",
     "tpl_track-keypoints": "追蹤影片中的物件及其骨架",
+    "tpl_track-keypoints-pose": "同時用框與關鍵點追蹤物件，並平滑骨架",
     "tpl_recognize-actions": "辨識動作"
   },
   "pcat": {
@@ -882,6 +883,8 @@
     "instance_seg_model": "實例分割模型",
     "sort": "SORT",
     "bytetrack": "ByteTrack",
+    "bytetrack_pose": "ByteTrack + 關鍵點",
+    "keypoint_smoothing": "關鍵點平滑",
     "visualization": "視覺化",
     "video_output": "影片輸出",
     "json_output": "JSON 輸出",
@@ -965,6 +968,7 @@
     "sent": "已送出 {{tracks}} 條軌跡（{{keys}} 個關鍵幀），等待審核。",
     "id_offset": "軌跡 ID 已位移 {{n}}，避免與現有軌跡衝突。",
     "open_annotation": "在標註編輯器開啟",
+    "raw_points": "平滑前的原始點",
     "show_skeletons": "骨架",
     "kpt_min_score": "點信心 ≥",
     "kpt_min_score_hint": "只畫出信心不低於此值的關鍵點（JSON 保留所有點及其分數）。預設為關鍵點節點的 min_score。",

@@ -131,6 +131,32 @@ TEMPLATES: dict[str, dict[str, Any]] = {
             "mot": {"type": "mot_output", "inputs": {"tracks": "tracker.tracks"}, "position": [840, -170]},
         },
     },
+    "track-keypoints-pose": {
+        "description": "Video → Detection Model → Crop → Keypoint Model → ByteTrack + keypoints (boxes and skeletons "
+                       "matched together) → Keypoint Smoothing → Visualization → Video / JSON (smoothed and original "
+                       "points) / MOT outputs",
+        "nodes": {
+            "video": {"type": "video_input", "params": {"path": ""}, "position": [0, 120]},
+            "detector": {"type": "detection_model", "params": {"recipe": "", "weights": "", "conf": 0.05},
+                         "inputs": {"image": "video.frame"}, "position": [280, 0]},
+            "crop": {"type": "crop", "params": {"padding": 0.0, "min_size": 2.0},
+                     "inputs": {"image": "video.frame", "detections": "detector.detections"}, "position": [560, 0]},
+            "keypoints": {"type": "keypoint_model", "params": {"recipe": "", "weights": "", "min_score": 0.3},
+                          "inputs": {"image": "video.frame", "crops": "crop.crops"}, "position": [840, 0]},
+            "tracker": {"type": "bytetrack_pose", "inputs": {"keypoints": "keypoints.keypoints"},
+                        "position": [1120, 0]},
+            "smoothing": {"type": "keypoint_smoothing", "inputs": {"keypoints": "tracker.keypoints"},
+                          "position": [1400, 0]},
+            "viz": {"type": "visualization", "inputs": {"image": "video.frame", "tracks": "tracker.tracks",
+                                                        "keypoints": "smoothing.keypoints"},
+                    "position": [1680, 170]},
+            "video_out": {"type": "video_output", "inputs": {"frames": "viz.rendered"}, "position": [1960, 170]},
+            "json": {"type": "json_output", "params": {"filename": "poses.jsonl"},
+                     "inputs": {"tracks": "tracker.tracks", "keypoints": "smoothing.keypoints"},
+                     "position": [1680, -100]},
+            "mot": {"type": "mot_output", "inputs": {"tracks": "tracker.tracks"}, "position": [1400, -170]},
+        },
+    },
     "recognize-actions": {
         "description": "Pose tracks of a finished track-keypoints run → Action Model (sliding windows, each track on "
                        "its own) → action segments per track (JSON Lines / CSV)",

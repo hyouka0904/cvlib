@@ -213,6 +213,8 @@ class KeypointResult:
             it = by_index.get(k)
             if it is not None:
                 rec.update(box=it["box"], keypoints=it["keypoints"], score=it["score"])
+                if "keypoints_raw" in it:  # smoothed: the estimated points
+                    rec["keypoints_raw"] = it["keypoints_raw"]
             else:
                 if self.tracks is not None:  # a track without keypoints on this frame: explicit nulls
                     rec.update(box=None, keypoints=None, score=None)

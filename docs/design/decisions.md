@@ -301,3 +301,14 @@ Add a new record at the end when a choice is made or changed; keep superseded re
   editing `poses.jsonl` in place (no review states, and a rerun would lose the corrections).
 - **Trade-offs**: more rows (one per object and frame); starting from nothing, every frame needs its own points (copying
   from the last labelled frame helps).
+
+## D27. Skeleton-assisted association is its own tracker, and smoothing its own node
+
+- **Background**: ByteTrack compares boxes only, so people who overlap can swap IDs. Keypoints per frame also jitter.
+- **Decision**: `bytetrack_pose` mixes the IoU with the OKS of the track's last pose (moved with its Kalman box) and falls
+  back to the IoU without enough confident points. Smoothing is a separate One Euro node that keeps the estimated points
+  as `keypoints_raw`. `track-keypoints` and its results stay as they were.
+- **Alternatives**: optical flow to move the pose, as in the paper (a second model per frame); a learned pose embedding
+  (needs training data of its own); smoothing inside the keypoint node (it would hide the original points); a filter that
+  looks ahead (smoother, but needs the whole video in memory and cannot run live).
+- **Trade-offs**: keypoints are estimated before tracking, also for detections that never become a track.

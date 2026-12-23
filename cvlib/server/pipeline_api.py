@@ -356,9 +356,10 @@ def pipeline_router(sch: Any, job_dict: Callable[[Any], dict[str, Any]], store: 
 
     @r.get("/jobs/{job_id}/tracking/poses")
     def poses_of(job_id: int, sequence_: Annotated[str, Query(alias="sequence")], node: str | None = None,
-                 start: int = 0, end: int | None = None) -> dict[str, Any]:
+                 start: int = 0, end: int | None = None, raw: bool = False) -> dict[str, Any]:
         """The keypoints of every track per frame: ``frames[f] = [[track_id, state, [x, y, score, ...] or null,
-        skip_reason], ...]`` (all frames of the sequence in ``[start, end)``, also those without tracks)."""
+        skip_reason], ...]`` (all frames of the sequence in ``[start, end)``, also those without
+        tracks). ``raw``: the points before smoothing."""
         from cvlib.pipeline.pose import iter_frames
 
         res, wd, nid, p = pose_output(job_id, node)
@@ -369,23 +370,24 @@ def pipeline_router(sch: Any, job_dict: Callable[[Any], dict[str, Any]], store: 
             if f < start or (end is not None and f >= end):
                 continue
             frames[str(f)] = [[o.get("track_id"), o.get("state"),
-                               [v for q in o["keypoints"] for v in (q["x"], q["y"], q["score"])]
+                               [v for q in (raw and o.get("keypoints_raw")) or o["keypoints"]
+                                for v in (q["x"], q["y"], q["score"])]
                                if o.get("keypoints") is not None else None, o.get("skip_reason")]
                               for o in rec.get("keypoints") or []]
         return {"node": nid, "sequence": sequence_, "tracker": p["tracker"], "skeleton": p["skeleton"],
-                "min_score": p["min_score"], "file": p["file"], "frames": frames,
+                "min_score": p["min_score"], "smoothed": p["smoothed"], "file": p["file"], "frames": frames,
                 "columns": ["track_id", "state", "keypoints (x, y, score per point)", "skip_reason"]}
 
     @r.get("/jobs/{job_id}/tracking/poses/series")
     def pose_series(job_id: int, sequence_: Annotated[str, Query(alias="sequence")], track: int,
-                    node: str | None = None,
+                    node: str | None = None, raw: bool = False,
                     fmt: Annotated[str, Query(alias="format", pattern="^(json|csv)$")] = "json") -> Any:
         """One track's keypoints over time (the same values as the JSON Lines file), as JSON or CSV."""
         from cvlib.pipeline.pose import read_pose_series, series_csv
 
         res, wd, nid, p = pose_output(job_id, node)
         sequence(res, sequence_)
-        s = read_pose_series(safe(wd, p["file"]), sequence_, [track]).get(sequence_, {}).get(track)
+        s = read_pose_series(safe(wd, p["file"]), sequence_, [track], raw).get(sequence_, {}).get(track)
         if s is None:
             raise HTTPException(404, f"no track {track} in '{sequence_}'")
         if fmt == "csv":

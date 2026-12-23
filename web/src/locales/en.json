@@ -889,6 +889,7 @@
     "tpl_segment-images": "Segment images (class masks)",
     "tpl_detect-keypoints": "Detect, then estimate keypoints",
     "tpl_track-keypoints": "Track objects and their keypoints in a video",
+    "tpl_track-keypoints-pose": "Track objects by boxes and keypoints together, smoothed",
     "tpl_recognize-actions": "Recognize actions"
   },
   "pcat": {
@@ -907,6 +908,8 @@
     "instance_seg_model": "Instance Segmentation Model",
     "sort": "SORT",
     "bytetrack": "ByteTrack",
+    "bytetrack_pose": "ByteTrack + keypoints",
+    "keypoint_smoothing": "Keypoint Smoothing",
     "visualization": "Visualization",
     "video_output": "Video Output",
     "json_output": "JSON Output",
@@ -992,6 +995,7 @@
     "sent": "{{tracks}} tracks sent as {{keys}} keyframes, waiting for review.",
     "id_offset": "Track ids were moved by {{n}} so they do not clash with existing tracks.",
     "open_annotation": "Open in the annotation editor",
+    "raw_points": "Original points",
     "show_skeletons": "Skeletons",
     "kpt_min_score": "Point confidence ≥",
     "kpt_min_score_hint": "Draw only keypoints with at least this confidence (the JSON keeps every point with its score). Starts at the keypoint node's min_score.",
