@@ -15,6 +15,7 @@ import shutil
 from pathlib import Path
 from typing import Any
 
+from cvlib.core.files import remove_dir, replace_file
 from cvlib.custom.errors import CustomError
 from cvlib.custom.sources import Source, check_enabled, is_own, parse, sources
 from cvlib.weights.download import cvlib_home
@@ -80,9 +81,8 @@ def write_snapshot(kinds: list[str], dest: Path, code: str | None = None) -> str
             shutil.copyfile(f, to)
         entries.append({"name": name, "path": s.path.relative_to(s.root).as_posix(), "from": str(s.path)})
     (tmp / MANIFEST).write_text(json.dumps({"sources": entries}, indent=1), encoding="utf-8")
-    if dest.exists():
-        shutil.rmtree(dest)
-    tmp.replace(dest)
+    remove_dir(dest)
+    replace_file(tmp, dest)
     trust(dest)
     return str(dest)
 

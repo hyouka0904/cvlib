@@ -25,6 +25,7 @@ import numpy as np
 import torch
 from pydantic import ConfigDict, Field, create_model, model_validator
 from torch import nn
+from torch.nn.parameter import UninitializedParameter
 
 from cvlib.core.schema import Args
 from cvlib.custom.errors import CustomError, problem_of
@@ -211,6 +212,18 @@ class OwnComponent:
         return out
 
     def __call__(self, in_shapes: list[Shape], args: Args) -> nn.Module:
+        module = self._new(in_shapes, args)
+        if any(isinstance(p, UninitializedParameter) for p in module.parameters()):  # nn.LazyConv2d and the like
+            training = module.training
+            try:
+                self._run(module.eval(), in_shapes, 8 * math.ceil(max([float(s.stride) for s in in_shapes] + [8.0])),
+                          "cpu")
+            except Exception as e:  # noqa: BLE001
+                raise CustomError(problem_of(e, self.root, self.kind)) from e
+            module.train(training)
+        return module
+
+    def _new(self, in_shapes: list[Shape], args: Args) -> nn.Module:
         self._check_usable()
         try:
             return self.cls(in_shapes, args) if self.native else self.cls(**self.kwargs(in_shapes, args))
@@ -263,7 +276,7 @@ class OwnComponent:
         def size(base: float) -> int:
             return max(1, math.ceil(base / multiple)) * multiple
 
-        module = self(in_shapes, args).eval()
+        module = self._new(in_shapes, args).eval()
         first: BaseException | None = None
         try:  # without computing anything
             module.to("meta")
@@ -278,7 +291,7 @@ class OwnComponent:
             raise
         except Exception as e:  # noqa: BLE001
             first = first or e
-        module = self(in_shapes, args).eval()  # something needs real numbers: small ones
+        module = self._new(in_shapes, args).eval()  # something needs real numbers: small ones
         errors: list[BaseException] = []
         for base in (max(64, 8 * deepest), 224):
             try:

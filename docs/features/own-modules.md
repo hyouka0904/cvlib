@@ -146,7 +146,7 @@ file of the machine; `--own-modules` allows it.
 - A dot in a node's type marks an own module. `resolve()` asks `component()` for a stand-in with the attributes of a built-in
   component; `GraphModel` holds the user's object itself, so parameter names are those of the class.
 - The server and the terminal interface never import own files for looking at them: a helper process does, and an endless loop or
-  a crash ends only that process (120 s at most). Jobs load the code in their own process. Quick inference in the GUI
+  a crash ends only that process (after 60 s at most), and the other files stay usable. Jobs load the code in their own process. Quick inference in the GUI
   runs the model inside the server.
 - During an import the folder of the file is first on `sys.path`; afterwards its modules leave `sys.modules`.
 

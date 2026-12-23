@@ -196,5 +196,8 @@ test("use a module of one's own in the model editor", async ({ page }) => {
   await page.getByLabel("out_channels").press("Enter");
   await own.getByRole("button", { name: /ChannelGate/ }).click();
   await expect(page.locator(".react-flow__node", { hasText: "ChannelGate" })).toContainText("32×/2");
-  if (process.env.CVLIB_SHOT) await page.screenshot({ path: process.env.CVLIB_SHOT });
+  page.on("dialog", (d) => void d.accept());
+  await own.getByRole("button", { name: "Remove blocks" }).click();
+  await expect(own.getByText("Add a .py file with your nn.Module classes.")).toBeVisible();
+  await expect(own.getByRole("alert")).toHaveCount(0);
 });

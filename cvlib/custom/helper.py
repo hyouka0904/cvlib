@@ -14,15 +14,17 @@ import queue
 import subprocess
 import sys
 import threading
+import time
 import zlib
 from pathlib import Path
 from typing import Any
 
 from cvlib.custom.errors import CustomError
-from cvlib.custom.sources import Source, check_enabled, sources
+from cvlib.custom.sources import Source, check_enabled, files_stamp, sources
 from cvlib.scheduler.proc import popen_kwargs, terminate_tree
 
 ENV = "CVLIB_CUSTOM_HELPER"
+REMEMBER = 300.0  # seconds
 
 
 def inside() -> bool:
@@ -30,8 +32,10 @@ def inside() -> bool:
 
 
 class Helper:
-    def __init__(self, timeout: float = 120.0) -> None:
+    def __init__(self, timeout: float = 60.0) -> None:
         self.timeout = timeout
+        # questions that got no answer in time, not asked again for a while unless a file changes
+        self._hopeless: dict[str, tuple[Any, float, str]] = {}
         self._proc: subprocess.Popen[str] | None = None
         self._lines: queue.Queue[str | None] = queue.Queue()
         self._lock = threading.Lock()
@@ -40,17 +44,25 @@ class Helper:
         """The answer to one question; ``CustomError`` when the user's code stops the process or never returns."""
         check_enabled()
         limit = timeout or self.timeout
+        question = json.dumps({"what": what, **args})
         with self._lock:
+            stamp, until, message = self._hopeless.get(question, (None, 0.0, ""))
+            if time.monotonic() < until and stamp == files_stamp():
+                raise CustomError(message)
             proc = self._start()
             try:
                 assert proc.stdin is not None
-                proc.stdin.write(json.dumps({"what": what, **args}) + "\n")
+                proc.stdin.write(question + "\n")
                 proc.stdin.flush()
                 line = self._lines.get(timeout=limit)
             except queue.Empty:
                 self._stop()
-                raise CustomError(f"your code did not finish within {limit:.0f} s (does the file start something when "
-                                  "it is imported? put that under `if __name__ == \"__main__\":`)") from None
+                message = (f"your code did not finish within {limit:.0f} s (does the file start something when it is "
+                           "imported? put that under `if __name__ == \"__main__\":`)")
+                if len(self._hopeless) > 100:
+                    self._hopeless.clear()
+                self._hopeless[question] = (files_stamp(), time.monotonic() + REMEMBER, message)
+                raise CustomError(message) from None
             except OSError:
                 line = None
             if line is None:
@@ -101,9 +113,27 @@ def helper() -> Helper:
 
 
 def own_components() -> dict[str, Any]:
-    """``{"sources": [{"name", "path", "components", "problems"}, ...]}`` of all sources, read again where changed."""
-    items = sources()
-    return helper().ask("list") if items else {"sources": []}
+    """``{"sources": [{"name", "path", "stamp", "components", "problems"}, ...]}``, read again where changed. A file
+    that never ends or takes the process down does not keep the others from being listed."""
+    check_enabled()
+    out = []
+    for s in sources():
+        try:
+            out.append(helper().ask("list", name=s.name))
+        except CustomError as e:
+            problem = {**e.problem.to_dict(), "file": e.problem.file or str(s.path)}
+            out.append({"name": s.name, "path": str(s.path), "stamp": "", "components": [], "problems": [problem]})
+    return {"sources": out}
+
+
+def ask_about(kinds: list[str], what: str, **args: Any) -> Any:
+    """:meth:`Helper.ask` after the files of ``kinds`` were loaded: one that never ends costs its time once, not with
+    every change of a graph."""
+    known = {s.name for s in sources()}
+    for name in dict.fromkeys(k.split(".", 1)[0] for k in kinds):
+        if name in known:
+            helper().ask("list", name=name)
+    return helper().ask(what, **args)
 
 
 # ---------------------------------------------------------------------------- inside the process
@@ -123,7 +153,7 @@ def _describe(source: Source) -> dict[str, Any]:
 def answer(q: dict[str, Any]) -> Any:
     what = q.pop("what")
     if what == "list":
-        return {"sources": [_describe(s) for s in sources()]}
+        return next((_describe(s) for s in sources() if s.name == q["name"]), None)
     if what == "graph_info":
         from cvlib.catalog import graph_info
 

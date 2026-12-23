@@ -13,6 +13,7 @@ import numpy as np
 import pytest
 import torch
 import yaml
+from conftest import CLS_SMOKE, ROOT, cls_sets
 
 import cvlib.modules  # noqa: F401
 from cvlib.cli.main import main as cli_main
@@ -23,7 +24,6 @@ from cvlib.custom.loader import component, load_source
 from cvlib.custom.snapshot import read_snapshot, trust, write_snapshot
 from cvlib.graph import GraphError, build_graph_model, load_graph_spec, resolve
 from cvlib.graph.shapes import Shape
-from tests.conftest import CLS_SMOKE, ROOT, cls_sets
 
 EXAMPLE = ROOT / "examples" / "own_modules"
 
@@ -309,11 +309,22 @@ def test_the_helper_survives_the_users_code(tmp_path):
     out = helper.own_components()["sources"][0]
     assert out["components"][0]["name"] == "loop.M" and not out["problems"]  # the print is not taken for an answer
     s.path.write_text("while True: pass\n")
-    with pytest.raises(CustomError, match="did not finish within 6 s"):
-        helper.helper().ask("list", timeout=6)
+    add(tmp_path / "good.py", "class G(nn.Identity): pass\n")
+    helper.helper().timeout = 6
+    try:
+        loop, good = helper.own_components()["sources"]
+        assert "did not finish within 6 s" in loop["problems"][0]["message"] and loop["problems"][0]["file"]
+        assert good["components"][0]["name"] == "good.G"
+        t0 = time.monotonic()  # it is not waited for again
+        assert helper.own_components()["sources"][0]["problems"] == loop["problems"]
+        with pytest.raises(CustomError, match="did not finish"):
+            helper.ask_about(["loop.M", "good.G"], "check", kind="loop.M")
+        assert time.monotonic() - t0 < 4
+    finally:
+        helper.helper().timeout = 60
     s.path.write_text("import os\nos._exit(3)\n")
-    with pytest.raises(CustomError, match="ended unexpectedly"):
-        helper.own_components()
+    crash, good = helper.own_components()["sources"]
+    assert "ended unexpectedly" in crash["problems"][0]["message"] and good["components"]
     s.path.write_text("import sys\nsys.exit('bye')\n")
     assert "SystemExit: bye" in helper.own_components()["sources"][0]["problems"][0]["message"]
     s.path.write_text("from torch import nn\nclass M(nn.Identity): pass\n")
@@ -394,6 +405,24 @@ def test_train_change_the_file_evaluate_resume_predict_export(own_recipe, tmp_pa
                      str(tmp_path / "out.png"), *base, "--set", *sets]) == 0
     assert cli_main(["bench", str(recipe), "--weights", str(run / "best.pt"), "--iters", "1", "--warmup", "0", *base,
                      "--set", *sets]) == 0
+    from cvlib.pipeline.runner import run_pipeline
+    from cvlib.pipeline.spec import PipelineSpec
+    from cvlib.pipeline.templates import template
+
+    spec = template("classify-images", images=str(image), recipe=str(recipe), weights=str(run / "best.pt")).to_dict()
+    spec["nodes"]["classifier"]["params"]["overrides"] = sets
+    run_pipeline(PipelineSpec.from_dict(spec), tmp_path / "pipe", device="cpu", log=lambda *_: None)
+    # weights away from their run use today's files, also when those change under a loaded model
+    from cvlib.server.inference import InferenceService
+
+    shutil.copyfile(EXAMPLE / "blocks.py", file)
+    alone = str(shutil.copyfile(run / "best.pt", tmp_path / "alone.pt"))
+    service = InferenceService("cpu")
+    model = service.load(recipe, alone, sets)
+    assert service.load(recipe, alone, sets) is model
+    file.write_text(file.read_text() + "\n# changed\n")
+    assert service.load(recipe, alone, sets) is not model
+    file.write_text("class Broken(")
     pytest.importorskip("onnxruntime")
     assert cli_main(["export", str(recipe), "--weights", str(run / "best.pt"), "--output", str(tmp_path / "m.onnx"),
                      "--check", "--set", *sets]) == 0
@@ -493,6 +522,27 @@ def test_which_addresses_let_other_machines_in():
 
     assert [_only_this_machine(h) for h in ("127.0.0.1", "::1", "localhost", "127.0.0.9")] == [True] * 4
     assert not any(_only_this_machine(h) for h in ("0.0.0.0", "::", "192.168.1.5", "my-host"))
+
+
+def test_layers_that_learn_their_size_and_outputs_that_change(tmp_path):
+    add(tmp_path / "l.py", """
+class Lazy(nn.Module):
+    def __init__(self, out: int = 16):
+        super().__init__()
+        self.c = nn.Sequential(nn.LazyConv2d(out, 3, padding=1), nn.LazyBatchNorm2d())
+    def forward(self, x): return self.c(x)
+class Aux(nn.Module):
+    def forward(self, x): return (x, x) if self.training else x
+""")
+    spec = {"name": "g", "inputs": [{"id": "image", "channels": 3}], "outputs": ["c"], "nodes": [
+        {"id": "a", "type": "l.Lazy", "in": ["image"]}, {"id": "c", "type": "l.Lazy", "in": ["a"]}]}
+    model = build_graph_model(load_graph_spec(spec))
+    assert model.training and sum(p.numel() for p in model.parameters()) == 3 * 16 * 9 + 16 * 16 * 9 + 6 * 16
+    spec["nodes"][0]["type"] = "l.Aux"
+    model = build_graph_model(load_graph_spec(spec))
+    assert model.eval()(torch.zeros(1, 3, 16, 16)).shape == (1, 16, 16, 16)
+    with pytest.raises(ValueError, match="node 'a': l.Aux gives 2 outputs here, but 1"):
+        model.train()(torch.zeros(2, 3, 16, 16))
 
 
 def test_the_tutorial_in_the_documentation(tmp_path, capsys):

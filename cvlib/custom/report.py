@@ -6,7 +6,7 @@ import argparse
 from typing import Any
 
 from cvlib.custom.errors import CustomError, Problem
-from cvlib.custom.helper import helper, own_components
+from cvlib.custom.helper import ask_about, own_components
 from cvlib.custom.sources import add_source, remove_source, sources
 
 
@@ -70,7 +70,8 @@ def run(args: argparse.Namespace) -> tuple[list[str], int]:
             if not channels.isdigit() or int(channels) < 1:
                 raise CustomError(f"an input is CHANNELS/STRIDE, for example 256/16, not '{text}'")
             inputs.append([int(channels), stride or "1"])
-        shapes = helper().ask("check", kind=args.component, inputs=inputs, args=dict(parse_overrides(args.set)))
+        shapes = ask_about([args.component], "check", kind=args.component, inputs=inputs,
+                           args=dict(parse_overrides(args.set)))
         return [f"output {i}: {s['text']}" for i, s in enumerate(shapes)], 0
     if action == "trust":
         from cvlib.custom.snapshot import trust

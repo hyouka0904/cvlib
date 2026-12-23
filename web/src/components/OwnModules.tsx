@@ -28,14 +28,14 @@ export function OwnModules({ children, narrow = false }: { children: (s: OwnSour
   return (
     <section aria-label={t("own.title")} className="mb-3">
       <div className="flex items-center gap-1 px-1 py-1">
-        <span className="text-[11px] font-bold tracking-wider text-muted uppercase">{t("own.title")}</span>
+        {narrow && <span className="text-[11px] font-bold tracking-wider text-muted uppercase">{t("own.title")}</span>}
         <button type="button" onClick={() => setOpen(!open)} aria-expanded={open} aria-label={t("own.add")} title={t("own.add")} className="ml-auto h-6 w-6 rounded-md text-base leading-none hover:bg-hover">+</button>
         {sources.length > 0 && <button type="button" onClick={() => void own.refetch()} disabled={own.isFetching} aria-label={t("own.reload")} title={t("own.reload")} className="h-6 w-6 rounded-md text-sm leading-none hover:bg-hover disabled:opacity-40">↻</button>}
       </div>
       {open && (
         <form className="mb-2 flex flex-col gap-1.5 rounded-md border border-line p-2" onSubmit={(e) => { e.preventDefault(); if (path.trim()) add.mutate(); }}>
           <label className="text-xs" htmlFor="own-path">{t("own.path")}</label>
-          <input id="own-path" value={path} onChange={(e) => setPath(e.target.value)} placeholder="/home/me/attention.py" className={clsx(compactCls, "w-full font-mono")} autoFocus spellCheck={false} />
+          <input id="own-path" value={path} onChange={(e) => { setPath(e.target.value); add.reset(); }} placeholder="/home/me/attention.py" className={clsx(compactCls, "w-full font-mono")} autoFocus spellCheck={false} />
           <span className="text-[11px] text-muted">{t("own.path_hint")}</span>
           {add.error && <ErrorBox error={add.error} />}
           <Button type="submit" disabled={!path.trim() || add.isPending}>{add.isPending ? t("own.adding") : t("own.add_do")}</Button>

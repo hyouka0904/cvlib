@@ -153,6 +153,20 @@ def sources() -> list[Source]:
         raise CustomError(f"{_registry()} cannot be read ({e}); delete it and add your modules again") from None
 
 
+def files_stamp() -> tuple[tuple[str, int, int], ...]:
+    """Changes when a file of the user's modules does; nothing to look at for whom has none."""
+    if not _enabled:
+        return ()
+    out = []
+    for f in [f for s in sources() if s.path.exists() for f in s.files()]:
+        try:
+            st = f.stat()
+        except OSError:
+            continue
+        out.append((str(f), st.st_mtime_ns, st.st_size))
+    return tuple(out)
+
+
 def _save(items: list[Source]) -> None:
     from cvlib.engine.report import write_json_atomic
 

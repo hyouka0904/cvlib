@@ -27,10 +27,12 @@ class GraphModel(nn.Module):
         self.nodes = nn.ModuleDict()
         self._plan: list[tuple[str, list[str], bool]] = []
         self._own: dict[str, Any] = {}  # nodes of own modules (cvlib.custom)
+        self._outputs: dict[str, int] = {}  # and how many tensors they gave when tried out
         for node in graph.order:
             self.nodes[node.spec.id] = node.cls(node.in_shapes, node.args)
             if hasattr(node.cls, "call"):
                 self._own[node.spec.id] = node.cls
+                self._outputs[node.spec.id] = len(node.out_shapes)
             self._plan.append((node.spec.id, list(node.spec.inputs), bool(getattr(node.cls, "uses_targets", False))))
         self.input_ids = [i.id for i in graph.spec.inputs]
         self.output_ids = list(graph.spec.outputs)
@@ -45,8 +47,14 @@ class GraphModel(nn.Module):
             own = self._own.get(node_id)
             if own is not None:
                 out = own.call(self.nodes[node_id], args, {"targets": targets, "image_size": image_size})
-                if isinstance(out, (list, tuple)) and len(out) == 1 and node_id not in self.output_ids:
-                    out = out[0]
+                if node_id not in self.output_ids:
+                    n = len(out) if isinstance(out, (list, tuple)) else 1
+                    if n != self._outputs[node_id]:
+                        raise ValueError(f"node '{node_id}': {own.kind} gives {n} outputs here, but "
+                                         f"{self._outputs[node_id]} when it was tried out (a different output while "
+                                         "training works only for the output of the model)")
+                    if isinstance(out, (list, tuple)) and n == 1:
+                        out = out[0]
                 values[node_id] = out
             elif uses_targets:
                 values[node_id] = self.nodes[node_id](*args, targets=targets, image_size=image_size)

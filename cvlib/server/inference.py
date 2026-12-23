@@ -51,10 +51,13 @@ class InferenceService:
         self._lock = threading.Lock()
 
     def load(self, recipe_path: Path, weights: str | None, overrides: list[str] | None = None) -> _Loaded:
+        from cvlib.custom.sources import files_stamp
+
         # a checkpoint path is rewritten during training (best.pt), so its mtime is part of the key
         wfile = Path(weights) if weights else None
         wtime = wfile.stat().st_mtime_ns if wfile is not None and wfile.is_file() else None
-        key = (str(recipe_path), recipe_path.stat().st_mtime, weights, wtime, tuple(overrides or ()))
+        key = (str(recipe_path), recipe_path.stat().st_mtime, weights, wtime, tuple(overrides or ()),
+               files_stamp())  # own modules can change under a model without a copy of its code
         with self._lock:
             if key in self._cache:
                 self._cache.move_to_end(key)

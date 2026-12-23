@@ -170,8 +170,8 @@ def graph_info(source: str | Path | dict[str, Any], scale: str | None = None, pa
 
     if own_types(spec) and not helper.inside():  # the user's code runs in a process of its own
         try:
-            return helper.helper().ask("graph_info", scale=scale, params=params,
-                                       source=source if isinstance(source, dict) else {"path": str(source)})
+            return helper.ask_about(own_types(spec), "graph_info", scale=scale, params=params,
+                                    source=source if isinstance(source, dict) else {"path": str(source)})
         except helper.CustomError as e:
             problem = str(e)
     else:
