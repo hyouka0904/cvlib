@@ -701,8 +701,8 @@ def cmd_bench(args: argparse.Namespace) -> int:
         size = kit_of(recipe).example()
     gflops = count_flops(det, size) / 1e9
     stats = {"params": count_params(det.model), "gflops": round(gflops, 2 if gflops >= 0.1 else 5),
-             "input": (size if isinstance(size, int) else [size[1], size[0]] if not hasattr(size, "shape")  # width, height
-                       else list(size.shape[1:]))}
+             "input": (size if isinstance(size, int) else list(size.shape[1:]) if isinstance(size, torch.Tensor)
+                       else [size[1], size[0]])}  # width, height
     speed = measure_speed(det, size, args.warmup, args.iters, half=args.half).to_dict() if args.iters > 0 else None
     record = {"kind": "bench", "name": args.name or Path(args.recipe).stem, "recipe": str(args.recipe),
               "weights": args.weights, "size": stats, "speed": speed, "provenance": provenance(recipe, args.recipe)}
