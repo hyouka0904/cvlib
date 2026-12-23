@@ -3,9 +3,9 @@
     python scripts/e2e_home.py HOME_DIR [--port 8790]
 
 Synthetic videos and images, a detector (YOLOX-tiny from its official COCO weights) and a keypoint model trained on
-them for about a minute on a CPU, and a saved ``e2e-poses`` pipeline. The models see the frames of the test video: this checks
-that the flows work, not how good a model is. With ``--port`` the web server starts when everything is there. A folder
-that is ready is used again.
+them for about a minute on a CPU, and a saved ``e2e-poses`` pipeline. The models see the frames of the test video: this
+checks that the flows work, not how good a model is. With ``--port`` the web server starts when everything is there. A
+folder that is ready is used again.
 """
 
 from __future__ import annotations
