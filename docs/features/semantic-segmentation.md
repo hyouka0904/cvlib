@@ -189,7 +189,7 @@ step.
 
 **Smart selection** uses Segment Anything ([`cvlib/assist/sam.py`](../../cvlib/assist/sam.py), ViT-B). `POST
 /api/annotate/items/{id}/assist` with `{"points": [[x, y, 1 | 0], …], "box": [x1, y1, x2, y2] | null}` (image pixels) returns
-a 0/1 mask in the format below and `X-Score`, the model's own estimate of its IoU; nothing is stored. *Apply* labels the
+a 0/1 mask in the format below and `X-Score`, the model's own estimate of its IoU (not clipped, so it can be slightly above 1); nothing is stored. *Apply* labels the
 pixels, *Keep as prediction* puts them in the pending layer for a later review. The image is encoded once (about 6 s on a
 4-core CPU), later clicks take a fraction of a second; the last eight images stay in memory. The official weights (375 MB) are
 downloaded on first use; `cvlib serve --sam-weights <file>` takes a local file, `--sam sam_vit_l | sam_vit_h` a larger model.

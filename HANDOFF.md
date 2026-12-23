@@ -253,7 +253,7 @@ packages, scripts and web pages were read through. Commits: `git log --oneline 5
 - FCOS (`download.pytorch.org`) and RTMDet (`download.openmmlab.com`) weights could not be fetched: sources are checked only by the hash prefix in their file names; FCOS matches torchvision numerically with random weights; the RTMDet converter is tested on keys written from MMDetection's layout. The CSPNeXt ImageNet backbones have no hash; tiny / s recipes load them from `$CVLIB_HOME/weights/`. RTMDet-X-P6 is not implemented.
 - Not registered: Objects365 checkpoints (RT-DETR, D-FINE); D-FINE `layer_scale` > 1 (no COCO model uses it).
 - Scheduler not yet run on a real GPU or a real Windows machine (CI covers Windows with CPU / fake jobs).
-- Annotation editor not tried with hundreds of boxes per image; SAM 2 / masks need weights from blocked hosts. Browser playback of annotated videos depends on OpenCV having avc1 (else mp4v, which browsers will not play; the page offers a download).
+- Annotation editor not tried with hundreds of boxes per image; SAM 2 is not built in. Browser playback of annotated videos depends on OpenCV having avc1 (else mp4v, which browsers will not play; the page offers a download).
 - No dependency-licence check in CI yet.
 - **Instance segmentation (merged in hyouka0904/cvlib#2):** verified only on the synthetic set (CPU). Not done:
   - COCO training / Mask AP of `yolox_s_seg_coco` (no paper number to compare; cvlib baseline);
@@ -320,9 +320,9 @@ Order of work: [docs/PLAN.md](docs/PLAN.md), "開發計畫". Everything that nee
 - Published numbers were checked by web search (GluonCV zoo page, timm model cards); the pages themselves are blocked here.
 
 ### Step 2: completing existing functions (done on `claude`)
-- Done: ONNX export of every task (D22–D24); mask editor brush and Segment Anything selection (D25; the official weights could
-  not be fetched here, `dl.fbaipublicfiles.com` is blocked, so the network was compared with Meta's code on random weights
-  only); keypoints in videos per frame and Track ID (D26), tried in a browser on a real pose-tracking result (732 frames).
+- Done: ONNX export of every task (D22–D24); mask editor brush and Segment Anything selection (D25; the network
+  was compared with Meta's code on random weights; the official ViT-B file loads completely and answers clicks and boxes on a
+  drawn image, directly and through the API; accuracy not measured, ViT-L/H files not tried); keypoints in videos per frame and Track ID (D26), tried in a browser on a real pose-tracking result (732 frames).
 - The GUI tour starts by itself on the overview page only; before, it took a first-time visitor away from a direct link.
 - Done: skeleton-assisted association (`bytetrack_pose`) and keypoint smoothing (D27), template `track-keypoints-pose`; tested
   on synthetic data only.
