@@ -1,0 +1,24 @@
+ cvlib  1 gpu   2 system   3 queue   4 run   ● the background service runs the…
+╭─ 3 queue ────────────────────────────────────────────────────────────────────╮
+│    #  name                            status     progress                 AP │
+│   12  yolox_s_coco                    running    ■■■■■■■■■■■■  14%     0.224 │
+│   13  我的注意力模組_很長的名稱_第二… waiting    ■■■■■■■■■■■■   0%         — │
+│   11  fcos_r50_voc                    done       ■■■■■■■■■■■■ 100%     0.718 │
+│   10  dfine_s_helmet                  failed     ■■■■■■■■■■■■  33%         — │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│ ↑↓ select   p pause   r resume   x cancel   +/- priority   ↵ details         │
+╰────────────────────────────────────────────────────── 1 running · 1 waiting ─╯
+╭─ 5 command ──────────────────────────────────────────────────────────────────╮
+│ ❯ Type / for the commands                                                    │
+╰──────────────────────────────────────────────────────────────────────────────╯
+  / command   1-5 panels   n new   c compare   l log   t colours   ? help

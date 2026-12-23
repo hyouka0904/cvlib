@@ -1,0 +1,552 @@
+"""The slash commands: their arguments, what completes them and what they do.
+
+A command works on :class:`Context`, not on widgets: it returns lines to show, and may ask the screen for more
+(a dialog, a page) through ``ctx.ui``. A mistake raises ``CommandError`` with the text for the user.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import io
+import re
+import shlex
+import subprocess
+import sys
+from collections.abc import Callable, Iterator
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, Protocol
+
+from cvlib.scheduler import Job, service
+from cvlib.tui.data import FILTERS, Backend
+from cvlib.tui.i18n import LANGS, Translator
+from cvlib.tui.theme import PALETTES
+
+EXPORT_CHOICES = ("--weights", "--size", "--dynamic", "--opset")
+OPTIONS = {
+    "train": ("--name", "--gpus", "--priority", "--weights", "--set"),
+    "eval": ("--weights", "--limit", "--batch", "--name", "--gpus", "--priority", "--set"),
+    "predict": ("--weights", "--conf", "--name", "--gpus", "--priority", "--set"),
+    "bench": ("--size", "--iters", "--half", "--name", "--gpus", "--priority", "--set"),
+    "export": (*EXPORT_CHOICES, "--name", "--priority", "--set"),
+    "sweep": ("--name", "--gpus", "--priority", "--weights", "--set"),
+}
+
+
+class CommandError(Exception):
+    pass
+
+
+class UI(Protocol):
+    """What a command may ask of the screen."""
+
+    def selected(self) -> int | None: ...
+    def open_new(self) -> None: ...
+    def open_job(self, job_id: int, page: str) -> None: ...
+    def open_compare(self, ids: list[int]) -> None: ...
+    def open_help(self) -> None: ...
+    def show_text(self, title: str, lines: list[str]) -> None: ...
+    def set_theme(self, name: str) -> None: ...
+    def set_ascii(self, on: bool) -> None: ...
+    def set_language(self, name: str) -> None: ...
+    def set_filter(self, name: str) -> None: ...
+    def leave(self) -> None: ...
+
+
+@dataclass
+class Context:
+    backend: Backend
+    ui: UI
+    t: Translator
+    children: list[subprocess.Popen] = field(default_factory=list)  # one-line commands that still run
+
+
+@dataclass(frozen=True)
+class Command:
+    name: str
+    args: str
+    run: Callable[[Context, list[str]], list[str]]
+    complete: Callable[[Context, list[str]], list[tuple[str, str]]] | None = None  # (word, description)
+    slow: bool = False  # loads torch or waits: away from the screen's thread
+
+
+COMMANDS: dict[str, Command] = {}
+
+
+def command(name: str, args: str = "", complete: Any = None, slow: bool = False) -> Callable[[Any], Any]:
+    def register(fn: Any) -> Any:
+        COMMANDS[name] = Command(name, args, fn, complete, slow)
+        return fn
+
+    return register
+
+
+def usage(ctx: Context, name: str) -> CommandError:
+    return CommandError(ctx.t("usage", text=f"/{name} {COMMANDS[name].args}".rstrip()))
+
+
+# ---------------------------------------------------------------------------- the line
+def split(line: str) -> list[str]:
+    """The words of a line. An unfinished quote does not fail; on Windows a backslash is part of a path."""
+    lex = shlex.shlex(line, posix=True, punctuation_chars=False)
+    lex.whitespace_split = True
+    lex.commenters = ""
+    if sys.platform == "win32":
+        lex.escape = ""
+    out: list[str] = []
+    try:
+        for word in lex:
+            out.append(word)
+    except ValueError:
+        return line.split()
+    return out
+
+
+def parse(line: str) -> tuple[str, list[str]]:
+    words = split(line.strip().removeprefix("/"))
+    return (words[0].lower(), words[1:]) if words else ("", [])
+
+
+def execute(ctx: Context, line: str) -> list[str]:
+    """Run a line; ``CommandError`` for whatever the user can put right."""
+    name, args = parse(line)
+    if not name:
+        return []
+    cmd = COMMANDS.get(name)
+    if cmd is None:
+        raise CommandError(ctx.t("unknown", name=f"/{name}"))
+    try:
+        return cmd.run(ctx, args)
+    except CommandError:
+        raise
+    except KeyError as e:
+        raise CommandError(str(e.args[0] if e.args else e)) from e
+    except (ValueError, OSError, RuntimeError) as e:
+        raise CommandError(str(e) or type(e).__name__) from e
+
+
+def suggestions(ctx: Context, line: str, limit: int = 50) -> list[tuple[str, str, str]]:
+    """``(new line, word, description)`` for what may stand at the end of ``line``."""
+    if not line.startswith("/"):
+        return []
+    head, _, word = line.rpartition(" ")
+    if not head and " " not in line:
+        found = [(f"/{c.name}", ctx.t(f"c_{c.name}")) for c in COMMANDS.values()]
+        return [(w + (" " if COMMANDS[w[1:]].args else ""), w, d) for w, d in found if w.startswith(line.lower())]
+    name, args = parse(head)
+    cmd = COMMANDS.get(name)
+    if cmd is None or cmd.complete is None:
+        return []
+    low = word.lower()
+    found = cmd.complete(ctx, args)
+    first = [(w, d) for w, d in found if w.lower().startswith(low)]
+    rest = [(w, d) for w, d in found if low and low in w.lower() and not w.lower().startswith(low)]
+    return [(f"{head} {w}", w, d) for w, d in (first + rest)[:limit] if w != word]
+
+
+# ---------------------------------------------------------------------------- completion
+def _job_words(ctx: Context, statuses: tuple[str, ...] | None = None) -> list[tuple[str, str]]:
+    return [(str(j.id), f"{j.name} · {ctx.t(j.status)}") for j in ctx.backend.sch.list(statuses, limit=100)]
+
+
+def _jobs(*statuses: str) -> Callable[[Context, list[str]], list[tuple[str, str]]]:
+    return lambda ctx, args: [w for w in _job_words(ctx, statuses or None) if w[0] not in args]
+
+
+def _recipes(name: str) -> Callable[[Context, list[str]], list[tuple[str, str]]]:
+    def complete(ctx: Context, args: list[str]) -> list[tuple[str, str]]:
+        if not args:
+            out = [(r, "") for r in ctx.backend.recipes()]
+            return out if name in ("train", "sweep") else _job_words(ctx, ("done", "running", "paused")) + out
+        if args[-1] == "--weights":
+            from cvlib.weights.download import SOURCES
+
+            return [(s, "") for s in SOURCES]
+        if args[-1] in ("--dynamic",):
+            return [(w, "") for w in ("none", "batch", "size")]
+        return [(o, "") for o in OPTIONS[name] if o not in args]
+
+    return complete
+
+
+def _words(*words: str) -> Callable[[Context, list[str]], list[tuple[str, str]]]:
+    return lambda ctx, args: [] if args else [(w, "") for w in words]
+
+
+# ---------------------------------------------------------------------------- jobs
+@contextlib.contextmanager
+def _argparse_errors() -> Iterator[None]:
+    """``argparse`` prints and exits on a wrong argument; here that becomes a message."""
+    err = io.StringIO()
+    try:
+        with contextlib.redirect_stderr(err), contextlib.redirect_stdout(err):
+            yield
+    except SystemExit as e:
+        text = err.getvalue().strip().splitlines()
+        message = text[-1] if text else str(e)
+        raise CommandError(re.sub(r"^cvlib[\w ]*: error: ", "", message)) from e
+
+
+def _absolute(arg: str) -> str:
+    """Paths typed here are meant from here; the job starts elsewhere."""
+    if arg.startswith("-") and "=" not in arg:
+        return arg
+    key, sep, value = arg.partition("=") if re.match(r"^[\w.-]+=", arg) else ("", "", arg)
+    if value.startswith("~") or ("/" in value or "\\" in value or "." in value):
+        path = Path(value).expanduser()
+        with contextlib.suppress(OSError, ValueError):
+            if path.exists():
+                return f"{key}{sep}{path.resolve().as_posix() if sep else path.resolve()}"
+    return arg
+
+
+def _take(args: list[str], option: str, ctx: Context, number: bool = False) -> Any:
+    """Remove ``option value`` (or ``option=value``) from ``args`` and return the value."""
+    for i, a in enumerate(args):
+        if a == "--set":
+            return None  # what follows are overrides
+        if a == option or a.startswith(option + "="):
+            if a == option:
+                if i + 1 >= len(args):
+                    raise CommandError(ctx.t("needs_value", option=option))
+                value, n = args[i + 1], 2
+            else:
+                value, n = a.partition("=")[2], 1
+            del args[i:i + n]
+            if number:
+                try:
+                    return int(value)
+                except ValueError:
+                    raise CommandError(ctx.t("not_number", field=option, text=value)) from None
+            return value
+    return None
+
+
+def _model_of(ctx: Context, word: str) -> tuple[Path, list[str], str | None, str]:
+    """A recipe by name or path, or the model a job trained: recipe, overrides, weights, name."""
+    if word.lstrip("#").isdigit() and not Path(word).exists():
+        job = ctx.backend.sch.get(int(word.lstrip("#")))
+        extra = job.extra_args or []
+        weights = next((str(p) for n in ("best.pt", "last.pt") if (p := Path(job.work_dir) / n).is_file()), None)
+        if weights is None and "--weights" in extra[:-1]:
+            weights = extra[extra.index("--weights") + 1]
+        return Path(job.recipe), list(job.overrides or []), weights, job.name
+    path = ctx.backend.recipe_path(word)
+    if path is None:
+        raise CommandError(ctx.t("no_recipe", name=word))
+    return path, [], None, path.stem
+
+
+def _split_set(args: list[str]) -> tuple[list[str], list[str]]:
+    """The arguments before ``--set`` and the overrides after it (an option ends them, as with argparse)."""
+    if "--set" not in args:
+        return args, []
+    i = args.index("--set")
+    end = next((k for k in range(i + 1, len(args)) if args[k].startswith("-")), len(args))
+    before, sets = _split_set(args[:i] + args[end:])
+    return before, args[i + 1:end] + sets
+
+
+def _added(ctx: Context, job: Job) -> list[str]:
+    return [ctx.t("added", id=job.id, name=job.name),
+            *(ctx.t("warning", text=w) for w in getattr(job, "warnings", None) or [])]
+
+
+def _queue_job(kind: str) -> Callable[[Context, list[str]], list[str]]:
+    def run(ctx: Context, args: list[str]) -> list[str]:
+        if not args or args[0].startswith("-"):
+            raise usage(ctx, kind)
+        recipe, overrides, weights, base = _model_of(ctx, args[0])
+        rest, sets = _split_set(args[1:])
+        rest = list(rest)
+        name = _take(rest, "--name", ctx)
+        gpus, priority = _take(rest, "--gpus", ctx, True), _take(rest, "--priority", ctx, True)
+        rest = [_absolute(a) for a in rest]
+        if weights and not any(a == "--weights" or a.startswith("--weights=") for a in rest):
+            rest += ["--weights", weights]
+        from cvlib.cli.main import build_parser
+
+        with _argparse_errors():
+            build_parser().parse_args([kind, str(recipe), *rest])
+        job = ctx.backend.sch.add(
+            recipe, kind=kind, name=name or (base if kind == "train" else f"{base}-{kind}"), gpus=gpus,
+            priority=priority, overrides=overrides + [_absolute(s) for s in sets], extra_args=rest)
+        return _added(ctx, job)
+
+    return run
+
+
+for _kind, _args in (("train", "RECIPE [--name N] [--gpus N] [--weights W] [--set key=value …]"),
+                     ("eval", "RECIPE|JOB [--weights W] [--limit N] [--set key=value …]"),
+                     ("predict", "RECIPE|JOB SOURCE [--weights W] [--conf C]"),
+                     ("bench", "RECIPE|JOB [--size N] [--iters N]"),
+                     ("export", "RECIPE|JOB [--weights W] [--dynamic batch]")):
+    command(_kind, _args, _recipes(_kind), slow=True)(_queue_job(_kind))
+
+
+@command("sweep", "RECIPE key=v1,v2 [key=v1,v2 …] [--set key=value …]", _recipes("sweep"), slow=True)
+def _sweep(ctx: Context, args: list[str]) -> list[str]:
+    if not args or args[0].startswith("-"):
+        raise usage(ctx, "sweep")
+    recipe, overrides, _, base = _model_of(ctx, args[0])
+    rest, sets = _split_set(args[1:])
+    rest = list(rest)
+    name = _take(rest, "--name", ctx) or f"{base}-sweep"
+    gpus, priority = _take(rest, "--gpus", ctx, True), _take(rest, "--priority", ctx, True)
+    weights = _take(rest, "--weights", ctx)
+    grid = {}
+    for a in rest:
+        key, sep, values = a.partition("=")
+        if not sep or not values or key.startswith("-"):
+            raise usage(ctx, "sweep")
+        grid[key] = values.split(",")
+    if not grid:
+        raise usage(ctx, "sweep")
+    _, jobs = ctx.backend.sch.add_sweep(
+        recipe, grid, name=name, gpus=gpus, priority=priority, overrides=overrides + [_absolute(s) for s in sets],
+        extra_args=["--weights", _absolute(weights)] if weights else [])
+    return [ctx.t("added_many", n=len(jobs), first=jobs[0].id, last=jobs[-1].id)]
+
+
+def _id(ctx: Context, text: str) -> int:
+    if not re.fullmatch(r"#?[0-9]{1,18}", text):
+        raise CommandError(ctx.t("bad_id", text=text))
+    return int(text.lstrip("#"))
+
+
+def _ids(ctx: Context, args: list[str]) -> list[int]:
+    if args:
+        return [_id(ctx, a) for a in args]
+    if (one := ctx.ui.selected()) is None:
+        raise CommandError(ctx.t("need_job"))
+    return [one]
+
+
+@command("queue", "[all|active|done|failed]", _words(*FILTERS))
+def _queue(ctx: Context, args: list[str]) -> list[str]:
+    name = args[0].lower() if args else "all"
+    if name not in FILTERS or len(args) > 1:
+        raise usage(ctx, "queue")
+    ctx.ui.set_filter(name)
+    return [ctx.t("filter_now", what=ctx.t("active" if name == "active" else name))]
+
+
+def _change(action: str) -> Callable[[Context, list[str]], list[str]]:
+    def run(ctx: Context, args: list[str]) -> list[str]:
+        out = []
+        for i in _ids(ctx, args):
+            job = getattr(ctx.backend.sch, action)(i)
+            out.append(ctx.t("job_now", id=job.id, status=ctx.t(job.status)))
+        return out
+
+    return run
+
+
+command("pause", "[JOB …]", _jobs("running", "queued"))(_change("pause"))
+command("resume", "[JOB …]", _jobs("paused", "failed", "cancelled"))(_change("resume"))
+command("cancel", "[JOB …]", _jobs("running", "queued", "paused", "pausing"))(_change("cancel"))
+
+
+@command("priority", "JOB N", _jobs("queued", "paused"))
+def _priority(ctx: Context, args: list[str]) -> list[str]:
+    if len(args) != 2 or not re.fullmatch(r"[+-]?[0-9]{1,9}", args[1]):
+        raise usage(ctx, "priority")
+    job = ctx.backend.sch.set_priority(_id(ctx, args[0]), int(args[1]))
+    return [ctx.t("priority_now", id=job.id, n=job.priority)]
+
+
+def _page(page: str) -> Callable[[Context, list[str]], list[str]]:
+    def run(ctx: Context, args: list[str]) -> list[str]:
+        if len(args) > 1:
+            raise usage(ctx, page)
+        i = _ids(ctx, args)[0]
+        ctx.backend.sch.get(i)  # KeyError: no such job
+        ctx.ui.open_job(i, page)
+        return []
+
+    return run
+
+
+command("watch", "[JOB]", _jobs())(_page("watch"))
+command("log", "[JOB]", _jobs())(_page("log"))
+
+
+@command("compare", "[JOB …] [--export FILE.md|FILE.csv]", _jobs("done", "running", "paused", "failed", "cancelled"))
+def _compare(ctx: Context, args: list[str]) -> list[str]:
+    args = list(args)
+    target = _take(args, "--export", ctx)
+    ids = list(dict.fromkeys(_id(ctx, a) for a in args))
+    if not ids:
+        ids = [j.id for j in ctx.backend.sch.list(("done", "running"), limit=200) if j.kind in ("train", "eval")][:12]
+    if not ids:
+        raise CommandError(ctx.t("nothing_to_compare"))
+    if target:
+        from cvlib.compare import write_table
+
+        return [ctx.t("wrote", path=write_table(ctx.backend.results.rows(ids), target).resolve())]
+    for i in ids:
+        ctx.backend.sch.get(i)
+    ctx.ui.open_compare(ids)
+    return []
+
+
+# ---------------------------------------------------------------------------- data, models, weights
+def _cvlib(ctx: Context, *args: str) -> list[str]:
+    """The output of a one-line command, which may take a while."""
+    r = subprocess.Popen([sys.executable, "-m", "cvlib", *args], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                         stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace")
+    ctx.children.append(r)
+    try:
+        lines = r.communicate()[0].replace("\r", "\n").strip().splitlines()
+    finally:
+        ctx.children.remove(r)
+    if r.returncode:
+        errors = [x for x in lines if "error:" in x] or lines[-1:]
+        raise CommandError(errors[-1] if errors else ctx.t("output_failed", code=r.returncode))
+    return lines or [ctx.t("output_ok")]
+
+
+DATA_ACTIONS = ("ls", "new", "add-images", "import", "export", "snapshot")
+
+
+@command("data", "[ls | new NAME --labels … | add-images ID FOLDER | import ID PATH --format F | export ID FILE | "
+                 "snapshot ID]", _words(*DATA_ACTIONS), slow=True)
+def _data(ctx: Context, args: list[str]) -> list[str]:
+    args = args or ["ls"]
+    if args[0] not in DATA_ACTIONS:
+        raise usage(ctx, "data")
+    lines = _cvlib(ctx, "annotate", *(["--db", ctx.backend.db] if ctx.backend.db else []), *args)
+    if len(lines) <= 3:
+        return lines
+    ctx.ui.show_text("/data " + shlex.join(args), lines)
+    return []
+
+
+@command("models", "[TASK or NAME]", lambda ctx, args: [] if args else [(t, "") for t in ctx.backend.results.tasks],
+         slow=True)
+def _models(ctx: Context, args: list[str]) -> list[str]:
+    text = " ".join(args).lower()
+    published = ctx.backend.results.paper
+    rows = []
+    for r in published.values():
+        if text and text != r["task"] and text not in r["recipe"].lower() and text not in str(r["name"]).lower():
+            continue
+        rows.append((r["recipe"], r["task"], str(r["metric_label"]), str(r["published"])))
+    for name, path in ctx.backend.recipes().items():
+        if path.stem not in published and (text in name.lower()):
+            rows.append((name, "", "", ""))
+    if not rows:
+        raise CommandError(ctx.t("no_recipe", name=text))
+    head = (ctx.t("recipe"), ctx.t("task"), ctx.t("metric"), ctx.t("paper"))
+    ctx.ui.show_text("/models", table([head, *rows]))
+    return []
+
+
+def table(rows: list[tuple[str, ...]]) -> list[str]:
+    from cvlib.tui.draw import cell_len, fit
+
+    widths = [max(cell_len(r[i]) for r in rows) for i in range(len(rows[0]))]
+    return ["  ".join(fit(c, w) for c, w in zip(r, widths)).rstrip() for r in rows]
+
+
+@command("weights", "[list | fetch NAME]", lambda ctx, args: (
+    [("list", ""), ("fetch", "")] if not args else _recipes("train")(ctx, ["", "--weights"])
+    if args == ["fetch"] else []), slow=True)
+def _weights(ctx: Context, args: list[str]) -> list[str]:
+    args = args or ["list"]
+    if args[0] not in ("list", "fetch") or len(args) != (2 if args[0] == "fetch" else 1):
+        raise usage(ctx, "weights")
+    lines = _cvlib(ctx, "weights", *args)
+    if args[0] == "fetch":
+        return lines[-3:]
+    ctx.ui.show_text("/weights", lines)
+    return []
+
+
+# ---------------------------------------------------------------------------- machine and settings
+@command("gpu", slow=True)
+def _gpu(ctx: Context, args: list[str]) -> list[str]:
+    from cvlib.scheduler.gpu import process_info, query_gpus
+
+    gpus = query_gpus()
+    if not gpus:
+        return [ctx.t("no_gpu")]
+    lines = []
+    for g in gpus:
+        used, total = g.get("memory_used"), g.get("memory_total")
+        lines.append(f"GPU {g['index']}  {g['name']}  {'—' if g['util'] is None else round(g['util'])}%  "
+                     f"{'—' if used is None else round(used)}/{'—' if total is None else round(total)} MB")
+        for p in g.get("processes") or []:
+            info = process_info(p["pid"]) or {}
+            mem = p.get("memory")
+            lines.append(f"  {p['pid']:>8}  {info.get('user', '?'):<12} {'—' if mem is None else round(mem):>6} MB  "
+                         f"{' '.join(info.get('command') or [])[:160]}")
+    ctx.ui.show_text("/gpu", lines)
+    return []
+
+
+@command("service", "[status|start|stop]", _words("status", "start", "stop"), slow=True)
+def _service(ctx: Context, args: list[str]) -> list[str]:
+    action = args[0] if args else "status"
+    if action not in ("status", "start", "stop") or len(args) > 1:
+        raise usage(ctx, "service")
+    db = ctx.backend.db
+    if action == "stop":
+        return [ctx.t("service_stopped" if service.stop(db) else "service_none")]
+    info = service.status(db)
+    if info is None and action == "start":
+        info = service.start(db)
+    return [service_line(ctx.t, info)]
+
+
+def service_line(t: Translator, info: dict[str, Any] | None) -> str:
+    if info is None:
+        return t("service_off")
+    kind = info.get("kind")
+    return t("service_on", who=t(f"by_{kind}" if kind in ("daemon", "serve", "queue") else "by_unknown")).strip()
+
+
+@command("theme", "[" + "|".join(PALETTES) + "|ascii|unicode]", _words(*PALETTES, "ascii", "unicode"))
+def _theme(ctx: Context, args: list[str]) -> list[str]:
+    name = args[0].lower() if args else ""
+    if len(args) != 1 or name not in (*PALETTES, "ascii", "unicode"):
+        raise usage(ctx, "theme")
+    if name in PALETTES:
+        ctx.ui.set_theme(name)
+    else:
+        ctx.ui.set_ascii(name == "ascii")
+    return [ctx.t("theme_now", name=name)]
+
+
+@command("lang", "[" + "|".join(LANGS) + "]", _words(*LANGS))
+def _lang(ctx: Context, args: list[str]) -> list[str]:
+    name = {k.lower(): k for k in (*LANGS,)}.get(args[0].lower().replace("_", "-")) if len(args) == 1 else None
+    if name is None:
+        raise usage(ctx, "lang")
+    ctx.ui.set_language(name)
+    return [ctx.t("lang_now")]
+
+
+@command("new")
+def _new(ctx: Context, args: list[str]) -> list[str]:
+    ctx.ui.open_new()
+    return []
+
+
+@command("help")
+def _help(ctx: Context, args: list[str]) -> list[str]:
+    ctx.ui.open_help()
+    return []
+
+
+@command("exit")
+def _exit(ctx: Context, args: list[str]) -> list[str]:
+    ctx.ui.leave()
+    return []
+
+
+# the order in which they are listed
+_ORDER = ("new", "train", "eval", "predict", "export", "bench", "sweep", "queue", "pause", "resume", "cancel",
+          "priority", "watch", "log", "compare", "data", "models", "weights", "gpu", "service", "theme", "lang",
+          "help", "exit")
+COMMANDS = {n: COMMANDS[n] for n in _ORDER}
