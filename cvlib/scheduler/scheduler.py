@@ -138,7 +138,7 @@ class Scheduler:
         self.Session = db if isinstance(db, sessionmaker) else open_db(db)
         self.cfg = config or SchedulerConfig()
         if self.cfg.runs_dir is None:
-            from cvlib.weights.download import cvlib_home
+            from cvlib.home import cvlib_home
 
             self.cfg.runs_dir = cvlib_home() / "runs"
         self._launch = launcher or self._default_launch

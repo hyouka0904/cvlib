@@ -15,7 +15,7 @@ from typing import Any
 
 import yaml
 
-from cvlib.weights.download import cvlib_home
+from cvlib.home import cvlib_home
 
 PATH_KEYS = {"model", "ann_file", "img_dir", "mask_dir", "depth_dir", "ann_dir", "list", "root", "path", "recipe"}
 

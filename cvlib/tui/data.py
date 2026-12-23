@@ -16,10 +16,10 @@ import psutil
 
 from cvlib import catalog
 from cvlib.compare import Results
+from cvlib.home import cvlib_home
 from cvlib.scheduler import Job, Metric, Scheduler, service
 from cvlib.scheduler.gpu import gpu_status, is_server, process_info, taken_by_others
 from cvlib.scheduler.scheduler import ACTIVE, FINAL, SchedulerConfig, detect_gpus
-from cvlib.weights.download import cvlib_home
 
 FILTERS = {"all": None, "active": (*ACTIVE, "queued", "paused"), "done": ("done",), "failed": ("failed", "cancelled")}
 HISTORY = 400  # samples of a load history

@@ -12,10 +12,10 @@ from pathlib import Path
 import pytest
 
 from cvlib.cli.main import main as cli_main
+from cvlib.home import cvlib_home, home_is_shared
 from cvlib.scheduler import Scheduler, gpu, service
 from cvlib.scheduler import scheduler as scheduler_module
 from cvlib.scheduler.scheduler import SchedulerConfig, detect_gpus
-from cvlib.weights.download import cvlib_home, home_is_shared
 
 ROOT = Path(__file__).resolve().parents[1]
 RECIPE = ROOT / "configs" / "recipes" / "yolox_synthetic_smoke.yaml"

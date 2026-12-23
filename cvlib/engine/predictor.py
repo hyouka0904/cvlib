@@ -23,7 +23,7 @@ _HASH_LOCK = threading.Lock()
 
 
 def _hash_index() -> Path:
-    from cvlib.weights.download import cvlib_home
+    from cvlib.home import cvlib_home
 
     return cvlib_home() / "cache" / "hashes.json"
 

@@ -24,7 +24,7 @@ CACHE_VERSION = 1
 
 
 def cache_root() -> Path:
-    from cvlib.weights.download import cvlib_home
+    from cvlib.home import cvlib_home
 
     return cvlib_home() / "cache" / "detections"
 

@@ -145,7 +145,7 @@ class AnnotationStore(SegmentationStore, KeypointStore, PoseVideoStore, ActionSt
     def __init__(self, db: sessionmaker | str | Path | None = None, files_dir: str | Path | None = None) -> None:
         self.Session = db if isinstance(db, sessionmaker) else open_db(db)
         if files_dir is None:
-            from cvlib.weights.download import cvlib_home
+            from cvlib.home import cvlib_home
 
             files_dir = cvlib_home() / "annotate"
         self.files_dir = Path(files_dir)

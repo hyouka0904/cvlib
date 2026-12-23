@@ -17,7 +17,7 @@ from urllib.parse import parse_qsl, quote, urlencode
 from starlette.requests import HTTPConnection
 from starlette.responses import HTMLResponse, JSONResponse
 
-from cvlib.weights.download import cvlib_home
+from cvlib.home import cvlib_home
 
 PAGE = """<!doctype html><meta charset="utf-8"><title>cvlib</title>
 <style>body{font:16px system-ui;max-width:34rem;margin:15vh auto;padding:0 1rem;background:#10121b;color:#cdd6f4}

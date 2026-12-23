@@ -18,8 +18,8 @@ from fastapi import APIRouter, HTTPException, Query
 from fastapi.responses import PlainTextResponse, Response
 from pydantic import BaseModel, ConfigDict, Field
 
+from cvlib.home import cvlib_home
 from cvlib.pipeline.pose import pose_outputs
-from cvlib.weights.download import cvlib_home
 
 NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$")
 # names Windows will not create as files, whatever the extension

@@ -18,7 +18,7 @@ from typing import Any
 from cvlib.core.files import remove_dir, replace_file
 from cvlib.custom.errors import CustomError
 from cvlib.custom.sources import Source, check_enabled, is_own, parse, sources
-from cvlib.weights.download import cvlib_home
+from cvlib.home import cvlib_home
 
 FOLDER, MANIFEST = "code", "modules.json"
 

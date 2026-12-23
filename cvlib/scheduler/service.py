@@ -18,8 +18,8 @@ import time
 from pathlib import Path
 from typing import Any
 
+from cvlib.home import cvlib_home
 from cvlib.scheduler.proc import FileLock
-from cvlib.weights.download import cvlib_home
 
 
 def _base(db: str | Path | None) -> Path:

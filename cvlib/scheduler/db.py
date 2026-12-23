@@ -83,7 +83,7 @@ def _sqlite_pragmas(dbapi_conn: Any, _: Any) -> None:
 def open_db(url_or_path: str | Path | None = None) -> sessionmaker:
     """Open (and create) the scheduler database; default ``$CVLIB_HOME/cvlib.db``."""
     if url_or_path is None:
-        from cvlib.weights.download import cvlib_home
+        from cvlib.home import cvlib_home
 
         url_or_path = cvlib_home() / "cvlib.db"
     url = str(url_or_path)

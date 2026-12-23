@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from cvlib.custom.errors import CustomError, Problem
-from cvlib.weights.download import cvlib_home
+from cvlib.home import cvlib_home
 
 SKIP_DIRS = {"__pycache__", "node_modules", "site-packages", "venv", "env", "build", "dist"}
 MAX_FILES, MAX_BYTES = 2000, 30_000_000

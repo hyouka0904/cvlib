@@ -18,7 +18,7 @@ import yaml
 
 import cvlib
 from cvlib.core.config import PATH_KEYS, expand_vars, load_recipe, load_yaml
-from cvlib.weights.download import cvlib_home
+from cvlib.home import cvlib_home
 
 
 def config_roots() -> dict[str, Path]:

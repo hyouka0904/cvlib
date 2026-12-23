@@ -11,9 +11,9 @@ from pathlib import Path
 
 from rich.cells import cell_len
 
+from cvlib.home import cvlib_home
 from cvlib.tui.i18n import LANGS, system_language
 from cvlib.tui.theme import PALETTES
-from cvlib.weights.download import cvlib_home
 
 HISTORY_LINES = 500
 PLAIN = str.maketrans("·→←…—↑↓❯●×°■↵└’“”，：。；、（）", "-><~-^v>*x #<`'\"\",:.;,()")
