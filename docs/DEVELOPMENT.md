@@ -43,6 +43,7 @@ Details: [architecture.md](architecture.md).
 | COCO evaluation, error breakdown, benchmarks | `cvlib/engine`, `benchmarks/` | [features/evaluation-and-benchmarks.md](features/evaluation-and-benchmarks.md) |
 | Inference, ONNX export, official weights | `cvlib/engine/predictor.py`, `cvlib/export`, `cvlib/weights` | [features/inference-export-weights.md](features/inference-export-weights.md) |
 | Experiment scheduler | `cvlib/scheduler` | [features/scheduler.md](features/scheduler.md) |
+| Desktop app, other machines over SSH | `cvlib/app` | [features/desktop-app.md](features/desktop-app.md) |
 | Terminal interface | `cvlib/tui`, `cvlib/compare.py` | [features/terminal-interface.md](features/terminal-interface.md) |
 | Live streams (camera, RTSP, video file) | `cvlib/stream.py`, `web/src/pages/Live.tsx` | [features/live-stream.md](features/live-stream.md) |
 | Server and web GUI | `cvlib/server`, `web/` | [features/server-and-gui.md](features/server-and-gui.md) |

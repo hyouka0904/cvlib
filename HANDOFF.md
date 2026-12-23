@@ -10,7 +10,9 @@ After each milestone: a round of debugging, repeated until it finds nothing new.
 - **M1 done** (terminal interface, background service, key of the server, GPUs of other people): decisions D30–D32,
   [terminal-interface.md](docs/features/terminal-interface.md). Left for a real machine: G11 and G11b in the GPU list.
 - **M2 done** (own modules): decision D33, [own-modules.md](docs/features/own-modules.md).
-- Next: M3 (desktop app).
+- **M3 done** (desktop app): decision D34, [desktop-app.md](docs/features/desktop-app.md). Left for the user's own computer:
+  look and feel, macOS, the Windows notification.
+- Next: M4 (dataset making).
 
 ## Where things are
 Module map, architecture and one document per feature: [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).

@@ -1,6 +1,6 @@
 # 交付計畫
 
-> 狀態：**M1 已完成**（GPU 面板待真機確認，說明見 [Terminal interface](../features/terminal-interface.md)）、**M2 已完成**（[Own modules](../features/own-modules.md)）；其餘尚未實作。進度記在 [HANDOFF.md](../../HANDOFF.md)；定位與排序理由見 [PLAN.md](../PLAN.md)。
+> 狀態：**M1 已完成**（GPU 面板待真機確認，說明見 [Terminal interface](../features/terminal-interface.md)）、**M2 已完成**（[Own modules](../features/own-modules.md)）、**M3 已完成**（外觀與手感待使用者電腦確認，說明見 [Desktop app](../features/desktop-app.md)）；其餘尚未實作。進度記在 [HANDOFF.md](../../HANDOFF.md)；定位與排序理由見 [PLAN.md](../PLAN.md)。
 
 每個里程碑（M）都能單獨交付。共同的完成定義：功能可用、測試與 CI（Linux、Windows）通過、文件同步、除錯到完整一輪找不到新問題。
 
@@ -105,7 +105,7 @@ flowchart LR
 
 | 編號 | 交付物 | 驗收條件 |
 |---|---|---|
-| M3.1 視窗 | `cvlib app` 以桌面視窗開啟現有介面（預定 pywebview，BSD-3-Clause） | Linux 與 Windows 能開啟、關閉；關閉後訓練繼續 |
+| M3.1 視窗 | `cvlib app` 以桌面視窗開啟現有介面（pywebview，BSD-3-Clause） | Linux 與 Windows 能開啟、關閉；關閉後訓練繼續 |
 | M3.2 檔案 | 系統檔案視窗：圖片與影片資料夾、模組、權重 | 不必輸入路徑；中文路徑可用 |
 | M3.3 連到主機 | 使用系統的 `ssh` 與現有金鑰連線，自動處理連接埠與權杖 | 主機端不必開放連接埠；斷線會提示並可重連；不儲存密碼 |
 | M3.4 整合 | 完成通知、最近使用的主機 | 瀏覽器版的五個自動流程在 APP 使用的同一介面上通過 |

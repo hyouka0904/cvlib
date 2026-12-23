@@ -377,3 +377,18 @@ Add a new record at the end when a choice is made or changed; keep superseded re
   half-written file would take it down, and a changed file needs a restart).
 - **Trade-offs**: a trial run cannot describe modules whose output depends on the content; they declare their shapes. Data
   files that the code reads are not copied. The first look after a start takes some seconds (PyTorch is loaded).
+
+## D34. Desktop app: the system's web view and the user's `ssh`
+
+- **Background**: a browser cannot open the system's file window, and a tab with a port and a key is awkward, above all
+  for a lab machine behind SSH. The GUI itself should stay one code base.
+- **Decision**: pywebview (BSD-3-Clause) shows the existing GUI in a window: WebView2 on Windows, WebKit on macOS, Qt on
+  Linux (PySide6, LGPL, installed as an optional package). For another machine one `ssh` process both starts the server
+  there and forwards one port. The server lives as long as that process; jobs belong to the background service.
+  Questions of `ssh` reach the window through `SSH_ASKPASS` and answers are not stored.
+- **Alternatives**: Electron (ships a browser and Node.js of its own); Tauri (needs Rust to build); PyQt (GPL); GTK on
+  Linux (needs system packages); an SSH library such as paramiko (would not use the user's `~/.ssh/config`, agent and
+  jump hosts).
+- **Trade-offs**: three web engines to support; PySide6 is a large download. Where Linux forbids the engine's sandbox
+  (Ubuntu 24.04 outside apt, root) it runs without; the window only shows cvlib's own pages. The system's file window
+  shows this computer, so files of another machine are chosen in a dialog of the GUI.

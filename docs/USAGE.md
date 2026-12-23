@@ -7,6 +7,7 @@ annotation shortcuts and the ONNX outputs.
 - [Models and graphs](#models-and-graphs)
 - [Training and evaluation](#training-and-evaluation)
 - [Experiment queue](#experiment-queue)
+- [Desktop app](#desktop-app)
 - [Web GUI](#web-gui)
 - [Annotation](#annotation)
 - [Component editor](#component-editor)
@@ -127,6 +128,18 @@ cvlib queue ls          # also: show / log / pause / resume / cancel <id>, prior
 - One program runs the queue at a time: the background service, `cvlib serve` or `cvlib queue run`.
 - A GPU on which other people's programs hold more than 1000 MB gets no job (`--others-mb`, `--ignore-others`).
   `--reserve 0` keeps GPU 0 free.
+
+## Desktop app
+
+```bash
+uv pip install -e ".[app]"
+cd web && npm ci && npm run build && cd ..
+cvlib app                  # choose this computer or another machine
+cvlib app me@lab-machine   # connect to a machine at once; needs cvlib there with the `server` extra
+```
+
+The window shows the web GUI below, with the system's file window, notifications when jobs end, and `ssh` for other
+machines: [Desktop app](features/desktop-app.md).
 
 ## Web GUI
 

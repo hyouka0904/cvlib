@@ -24,6 +24,7 @@ uv pip install -e ".[dev,export,server,tui]"
 | `dev` | pytest, pytest-xdist, ruff, httpx | tests and lint |
 | `server` | FastAPI, uvicorn, websockets, python-multipart | `cvlib serve`, server tests |
 | `tui` | textual, psutil | the [terminal interface](../features/terminal-interface.md) (`cvlib`), its tests |
+| `app` | pywebview, on Linux PySide6 (LGPL), and what `server` has | the [desktop app](../features/desktop-app.md) (`cvlib app`) |
 | `export` | onnx, onnxscript, onnxruntime | `cvlib export`, export tests (skipped without it) |
 | `tensorboard` | tensorboard | the TensorBoard logger |
 
@@ -68,8 +69,8 @@ regenerate rather than editing the generated YAML.
 
 - Single GPU only; use the same commands in PowerShell.
 - The scheduler stops jobs by process group (`cvlib/scheduler/proc.py` handles both platforms).
-- Browser playback of exported videos depends on OpenCV having the `avc1` codec; otherwise `mp4v` is written
-  and the GUI offers a download.
+- OpenCV writes videos as H.264 (`avc1`) when it can and otherwise as `mp4v`, which browsers cannot decode. The GUI then
+  shows the pictures one after another from the server.
 
 ## Next
 

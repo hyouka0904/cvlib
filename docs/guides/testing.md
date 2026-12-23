@@ -51,6 +51,9 @@ npm run e2e                       # E2E_PYTHON, E2E_HOME and E2E_PORT change the
 | Poses and actions | check and run a pose pipeline; the points on the screen equal `poses.jsonl` (smoothed and original); recognise actions; the segments on the page equal the downloaded JSONL |
 | Video keypoints | send the tracks to annotation, move a point, reload: it is stored as a correction |
 
+| Own module | add a file, use its class in the model editor, save the graph |
+
+The server is the one behind the window of the [desktop app](../features/desktop-app.md), opened the same way.
 Any error in the browser console fails the flow. [`scripts/e2e_home.py`](../../scripts/e2e_home.py) prepares the data and
 trains the models (one to two minutes, reused while `web/e2e-home/` exists; it downloads the official YOLOX-tiny weights).
 
@@ -80,6 +83,7 @@ Each task trains for a few steps on synthetic data and is then evaluated, predic
 | `lint` | Python changed | `uvx ruff check .` |
 | `test` | Python changed | pytest on Ubuntu (Python 3.12 and 3.10) and Windows (3.12), CPU PyTorch, extras `dev,export,server`; two shards on Ubuntu, three on Windows (its runners are about 1.5x slower) |
 | `web` | `web/` changed | `npm ci`, typecheck, test, build (Node 22) |
+| `window` | either changed | the window of the desktop app opens, shows this machine and closes ([`tests/test_app_window.py`](../../tests/test_app_window.py)), on Ubuntu (virtual screen) and Windows |
 | `e2e` | either changed | the browser flows; on failure the artifact `browser-flows` has the report with screenshots and traces, and the job logs |
 
 Pushes that change only Markdown, `docs/` or `LICENSE` do not run CI. Pushes run CI on `main` and `claude`;

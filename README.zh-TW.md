@@ -89,6 +89,7 @@
 | **訓練** | 有效批次規劃與梯度累積、AMP、EMA、warmup + cosine / multi-step / flat-cosine、mosaic / mixup 與 DETR 式增強、續訓、Linux 上的 DDP |
 | **追蹤** | SORT、ByteTrack（預設）；偵測結果依影片快取，比較追蹤器時不必重跑模型；偵測、追蹤與視覺化分開計時 |
 | **終端介面** | 在 SSH 裡打 `cvlib`：彩色顯示 GPU、佇列、曲線與指令；連線中斷後訓練會繼續 |
+| **桌面 APP** | `cvlib app` 以獨立視窗開啟介面，可用於這台電腦或以 SSH 連到實驗室主機（[說明](docs/features/desktop-app.md)） |
 | **自己的模組** | 你檔案裡的一般 `nn.Module` 類別可直接當模型編輯器的元件；每次訓練都保存當時的程式碼（[說明](docs/features/own-modules.md)） |
 | **實驗佇列** | 依優先序在空閒 GPU 上啟動，重啟後保留並續訓；暫停、取消、超參數掃描（例如 SORT vs ByteTrack）；即時曲線與日誌 |
 | **基準測試** | COCO 評估、錯誤分析、參數量、GFLOPs 與延遲，從保存的紀錄產生 Markdown 表格 |
@@ -166,7 +167,7 @@ uv pip install -e ".[server,tui]"
 cd web && npm ci && npm run build && cd ..
 ```
 
-其他 extras：`tui`（終端介面）、`export`（ONNX）、`tensorboard`、`dev`（測試與 lint）。
+其他 extras：`app`（桌面 APP）、`tui`（終端介面）、`export`（ONNX）、`tensorboard`、`dev`（測試與 lint）。
 
 ## 快速開始
 
@@ -176,7 +177,13 @@ cd web && npm ci && npm run build && cd ..
 cvlib
 ```
 
-或啟動網頁介面，再開啟它印出的網址。第一次進入會有簡短的新手引導，也可以直接跳過：
+打開桌面 APP（需要 `app` extra）。選擇這台電腦，或以 SSH 連到另一台；第一次進入會有簡短的新手引導，也可以跳過：
+
+```bash
+cvlib app
+```
+
+也可以改用瀏覽器，開啟這個指令印出的網址：
 
 ```bash
 cvlib serve
@@ -204,7 +211,7 @@ cvlib track run video.mp4 --recipe recipe.yaml --weights best.pt --tracker bytet
 評估、基準測試、佇列、標註、追蹤、Pipeline、匯出與快捷鍵請見 **[docs/USAGE.md](docs/USAGE.md)**（英文）。
 
 > [!NOTE]
-> `cvlib serve` 印出的網址帶有你的金鑰，同一台主機的其他人進不來。要連到遠端主機請用 SSH 通道。
+> `cvlib serve` 印出的網址帶有你的金鑰，同一台主機的其他人進不來。要連到遠端主機請用桌面 APP 或 SSH 通道。
 
 ## 文件
 

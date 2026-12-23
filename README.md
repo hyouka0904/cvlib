@@ -95,6 +95,7 @@ the annotation editor, fix them and export a MOTChallenge dataset.
 | **Training** | effective-batch planning with gradient accumulation, AMP, EMA, warmup + cosine / multi-step / flat-cosine, mosaic / mixup and DETR-style augmentation, resume, DDP on Linux |
 | **Tracking** | SORT, ByteTrack (default); detections cached per video so trackers are compared without re-running the model; detector, tracker and visualization timed separately |
 | **Terminal interface** | `cvlib` over SSH: GPUs, queue, curves and commands in colour; training goes on after the connection ends |
+| **Desktop app** | `cvlib app` opens the GUI in its own window, for this computer or a lab machine over SSH ([guide](docs/features/desktop-app.md)) |
 | **Your own modules** | plain `nn.Module` classes from your files as components of the model editor; every run keeps a copy of the code ([guide](docs/features/own-modules.md)) |
 | **Experiment queue** | jobs start by priority on free GPUs, survive restarts and resume; pause, cancel, sweeps (e.g. SORT vs ByteTrack); live curves and logs |
 | **Benchmarks** | COCO evaluation, error breakdown, parameters, GFLOPs and latency, Markdown tables from saved records |
@@ -181,7 +182,7 @@ Build the web GUI once (Node 20+):
 cd web && npm ci && npm run build && cd ..
 ```
 
-Other extras: `tui` (terminal interface), `export` (ONNX), `tensorboard`, `dev` (tests and lint).
+Other extras: `app` (desktop app), `tui` (terminal interface), `export` (ONNX), `tensorboard`, `dev` (tests and lint).
 
 ## Quick start
 
@@ -191,7 +192,14 @@ Open the terminal interface, also over SSH. Training goes on after you leave it 
 cvlib
 ```
 
-Or start the web GUI and open the address it prints. A short tour shows you around, and you can skip it:
+Open the desktop app (needs the `app` extra) for this computer or another one over SSH. A short tour shows you around, and
+you can skip it:
+
+```bash
+cvlib app
+```
+
+Or use a browser and open the address this prints:
 
 ```bash
 cvlib serve
@@ -221,7 +229,7 @@ are covered in **[docs/USAGE.md](docs/USAGE.md)**.
 
 > [!NOTE]
 > `cvlib serve` prints an address with your key, so that other users of the machine stay out. To reach a remote machine use
-> an SSH tunnel.
+> the desktop app or an SSH tunnel.
 
 ## Documentation
 

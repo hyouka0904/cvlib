@@ -17,6 +17,7 @@ A FastAPI server with the REST API under `/api`, live updates on `/api/ws`, and 
 |---|---|
 | [`cvlib/server/app.py`](../../cvlib/server/app.py) | `create_app`, `ServerConfig`, jobs / catalog / predict routes, WebSocket |
 | [`cvlib/server/auth.py`](../../cvlib/server/auth.py) | `TokenAuth`: the key of the server; `server_token()` |
+| [`cvlib/server/files.py`](../../cvlib/server/files.py) | `list_folder(path, kind)`: names of folders and files, for choosing a file |
 | [`cvlib/server/annotate_api.py`](../../cvlib/server/annotate_api.py) | `/api/annotate/...` ([Annotation](annotation.md)) |
 | [`cvlib/server/pipeline_api.py`](../../cvlib/server/pipeline_api.py) | `/api/pipeline...`, `/api/pipelines...`, `/api/jobs/{id}/tracking...` ([Pipelines](pipelines.md)) |
 | [`cvlib/catalog.py`](../../cvlib/catalog.py) | Recipes, graphs, components, benchmark records, weights, leaderboard |
@@ -103,6 +104,14 @@ owner only.
 - A new `$CVLIB_HOME` is private (mode 0700). When an existing one can be read by others, `cvlib serve` and `cvlib daemon
   start` say so and leave it as it is.
 
+### Choosing files of the server's machine
+
+*Browse…* beside a path field lists the folders of the machine the server runs on (`GET /api/files?path=&kind=`): names only,
+hidden ones left out, files filtered by `kind` (`folder`, `image`, `video`, `media`, `python`, `weights`, `data`, `any`). The
+answer has `path`, `parent`, `separator`, `folders`, `files`, `more` (cut at 2000) and `places`; an unreadable folder gives
+422. A server with `--no-token` that other machines can reach refuses it (403). In the [desktop app](desktop-app.md) on this
+computer the button opens the system's file window instead.
+
 GUI development: start the server with `--no-token`, then `cd web && npm ci && npm run dev` (Vite proxies `/api` and the WebSocket to port 8765).
 `npm run build` writes the bundle to `cvlib/server/static/`, which is git-ignored; without it `/` shows a short
 text hint. Setup details: [Development setup](../guides/setup.md).
@@ -122,4 +131,4 @@ Web: Vitest files next to the code (`web/src/**/*.test.ts(x)`). See [Testing](..
 
 ## Related
 
-[Terminal interface](terminal-interface.md) · [Scheduler](scheduler.md) · [Annotation](annotation.md) · [Pipelines](pipelines.md) · [USAGE.md](../USAGE.md)
+[Desktop app](desktop-app.md) · [Terminal interface](terminal-interface.md) · [Scheduler](scheduler.md) · [Annotation](annotation.md) · [Pipelines](pipelines.md) · [USAGE.md](../USAGE.md)
