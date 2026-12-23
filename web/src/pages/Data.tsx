@@ -27,7 +27,7 @@ export function Data() {
       <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
         {projects.data?.map((p) => (
           <Card key={p.id} title={p.name} extra={<span className="text-muted">{t("data.n_items", { count: p.items ?? 0 })}</span>}>
-            <div className="mb-2 text-xs text-muted" data-testid="project-task">{t(`data.task_${p.task === "classify" || p.task === "semantic_seg" || p.task === "keypoint" || p.task === "action" ? p.task : "detect"}`)}</div>
+            <div className="mb-2 text-xs text-muted" data-testid="project-task">{t(`data.task_${p.task ?? "detect"}`)}</div>
             {p.task === "keypoint" && p.labels[0]?.skeleton && (
               <div className="mb-2 text-xs text-muted" data-testid="project-skeleton">
                 {t("data.skeleton_summary", { count: p.labels[0].skeleton.keypoints.length, names: p.labels[0].skeleton.keypoints.slice(0, 6).join(", ") })}
@@ -46,7 +46,7 @@ export function Data() {
                 </span>
               ))}
               {p.task !== "classify" && p.labels.length > 12 && <span className="text-xs text-muted">+{p.labels.length - 12}</span>}
-              {p.task !== "classify" && !p.labels.length && <span className="text-xs text-muted">{t("data.no_labels")}</span>}
+              {p.task !== "classify" && p.task !== "vos" && !p.labels.length && <span className="text-xs text-muted">{t("data.no_labels")}</span>}
             </div>
             <ul className="m-0 flex list-none flex-col gap-1 p-0">
               {p.datasets?.map((d) => (
@@ -89,6 +89,7 @@ function NewProjectDialog({ open, onOpenChange }: { open: boolean; onOpenChange:
   const [name, setName] = useState("");
   const [labels, setLabels] = useState("");
   const [tags, setTags] = useState("");
+  const [stuff, setStuff] = useState("");
   const [task, setTask] = useState<ProjectTask>("detect");
   const [skeleton, setSkeleton] = useState<Skeleton>({ keypoints: [], edges: [], flip_pairs: [] });
   const [skErrors, setSkErrors] = useState<string[]>([]);
@@ -97,8 +98,12 @@ function NewProjectDialog({ open, onOpenChange }: { open: boolean; onOpenChange:
     setTask(k);
     if (k === "semantic_seg" && !labels.trim()) setLabels("background");
     if (k !== "semantic_seg" && labels.trim() === "background") setLabels("");
+    if (k === "anomaly" && !labels.trim()) setLabels("defect");
+    if (k !== "anomaly" && labels.trim() === "defect") setLabels("");
   };
   const kptBlocked = task === "keypoint" && (skErrors.length > 0 || !skeleton.keypoints.length || parseNames(labels).length !== 1);
+  const named = task !== "ocr" && task !== "vos"; // texts have one label, objects in videos have numbers
+  const things = parseNames(labels), stuffNames = parseNames(stuff).filter((n) => !things.includes(n));
   const create = useMutation({
     mutationFn: () => ann.createProject(task === "classify"
       ? { name: name.trim(), labels: [], tags: parseNames(labels), task, dataset: "default" }
@@ -106,11 +111,13 @@ function NewProjectDialog({ open, onOpenChange }: { open: boolean; onOpenChange:
         ? { name: name.trim(), labels: parseNames(labels), tags: [], task, dataset: "default" }
         : task === "keypoint"
           ? { name: name.trim(), labels: [{ name: parseNames(labels)[0], skeleton: { ...skeleton, name: parseNames(labels)[0] } }], tags: [], task, dataset: "default" }
-        : { name: name.trim(), labels: parseNames(labels), tags: parseNames(tags), task, dataset: "default" }),
+        : task === "panoptic"
+          ? { name: name.trim(), labels: [...things.map((n) => ({ name: n, isthing: true })), ...stuffNames.map((n) => ({ name: n, isthing: false }))], tags: [], task, dataset: "default" }
+        : { name: name.trim(), labels: named ? things : [], tags: task === "detect" || task === "rotated" ? parseNames(tags) : [], task, dataset: "default" }),
     onSuccess: (p) => {
       qc.invalidateQueries({ queryKey: ["ann", "projects"] });
       onOpenChange(false);
-      setName(""); setLabels(""); setTags(""); setTask("detect");
+      setName(""); setLabels(""); setStuff(""); setTags(""); setTask("detect");
       if (p.datasets?.[0]) navigate(`/data/${p.datasets[0].id}`);
     },
   });
@@ -129,7 +136,7 @@ function NewProjectDialog({ open, onOpenChange }: { open: boolean; onOpenChange:
             </Field>
             <fieldset className="m-0 flex flex-col gap-2 border-0 p-0">
               <legend className="mb-1.5 text-sm font-semibold">{t("data.task")}</legend>
-              {(["detect", "classify", "semantic_seg", "keypoint", "action"] as const).map((k) => (
+              {(["detect", "rotated", "classify", "semantic_seg", "panoptic", "keypoint", "ocr", "anomaly", "vos", "action"] as const).map((k) => (
                 <label key={k} className="flex cursor-pointer items-start gap-2 rounded-lg border border-line p-2.5 text-sm has-[:checked]:border-accent">
                   <input type="radio" name="pj-task" value={k} checked={task === k} onChange={() => pickTask(k)} className="mt-0.5" />
                   <span><span className="font-semibold">{t(`data.task_${k}`)}</span><span className="block text-xs text-muted">{t(`data.task_${k}_hint`)}</span></span>
@@ -144,12 +151,17 @@ function NewProjectDialog({ open, onOpenChange }: { open: boolean; onOpenChange:
                 <SkeletonEditor value={skeleton} onChange={(sk, errs) => { setSkeleton(sk); setSkErrors(errs); }} idPrefix="pj-sk" />
                 {skErrors.length > 0 && <ul role="alert" className="m-0 list-disc pl-5 text-xs text-red">{skErrors.map((e) => <li key={e}>{e}</li>)}</ul>}
               </>
-            ) : (
-              <Field label={t(task === "detect" ? "data.labels" : "data.classes")} hint={t(task === "action" ? "act.classes_hint" : task === "classify" ? "data.classes_hint" : task === "semantic_seg" ? "data.seg_classes_hint" : "data.labels_hint")} htmlFor="pj-labels">
-                <textarea id="pj-labels" value={labels} onChange={(e) => setLabels(e.target.value)} placeholder={task === "action" ? "wave, sit_down, stand_up" : task === "classify" ? "cat, dog, bird" : task === "semantic_seg" ? "background, road, car" : "car, person, bike"} className={textareaCls} />
+            ) : named && (
+              <Field label={t(task === "detect" || task === "rotated" ? "data.labels" : task === "anomaly" ? "data.defects" : task === "panoptic" ? "data.things" : "data.classes")} hint={t(task === "anomaly" ? "data.defects_hint" : task === "panoptic" ? "data.things_hint" : task === "action" ? "act.classes_hint" : task === "classify" ? "data.classes_hint" : task === "semantic_seg" ? "data.seg_classes_hint" : "data.labels_hint")} htmlFor="pj-labels">
+                <textarea id="pj-labels" value={labels} onChange={(e) => setLabels(e.target.value)} placeholder={task === "action" ? "wave, sit_down, stand_up" : task === "classify" ? "cat, dog, bird" : task === "semantic_seg" ? "background, road, car" : task === "anomaly" ? "scratch, dent" : task === "rotated" ? "plane, ship" : "car, person, bike"} className={textareaCls} />
               </Field>
             )}
-            {task === "detect" && (
+            {task === "panoptic" && (
+              <Field label={t("data.stuff")} hint={t("data.stuff_hint")} htmlFor="pj-stuff">
+                <textarea id="pj-stuff" value={stuff} onChange={(e) => setStuff(e.target.value)} placeholder="sky, road, grass" className={textareaCls} />
+              </Field>
+            )}
+            {(task === "detect" || task === "rotated") && (
               <Field label={t("data.tags")} hint={t("data.tags_hint")} htmlFor="pj-tags">
                 <input id="pj-tags" value={tags} onChange={(e) => setTags(e.target.value)} placeholder="night, rain" className={inputCls} />
               </Field>
@@ -157,7 +169,7 @@ function NewProjectDialog({ open, onOpenChange }: { open: boolean; onOpenChange:
             {create.error && <ErrorBox error={create.error} />}
             <div className="flex justify-end gap-2">
               <Dialog.Close asChild><Button variant="ghost">{t("common.cancel")}</Button></Dialog.Close>
-              <Button type="submit" variant="primary" disabled={!name.trim() || create.isPending || kptBlocked}>{t("common.create")}</Button>
+              <Button type="submit" variant="primary" disabled={!name.trim() || create.isPending || kptBlocked || (task === "panoptic" && !things.length && !stuffNames.length)}>{t("common.create")}</Button>
             </div>
           </form>
         </Dialog.Content>

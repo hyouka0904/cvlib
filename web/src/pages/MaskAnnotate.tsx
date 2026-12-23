@@ -1,23 +1,19 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import clsx from "clsx";
-import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as RPointerEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate } from "react-router-dom";
 
 import { usePageCommands, type PaletteItem } from "../components/CommandPalette";
 import { Strip } from "../components/ItemStrip";
+import { Choice, Layer, MAX_BRUSH, MaskStage, SHAPE_KEYS, SHAPES, typesText, useRegion, type Size } from "../components/MaskStage";
 import { Button, ErrorBox, Loading, Tag } from "../components/ui";
 import { ann, STATUS_TONE, type DatasetInfo, type Item, type ItemStatus } from "../lib/annotate";
+import { classPixels, isStuff, mergeStuff, segmentColor, targetSegment, type SegmentTable } from "../lib/segments";
 import {
-  acceptPending, fillChanges, fillRegion, histogram, maskRgba, polygonPixels, proposeRegion, rejectPending, strokePixels, UNLABELLED, unknownValues, visiblePending,
+  acceptPending, fillChanges, fillRegion, histogram, maskRgba, proposeRegion, rejectPending, UNLABELLED, visiblePending,
   type OverlapRule,
 } from "../lib/semseg";
-
-/** How a region is chosen: click a polygon, paint with a brush, or click an object (Segment Anything). */
-export type MaskShape = "polygon" | "brush" | "smart";
-const SHAPES: MaskShape[] = ["polygon", "brush", "smart"];
-const SHAPE_KEYS: Record<MaskShape, string> = { polygon: "p", brush: "b", smart: "g" };
-const MAX_BRUSH = 200;
 
 /** What happens to the region: fill with the chosen class, erase back to unlabelled, accept or reject model pixels inside. */
 export type MaskTool = "fill" | "erase" | "accept" | "reject";
@@ -25,31 +21,25 @@ const TOOLS: MaskTool[] = ["fill", "erase", "accept", "reject"];
 const TOOL_KEYS: Record<MaskTool, string> = { fill: "f", erase: "e", accept: "a", reject: "x" };
 const HISTORY = 30;
 
-interface Layers { label: Uint8Array; pending: Uint8Array }
+interface Layers { label: Uint8Array; pending: Uint8Array; table: SegmentTable } // table: the class of every value in the masks
 type SaveState = "saved" | "dirty" | "saving" | "error";
 
-const RULE_KEY = "cvlib.mask.rule", BRUSH_KEY = "cvlib.mask.brush", OPACITY_KEY = "cvlib.mask.opacity";
+export const RULE_KEY = "cvlib.mask.rule", OPACITY_KEY = "cvlib.mask.opacity";
 
-/** Whether a key press goes to a field that takes text (radios, checkboxes and sliders leave the keys to the editor). */
-export function typesText(target: EventTarget | null): boolean {
-  const el = target as HTMLElement | null;
-  if (!el || !el.tagName) return false;
-  if (el.isContentEditable || el.tagName === "TEXTAREA" || el.tagName === "SELECT") return true;
-  if (el.tagName !== "INPUT") return false;
-  return !["checkbox", "radio", "range", "button", "color", "file"].includes((el as HTMLInputElement).type);
-}
-
-/** The pixel annotator of semantic segmentation projects: a class mask per image, edited with polygons. */
+/** The pixel annotator. In a semantic segmentation project a pixel has a class; in a panoptic project it belongs to a segment,
+ * and the segment has a class: a stuff class is one segment per image, every object of a thing class its own. */
 export function MaskAnnotate({ id, status, dataset }: { id: number; status?: string; dataset: DatasetInfo }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const qc = useQueryClient();
   const classes = dataset.project.labels;
-  const colors = useMemo(() => new Map(classes.map((c) => [c.id, c.color])), [classes]);
+  const panoptic = dataset.project.task === "panoptic";
+  const byId = useMemo(() => new Map(classes.map((c) => [c.id, c])), [classes]);
+  const classTable = useMemo<SegmentTable>(() => Object.fromEntries(classes.map((c) => [c.id, c.id])), [classes]); // semantic: a value is its class
 
   const data = useQuery({ queryKey: ["ann", "item", id, status], queryFn: () => ann.item(id, status), staleTime: 0, gcTime: 0 });
   const [item, setItem] = useState<Item | null>(null);
-  const [size, setSize] = useState<{ w: number; h: number } | null>(null);
+  const [size, setSize] = useState<Size | null>(null);
   const [layers, setLayers] = useState<Layers | null>(null);
   const [past, setPast] = useState<Layers[]>([]);
   const [future, setFuture] = useState<Layers[]>([]);
@@ -61,31 +51,17 @@ export function MaskAnnotate({ id, status, dataset }: { id: number; status?: str
   const [rule, setRuleState] = useState<OverlapRule>(() => (localStorage.getItem(RULE_KEY) === "keep" ? "keep" : "overwrite"));
   const [opacity, setOpacityState] = useState(() => Number(localStorage.getItem(OPACITY_KEY) ?? 0.55));
   const [showPending, setShowPending] = useState(true);
-  const [shape, setShapeState] = useState<MaskShape>("polygon");
-  const [brush, setBrushState] = useState(() => Math.min(MAX_BRUSH, Math.max(1, Number(localStorage.getItem(BRUSH_KEY)) || 24)));
-  const [path, setPath] = useState<number[] | null>(null); // the brush stroke being drawn
-  const [clicks, setClicks] = useState<[number, number, number][]>([]); // smart selection: x, y, part of the object?
-  const [dragBox, setDragBox] = useState<number[] | null>(null); // smart selection: a box being drawn or used
-  const [smart, setSmart] = useState<Uint8Array | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [points, setPoints] = useState<number[]>([]);
-  const [closed, setClosed] = useState(false);
-  const [hover, setHover] = useState<[number, number] | null>(null);
+  const [object, setObject] = useState<number | null>(null); // panoptic: the object that takes new pixels; null: a new one
   const [zoom, setZoom] = useState(1);
   const [message, setMessage] = useState("");
   const [strip, setStrip] = useState(true);
   const setRule = (r: OverlapRule) => { setRuleState(r); localStorage.setItem(RULE_KEY, r); };
   const setOpacity = (v: number) => { setOpacityState(v); localStorage.setItem(OPACITY_KEY, String(v)); };
 
-  const setBrush = (v: number) => { const n = Math.min(MAX_BRUSH, Math.max(1, Math.round(v))); setBrushState(n); localStorage.setItem(BRUSH_KEY, String(n)); };
-  const asked = useRef(0); // smart selection: only the answer to the last question counts
-  const dragging = useRef<{ x: number; y: number } | null>(null);
-  const resetShape = useCallback(() => {
-    asked.current++;
-    dragging.current = null;
-    setPoints([]); setClosed(false); setPath(null); setClicks([]); setDragBox(null); setSmart(null); setBusy(false);
-  }, []);
-  const setShape = (x: MaskShape) => { resetShape(); setShapeState(x); };
+  const applyRef = useRef<(region: Uint8Array) => void>(() => {});
+  const r = useRegion({ size, assist: (clicks, box) => ann.assist(item!.id, clicks, box), onStroke: (m) => applyRef.current(m), onMessage: setMessage });
+  const { region, reset: resetShape, shape } = r;
+  const pickClass = (c: number) => { setCurrent(c); setObject(null); setTool("fill"); };
 
   const latest = useRef({ layers, dirty, item });
   latest.current = { layers, dirty, item };
@@ -101,10 +77,12 @@ export function MaskAnnotate({ id, status, dataset }: { id: number; status?: str
       if (!l || !it || (!d.label && !d.pending && !statusChange)) return true;
       if (latest.current.item?.id === it.id) setSave("saving");
       try {
-        if (d.pending) await ann.saveMask(it.id, l.pending, "pending");
-        const next = d.label || statusChange
-          ? await ann.saveMask(it.id, l.label, "label", statusChange ?? (it.status === "unlabeled" ? "in_progress" : undefined))
-          : it;
+        let next = it;
+        if (panoptic) next = await ann.saveSegments(it.id, l.label, l.pending, l.table, statusChange);
+        else {
+          if (d.pending) await ann.saveMask(it.id, l.pending, "pending");
+          if (d.label || statusChange) next = await ann.saveMask(it.id, l.label, "label", statusChange ?? (it.status === "unlabeled" ? "in_progress" : undefined));
+        }
         if (latest.current.item?.id === it.id) {
           setItem(next);
           if (latest.current.layers === l) { setDirty({ label: false, pending: false }); setSave("saved"); } else setSave("dirty");
@@ -121,7 +99,7 @@ export function MaskAnnotate({ id, status, dataset }: { id: number; status?: str
     const p = queue.current.then(run, run);
     queue.current = p.catch(() => undefined);
     return p;
-  }, [qc]);
+  }, [qc, panoptic]);
 
   // load both layers of the image (a fresh image: zeros, nothing labelled)
   useEffect(() => {
@@ -132,14 +110,15 @@ export function MaskAnnotate({ id, status, dataset }: { id: number; status?: str
     if (latest.current.item && latest.current.item.id !== it.id) void flush();
     latest.current = { layers: null, dirty: { label: false, pending: false }, item: it }; // before that save runs
     setItem(it);
-    setLayers(null); setPast([]); setFuture([]); resetShape(); setDirty({ label: false, pending: false }); setSave("saved");
+    setLayers(null); setPast([]); setFuture([]); resetShape(); setObject(null); setDirty({ label: false, pending: false }); setSave("saved");
     setLoadError(null);
     if (it.kind === "video") return;
+    const table = panoptic ? Object.fromEntries(data.data.annotations.filter((a) => a.shape_type === "mask").map((a) => [a.geometry[0], a.label_id])) : classTable;
     Promise.all([ann.mask(it.id, "label"), ann.mask(it.id, "pending")]).then(([l, p]) => {
       if (!live) return;
       if (!l.width || !l.height) throw new Error(t("mask.no_size", { name: it.name })); // the file cannot be read
       setSize({ w: l.width, h: l.height });
-      setLayers({ label: l.data, pending: p.data });
+      setLayers({ label: l.data, pending: p.data, table });
     }).catch((e) => live && setLoadError(e));
     return () => { live = false; };
   }, [data.data]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -185,118 +164,76 @@ export function MaskAnnotate({ id, status, dataset }: { id: number; status?: str
     setDirty({ label: true, pending: true }); setSave("dirty");
   };
 
-  // the closed polygon's pixels and what applying the tool would change (the preview)
-  const region = useMemo(() => {
-    if (shape === "smart") return smart;
-    return closed && size ? polygonPixels(points, size.w, size.h) : null;
-  }, [shape, smart, closed, points, size]);
+  // the value that new pixels get: the class, or the segment of a panoptic image
+  const value = useMemo(() => {
+    const c = current == null ? undefined : byId.get(current);
+    if (!layers || !c) return null;
+    return panoptic ? targetSegment(layers.label, layers.pending, layers.table, c, object) : c.id;
+  }, [layers, current, byId, panoptic, object]);
+  // what applying the tool to the selection would change (the preview)
   const changes = useMemo(() => {
     if (!region || !layers) return null;
-    if (tool === "fill") return current == null ? null : fillChanges(layers.label, region, current, rule);
+    if (tool === "fill") return value == null ? null : fillChanges(layers.label, region, value, rule);
     if (tool === "erase") return fillChanges(layers.label, region, UNLABELLED, "overwrite");
     const vis = visiblePending(layers.label, layers.pending);
     return region.map((v, i) => (v && vis[i] ? 1 : 0));
-  }, [region, layers, tool, current, rule]);
+  }, [region, layers, tool, value, rule]);
   const changeCount = useMemo(() => (changes ? histogram(changes)[1] : 0), [changes]);
 
-  const applyRegion = useCallback((region: Uint8Array) => {
+  /** The values whose class is still in the project: predictions of others are dropped when accepted. */
+  const known = (table: SegmentTable) => Object.entries(table).filter(([, c]) => byId.has(c)).map(([k]) => Number(k));
+  const accepted = (l: Layers, where: Uint8Array | null): Layers => {
+    const next = acceptPending(l.label, l.pending, where, known(l.table));
+    return { ...l, ...next, label: panoptic ? mergeStuff(next.label, l.table, classes) : next.label };
+  };
+  const applyRegion = (region: Uint8Array) => {
     if (!layers) return;
-    if (tool === "fill" && current != null) edit({ ...layers, label: fillRegion(layers.label, region, current, rule) }, { label: true });
-    else if (tool === "erase") edit({ ...layers, label: fillRegion(layers.label, region, UNLABELLED, "overwrite") }, { label: true });
-    else if (tool === "accept") edit(acceptPending(layers.label, layers.pending, region, classes.map((c) => c.id)), { label: true, pending: true });
+    if (tool === "fill" && current != null) {
+      if (value == null) { setMessage(t("mask.full")); return; }
+      edit({ ...layers, label: fillRegion(layers.label, region, value, rule), table: { ...layers.table, [value]: current } }, { label: true });
+      // strokes go on with the same object; the next polygon or click is another one
+      if (panoptic && shape === "brush" && !isStuff(byId.get(current))) setObject(value);
+    } else if (tool === "erase") edit({ ...layers, label: fillRegion(layers.label, region, UNLABELLED, "overwrite") }, { label: true });
+    else if (tool === "accept") edit(accepted(layers, region), { label: true, pending: true });
     else if (tool === "reject") edit({ ...layers, pending: rejectPending(layers.pending, region) }, { pending: true });
     resetShape();
-  }, [layers, tool, current, rule, edit, classes, resetShape]);
+  };
+  applyRef.current = applyRegion;
   const apply = () => { if (region) applyRegion(region); };
-  const cancel = resetShape;
   /** Keep a smart selection as a prediction: a person accepts or rejects it later, like a model's. */
   const propose = () => {
-    if (!region || !layers || current == null) return;
-    edit({ ...layers, pending: proposeRegion(layers.label, layers.pending, region, current) }, { pending: true });
+    if (!region || !layers || current == null || value == null) return;
+    edit({ ...layers, pending: proposeRegion(layers.label, layers.pending, region, value), table: { ...layers.table, [value]: current } }, { pending: true });
     resetShape();
   };
-  const ask = (nextClicks: [number, number, number][], box: number[] | null) => {
-    setClicks(nextClicks); setDragBox(box);
-    const n = ++asked.current;
-    if (!item || (!nextClicks.length && !box)) { setSmart(null); setBusy(false); return; }
-    setBusy(true); setMessage("");
-    ann.assist(item.id, nextClicks, box).then(
-      (m) => { if (asked.current === n) { setSmart(m); setBusy(false); } },
-      (e) => { if (asked.current === n) { setSmart(null); setBusy(false); setMessage(e instanceof Error ? e.message : String(e)); } });
-  };
 
-  const acceptAll = () => layers && edit(acceptPending(layers.label, layers.pending, null, classes.map((c) => c.id)), { label: true, pending: true });
+  const acceptAll = () => layers && edit(accepted(layers, null), { label: true, pending: true });
   const rejectAll = () => layers && edit({ ...layers, pending: rejectPending(layers.pending) }, { pending: true });
   const fillRest = () => {
-    if (!layers || current == null) return;
-    edit({ ...layers, label: fillRegion(layers.label, new Uint8Array(layers.label.length).fill(1), current, "keep") }, { label: true });
+    if (!layers || current == null || value == null) return;
+    edit({ ...layers, label: fillRegion(layers.label, new Uint8Array(layers.label.length).fill(1), value, "keep"), table: { ...layers.table, [value]: current } }, { label: true });
   };
   const clearAll = () => layers && edit({ ...layers, label: new Uint8Array(layers.label.length) }, { label: true });
 
-  // ------------------------------------------------------------------ layout and drawing
-  const wrap = useRef<HTMLDivElement>(null);
-  const [box, setBox] = useState({ w: 800, h: 600 });
-  useEffect(() => {
-    const el = wrap.current;
-    if (!el) return;
-    const ro = new ResizeObserver(() => setBox({ w: el.clientWidth, h: el.clientHeight }));
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, [item?.id]);
-  const fit = size ? Math.min((box.w - 24) / size.w, (box.h - 24) / size.h) : 1;
-  const s = Math.max(fit, 0.01) * zoom;
-
-  const labelCanvas = useRef<HTMLCanvasElement>(null);
-  const pendingCanvas = useRef<HTMLCanvasElement>(null);
-  const previewCanvas = useRef<HTMLCanvasElement>(null);
-  const paint = (c: HTMLCanvasElement | null, px: Uint8ClampedArray | null) => {
-    if (!c || !size) return;
-    const ctx = c.getContext("2d");
-    if (!ctx) return;
-    ctx.clearRect(0, 0, size.w, size.h);
-    if (px) ctx.putImageData(new ImageData(px as Uint8ClampedArray<ArrayBuffer>, size.w, size.h), 0, 0);
+  // ------------------------------------------------------------------ objects of a panoptic image
+  const pickObject = (k: number) => {
+    if (!layers || !byId.has(layers.table[k])) return;
+    setCurrent(layers.table[k]); setObject(k); setTool("fill");
   };
-  useEffect(() => { if (layers) paint(labelCanvas.current, maskRgba(layers.label, colors)); }, [layers, colors]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { paint(previewCanvas.current, changes ? maskRgba(changes, new Map(), changes) : null); }, [changes]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  const toImage = (e: RPointerEvent<SVGSVGElement>): [number, number] => {
-    const r = e.currentTarget.getBoundingClientRect();
-    return [Math.min(Math.max((e.clientX - r.left) / s, 0), size!.w), Math.min(Math.max((e.clientY - r.top) / s, 0), size!.h)];
+  const pickAt = (x: number, y: number) => {
+    if (!layers || !size) return;
+    const k = layers.label[Math.min(size.h - 1, Math.floor(y)) * size.w + Math.min(size.w - 1, Math.floor(x))];
+    if (k) pickObject(k);
   };
-  const onDown = (e: RPointerEvent<SVGSVGElement>) => {
-    if (!size || !layers || (e.button !== 0 && !(shape === "smart" && e.button === 2))) return;
-    if (tool === "fill" && current == null) { setMessage(t("mask.pick_class")); return; }
-    const [x, y] = toImage(e);
-    if (shape === "brush") { e.currentTarget.setPointerCapture?.(e.pointerId); setPath([x, y]); return; }
-    if (shape === "smart") {
-      if (e.button === 2 || e.altKey) { if (clicks.length || dragBox) ask([...clicks, [x, y, 0]], dragBox); return; }
-      e.currentTarget.setPointerCapture?.(e.pointerId);
-      dragging.current = { x, y };
-      return;
-    }
-    if (closed) return;
-    const n = points.length / 2;
-    if (n >= 3 && Math.hypot((points[0] - x) * s, (points[1] - y) * s) < 9) { setClosed(true); return; }
-    setPoints((p) => [...p, Math.round(x * 10) / 10, Math.round(y * 10) / 10]);
+  const removeObject = (k: number) => {
+    if (layers) edit({ ...layers, label: layers.label.map((v) => (v === k ? UNLABELLED : v)) }, { label: true });
+    setObject(null);
   };
-
-  const onMove = (e: RPointerEvent<SVGSVGElement>) => {
-    if (!size) return;
-    const [x, y] = toImage(e);
-    setHover([x, y]);
-    if (path) setPath((p) => (p && Math.hypot(p[p.length - 2] - x, p[p.length - 1] - y) >= 0.5 ? [...p, x, y] : p));
-    const from = dragging.current;
-    if (from && Math.hypot(from.x - x, from.y - y) * s > 6) setDragBox([Math.min(from.x, x), Math.min(from.y, y), Math.max(from.x, x), Math.max(from.y, y)]);
-  };
-  const onUp = (e: RPointerEvent<SVGSVGElement>) => {
-    if (!size) return;
-    const [x, y] = toImage(e);
-    if (path) { applyRegion(strokePixels([...path, x, y], brush, size.w, size.h)); return; }
-    const from = dragging.current;
-    dragging.current = null;
-    if (!from) return;
-    if (Math.hypot(from.x - x, from.y - y) * s > 6 && x !== from.x && y !== from.y) ask([], [Math.min(from.x, x), Math.min(from.y, y), Math.max(from.x, x), Math.max(from.y, y)]);
-    else ask([...clicks, [from.x, from.y, 1]], dragBox);
+  const relabelObject = (k: number, c: number) => {
+    if (!layers) return;
+    const table = { ...layers.table, [k]: c };
+    edit({ ...layers, table, label: mergeStuff(layers.label, table, classes) }, { label: true });
+    setCurrent(c); setObject(isStuff(byId.get(c)) ? null : k);
   };
 
   // ------------------------------------------------------------------ keys
@@ -311,20 +248,14 @@ export function MaskAnnotate({ id, status, dataset }: { id: number; status?: str
     if (e.key === "Enter") {
       e.preventDefault();
       if (region) apply();
-      else if (busy || path) return;
-      else if (points.length >= 6) setClosed(true);
-      else void go(data.data?.next, e.shiftKey ? "reviewed" : "done");
+      else if (!r.key(e)) void go(data.data?.next, e.shiftKey ? "reviewed" : "done");
       return;
     }
-    if (e.key === "Escape") { cancel(); return; }
-    if (e.key === "Backspace" && shape === "smart" && (clicks.length || dragBox)) { e.preventDefault(); if (clicks.length) ask(clicks.slice(0, -1), dragBox); else ask([], null); return; }
-    if (e.key === "Backspace" && points.length && !closed) { e.preventDefault(); setPoints((p) => p.slice(0, -2)); return; }
-    if (/^[1-9]$/.test(e.key) && classes[Number(e.key) - 1]) { setCurrent(classes[Number(e.key) - 1].id); setTool("fill"); return; }
+    if (r.key(e)) return;
+    if (/^[1-9]$/.test(e.key) && classes[Number(e.key) - 1]) { pickClass(classes[Number(e.key) - 1].id); return; }
+    if (panoptic && k === "n") { setObject(null); setTool("fill"); return; }
     const toolByKey = TOOLS.find((x) => TOOL_KEYS[x] === k);
     if (toolByKey && !e.shiftKey) { setTool(toolByKey); return; }
-    const shapeByKey = SHAPES.find((x) => SHAPE_KEYS[x] === k);
-    if (shapeByKey && !e.shiftKey) { setShape(shapeByKey); return; }
-    if (e.key === "[" || e.key === "]") { setBrush(e.key === "]" ? Math.max(brush + 1, brush * 1.25) : Math.min(brush - 1, brush / 1.25)); return; }
     if (k === "h") setShowPending((v) => !v);
     else if (k === "d" || e.key === "ArrowRight") void go(data.data?.next);
     else if (k === "s" || e.key === "ArrowLeft") void go(data.data?.prev);
@@ -349,16 +280,29 @@ export function MaskAnnotate({ id, status, dataset }: { id: number; status?: str
   const hist = useMemo(() => (layers ? histogram(layers.label) : null), [layers]);
   const visible = useMemo(() => (layers ? visiblePending(layers.label, layers.pending) : null), [layers]);
   const pendingHist = useMemo(() => (visible ? histogram(visible) : null), [visible]);
-  const unknown = useMemo(() => (layers ? unknownValues(layers.label, classes.map((c) => c.id)) : []), [layers, classes]);
-  useEffect(() => { if (visible) paint(pendingCanvas.current, maskRgba(visible, colors)); }, [visible, colors]); // eslint-disable-line react-hooks/exhaustive-deps
+  const perClass = useMemo(() => (hist && layers ? classPixels(hist, layers.table) : null), [hist, layers]);
+  const unknown = useMemo(() => {
+    const out: number[] = [];
+    if (hist && layers) for (let k = 1; k < 256; k++) if (hist[k] && !byId.has(layers.table[k])) out.push(k);
+    return out;
+  }, [hist, layers, byId]);
+  const colors = useMemo(() => new Map(Object.entries(layers?.table ?? {}).filter(([, c]) => byId.has(c))
+    .map(([k, c]) => [Number(k), panoptic ? segmentColor(Number(k), byId.get(c)) : byId.get(c)!.color])), [layers?.table, byId, panoptic]);
+  const labelRgba = useMemo(() => (layers ? maskRgba(layers.label, colors) : null), [layers, colors]);
+  const pendingRgba = useMemo(() => (visible ? maskRgba(visible, colors) : null), [visible, colors]);
+  const previewRgba = useMemo(() => (changes ? maskRgba(changes, new Map(), changes) : null), [changes]);
+  const objects = useMemo(() => {
+    const out: number[] = [];
+    if (panoptic && hist) for (let k = 1; k < 256; k++) if (hist[k]) out.push(k);
+    return out;
+  }, [panoptic, hist]);
 
   if (data.error) return <div className="p-6"><ErrorBox error={data.error} onRetry={() => data.refetch()} /></div>;
   if (!item) return <div className="p-6"><Loading /></div>;
 
   const total = size ? size.w * size.h : 1;
   const pendingCount = pendingHist ? total - pendingHist[0] : 0;
-  const curClass = classes.find((c) => c.id === current);
-  const stroke = 2 / s;
+  const curClass = current == null ? undefined : byId.get(current);
   const polyColor = tool === "fill" ? curClass?.color ?? "#ffffff" : tool === "erase" ? "#ff5b5b" : tool === "accept" ? "#5bd1ff" : "#ffb020";
 
   return (
@@ -369,18 +313,8 @@ export function MaskAnnotate({ id, status, dataset }: { id: number; status?: str
         <Tag tone={STATUS_TONE[item.status]}>{t(`data.s_${item.status}`)}</Tag>
         <span className={clsx("text-xs", save === "error" ? "text-red" : "text-muted")} role="status" data-testid="mask-save">{t(`annotate.${save}`)}</span>
         <div className="flex-1" />
-        <div role="radiogroup" aria-label={t("mask.shape")} className="flex overflow-hidden rounded-lg border border-line2">
-          {SHAPES.map((x) => (
-            <button key={x} type="button" role="radio" aria-checked={shape === x} title={`${t(`mask.shape_${x}_hint`)} (${SHAPE_KEYS[x].toUpperCase()})`} onClick={() => setShape(x)}
-              className={clsx("h-9 px-3 text-[13px]", shape === x ? "bg-hover text-text" : "text-muted hover:text-text")}>{t(`mask.shape_${x}`)}</button>
-          ))}
-        </div>
-        <div role="radiogroup" aria-label={t("annotate.tool")} className="flex overflow-hidden rounded-lg border border-line2">
-          {TOOLS.map((x) => (
-            <button key={x} type="button" role="radio" aria-checked={tool === x} title={`${t(`mask.tool_${x}_hint`)} (${TOOL_KEYS[x].toUpperCase()})`} onClick={() => { setTool(x); }}
-              className={clsx("h-9 px-3 text-[13px]", tool === x ? "bg-hover text-text" : "text-muted hover:text-text")}>{t(`mask.tool_${x}`)}</button>
-          ))}
-        </div>
+        <Choice label={t("mask.shape")} value={shape} options={SHAPES} onChange={r.setShape} text={(x) => t(`mask.shape_${x}`)} title={(x) => `${t(`mask.shape_${x}_hint`)} (${SHAPE_KEYS[x].toUpperCase()})`} />
+        <Choice label={t("annotate.tool")} value={tool} options={TOOLS} onChange={setTool} text={(x) => t(`mask.tool_${x}`)} title={(x) => `${t(`mask.tool_${x}_hint`)} (${TOOL_KEYS[x].toUpperCase()})`} />
         <button type="button" onClick={undo} disabled={!past.length} title="Ctrl+Z" className="h-9 rounded-lg px-2 text-sm text-muted hover:bg-hover disabled:opacity-40">{t("annotate.undo")}</button>
         <button type="button" onClick={redo} disabled={!future.length} title="Ctrl+Shift+Z" className="h-9 rounded-lg px-2 text-sm text-muted hover:bg-hover disabled:opacity-40">{t("annotate.redo")}</button>
         <Button onClick={() => void flush()} disabled={save === "saving"}>{t("common.save")}</Button>
@@ -388,54 +322,41 @@ export function MaskAnnotate({ id, status, dataset }: { id: number; status?: str
       </header>
       <div className="flex min-h-0 flex-1">
         {strip && <Strip datasetId={item.dataset_id} status={status} current={item.id} onPick={(target) => void go(target)} />}
-        <div ref={wrap} className="relative min-w-0 flex-1 overflow-auto bg-[#0b0d10]" data-testid="mask-stage">
-          {item.kind === "video" ? <p className="p-6 text-sm text-muted">{t("mask.video")}</p> : loadError ? <div className="p-6"><ErrorBox error={loadError} /></div> : !size || !layers ? <Loading /> : (
-            <div className="relative m-3" style={{ width: size.w * s, height: size.h * s }}>
-              <img src={ann.imageUrl(item.id)} alt={item.name} draggable={false} className="absolute inset-0 h-full w-full select-none" style={{ imageRendering: s > 2 ? "pixelated" : "auto" }} />
-              <canvas ref={labelCanvas} width={size.w} height={size.h} data-testid="mask-label" className="pointer-events-none absolute inset-0 h-full w-full" style={{ opacity, imageRendering: "pixelated" }} />
-              <canvas ref={pendingCanvas} width={size.w} height={size.h} data-testid="mask-pending" className={clsx("pointer-events-none absolute inset-0 h-full w-full", !showPending && "hidden")} style={{ opacity: opacity * 0.6, imageRendering: "pixelated", filter: "saturate(0.6)" }} />
-              <canvas ref={previewCanvas} width={size.w} height={size.h} className="pointer-events-none absolute inset-0 h-full w-full" style={{ opacity: 0.7, imageRendering: "pixelated" }} />
-              <svg viewBox={`0 0 ${size.w} ${size.h}`} className="absolute inset-0 h-full w-full cursor-crosshair" data-testid="mask-canvas"
-                onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={cancel} onPointerLeave={() => setHover(null)}
-                onContextMenu={(e) => { if (shape === "smart") e.preventDefault(); }}
-                onDoubleClick={() => { if (points.length >= 6) setClosed(true); }}>
-                {path && <polyline points={(path.length === 2 ? [...path, path[0] + 0.01, path[1]] : path).join(" ")} fill="none" stroke={polyColor} strokeOpacity={0.6} strokeWidth={brush} strokeLinecap="round" strokeLinejoin="round" data-testid="mask-stroke" />}
-                {shape === "brush" && hover && <circle cx={hover[0]} cy={hover[1]} r={brush / 2} fill="none" stroke={polyColor} strokeWidth={stroke} />}
-                {shape === "smart" && dragBox && <rect x={dragBox[0]} y={dragBox[1]} width={dragBox[2] - dragBox[0]} height={dragBox[3] - dragBox[1]} fill="none" stroke={polyColor} strokeWidth={stroke} strokeDasharray={`${6 / s}`} />}
-                {shape === "smart" && clicks.map(([x, y, inside], i) => <circle key={i} cx={x} cy={y} r={5 / s} fill={inside ? "#2ecc71" : "#ff5b5b"} stroke="#fff" strokeWidth={1.5 / s} data-testid="mask-click" />)}
-                {points.length > 0 && (
-                  <>
-                    <polygon points={points.join(" ")} fill={closed ? "none" : `${polyColor}33`} stroke={polyColor} strokeWidth={stroke} />
-                    {!closed && hover && <polyline points={`${points[points.length - 2]},${points[points.length - 1]} ${hover[0]},${hover[1]}`} stroke={polyColor} strokeWidth={stroke} strokeDasharray={`${4 / s}`} fill="none" />}
-                    {Array.from({ length: points.length / 2 }, (_, i) => <circle key={i} cx={points[2 * i]} cy={points[2 * i + 1]} r={(i === 0 ? 5 : 3) / s} fill={i === 0 ? polyColor : "#fff"} stroke="#000" strokeWidth={1 / s} />)}
-                  </>
-                )}
-              </svg>
-            </div>
-          )}
-          {busy && <p role="status" className="sticky bottom-3 left-3 z-10 mx-3 my-0 w-fit rounded-lg border border-line2 bg-panel/95 px-3 py-2 text-sm">{t("mask.smart_busy")}</p>}
-          {region && !busy && (
+        {item.kind === "video" || loadError || !size || !layers ? (
+          <div className="min-w-0 flex-1 p-6">{item.kind === "video" ? <p className="text-sm text-muted">{t("mask.video")}</p> : loadError ? <ErrorBox error={loadError} /> : <Loading />}</div>
+        ) : (
+        <MaskStage r={r} size={size} src={ann.imageUrl(item.id)} alt={item.name} zoom={zoom} color={polyColor} onPick={panoptic ? pickAt : undefined}
+          canStart={() => { if (tool === "fill" && current == null) { setMessage(t("mask.pick_class")); return false; } return true; }}
+          footer={<>
+          {r.busy && <p role="status" className="sticky bottom-3 left-3 z-10 mx-3 my-0 w-fit rounded-lg border border-line2 bg-panel/95 px-3 py-2 text-sm">{t("mask.smart_busy")}</p>}
+          {region && !r.busy && (
             <div role="dialog" aria-label={t("mask.preview")} className="sticky bottom-3 left-3 z-10 mx-3 flex w-fit items-center gap-3 rounded-lg border border-line2 bg-panel/95 px-3 py-2 text-sm shadow-lg" data-testid="mask-preview">
               <span>{t(`mask.preview_${tool}`, { count: changeCount, name: curClass?.name ?? "" })}</span>
               {tool === "fill" && <span className="text-xs text-muted">{t(`mask.rule_${rule}`)}</span>}
               <Button variant="primary" onClick={apply} disabled={!changeCount}>{t("mask.apply")}</Button>
               {shape === "smart" && tool === "fill" && <Button onClick={propose}>{t("mask.propose")}</Button>}
-              <Button variant="ghost" onClick={cancel}>{t("common.cancel")}</Button>
+              <Button variant="ghost" onClick={resetShape}>{t("common.cancel")}</Button>
             </div>
           )}
-        </div>
+          </>}>
+          <Layer rgba={labelRgba} size={size} testId="mask-label" style={{ opacity }} />
+          <Layer rgba={pendingRgba} size={size} testId="mask-pending" className={showPending ? undefined : "hidden"} style={{ opacity: opacity * 0.6, filter: "saturate(0.6)" }} />
+          <Layer rgba={previewRgba} size={size} style={{ opacity: 0.7 }} />
+        </MaskStage>
+        )}
         <aside className="flex w-72 shrink-0 flex-col overflow-y-auto border-l border-line bg-panel text-sm">
           <section className="border-b border-line p-3">
             <h3 className="mt-0 mb-2 text-xs font-semibold tracking-wide text-muted uppercase">{t("mask.classes")}</h3>
             <ul className="m-0 flex list-none flex-col gap-0.5 p-0" role="radiogroup" aria-label={t("mask.classes")}>
               {classes.map((c, i) => (
                 <li key={c.id}>
-                  <button type="button" role="radio" aria-checked={current === c.id} onClick={() => { setCurrent(c.id); setTool("fill"); }}
+                  <button type="button" role="radio" aria-checked={current === c.id} onClick={() => pickClass(c.id)}
                     className={clsx("flex h-8 w-full items-center gap-2 rounded-md px-2 text-left", current === c.id ? "bg-hover" : "hover:bg-hover/60")}>
                     <span className="num w-4 text-xs text-muted">{i < 9 ? i + 1 : ""}</span>
                     <span className="h-3 w-3 shrink-0 rounded-sm" style={{ background: c.color }} />
                     <span className="truncate">{c.name}</span>
-                    <span className="num ml-auto text-xs text-muted" title={t("mask.pixels")}>{hist ? pct(hist[c.id], total) : ""}</span>
+                    {panoptic && <span className="shrink-0 text-[11px] text-muted">{t(isStuff(c) ? "mask.stuff" : "mask.thing")}</span>}
+                    <span className="num ml-auto text-xs text-muted" title={t("mask.pixels")}>{perClass ? pct(perClass.get(c.id) ?? 0, total) : ""}</span>
                   </button>
                 </li>
               ))}
@@ -447,6 +368,33 @@ export function MaskAnnotate({ id, status, dataset }: { id: number; status?: str
             <p className="mt-2 mb-0 text-xs text-muted">{t("mask.unlabelled_hint")}</p>
             {unknown.length > 0 && <p role="alert" className="mt-2 mb-0 rounded-md bg-gold-soft px-2 py-1.5 text-xs text-gold">{t("mask.unknown_values", { values: unknown.join(", ") })}</p>}
           </section>
+          {panoptic && (
+            <section className="border-b border-line p-3" data-testid="segments">
+              <h3 className="mt-0 mb-2 flex items-center text-xs font-semibold tracking-wide text-muted uppercase">{t("mask.segments")}<span className="num ml-auto">{objects.length}</span></h3>
+              {curClass && !isStuff(curClass) && (
+                <button type="button" aria-pressed={object == null} onClick={() => { setObject(null); setTool("fill"); }}
+                  className={clsx("mb-1 h-8 w-full rounded-md border px-2 text-left text-[13px]", object == null ? "border-accent bg-accent-soft text-accent" : "border-line2 hover:bg-hover")}>+ {t("mask.new_object", { name: curClass.name })} (N)</button>
+              )}
+              <ul className="m-0 flex max-h-56 list-none flex-col gap-0.5 overflow-y-auto p-0">
+                {objects.map((k) => (
+                  <li key={k} className={clsx("flex flex-wrap items-center gap-1 rounded-md", object === k && "bg-hover")}>
+                    <button type="button" aria-pressed={object === k} data-testid={`segment-${k}`} onClick={() => pickObject(k)} className="flex h-8 min-w-0 flex-1 items-center gap-2 rounded-md px-2 text-left text-[13px] hover:bg-hover">
+                      <span className="h-3 w-3 shrink-0 rounded-sm" style={{ background: colors.get(k) ?? "#888" }} />
+                      <span className="truncate">{byId.get(layers!.table[k])?.name ?? "?"} <span className="num text-xs text-muted">#{k}</span></span>
+                      <span className="num ml-auto text-xs text-muted">{hist ? pct(hist[k], total) : ""}</span>
+                    </button>
+                    <button type="button" onClick={() => removeObject(k)} aria-label={t("mask.remove_object", { id: k })} title={t("mask.remove_object", { id: k })} className="h-7 w-6 shrink-0 rounded text-xs text-red hover:bg-hover">✕</button>
+                    {object === k && (
+                      <select value={layers!.table[k]} onChange={(e) => relabelObject(k, Number(e.target.value))} aria-label={t("mask.object_class")} className="mx-2 mb-1 h-7 w-full rounded-md border border-line2 bg-inner px-1 text-xs text-text">
+                        {classes.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+                      </select>
+                    )}
+                  </li>
+                ))}
+              </ul>
+              <p className="mt-2 mb-0 text-xs text-muted">{t("mask.segments_hint")}</p>
+            </section>
+          )}
           <section className="border-b border-line p-3">
             <h3 className="mt-0 mb-2 text-xs font-semibold tracking-wide text-muted uppercase">{t("mask.view")}</h3>
             <label className="mb-2 flex items-center gap-2 text-[13px]">{t("mask.opacity")}
@@ -458,8 +406,8 @@ export function MaskAnnotate({ id, status, dataset }: { id: number; status?: str
               <span className="num w-9 text-right text-xs text-muted">{zoom}×</span>
             </label>
             <label className="mb-2 flex items-center gap-2 text-[13px]">{t("mask.brush_size")}
-              <input type="range" min={1} max={MAX_BRUSH} value={brush} onChange={(e) => setBrush(Number(e.target.value))} aria-label={t("mask.brush_size")} className="flex-1" />
-              <span className="num w-9 text-right text-xs text-muted">{brush}</span>
+              <input type="range" min={1} max={MAX_BRUSH} value={r.brush} onChange={(e) => r.setBrush(Number(e.target.value))} aria-label={t("mask.brush_size")} className="flex-1" />
+              <span className="num w-9 text-right text-xs text-muted">{r.brush}</span>
             </label>
             <label className="flex items-center gap-2 text-[13px]"><input type="checkbox" checked={strip} onChange={(e) => setStrip(e.target.checked)} />{t("annotate.toggle_strip")}</label>
           </section>
@@ -499,7 +447,7 @@ export function MaskAnnotate({ id, status, dataset }: { id: number; status?: str
   );
 }
 
-function pct(n: number, total: number): string {
+export function pct(n: number, total: number): string {
   if (!n) return "0";
   const v = (100 * n) / total;
   return v < 0.1 ? "<0.1%" : `${v.toFixed(v < 10 ? 1 : 0)}%`;

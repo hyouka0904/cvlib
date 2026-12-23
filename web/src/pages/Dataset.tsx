@@ -11,7 +11,7 @@ import { SkeletonEditor } from "../components/SkeletonEditor";
 import { VirtualGrid } from "../components/VirtualGrid";
 import { Bar, Button, Card, Empty, ErrorBox, Field, Loading, PageHeader, StatusBadge, Tag, WarningList, compactCls, inputCls } from "../components/ui";
 import { api, type Job } from "../lib/api";
-import { ann, ITEM_STATUSES, parseNames, STATUS_TONE, type AttrDef, type ClassificationStats, type DatasetInfo, type Item, type ItemOrder, type KeypointStats, type KptIssueKey, type Label, type SegmentationStats, type Snapshot, type SnapshotSplit, type TagDef } from "../lib/annotate";
+import { ann, ITEM_STATUSES, parseNames, STATUS_TONE, type AttrDef, type ClassificationStats, type DatasetInfo, type Item, type ItemOrder, type KeypointStats, type Readiness, type KptIssueKey, type Label, type SegmentationStats, type Snapshot, type SnapshotSplit, type TagDef } from "../lib/annotate";
 import type { Skeleton } from "../lib/keypoints";
 import { useLive } from "../lib/live";
 import { ActionDataset } from "./ActionDataset";
@@ -25,7 +25,7 @@ export const trainsOn = (j: Job, d?: DatasetInfo) =>
 
 export function Dataset() {
   const id = Number(useParams().id);
-  const info = useQuery({ queryKey: ["ann", "dataset", id], queryFn: () => ann.dataset(id) });
+  const info = useQuery({ queryKey: ["ann", "dataset", id], queryFn: () => ann.dataset(id), staleTime: 0 }); // labelling changed it a moment ago
   if (info.isLoading) return <Loading />;
   if (info.error || !info.data) return <ErrorBox error={info.error} onRetry={() => info.refetch()} />;
   return info.data.project.task === "action" ? <ActionDataset d={info.data} /> : <MediaDataset key={id} id={id} />;
@@ -36,7 +36,7 @@ function MediaDataset({ id }: { id: number }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const qc = useQueryClient();
-  const info = useQuery({ queryKey: ["ann", "dataset", id], queryFn: () => ann.dataset(id) });
+  const info = useQuery({ queryKey: ["ann", "dataset", id], queryFn: () => ann.dataset(id), staleTime: 0 }); // labelling changed it a moment ago
   const [filter, setFilter] = useState<Filter>("all");
   const [q, setQ] = useState("");
   const [dialog, setDialog] = useState<DialogName>(null);
@@ -109,8 +109,8 @@ function MediaDataset({ id }: { id: number }) {
         <Button variant="primary" onClick={() => annotateFrom()} disabled={!all.length}>{t("data.annotate")}</Button>
       </PageHeader>
       <div className="flex flex-wrap gap-x-4 gap-y-1 text-[13px]">
-        {(["import", "export", "labels"] as const).map((k) => (
-          <button key={k} type="button" className="text-accent hover:underline" onClick={() => setDialog(k)}>{t(k === "labels" ? (d.project.task === "detect" || !d.project.task ? "data.edit_labels" : d.project.task === "keypoint" ? "data.edit_skeleton" : "data.edit_classes") : `data.${k}`)}</button>
+        {(d.project.task === "vos" ? (["import", "export"] as const) : (["import", "export", "labels"] as const)).map((k) => (
+          <button key={k} type="button" className="text-accent hover:underline" onClick={() => setDialog(k)}>{t(k === "labels" ? (d.project.task === "detect" || d.project.task === "rotated" || d.project.task === "ocr" || !d.project.task ? "data.edit_labels" : d.project.task === "anomaly" ? "data.edit_defects" : d.project.task === "keypoint" ? "data.edit_skeleton" : "data.edit_classes") : `data.${k}`)}</button>
         ))}
         <span className="text-muted">{t("data.more_in_palette")}</span>
       </div>
@@ -141,15 +141,15 @@ function MediaDataset({ id }: { id: number }) {
               height="calc(100vh - 300px)"
               label={t("data.items")}
               onEnd={() => { if (items.hasNextPage && !items.isFetchingNextPage) void items.fetchNextPage(); }}
-              render={(it) => <Thumb item={it} onOpen={() => annotateFrom(it)} classes={d.project.task === "classify" ? d.project.tags : undefined} seg={d.project.task === "semantic_seg"} />}
+              render={(it) => <Thumb item={it} onOpen={() => annotateFrom(it)} classes={d.project.task === "classify" ? d.project.tags : undefined} seg={d.project.task === "semantic_seg" || d.project.task === "panoptic"} />}
             />
           )}
         </Card>
         <div className="flex min-w-0 flex-col gap-5">
           <ProgressCard d={d} />
           {mine.length > 0 && <JobsCard jobs={mine} />}
-          {d.project.task === "classify" ? <ClassReadinessCard id={id} d={d} /> : d.project.task === "semantic_seg" ? <SegReadinessCard id={id} d={d} /> : d.project.task === "keypoint" ? <KptReadinessCard id={id} d={d} /> : <StatsCard id={id} items={d.items} />}
-          {d.project.task !== "semantic_seg" && <ChecksCard id={id} />}
+          {d.project.task === "classify" ? <ClassReadinessCard id={id} d={d} /> : d.project.task === "semantic_seg" ? <SegReadinessCard id={id} d={d} /> : d.project.task === "keypoint" ? <KptReadinessCard id={id} d={d} /> : READY_TASKS.includes(d.project.task) ? <ReadinessCard id={id} d={d} /> : <StatsCard id={id} items={d.items} />}
+          {!["semantic_seg", "panoptic", "vos"].includes(d.project.task) && <ChecksCard id={id} />}
           <SnapshotsCard d={d} onTrain={(s) => { setSnapshot(s); setDialog("train"); }} />
         </div>
       </div>
@@ -218,7 +218,7 @@ function ProgressCard({ d }: { d: DatasetInfo }) {
 export function SnapshotsCard({ d, onTrain }: { d: DatasetInfo; onTrain: (s: Snapshot) => void }) {
   const { t } = useTranslation();
   if (!d.snapshots.length) return null;
-  const size = (s?: SnapshotSplit) => s?.segments ?? s?.images ?? 0;
+  const size = (s?: SnapshotSplit) => s?.segments ?? s?.texts ?? s?.videos ?? s?.images ?? 0;
   return (
     <Card title={t("data.snapshots")}>
       <ul className="m-0 flex list-none flex-col gap-2 p-0 text-sm">
@@ -255,7 +255,7 @@ export function JobsCard({ jobs }: { jobs: Job[] }) {
 
 function StatsCard({ id, items }: { id: number; items: number }) {
   const { t } = useTranslation();
-  const stats = useQuery({ queryKey: ["ann", "stats", id, items], queryFn: () => ann.stats(id) });
+  const stats = useQuery({ queryKey: ["ann", "stats", id, items], queryFn: () => ann.stats(id), staleTime: 0 });
   const s = stats.data;
   if (!s) return null;
   const max = Math.max(1, ...s.labels.map((l) => l.count));
@@ -324,7 +324,7 @@ export function ClassReadiness({ c, compact = false }: { c: ClassificationStats;
 
 function ClassReadinessCard({ id, d }: { id: number; d: DatasetInfo }) {
   const { t } = useTranslation();
-  const stats = useQuery({ queryKey: ["ann", "stats", id, d.items, d.pending, d.status_counts], queryFn: () => ann.stats(id) });
+  const stats = useQuery({ queryKey: ["ann", "stats", id, d.items, d.pending, d.status_counts], queryFn: () => ann.stats(id), staleTime: 0 });
   const c = stats.data?.classification;
   return (
     <Card title={t("data.readiness")}>
@@ -378,7 +378,7 @@ export function SegReadiness({ c, compact = false }: { c: SegmentationStats; com
 
 function SegReadinessCard({ id, d }: { id: number; d: DatasetInfo }) {
   const { t } = useTranslation();
-  const stats = useQuery({ queryKey: ["ann", "stats", id, d.items, d.pending, d.status_counts], queryFn: () => ann.stats(id) });
+  const stats = useQuery({ queryKey: ["ann", "stats", id, d.items, d.pending, d.status_counts], queryFn: () => ann.stats(id), staleTime: 0 });
   const c = stats.data?.segmentation;
   return (
     <Card title={t("data.readiness")}>
@@ -433,12 +433,59 @@ export function KptReadiness({ c, compact = false }: { c: KeypointStats; compact
 
 function KptReadinessCard({ id, d }: { id: number; d: DatasetInfo }) {
   const { t } = useTranslation();
-  const stats = useQuery({ queryKey: ["ann", "stats", id, d.items, d.pending, d.status_counts], queryFn: () => ann.stats(id) });
+  const stats = useQuery({ queryKey: ["ann", "stats", id, d.items, d.pending, d.status_counts], queryFn: () => ann.stats(id), staleTime: 0 });
   const c = stats.data?.keypoints;
   return (
     <Card title={t("data.readiness")}>
       {stats.error ? <ErrorBox error={stats.error} /> : !c ? <Loading /> : <KptReadiness c={c} />}
       <p className="mt-3 mb-0 text-xs text-muted">{t("data.kpt_ready_rule")}</p>
+    </Card>
+  );
+}
+
+/** Projects whose readiness the server reports in one form. */
+const READY_TASKS = ["ocr", "anomaly", "panoptic", "vos"];
+
+/** What a snapshot of a text, anomaly, panoptic or video object dataset uses, and what is left out and why. */
+export function ReadinessList({ c, task, compact = false }: { c: Readiness; task: string; compact?: boolean }) {
+  const { t } = useTranslation();
+  const max = Math.max(1, ...c.classes.map((x) => x.count));
+  return (
+    <div className="flex flex-col gap-3" data-testid="readiness">
+      <p className="m-0 text-sm"><span className="num text-lg font-bold text-accent" data-testid="ready-used">{c.used}</span> {t(`data.r_used_${c.unit}`, { total: c.total })}</p>
+      <ul className="m-0 flex list-none flex-col gap-1 p-0 text-[13px]">
+        {c.rows.filter((r) => r.count > 0).map((r) => (
+          <li key={r.key} className="flex gap-2" data-testid={`ready-${r.key}`}>
+            <span className="num w-8 shrink-0 text-right font-semibold text-gold">{r.count}</span>
+            <span className="text-muted">{t(`data.r_${task}_${r.key}`)}</span>
+            {!compact && r.example != null && <Link to={`/annotate/${r.example}`} className="ml-auto shrink-0 no-underline">{t("data.open")} →</Link>}
+          </li>
+        ))}
+      </ul>
+      {(c.warnings ?? []).map((w) => <p key={w} role="status" className="m-0 rounded-lg bg-gold-soft px-3 py-2 text-[13px] text-gold">{t(`data.r_${task}_${w}`)}</p>)}
+      {!compact && c.classes.length > 0 && (
+        <ul className="m-0 flex list-none flex-col gap-2 p-0 text-sm">
+          {c.classes.map((x) => (
+            <li key={x.name}>
+              <div className="mb-1 flex items-center gap-1.5">{x.color && <span className="h-2.5 w-2.5 rounded-sm" style={{ background: x.color }} />}<span>{x.name === "good" && task === "anomaly" ? t("annotate.good") : x.name}</span><span className="num ml-auto text-muted">{x.count}</span></div>
+              <Bar value={x.count / max} height={6} />
+            </li>
+          ))}
+        </ul>
+      )}
+      {!compact && c.characters && <p className="m-0 text-[13px] break-all text-muted">{t("data.r_characters", { count: [...c.characters].length })}: <span className="font-mono text-text">{c.characters}</span></p>}
+    </div>
+  );
+}
+
+function ReadinessCard({ id, d }: { id: number; d: DatasetInfo }) {
+  const { t } = useTranslation();
+  const stats = useQuery({ queryKey: ["ann", "stats", id, d.items, d.pending, d.status_counts], queryFn: () => ann.stats(id), staleTime: 0 });
+  const c = stats.data?.readiness;
+  return (
+    <Card title={t("data.readiness")}>
+      {stats.error ? <ErrorBox error={stats.error} /> : !c ? <Loading /> : <ReadinessList c={c} task={d.project.task} />}
+      <p className="mt-3 mb-0 text-xs text-muted">{t(`data.r_${d.project.task}_rule`)}</p>
     </Card>
   );
 }
@@ -500,9 +547,10 @@ function AddImagesDialog({ open, onClose, id }: { open: boolean; onClose: () => 
 
 const FORMATS = ["coco", "yolo", "voc", "mot"] as const;
 /** Formats a project can exchange: image classes travel only in COCO-style classification files. */
-const formatsFor = (task: string) => (task === "classify" || task === "keypoint" ? (["coco"] as const) : task === "semantic_seg" ? (["masks"] as const) : FORMATS);
-const exportFormatsFor = (task: string) => (task === "keypoint" ? (["coco", "pose"] as const) : formatsFor(task));
-const formatHint = (task: string, format: string) => (task === "classify" ? "data.format_hint_classes" : task === "keypoint" ? "data.format_hint_keypoints" : task === "semantic_seg" ? "data.format_hint_masks" : `data.format_hint_${format}`);
+const TASK_FORMATS: Record<string, readonly string[]> = { rotated: ["coco", "dota", "yolo"], ocr: ["icdar", "coco"], anomaly: ["mvtec", "coco"], panoptic: ["coco"], vos: ["davis"] };
+const formatsFor = (task: string): readonly string[] => TASK_FORMATS[task] ?? (task === "classify" || task === "keypoint" ? (["coco"] as const) : task === "semantic_seg" ? (["masks"] as const) : FORMATS);
+const exportFormatsFor = (task: string): readonly string[] => (task === "keypoint" ? (["coco", "pose"] as const) : formatsFor(task));
+const formatHint = (task: string, format: string) => (task === "classify" ? "data.format_hint_classes" : task === "keypoint" ? "data.format_hint_keypoints" : task === "semantic_seg" ? "data.format_hint_masks" : TASK_FORMATS[task] ? `data.format_hint_${task}_${format}` : `data.format_hint_${format}`);
 
 function ImportDialog({ open, onClose, id, task }: { open: boolean; onClose: () => void; id: number; task: string }) {
   const { t } = useTranslation();
@@ -523,11 +571,11 @@ function ImportDialog({ open, onClose, id, task }: { open: boolean; onClose: () 
         <Field label={t("data.file")} htmlFor="im-file">
           <input id="im-file" type="file" accept=".json,.zip,.txt,.xml" onChange={(e) => setFile(e.target.files?.[0] ?? null)} className="text-sm" />
         </Field>
-        {task !== "semantic_seg" && <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={mode === "append"} onChange={(e) => setMode(e.target.checked ? "append" : "replace")} />{t("data.append")}</label>}
-        {format === "coco" && !classify && task !== "keypoint" && <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={polygons} onChange={(e) => setPolygons(e.target.checked)} />{t("data.keep_polygons")}</label>}
+        {task !== "semantic_seg" && task !== "panoptic" && <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={mode === "append"} onChange={(e) => setMode(e.target.checked ? "append" : "replace")} />{t("data.append")}</label>}
+        {format === "coco" && task === "detect" && <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={polygons} onChange={(e) => setPolygons(e.target.checked)} />{t("data.keep_polygons")}</label>}
         {run.data && (
           <p role="status" className="m-0 text-sm text-accent">
-            {task === "semantic_seg" ? t("data.imported_masks", { count: run.data.items }) : t(task === "keypoint" ? "data.imported_kpt" : "data.imported", { items: run.data.items, boxes: run.data.annotations })}
+            {task === "semantic_seg" ? t("data.imported_masks", { count: run.data.items }) : t(task === "keypoint" ? "data.imported_kpt" : task === "vos" ? "data.imported_vos" : task === "panoptic" ? "data.imported_panoptic" : "data.imported", { items: run.data.items, boxes: run.data.annotations })}
             {run.data.unmatched_count > 0 && <span className="text-gold"> {t("data.unmatched", { count: run.data.unmatched_count })}</span>}
           </p>
         )}
@@ -566,6 +614,8 @@ function ExportDialog({ open, onClose, id, task }: { open: boolean; onClose: () 
 // tasks a project's labels also serve in training: a keypoint project's instance boxes train the detector of a
 // detect → keypoints pipeline, the classes of a box project's images a multi-label classifier, ...
 const ALSO_TRAINS: Record<string, string[]> = { keypoint: ["detect"], detect: ["multilabel", "rotated"], classify: ["retrieval"], action: ["video", "interaction"] };
+// their pre-labelling needs a model of the task, not a detector
+const KIT_TASKS = ["rotated", "ocr", "anomaly", "panoptic", "vos"];
 
 /** Whether a recipe of ``recipeTask`` can pre-label (or, with ``training``, train on) a project of ``projectTask``. */
 export function fitsProject(recipeTask: string | undefined | null, projectTask: string, training = false): boolean {
@@ -583,14 +633,15 @@ function PrelabelDialog({ open, onClose, d }: { open: boolean; onClose: () => vo
   const qc = useQueryClient();
   const recipes = useRecipes(open);
   const trained = useQuery({ queryKey: ["jobs", "trained"], queryFn: () => api.jobs({ status: ["done"], limit: 100 }), enabled: open });
-  const [source, setSource] = useState<"job" | "recipe">("job");
+  const [source, setSource] = useState<"job" | "recipe">(d.project.task === "vos" ? "recipe" : "job"); // the published model needs no training
   const [jobId, setJobId] = useState<number | null>(null);
   const [recipe, setRecipe] = useState("builtin/recipes/yolox_s_coco.yaml");
   const [weights, setWeights] = useState("yolox_s");
   const classify = d.project.task === "classify";
   const seg = d.project.task === "semantic_seg";
   const kpt = d.project.task === "keypoint";
-  const imageLevel = classify || seg || kpt; // no video frames or error analysis (keypoints: points inside drawn boxes)
+  const kit = KIT_TASKS.includes(d.project.task), vos = d.project.task === "vos";
+  const imageLevel = classify || seg || kpt || kit; // no video frames or error analysis (keypoints: points inside drawn boxes)
   // models of the project's kind (a job whose recipe is unknown stays listed)
   const taskOf = new Map((recipes.data ?? []).map((r) => [r.id, r.task ?? "detect"]));
   const trainJobs = (trained.data?.jobs ?? []).filter((j) => j.kind === "train"
@@ -601,8 +652,8 @@ function PrelabelDialog({ open, onClose, d }: { open: boolean; onClose: () => vo
   const useJob = source === "job" && trainJobs.length > 0;
   const fitting = (recipes.data ?? []).filter((r) => fitsProject(r.task, d.project.task));
   useEffect(() => {
-    if (open && imageLevel && fitting.length && !fitting.some((r) => r.id === recipe)) { setRecipe(fitting[0].id); setWeights(""); }
-  }, [open, imageLevel, fitting, recipe]);
+    if (open && imageLevel && fitting.length && !fitting.some((r) => r.id === recipe)) { setRecipe((vos && fitting.find((r) => r.id.endsWith("stcn_davis.yaml")) || fitting[0]).id); setWeights(""); }
+  }, [open, imageLevel, fitting, recipe, vos]);
   const run = useMutation({
     mutationFn: () => ann.prelabel(d.id, useJob ? { job_id: jobId ?? trainJobs[0].id, conf, mode, video_step: videoStep } : { recipe, weights: weights || undefined, conf, mode, video_step: videoStep }),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["jobs"] }),
@@ -610,7 +661,7 @@ function PrelabelDialog({ open, onClose, d }: { open: boolean; onClose: () => vo
   return (
     <Modal open={open} onOpenChange={(o) => { if (!o) { run.reset(); onClose(); } }} title={t("data.prelabel")}>
       <form className="flex flex-col gap-4" onSubmit={(e) => { e.preventDefault(); run.mutate(); }}>
-        <p className="m-0 text-[13px] text-muted">{t(classify ? "data.prelabel_hint_classify" : seg ? "data.prelabel_hint_seg" : kpt ? "data.prelabel_hint_kpt" : "data.prelabel_hint")}</p>
+        <p className="m-0 text-[13px] text-muted">{t(classify ? "data.prelabel_hint_classify" : kit ? `data.prelabel_hint_${d.project.task}` : seg ? "data.prelabel_hint_seg" : kpt ? "data.prelabel_hint_kpt" : "data.prelabel_hint")}</p>
         <div role="radiogroup" className="flex gap-1 rounded-[10px] bg-inner p-1">
           {(["job", "recipe"] as const).map((m) => (
             <button key={m} type="button" role="radio" aria-checked={source === m} onClick={() => setSource(m)}
@@ -632,19 +683,19 @@ function PrelabelDialog({ open, onClose, d }: { open: boolean; onClose: () => vo
                 {fitting.map((r) => <option key={r.id} value={r.id}>{r.name}{r.task && r.task !== "detect" ? ` · ${t(`task.${r.task}`)}` : ""}</option>)}
               </select>
             </Field>
-            <Field label={t("inf.weights")} htmlFor="pl-weights" hint={t(imageLevel ? "data.class_map_hint" : "data.class_match_hint")}>
+            <Field label={t("inf.weights")} htmlFor="pl-weights" hint={t(vos ? "data.vos_weights_hint" : d.project.task === "ocr" || d.project.task === "anomaly" ? "data.kit_weights_hint" : imageLevel ? "data.class_map_hint" : "data.class_match_hint")}>
               <div className="flex gap-2"><input id="pl-weights" value={weights} onChange={(e) => setWeights(e.target.value)} className={inputCls} /><Browse kind="weights" onPick={setWeights} /></div>
             </Field>
           </>
         )}
-        <Field label={`${t("inf.conf")} ${conf.toFixed(2)}`} htmlFor="pl-conf" hint={seg ? t("data.seg_conf_hint") : kpt ? t("data.kpt_conf_hint") : undefined}>
+        {!vos && d.project.task !== "anomaly" && <Field label={`${t("inf.conf")} ${conf.toFixed(2)}`} htmlFor="pl-conf" hint={seg ? t("data.seg_conf_hint") : kpt ? t("data.kpt_conf_hint") : undefined}>
           <input id="pl-conf" type="range" min={0} max={0.95} step={0.05} value={conf} onChange={(e) => setConf(Number(e.target.value))} />
-        </Field>
-        <Field label={t("data.mode")} htmlFor="pl-mode" hint={t(seg ? `data.seg_mode_hint_${mode}` : kpt ? `data.kpt_mode_hint_${mode}` : `data.mode_hint_${mode}`)}>
+        </Field>}
+        {!vos && <Field label={t("data.mode")} htmlFor="pl-mode" hint={t(kit ? `data.kit_mode_hint_${mode}` : seg ? `data.seg_mode_hint_${mode}` : kpt ? `data.kpt_mode_hint_${mode}` : `data.mode_hint_${mode}`)}>
           <select id="pl-mode" value={mode} onChange={(e) => setMode(e.target.value)} className={inputCls}>
             {(imageLevel ? ["unlabeled", "all"] : ["unlabeled", "all", "analyze"]).map((m) => <option key={m} value={m}>{t(`data.mode_${m}`)}</option>)}
           </select>
-        </Field>
+        </Field>}
         {mode !== "analyze" && !imageLevel && <FrameStep id="pl-step" value={videoStep} onChange={setVideoStep} hint={t("data.video_step_hint")} />}
         {run.data && <p role="status" className="m-0 text-sm text-accent">{t("data.queued")} <Link to={`/experiments/${run.data.id}`}>#{run.data.id}</Link></p>}
         {run.error && <ErrorBox error={run.error} />}
@@ -667,14 +718,16 @@ export function TrainDialog({ open, onClose, d, snapshot }: { open: boolean; onC
   const seg = d.project.task === "semantic_seg";
   const kpt = d.project.task === "keypoint";
   const action = d.project.task === "action";
+  const kit = KIT_TASKS.includes(d.project.task), counted = READY_TASKS.includes(d.project.task);
   const [partial, setPartial] = useState(false);
   const fitting = (recipes.data ?? []).filter((r) => fitsProject(r.task, d.project.task, true))
     .sort((a, b) => Number((a.task ?? "detect") !== d.project.task) - Number((b.task ?? "detect") !== d.project.task)); // the project's own task first
   useEffect(() => {
-    if (open && (classify || seg || kpt || action) && fitting.length && !fitting.some((r) => r.id === recipe)) setRecipe(fitting[0].id);
+    if (open && (classify || seg || kpt || action || kit) && fitting.length && !fitting.some((r) => r.id === recipe)) setRecipe(fitting[0].id);
     // a keypoint project trains its keypoint model or, on the same boxes, a detector
-  }, [open, classify, seg, kpt, action, fitting, recipe]);
-  const stats = useQuery({ queryKey: ["ann", "stats", d.id, "train", open], queryFn: () => ann.stats(d.id), enabled: open && (classify || seg || kpt) && !snapshot });
+  }, [open, classify, seg, kpt, action, kit, fitting, recipe]);
+  const stats = useQuery({ queryKey: ["ann", "stats", d.id, "train", open], queryFn: () => ann.stats(d.id), enabled: open && (classify || seg || kpt || counted) && !snapshot });
+  const ready = stats.data?.readiness;
   const kptReady = stats.data?.keypoints;
   const readiness = stats.data?.classification;
   const segReady = stats.data?.segmentation;
@@ -690,8 +743,9 @@ export function TrainDialog({ open, onClose, d, snapshot }: { open: boolean; onC
   return (
     <Modal open={open} onOpenChange={(o) => { if (!o) { run.reset(); onClose(); } }} title={t("data.snapshot_train")}>
       <form className="flex flex-col gap-4" onSubmit={(e) => { e.preventDefault(); run.mutate(); }}>
-        <p className="m-0 text-[13px] text-muted">{snapshot ? t("data.train_existing", { name: snapshot.name }) : classify ? t("data.snapshot_hint_classify") : seg ? t("data.snapshot_hint_seg") : kpt ? t("data.snapshot_hint_kpt") : action ? t("act.snapshot_hint") : t("data.snapshot_hint", { count: done })}</p>
+        <p className="m-0 text-[13px] text-muted">{snapshot ? t("data.train_existing", { name: snapshot.name }) : classify ? t("data.snapshot_hint_classify") : seg ? t("data.snapshot_hint_seg") : kpt ? t("data.snapshot_hint_kpt") : action ? t("act.snapshot_hint") : counted ? t(`data.r_${d.project.task}_rule`) : t("data.snapshot_hint", { count: done })}</p>
         {classify && !snapshot && (readiness ? <div className="rounded-lg border border-line p-3"><ClassReadiness c={readiness} compact /></div> : <Loading />)}
+        {counted && !snapshot && (ready ? <div className="rounded-lg border border-line p-3"><ReadinessList c={ready} task={d.project.task} compact /></div> : <Loading />)}
         {kpt && !snapshot && (kptReady ? <div className="rounded-lg border border-line p-3"><KptReadiness c={kptReady} compact /></div> : <Loading />)}
         {seg && !snapshot && (segReady ? <div className="rounded-lg border border-line p-3"><SegReadiness c={segReady} compact /></div> : <Loading />)}
         {seg && !snapshot && (
@@ -707,13 +761,13 @@ export function TrainDialog({ open, onClose, d, snapshot }: { open: boolean; onC
             <input id="tr-val" type="range" min={action ? 0.05 : 0} max={0.5} step={0.05} value={val} onChange={(e) => setVal(Number(e.target.value))} />
           </Field>
         )}
-        {!snapshot && !classify && !seg && !kpt && !action && <FrameStep id="tr-step" value={step} onChange={setStep} />}
+        {!snapshot && !classify && !seg && !kpt && !action && !kit && <FrameStep id="tr-step" value={step} onChange={setStep} />}
         <Field label={t("inf.recipe")} htmlFor="tr-recipe" hint={t(kpt ? "data.recipe_hint_kpt" : action ? "act.recipe_hint" : "data.recipe_hint")}>
           <select id="tr-recipe" value={recipe} onChange={(e) => setRecipe(e.target.value)} className={inputCls}>
             {fitting.map((r) => <option key={r.id} value={r.id}>{r.name}{r.task && r.task !== "detect" ? ` · ${t(`task.${r.task}`)}` : ""}</option>)}
           </select>
         </Field>
-        {!classify && !seg && !kpt && !action && (
+        {!classify && !seg && !kpt && !action && !kit && (
           <Field label={t("data.init_weights")} htmlFor="tr-weights" hint={t("data.init_weights_hint")}>
             <div className="flex gap-2"><input id="tr-weights" value={weights} onChange={(e) => setWeights(e.target.value)} placeholder="yolox_s" className={inputCls} /><Browse kind="weights" onPick={setWeights} /></div>
           </Field>
@@ -724,7 +778,7 @@ export function TrainDialog({ open, onClose, d, snapshot }: { open: boolean; onC
         {run.data && <p role="status" className="m-0 text-sm text-accent">{t("data.queued")} <Link to={`/experiments/${run.data.id}`}>#{run.data.id}</Link></p>}
         <WarningList items={run.data?.warnings} />
         {run.error && <ErrorBox error={run.error} />}
-        <div className="flex justify-end"><Button type="submit" variant="primary" disabled={run.isPending || (!snapshot && !done && !seg && !action) || (classify && !snapshot && !readiness?.counts.labeled) || (seg && !snapshot && segUsable < 1) || (kpt && !snapshot && !kptReady?.instances.usable)}>{t("data.queue")}</Button></div>
+        <div className="flex justify-end"><Button type="submit" variant="primary" disabled={run.isPending || (!snapshot && !done && !seg && !action) || (classify && !snapshot && !readiness?.counts.labeled) || (seg && !snapshot && segUsable < 1) || (kpt && !snapshot && !kptReady?.instances.usable) || (counted && !snapshot && (!ready?.used || !!ready.warnings?.length))}>{t("data.queue")}</Button></div>
       </form>
     </Modal>
   );
@@ -775,7 +829,7 @@ function LabelsDialog({ open, onClose, d }: { open: boolean; onClose: () => void
     onSuccess: onClose,
   });
   const set = (i: number, patch: Partial<Label> & { attrText?: string }) => setRows((rs) => rs.map((r, j) => (j === i ? { ...r, ...patch } : r)));
-  if (d.project.task === "classify" || d.project.task === "semantic_seg") return <ClassesDialog open={open} onClose={onClose} d={d} />;
+  if (["classify", "semantic_seg", "panoptic", "anomaly"].includes(d.project.task)) return <ClassesDialog open={open} onClose={onClose} d={d} />;
   if (d.project.task === "keypoint") return <SkeletonDialog open={open} onClose={onClose} d={d} />;
   return (
     <Modal open={open} onOpenChange={(o) => !o && onClose()} title={t("data.edit_labels")} wide>
@@ -805,9 +859,10 @@ export function ClassesDialog({ open, onClose, d }: { open: boolean; onClose: ()
   const { t } = useTranslation();
   const seg = d.project.task === "semantic_seg"; // segmentation classes are the project labels (ids in the masks)
   const action = d.project.task === "action"; // so are the classes of action segments
-  const byLabel = seg || action;
-  const [rows, setRows] = useState<{ id?: number; name: string; color?: string }[]>([]);
-  useEffect(() => { if (open) setRows((byLabel ? d.project.labels : d.project.tags).map((x) => ({ id: x.id, name: x.name, color: x.color }))); }, [open, d.project, byLabel]);
+  const panoptic = d.project.task === "panoptic", anomaly = d.project.task === "anomaly";
+  const byLabel = seg || action || panoptic || anomaly;
+  const [rows, setRows] = useState<{ id?: number; name: string; color?: string; isthing?: boolean }[]>([]);
+  useEffect(() => { if (open) setRows(byLabel ? d.project.labels.map((x) => ({ id: x.id, name: x.name, color: x.color, ...(panoptic ? { isthing: x.isthing !== false } : {}) })) : d.project.tags.map((x) => ({ id: x.id, name: x.name, color: x.color }))); }, [open, d.project, byLabel, panoptic]);
   const save = useMutation({
     mutationFn: () => {
       const keep = rows.filter((r) => r.name.trim()).map((r) => ({ ...r, name: r.name.trim() }));
@@ -815,16 +870,21 @@ export function ClassesDialog({ open, onClose, d }: { open: boolean; onClose: ()
     },
     onSuccess: onClose,
   });
-  const set = (i: number, patch: { name?: string; color?: string }) => setRows((rs) => rs.map((r, j) => (j === i ? { ...r, ...patch } : r)));
+  const set = (i: number, patch: { name?: string; color?: string; isthing?: boolean }) => setRows((rs) => rs.map((r, j) => (j === i ? { ...r, ...patch } : r)));
   return (
-    <Modal open={open} onOpenChange={(o) => !o && onClose()} title={t("data.edit_classes")}>
+    <Modal open={open} onOpenChange={(o) => !o && onClose()} title={t(anomaly ? "data.edit_defects" : "data.edit_classes")}>
       <form className="flex flex-col gap-3" onSubmit={(e) => { e.preventDefault(); save.mutate(); }}>
-        <p className="m-0 text-[13px] text-muted">{t(action ? "act.classes_edit_hint" : seg ? "data.seg_classes_edit_hint" : "data.classes_edit_hint")}</p>
+        <p className="m-0 text-[13px] text-muted">{t(action ? "act.classes_edit_hint" : panoptic ? "data.panoptic_classes_edit_hint" : anomaly ? "data.defects_hint" : seg ? "data.seg_classes_edit_hint" : "data.classes_edit_hint")}</p>
         {rows.map((r, i) => (
           <div key={r.id ?? `new-${i}`} className="flex items-center gap-2">
             <span className="num w-5 text-right text-xs text-muted">{i < 9 ? i + 1 : ""}</span>
             <input type="color" value={r.color ?? "#4fd1c5"} onChange={(e) => set(i, { color: e.target.value })} aria-label={t("data.color")} className="h-9 w-10 shrink-0 rounded border border-line2 bg-inner" />
             <input value={r.name} onChange={(e) => set(i, { name: e.target.value })} aria-label={t("data.class_name")} className={clsx(compactCls, "flex-1")} />
+            {panoptic && (
+              <select value={r.isthing === false ? "stuff" : "thing"} onChange={(e) => set(i, { isthing: e.target.value === "thing" })} aria-label={t("data.kind_of", { name: r.name })} className={compactCls}>
+                <option value="thing">{t("mask.thing")}</option><option value="stuff">{t("mask.stuff")}</option>
+              </select>
+            )}
             <button type="button" onClick={() => setRows((rs) => rs.filter((_, j) => j !== i))} aria-label={t("common.delete")} className="h-9 w-9 rounded-lg text-muted hover:bg-hover">×</button>
           </div>
         ))}

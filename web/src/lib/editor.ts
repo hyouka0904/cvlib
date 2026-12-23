@@ -25,6 +25,52 @@ export const HANDLES: Handle[] = ["nw", "n", "ne", "e", "se", "s", "sw", "w"];
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 
+// ------------------------------------------------------------------ rotated boxes [cx, cy, w, h, degrees clockwise]
+const RAD = Math.PI / 180;
+const round1 = (v: number) => Math.round(v * 10) / 10;
+/** An angle in (-180, 180]. */
+export const normAngle = (d: number) => { const a = ((d % 360) + 360) % 360; return a > 180 ? a - 360 : a; };
+
+/** A point of the box's own axes (from its centre) on the image. */
+function outward(g: number[], u: number, v: number): [number, number] {
+  const c = Math.cos(g[4] * RAD), s = Math.sin(g[4] * RAD);
+  return [g[0] + u * c - v * s, g[1] + u * s + v * c];
+}
+function inward(g: number[], x: number, y: number): [number, number] {
+  const c = Math.cos(g[4] * RAD), s = Math.sin(g[4] * RAD), dx = x - g[0], dy = y - g[1];
+  return [dx * c + dy * s, dy * c - dx * s];
+}
+/** The corners, flat: left top, right top, right bottom, left bottom before the box was turned. */
+export function rotatedCorners(g: number[]): number[] {
+  const w = g[2] / 2, h = g[3] / 2;
+  return [outward(g, -w, -h), outward(g, w, -h), outward(g, w, h), outward(g, -w, h)].flat();
+}
+export function rotatedHandle(g: number[], h: Handle): [number, number] {
+  return outward(g, (h.includes("w") ? -1 : h.includes("e") ? 1 : 0) * g[2] / 2, (h.includes("n") ? -1 : h.includes("s") ? 1 : 0) * g[3] / 2);
+}
+/** The handle that turns the box: ``gap`` pixels above its upper side. */
+export const turnHandle = (g: number[], gap: number): [number, number] => outward(g, 0, -g[3] / 2 - gap);
+/** Drag a side or corner to (x, y); the opposite one stays where it is. */
+export function resizeRotated(g: number[], h: Handle, x: number, y: number): number[] {
+  const [u, v] = inward(g, x, y);
+  let u1 = -g[2] / 2, u2 = g[2] / 2, v1 = -g[3] / 2, v2 = g[3] / 2;
+  if (h.includes("w")) u1 = Math.min(u, u2 - MIN_BOX);
+  if (h.includes("e")) u2 = Math.max(u, u1 + MIN_BOX);
+  if (h.includes("n")) v1 = Math.min(v, v2 - MIN_BOX);
+  if (h.includes("s")) v2 = Math.max(v, v1 + MIN_BOX);
+  const [cx, cy] = outward(g, (u1 + u2) / 2, (v1 + v2) / 2);
+  return [cx, cy, u2 - u1, v2 - v1, g[4]];
+}
+/** Turn the box so that its upper side looks at (x, y); ``snap`` to steps of 15 degrees. */
+export function turnTo(g: number[], x: number, y: number, snap = false): number[] {
+  const deg = Math.atan2(y - g[1], x - g[0]) / RAD + 90;
+  return [...g.slice(0, 4), normAngle(snap ? Math.round(deg / 15) * 15 : deg)];
+}
+/** Shift a rotated box; its centre stays inside the image. */
+export function moveRotated(g: number[], dx: number, dy: number, W: number, H: number): number[] {
+  return [clamp(g[0] + dx, 0, W), clamp(g[1] + dy, 0, H), ...g.slice(2)];
+}
+
 /** Box from two corners, clipped to the image. */
 export function fromCorners(x1: number, y1: number, x2: number, y2: number, W: number, H: number): Box {
   const ax = clamp(Math.min(x1, x2), 0, W), bx = clamp(Math.max(x1, x2), 0, W);
@@ -54,7 +100,7 @@ export function handlePoint(b: Box, h: Handle): [number, number] {
 }
 
 // ------------------------------------------------------------------ polygons (flat [x1, y1, x2, y2, ...])
-export const isShape = (a: Ann) => a.shape_type === "bbox" || a.shape_type === "polygon";
+export const isShape = (a: Ann) => a.shape_type === "bbox" || a.shape_type === "polygon" || a.shape_type === "rotated_box";
 
 /** Area by the shoelace formula. */
 export function polygonArea(p: number[]): number {
@@ -68,8 +114,8 @@ export function polygonArea(p: number[]): number {
 
 /** The [x, y, w, h] box of a box or polygon. */
 export function shapeBox(a: Pick<Ann, "shape_type" | "geometry">): Box {
-  const g = a.geometry;
-  if (a.shape_type !== "polygon") return [g[0], g[1], g[2], g[3]];
+  const g = a.shape_type === "rotated_box" ? rotatedCorners(a.geometry) : a.geometry;
+  if (a.shape_type !== "polygon" && a.shape_type !== "rotated_box") return [g[0], g[1], g[2], g[3]];
   let x1 = Infinity, y1 = Infinity, x2 = -Infinity, y2 = -Infinity;
   for (let i = 0; i < g.length; i += 2) {
     x1 = Math.min(x1, g[i]); x2 = Math.max(x2, g[i]);
@@ -122,7 +168,11 @@ export function midpoints(p: number[]): [number, number][] {
 }
 
 export function newPolygon(points: number[], label_id: number): Ann {
-  return { shape_type: "polygon", geometry: points.map((v) => Math.round(v * 10) / 10), label_id, attributes: {}, source: "manual", status: "accepted", confidence: null, flag: "" };
+  return newShape("polygon", points, label_id);
+}
+
+export function newShape(shape_type: "bbox" | "polygon" | "rotated_box", geometry: number[], label_id: number): Ann {
+  return { shape_type, geometry: geometry.map(round1), label_id, attributes: {}, source: "manual", status: "accepted", confidence: null, flag: "" };
 }
 
 /** Index of the shape under (x, y): the smallest one, so nested shapes stay reachable; -1 if none. */
@@ -131,9 +181,10 @@ export function hitTest(anns: Ann[], x: number, y: number, visible: (a: Ann) => 
   anns.forEach((a, i) => {
     if (!isShape(a) || !visible(a)) return;
     let area: number;
-    if (a.shape_type === "polygon") {
-      if (!pointInPolygon(a.geometry, x, y)) return;
-      area = polygonArea(a.geometry);
+    if (a.shape_type === "polygon" || a.shape_type === "rotated_box") {
+      const p = a.shape_type === "polygon" ? a.geometry : rotatedCorners(a.geometry);
+      if (!pointInPolygon(p, x, y)) return;
+      area = polygonArea(p);
     } else {
       const [bx, by, bw, bh] = a.geometry;
       if (!(x >= bx && x <= bx + bw && y >= by && y <= by + bh)) return;
@@ -147,7 +198,26 @@ export function hitTest(anns: Ann[], x: number, y: number, visible: (a: Ann) => 
 export const MIN_BOX = 2; // pixels; smaller drags are treated as clicks
 
 export function newBox(geometry: Box, label_id: number): Ann {
-  return { shape_type: "bbox", geometry: geometry.map((v) => Math.round(v * 10) / 10), label_id, attributes: {}, source: "manual", status: "accepted", confidence: null, flag: "" };
+  return newShape("bbox", geometry, label_id);
+}
+
+/** A shape without its prediction: gone, or a text box somebody drew without the text a model read in it. */
+export function rejected(a: Ann): Ann | null {
+  if (!a.attributes._drawn) return null;
+  const attributes: Record<string, unknown> = { ...a.attributes, text: "" };
+  delete attributes._drawn;
+  return { ...a, attributes, status: "accepted", confidence: null };
+}
+export const rejectAll = (anns: Ann[]): Ann[] => anns.flatMap((a) => (a.status === "pending" ? rejected(a) ?? [] : a));
+
+/** Anomaly projects: tag 1 says the image is normal, a defect's tag has the number of its label + 1. An image is either normal
+ * or has defects, so one replaces the other. */
+export const GOOD_TAG = 1;
+export function markGood(anns: Ann[]): Ann[] {
+  return toggleTag(anns.filter((a) => a.shape_type === "tag" && a.label_id === GOOD_TAG && a.status === "accepted"), GOOD_TAG);
+}
+export function withDefect(anns: Ann[]): Ann[] {
+  return anns.filter((a) => !(a.shape_type === "tag" && a.label_id === GOOD_TAG));
 }
 
 /** Accept pending predictions (all, or one index); accepted model boxes keep their source and score. */

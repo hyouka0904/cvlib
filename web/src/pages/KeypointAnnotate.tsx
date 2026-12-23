@@ -13,7 +13,7 @@ import {
   acceptPoint, asPending, attrsOf, blankAttrs, clearPoint, kpColor, nextFree, pendingPoints, points, rejectPoint, resolveAll, setPoint, toggleVisibility,
   usable, type KpAttrs,
 } from "../lib/keypoints";
-import { typesText } from "./MaskAnnotate";
+import { typesText } from "../components/MaskStage";
 
 const HISTORY = 50;
 const MIN_BOX = 2;

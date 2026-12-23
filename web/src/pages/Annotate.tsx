@@ -1,21 +1,23 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import clsx from "clsx";
-import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as RPointerEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as RPointerEvent, type Ref } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 
 import { usePageCommands, type PaletteItem } from "../components/CommandPalette";
 import { ErrorBox, Loading, Tag, compactCls } from "../components/ui";
-import { ann, chooseClass, classReady, imageClass, rejectPendingClass, STATUS_TONE, type Ann, type Item, type ItemStatus, type Label, type TagDef } from "../lib/annotate";
+import { ann, chooseClass, classReady, imageClass, rejectPendingClass, STATUS_TONE, type Ann, type AssistShape, type Item, type ItemStatus, type Label, type TagDef } from "../lib/annotate";
 import {
   accept, commit, fromCorners, handlePoint, HANDLES, hitTest, initHistory, insertVertex, isShape, midpoints, MIN_BOX, moveBox, movePolygon,
-  newBox, newPolygon, polygonArea, redo, removeVertex, resizeBox, setVertex, shapeBox, toggleTag, undo,
+  GOOD_TAG, markGood, moveRotated, newBox, newPolygon, newShape, normAngle, polygonArea, redo, rejectAll, rejected, removeVertex, resizeBox, resizeRotated, rotatedCorners,
+  rotatedHandle, setVertex, shapeBox, toggleTag, turnHandle, turnTo, undo, withDefect,
   type Box, type Handle, type History,
 } from "../lib/editor";
 import { trackColor } from "../lib/tracking";
 import { Strip } from "../components/ItemStrip";
 import { KeypointAnnotate } from "./KeypointAnnotate";
 import { MaskAnnotate } from "./MaskAnnotate";
+import { VideoMaskAnnotate } from "./VideoMaskAnnotate";
 import {
   coverage, deleteRange, endTrack, flagFrames, fmtTime, isOutside, keyFrames, mergeTracks, nextFlag, nextTrackId, relabelTrack, removeKey, removeTrack,
   reviewTrack, setKey, setTrackId, shapesAt, splitTrack, swapFrom, TrackConflict, trackTrail, tracks, trackSpans,
@@ -24,14 +26,22 @@ import {
 
 type Drag =
   | { kind: "draw"; x: number; y: number }
-  | { kind: "move"; index: number; x: number; y: number; geom: number[]; poly: boolean; moved: boolean }
+  | { kind: "move"; index: number; x: number; y: number; geom: number[]; shape: Ann["shape_type"]; moved: boolean }
   | { kind: "resize"; index: number; handle: Handle; box: Box }
+  | { kind: "side"; index: number; handle: Handle; geom: number[] } // of a rotated box
+  | { kind: "turn"; index: number; geom: number[] }
+  | { kind: "ask"; x: number; y: number }
   | { kind: "vertex"; index: number; vi: number; geom: number[]; moved: boolean }
   | { kind: "pan"; cx: number; cy: number; ox: number; oy: number };
 
 interface View { s: number; ox: number; oy: number }
 type SaveState = "saved" | "dirty" | "saving" | "error";
-type Tool = "box" | "polygon";
+type Tool = "rotated" | "box" | "polygon" | "smart";
+const TOOL_KEYS: Record<Tool, string> = { rotated: "R", box: "B", polygon: "G", smart: "S" };
+/** The tools of a project's task, the first one being the usual one, and the shapes a click with the smart tool can make. */
+const TOOLS: Record<string, readonly Tool[]> = { rotated: ["rotated", "smart"], ocr: ["rotated", "polygon", "box", "smart"], anomaly: ["polygon", "box", "smart"] };
+const SMART: Record<string, readonly AssistShape[]> = { rotated: ["rotated_box"], ocr: ["rotated_box"], anomaly: ["polygon"] };
+const SMART_KEY = "cvlib.annotate.smart";
 const TOOL_KEY = "cvlib.annotate.tool";
 const TRACK_VIEW_KEY = "cvlib.annotate.trackview";
 interface TrackView { ids: boolean; byTrack: boolean; trails: boolean; trail: number }
@@ -52,7 +62,8 @@ export function Annotate() {
   if (data.error) return <div className="p-6"><ErrorBox error={data.error} onRetry={() => data.refetch()} /></div>;
   if (ds.error) return <div className="p-6"><ErrorBox error={ds.error} onRetry={() => ds.refetch()} /></div>;
   if (!ds.data) return <div className="p-6"><Loading /></div>;
-  if (ds.data.project.task === "semantic_seg") return <MaskAnnotate id={id} status={status} dataset={ds.data} />;
+  if (ds.data.project.task === "semantic_seg" || ds.data.project.task === "panoptic") return <MaskAnnotate id={id} status={status} dataset={ds.data} />;
+  if (ds.data.project.task === "vos") return <VideoMaskAnnotate id={id} status={status} dataset={ds.data} />;
   if (ds.data.project.task === "keypoint") return <KeypointAnnotate id={id} status={status} dataset={ds.data} />;
   return <ShapeAnnotate />;
 }
@@ -71,7 +82,8 @@ function ShapeAnnotate() {
   const labels = useMemo(() => ds.data?.project.labels ?? [], [ds.data]);
   const tags = useMemo(() => ds.data?.project.tags ?? [], [ds.data]);
   const labelById = useMemo(() => new Map(labels.map((l) => [l.id, l])), [labels]);
-  const classify = ds.data?.project.task === "classify";
+  const task = ds.data?.project.task ?? "detect";
+  const classify = task === "classify", ocr = task === "ocr", anomaly = task === "anomaly";
 
   const [hist, setHist] = useState<History>(initHistory([]));
   const [item, setItem] = useState<Item | null>(null);
@@ -201,9 +213,19 @@ function ShapeAnnotate() {
   const setSel = (i: number) => setSelKey(i >= 0 ? shown[i]?.key ?? null : null);
   const shownAnns = useMemo(() => shown.map((x) => x.ann), [shown]);
   const boxVisible = useCallback((a: Ann) => isShape(a) && (showPending || a.status !== "pending"), [showPending]);
-  const [tool, setToolState] = useState<Tool>(() => (localStorage.getItem(TOOL_KEY) === "polygon" ? "polygon" : "box"));
+  const tools = TOOLS[task] ?? (["box", "polygon", "smart"] as const);
+  const [chosen, setToolState] = useState<Tool | null>(() => localStorage.getItem(TOOL_KEY) as Tool | null);
+  const tool = chosen && tools.includes(chosen) ? chosen : tools[0];
+  const smartShapes = SMART[task] ?? (["bbox", "polygon"] as const);
+  const [smartShape, setSmartShape] = useState<AssistShape>(() => (localStorage.getItem(SMART_KEY) === "polygon" ? "polygon" : "bbox"));
+  const smartAs = smartShapes.includes(smartShape) ? smartShape : smartShapes[0];
+  // the smart tool: the clicks and box that made the shape ``key``, which more clicks refine
+  const [prompt, setPrompt] = useState<{ clicks: [number, number, number][]; box: number[] | null; key: string | null; busy: boolean } | null>(null);
+  const asked = useRef(0);
+  useEffect(() => { asked.current++; setPrompt(null); }, [item?.id, frame]);
   const [poly, setPoly] = useState<number[] | null>(null); // the polygon being drawn
-  const setTool = (v: Tool) => { setToolState(v); setPoly(null); localStorage.setItem(TOOL_KEY, v); };
+  const setTool = (v: Tool) => { setToolState(v); setPoly(null); asked.current++; setPrompt(null); localStorage.setItem(TOOL_KEY, v); };
+  const textRef = useRef<HTMLInputElement>(null);
   const wrap = useRef<HTMLDivElement | null>(null);
   const [wrapEl, setWrapEl] = useState<HTMLDivElement | null>(null); // the canvas mounts after the data loads
   const wrapRef = useCallback((el: HTMLDivElement | null) => { wrap.current = el; setWrapEl(el); }, []);
@@ -248,6 +270,11 @@ function ShapeAnnotate() {
     if (!item) return;
     e.preventDefault();
     e.currentTarget.setPointerCapture?.(e.pointerId);
+    if (!classify && tool === "smart" && !space.current && (e.button === 2 || (e.button === 0 && e.altKey))) { // leave this part out
+      const [x, y] = toImage(e);
+      if (prompt) ask([...prompt.clicks, [x, y, 0]], prompt.box, prompt.key);
+      return;
+    }
     if (e.button === 1 || e.button === 2 || space.current || classify) { // a classification image is only looked at
       setDrag({ kind: "pan", cx: e.clientX, cy: e.clientY, ox: view.ox, oy: view.oy });
       return;
@@ -256,7 +283,10 @@ function ShapeAnnotate() {
     const near = (px: number, py: number) => Math.abs(px - x) <= handleSize && Math.abs(py - y) <= handleSize;
     if (poly) { // placing points: close on the first one
       if (poly.length >= 6 && near(poly[0], poly[1])) closePolygon(poly);
-      else setPoly([...poly, Math.min(W, Math.max(0, x)), Math.min(H, Math.max(0, y))]);
+      else {
+        const next = [...poly, Math.min(W, Math.max(0, x)), Math.min(H, Math.max(0, y))];
+        if (ocr && next.length === 8) closePolygon(next); else setPoly(next); // a text has four corners
+      }
       return;
     }
     if (sel >= 0 && boxVisible(shownAnns[sel])) {
@@ -272,17 +302,22 @@ function ShapeAnnotate() {
           setDraft(geom);
           return;
         }
+      } else if (a.shape_type === "rotated_box") {
+        if (near(...turnHandle(g, 24 / view.s))) { setDrag({ kind: "turn", index: sel, geom: g }); setDraft(g); return; }
+        const h = HANDLES.find((hd) => near(...rotatedHandle(g, hd)));
+        if (h) { setDrag({ kind: "side", index: sel, handle: h, geom: g }); setDraft(g); return; }
       } else {
         const b = g as Box;
         const h = HANDLES.find((hd) => near(...handlePoint(b, hd)));
         if (h) { setDrag({ kind: "resize", index: sel, handle: h, box: b }); setDraft(b); return; }
       }
     }
+    if (tool === "smart") { setDrag({ kind: "ask", x, y }); setDraft(null); return; }
     const hit = e.shiftKey ? -1 : hitTest(shownAnns, x, y, boxVisible);
     if (hit >= 0) {
       setSel(hit);
       const a = shownAnns[hit];
-      setDrag({ kind: "move", index: hit, x, y, geom: a.geometry, poly: a.shape_type === "polygon", moved: false });
+      setDrag({ kind: "move", index: hit, x, y, geom: a.geometry, shape: a.shape_type, moved: false });
       return;
     }
     setSel(-1);
@@ -298,11 +333,14 @@ function ShapeAnnotate() {
     setHover([x, y]);
     if (!drag) return;
     if (drag.kind === "pan") setView((v) => ({ ...v, ox: drag.ox + e.clientX - drag.cx, oy: drag.oy + e.clientY - drag.cy }));
+    else if (drag.kind === "ask") { if (Math.hypot(x - drag.x, y - drag.y) * view.s > 6 || draft) setDraft(fromCorners(drag.x, drag.y, x, y, W, H)); }
+    else if (drag.kind === "side") setDraft(resizeRotated(drag.geom, drag.handle, x, y));
+    else if (drag.kind === "turn") setDraft(turnTo(drag.geom, x, y, e.shiftKey));
     else if (drag.kind === "draw") setDraft(fromCorners(drag.x, drag.y, x, y, W, H));
     else if (drag.kind === "move") {
       if (Math.abs(x - drag.x) * view.s > 2 || Math.abs(y - drag.y) * view.s > 2 || drag.moved) {
         if (!drag.moved) setDrag({ ...drag, moved: true });
-        setDraft(drag.poly ? movePolygon(drag.geom, x - drag.x, y - drag.y, W, H) : moveBox(drag.geom as Box, x - drag.x, y - drag.y, W, H));
+        setDraft(drag.shape === "polygon" ? movePolygon(drag.geom, x - drag.x, y - drag.y, W, H) : drag.shape === "rotated_box" ? moveRotated(drag.geom, x - drag.x, y - drag.y, W, H) : moveBox(drag.geom as Box, x - drag.x, y - drag.y, W, H));
       }
     } else if (drag.kind === "resize") setDraft(resizeBox(drag.box, drag.handle, x, y, W, H));
     else if (drag.kind === "vertex") {
@@ -316,21 +354,52 @@ function ShapeAnnotate() {
       const tid = nextTrackId(anns);
       update((v) => [...v, { ...a, track_id: tid, frame }]);
       setSelKey(`t:${tid}`);
-    } else {
-      update((v) => [...v, a]);
-      setSelKey(`i:${anns.length}`);
+      return `t:${tid}`;
     }
+    const before = anomaly ? withDefect(anns) : anns; // an image with a defect is not a normal one
+    update(() => [...before, a]);
+    setSelKey(`i:${before.length}`);
+    return `i:${before.length}`;
   }
+  /** Ask Segment Anything for the object at the clicks: a new shape, or another outline for the shape ``key``. */
+  function ask(clicks: [number, number, number][], box: number[] | null, key: string | null) {
+    if (current == null || !item) return;
+    const n = ++asked.current;
+    setPrompt({ clicks, box, key, busy: true });
+    setMessage("");
+    ann.assistShape(item.id, clicks, box, smartAs, frame).then(
+      (geometry) => { if (asked.current === n) smartRef.current(geometry, clicks, box, key); },
+      (e) => { if (asked.current === n) { setPrompt(null); setMessage((e as Error).message); } });
+  }
+  // called when the answer is there, with the annotations as they are then
+  const smartRef = useRef<(geometry: number[] | null, clicks: [number, number, number][], box: number[] | null, key: string | null) => void>(() => {});
+  smartRef.current = (geometry, clicks, box, key) => {
+    if (!geometry) { setPrompt(null); setMessage(t("annotate.smart_nothing")); return; }
+    const at = key ? shown.findIndex((x) => x.key === key) : -1;
+    let made = key;
+    if (at >= 0 && key) { patchShown(at, { geometry: geometry.map((v) => Math.round(v * 10) / 10) }); setSelKey(key); }
+    else if (current != null) made = addShape({ ...newShape(smartAs, geometry, current), source: "sam" });
+    setPrompt({ clicks, box, key: made, busy: false });
+  };
   function closePolygon(points: number[]) {
     if (points.length >= 6 && polygonArea(points) > 1 && current != null) addShape(newPolygon(points, current));
     setPoly(null);
   }
-  const onUp = () => {
-    if (drag && draft) {
+  const shiftRef = useRef(false); // whether the click that asks the smart tool adds to the last object
+  const onUp = (e: RPointerEvent<SVGSVGElement>) => {
+    shiftRef.current = e.shiftKey;
+    if (drag?.kind === "ask") {
+      const refine = prompt && prompt.key === selKey && prompt.key ? prompt : null;
+      if (draft && draft[2] >= MIN_BOX && draft[3] >= MIN_BOX) ask([], [draft[0], draft[1], draft[0] + draft[2], draft[1] + draft[3]], null);
+      else if (refine && shiftRef.current) ask([...refine.clicks, [drag.x, drag.y, 1]], refine.box, refine.key);
+      else ask([[drag.x, drag.y, 1]], null, null);
+    } else if (drag && draft) {
       const round = () => draft.map((n) => Math.round(n * 10) / 10);
       const okBox = draft[2] >= MIN_BOX && draft[3] >= MIN_BOX;
-      if (drag.kind === "draw" && okBox && current != null) addShape(newBox(draft as Box, current));
-      else if (drag.kind === "move" && drag.moved && (drag.poly || okBox)) patchShown(drag.index, { geometry: round() });
+      if (drag.kind === "draw" && okBox && current != null) {
+        addShape(tool === "rotated" ? newShape("rotated_box", [draft[0] + draft[2] / 2, draft[1] + draft[3] / 2, draft[2], draft[3], 0], current) : newBox(draft as Box, current));
+      } else if (drag.kind === "side" || drag.kind === "turn") patchShown(drag.index, { geometry: round() });
+      else if (drag.kind === "move" && drag.moved && (drag.shape !== "bbox" || okBox)) patchShown(drag.index, { geometry: round() });
       else if (drag.kind === "resize" && okBox) patchShown(drag.index, { geometry: round() });
       else if (drag.kind === "vertex" && (drag.moved || draft.length !== shownAnns[drag.index]?.geometry.length) && polygonArea(draft) > 0) {
         patchShown(drag.index, { geometry: round() });
@@ -364,6 +433,14 @@ function ShapeAnnotate() {
     else if (index >= 0) update((a) => a.filter((_, j) => j !== index));
     setSelKey(null);
   };
+  /** The text a person typed or confirmed for a box; it is not a prediction any more. The box is looked up as it was then: the
+   * field can report a moment after another one was selected. */
+  const typed = (box: Ann, text: string) => update((a) => a.map((v) => (v === box ? { ...v, status: "accepted", attributes: { ...v.attributes, text } } : v)));
+  /** Say no to a prediction: the shape goes, or only the text that a model read in a box somebody drew. */
+  const reject = (i: number) => {
+    const x = shown[i], back = x && trackOf(i) == null ? rejected(x.ann) : null;
+    if (back) update((a) => a.map((v, j) => (j === x.index ? back : v))); else remove(i);
+  };
   const acceptAt = (i?: number) => {
     if (i === undefined) update((a) => accept(a));
     else if (trackOf(i) != null) { const tid = trackOf(i); update((a) => a.map((v) => (v.track_id === tid && v.status === "pending" ? { ...v, status: "accepted", flag: "" } : v))); }
@@ -381,7 +458,7 @@ function ShapeAnnotate() {
     if (!keepSelection) setSelKey(null);
     return true;
   };
-  const rejectPending = () => { update((a) => a.filter((v) => v.status !== "pending")); setSelKey(null); };
+  const rejectPending = () => { update(rejectAll); setSelKey(null); };
   const setAttr = (name: string, value: unknown) => {
     if (sel >= 0) patchShown(sel, { attributes: { ...shown[sel].ann.attributes, [name]: value } });
   };
@@ -437,8 +514,16 @@ function ShapeAnnotate() {
         if (k === "Escape") { setPoly(null); return; }
         if (k === "Backspace" || k === "Delete") { e.preventDefault(); setPoly(poly.length > 2 ? poly.slice(0, -2) : null); return; }
       }
-      if (k === "b" || k === "B") { setTool("box"); return; }
-      if (k === "g" || k === "G") { setTool("polygon"); return; }
+      const byKey = tools.find((v) => TOOL_KEYS[v] === k.toUpperCase());
+      if (byKey) { setTool(byKey); return; }
+      if (anomaly && (k === "n" || k === "N")) { update(markGood); setSelKey(null); return; }
+      if (sel >= 0 && shown[sel].ann.shape_type === "rotated_box" && "[]{}".includes(k)) {
+        const g = shown[sel].ann.geometry;
+        patchShown(sel, { geometry: [...g.slice(0, 4), normAngle(g[4] + { "[": -1, "]": 1, "{": -15, "}": 15 }[k as "["])] });
+        return;
+      }
+      if (ocr && k === "Enter" && sel >= 0) { e.preventDefault(); textRef.current?.focus(); return; }
+      if (tool === "smart" && prompt && k === "Backspace" && prompt.clicks.length > 1 && prompt.key === selKey) { e.preventDefault(); ask(prompt.clicks.slice(0, -1), prompt.box, prompt.key); return; }
       if (video && (k === "," || k === "." || k === "ArrowLeft" || k === "ArrowRight")) {
         e.preventDefault();
         setPlaying(false);
@@ -452,9 +537,9 @@ function ShapeAnnotate() {
       if (video && (k === "Home" || k === "End")) { e.preventDefault(); seek(k === "Home" ? 0 : frames - 1); return; }
       if (/^[1-9]$/.test(k) && labels[Number(k) - 1]) setLabel(labels[Number(k) - 1].id);
       else if ((k === "Delete" || k === "Backspace") && sel >= 0) remove(sel);
-      else if (k === "Escape") { setSel(-1); setDrag(null); setDraft(null); setPoly(null); }
+      else if (k === "Escape") { setSel(-1); setDrag(null); setDraft(null); setPoly(null); asked.current++; setPrompt(null); }
       else if (k === "a" || k === "A") acceptAt(e.shiftKey || sel < 0 ? undefined : sel);
-      else if (k === "x" || k === "X") { if (sel >= 0 && shown[sel].ann.status === "pending") remove(sel); else if (e.shiftKey) rejectPending(); }
+      else if (k === "x" || k === "X") { if (sel >= 0 && shown[sel].ann.status === "pending") reject(sel); else if (e.shiftKey) rejectPending(); }
       else if (k === "h" || k === "H") setShowPending((v) => !v);
       else if (k === "f" || k === "F") fit();
       else if (k === "Tab") {
@@ -504,20 +589,25 @@ function ShapeAnnotate() {
         <span className={clsx("text-xs", save === "error" ? "text-red" : "text-muted")} role="status">{t(`annotate.${save}`)}</span>
         <div className="flex-1" />
         {!classify && <div role="group" aria-label={t("annotate.tool")} className="flex overflow-hidden rounded-lg border border-line2">
-          {(["box", "polygon"] as const).map((v) => (
-            <button key={v} type="button" onClick={() => setTool(v)} aria-pressed={tool === v} title={v === "box" ? "B" : "G"}
+          {tools.map((v) => (
+            <button key={v} type="button" onClick={() => setTool(v)} aria-pressed={tool === v} title={TOOL_KEYS[v]}
               className={clsx("h-9 px-3 text-sm", tool === v ? "bg-accent-soft text-accent" : "text-muted hover:bg-hover hover:text-text")}>
               {t(`annotate.tool_${v}`)}
             </button>
           ))}
         </div>}
+        {tool === "smart" && smartShapes.length > 1 && (
+          <select value={smartAs} onChange={(e) => { setSmartShape(e.target.value as AssistShape); localStorage.setItem(SMART_KEY, e.target.value); }} aria-label={t("annotate.smart_makes")} title={t("annotate.smart_makes")} className={compactCls}>
+            {smartShapes.map((v) => <option key={v} value={v}>{t(`annotate.smart_${v}`)}</option>)}
+          </select>
+        )}
         <button type="button" onClick={() => history(undo)} disabled={!hist.past.length} title="Ctrl Z" className={clsx(compactCls, "disabled:opacity-40")}>{t("annotate.undo")}</button>
         <button type="button" onClick={() => history(redo)} disabled={!hist.future.length} title="Ctrl Shift Z" className={clsx(compactCls, "disabled:opacity-40")}>{t("annotate.redo")}</button>
         <button type="button" onClick={fit} title="F" className={compactCls}>{t("annotate.fit")}</button>
         <button type="button" onClick={() => void go(prev)} disabled={!prev} title="←" aria-label={t("annotate.prev")} className={clsx(compactCls, "w-9 disabled:opacity-40")}>‹</button>
         <button type="button" onClick={() => void go(next)} disabled={!next} title="→" aria-label={t("annotate.next")} className={clsx(compactCls, "w-9 disabled:opacity-40")}>›</button>
         {!classify && <button type="button" onClick={() => finish("done")} title="Enter" className="h-9 rounded-lg bg-accent px-3 text-sm font-bold text-accent-ink hover:bg-accent-hi">
-          {objectCount ? t("annotate.done_next") : t("annotate.negative_next")}
+          {objectCount || anomaly ? t("annotate.done_next") : t("annotate.negative_next")}
         </button>}
       </header>
       {message && <div role="status" className="bg-gold-soft px-4 py-1.5 text-sm text-gold">{message}</div>}
@@ -548,8 +638,9 @@ function ShapeAnnotate() {
               {boxes.map(([a, i]) => {
                 if (!boxVisible(a)) return null;
                 const g = drag && "index" in drag && drag.index === i && draft ? draft : a.geometry;
-                const isPoly = a.shape_type === "polygon";
-                const [bx, by] = isPoly ? shapeBox({ shape_type: "polygon", geometry: g }) : g;
+                const turned = a.shape_type === "rotated_box", isPoly = turned || a.shape_type === "polygon";
+                const outline = turned ? rotatedCorners(g) : g;
+                const [bx, by] = isPoly ? shapeBox({ shape_type: "polygon", geometry: outline }) : g;
                 const lb = labelById.get(a.label_id);
                 const color = a.flag ? "var(--red)" : video && trackView.byTrack && a.track_id != null ? trackColor(a.track_id) : lb?.color ?? "#999";
                 const pending = a.status === "pending";
@@ -559,10 +650,11 @@ function ShapeAnnotate() {
                     {(() => {
                       const look = { fill: color, fillOpacity: i === sel ? 0.18 : isPoly ? 0.12 : 0.06, stroke: color, strokeWidth: (i === sel ? 1.25 : 0.75) * stroke,
                         strokeDasharray: pending ? `${6 / view.s} ${4 / view.s}` : interp ? `${2 / view.s} ${3 / view.s}` : undefined, strokeLinejoin: "round" as const };
-                      return isPoly ? <polygon points={g.join(" ")} {...look} /> : <rect x={g[0]} y={g[1]} width={g[2]} height={g[3]} {...look} />;
+                      return isPoly ? <polygon points={outline.join(" ")} data-testid={turned ? "rotated-box" : undefined} {...look} /> : <rect x={g[0]} y={g[1]} width={g[2]} height={g[3]} {...look} />;
                     })()}
+                    {(turned || (ocr && a.shape_type === "polygon")) && <line x1={outline[0]} y1={outline[1]} x2={outline[2]} y2={outline[3]} stroke={color} strokeWidth={2.5 * stroke} pointerEvents="none" />}
                     <text x={bx} y={by - 4 / view.s} fill={color} fontSize={12 / view.s} fontWeight={600} paintOrder="stroke" stroke="rgba(0,0,0,.7)" strokeWidth={3 / view.s}>
-                      {lb?.name ?? a.label_id}{a.track_id != null && video && trackView.ids ? ` #${a.track_id}` : ""}{pending && a.confidence != null ? ` ${(a.confidence * 100).toFixed(0)}%` : ""}{a.flag ? ` · ${a.flag.toUpperCase()}` : ""}
+                      {ocr ? String(a.attributes.text || "") || t("annotate.no_text") : lb?.name ?? a.label_id}{a.track_id != null && video && trackView.ids ? ` #${a.track_id}` : ""}{pending && a.confidence != null ? ` ${(a.confidence * 100).toFixed(0)}%` : ""}{a.flag ? ` · ${a.flag.toUpperCase()}` : ""}
                     </text>
                   </g>
                 );
@@ -571,6 +663,17 @@ function ShapeAnnotate() {
                 const [hx, hy] = handlePoint(selected.geometry as Box, hd);
                 return <rect key={hd} x={hx - handleSize / 2} y={hy - handleSize / 2} width={handleSize} height={handleSize} fill="#fff" stroke="#000" strokeWidth={stroke / 2} />;
               })}
+              {selected && boxVisible(selected) && selected.shape_type === "rotated_box" && (() => {
+                const g = drag && "index" in drag && drag.index === sel && draft ? draft : selected.geometry;
+                const [ux, uy] = rotatedHandle(g, "n"), [hx, hy] = turnHandle(g, 24 / view.s);
+                return (
+                  <g pointerEvents="none">
+                    <line x1={ux} y1={uy} x2={hx} y2={hy} stroke="#fff" strokeWidth={stroke / 2} />
+                    <circle cx={hx} cy={hy} r={handleSize / 1.7} fill="var(--accent)" stroke="#000" strokeWidth={stroke / 2} data-testid="turn-handle" />
+                    {!drag && HANDLES.map((hd) => { const [x, y] = rotatedHandle(g, hd); return <rect key={hd} x={x - handleSize / 2} y={y - handleSize / 2} width={handleSize} height={handleSize} fill="#fff" stroke="#000" strokeWidth={stroke / 2} transform={`rotate(${g[4]} ${x} ${y})`} />; })}
+                  </g>
+                );
+              })()}
               {selected && boxVisible(selected) && selected.shape_type === "polygon" && (() => {
                 const g = drag && "index" in drag && drag.index === sel && draft ? draft : selected.geometry;
                 return (
@@ -592,7 +695,12 @@ function ShapeAnnotate() {
                   </g>
                 );
               })()}
-              {drag?.kind === "draw" && draft && (
+              {prompt && tool === "smart" && (
+                <g pointerEvents="none">
+                  {prompt.clicks.map(([x, y, inside], k) => <circle key={k} cx={x} cy={y} r={5 / view.s} fill={inside ? "#2ecc71" : "#ff5b5b"} stroke="#fff" strokeWidth={1.5 / view.s} data-testid="smart-click" />)}
+                </g>
+              )}
+              {(drag?.kind === "draw" || drag?.kind === "ask") && draft && (
                 <rect x={draft[0]} y={draft[1]} width={draft[2]} height={draft[3]} fill="none" stroke={labelById.get(current ?? -1)?.color ?? "#fff"} strokeWidth={stroke} />
               )}
               {hover && !drag && (
@@ -606,6 +714,7 @@ function ShapeAnnotate() {
           <div className="pointer-events-none absolute bottom-2 left-2 rounded bg-black/60 px-2 py-0.5 text-[11px] text-white">
             {W}×{H} · {Math.round(view.s * 100)}%{hover ? ` · ${Math.round(hover[0])}, ${Math.round(hover[1])}` : ""}
           </div>
+          {prompt?.busy && <div role="status" className="pointer-events-none absolute top-2 left-1/2 -translate-x-1/2 rounded bg-black/70 px-3 py-1 text-xs text-white">{t("mask.smart_busy")}</div>}
           {poly && <div role="status" className="pointer-events-none absolute top-2 left-1/2 -translate-x-1/2 rounded bg-black/70 px-3 py-1 text-xs text-white">{t("annotate.polygon_drawing", { count: poly.length / 2 })}</div>}
         </div>
         {video && (
@@ -618,8 +727,9 @@ function ShapeAnnotate() {
         {/* side panel */}
         <aside className="flex w-72 shrink-0 flex-col overflow-y-auto border-l border-line bg-panel">
           {classify && <ClassPanel classes={tags} anns={anns} showPending={showPending} datasetId={item.dataset_id} onEdit={update} onDone={() => finish("done")} />}
-          {!classify && <section className="border-b border-line p-3">
-            <h2 className="mt-0 mb-2 text-[13px] font-bold text-muted">{t("annotate.labels")}</h2>
+          {anomaly && <AnomalyPanel tags={tags} anns={anns} onEdit={(fn) => { update(fn); setSelKey(null); }} />}
+          {!classify && (!ocr || labels.length > 1) && <section className="border-b border-line p-3">
+            <h2 className="mt-0 mb-2 text-[13px] font-bold text-muted">{t(anomaly ? "annotate.defects" : "annotate.labels")}</h2>
             {!labels.length && <p className="m-0 text-[13px] text-gold">{t("annotate.no_labels")} <Link to={`/data/${item.dataset_id}`}>{t("data.edit_labels")}</Link></p>}
             <ul className="m-0 flex list-none flex-col gap-0.5 p-0">
               {labels.map((l, i) => (
@@ -636,7 +746,7 @@ function ShapeAnnotate() {
             </ul>
           </section>}
 
-          {!classify && tags.length > 0 && (
+          {!classify && !anomaly && tags.length > 0 && (
             <section className="border-b border-line p-3">
               <h2 className="mt-0 mb-2 text-[13px] font-bold text-muted">{t("annotate.image_tags")}</h2>
               <div className="flex flex-wrap gap-1.5">
@@ -652,13 +762,20 @@ function ShapeAnnotate() {
             <section className="border-b border-line p-3">
               <h2 className="mt-0 mb-2 text-[13px] font-bold text-muted">{t("annotate.selected")}</h2>
               <div className="mb-2 text-xs text-muted">
-                {selected.shape_type === "polygon" ? t("annotate.n_points", { count: selected.geometry.length / 2 }) : selected.geometry.map((v) => Math.round(v)).join(", ")} · {t(`annotate.src_${selected.source}`, { defaultValue: selected.source })}
+                {selected.shape_type === "polygon" ? t("annotate.n_points", { count: selected.geometry.length / 2 }) : selected.shape_type === "rotated_box" ? t("annotate.rotated_size", { w: Math.round(selected.geometry[2]), h: Math.round(selected.geometry[3]), deg: Math.round(selected.geometry[4] * 10) / 10 }) : selected.geometry.map((v) => Math.round(v)).join(", ")} · {t(`annotate.src_${selected.source}`, { defaultValue: selected.source })}
                 {selected.confidence != null && ` · ${(selected.confidence * 100).toFixed(0)}%`}
               </div>
+              {ocr && !video && <TextField key={selKey} ref={textRef} value={String(selected.attributes.text ?? "")} pending={selected.status === "pending"}
+                onChange={(text) => typed(selected, text)}
+                onDone={(text) => { // go on with the next box without a text
+                  typed(selected, text);
+                  const open = boxes.map(([, i]) => i).filter((i) => i !== sel && (!shown[i].ann.attributes.text || shown[i].ann.status === "pending"));
+                  if (open.length) setSel(open.find((i) => i > sel) ?? open[0]); else setSelKey(null);
+                }} />}
               {selected.status === "pending" && (
                 <div className="mb-2 flex gap-2">
                   <button type="button" onClick={() => acceptAt(sel)} className="h-8 flex-1 rounded-md bg-accent text-xs font-bold text-accent-ink">{t("annotate.accept")} (A)</button>
-                  <button type="button" onClick={() => remove(sel)} className="h-8 flex-1 rounded-md border border-line2 text-xs">{t("annotate.reject")} (X)</button>
+                  <button type="button" onClick={() => reject(sel)} className="h-8 flex-1 rounded-md border border-line2 text-xs">{t("annotate.reject")} (X)</button>
                 </div>
               )}
               {video && selected.track_id != null && (
@@ -699,7 +816,7 @@ function ShapeAnnotate() {
                   <li key={i}>
                     <button type="button" onClick={() => setSel(i)} className={clsx("flex h-8 w-full items-center gap-2 rounded-md px-2 text-left text-[13px]", i === sel ? "bg-hover" : "hover:bg-hover", !boxVisible(a) && "opacity-50")}>
                       <span className={clsx("h-2.5 w-2.5 rounded-sm", a.status === "pending" && "border border-dashed")} style={{ background: a.status === "pending" ? "transparent" : lb?.color, borderColor: lb?.color }} />
-                      <span className="truncate">{lb?.name ?? a.label_id}</span>
+                      <span className={clsx("truncate", ocr && !a.attributes.text && "text-gold")}>{ocr ? String(a.attributes.text || "") || t("annotate.no_text") : lb?.name ?? a.label_id}</span>
                       {a.flag && <Tag tone="red">{a.flag.toUpperCase()}</Tag>}
                       <span className="num ml-auto text-xs text-muted">{a.confidence != null ? `${(a.confidence * 100).toFixed(0)}%` : ""}</span>
                     </button>
@@ -708,17 +825,64 @@ function ShapeAnnotate() {
               })}
             </ul>
             )}
-            {!objectCount && <p className="m-0 text-[13px] text-muted">{video ? t("annotate.video_hint") : t("annotate.empty_hint")}</p>}
+            {!objectCount && <p className="m-0 text-[13px] text-muted">{t(video ? "annotate.video_hint" : `annotate.empty_hint${["rotated", "ocr", "anomaly"].includes(task) ? `_${task}` : ""}`)}</p>}
           </section>}
           <details className="border-t border-line p-3 text-xs text-muted">
             <summary className="cursor-pointer">{t("annotate.shortcuts")}</summary>
             <p className="mb-0 whitespace-pre-line leading-5">{t("annotate.shortcut_list")}</p>
-            <p className="mb-0 whitespace-pre-line leading-5">{t("annotate.polygon_shortcuts")}</p>
+            {tools.includes("polygon") && <p className="mb-0 whitespace-pre-line leading-5">{t("annotate.polygon_shortcuts")}</p>}
+            {tools.includes("rotated") && <p className="mb-0 whitespace-pre-line leading-5">{t("annotate.rotated_shortcuts")}</p>}
+            {tools.includes("smart") && <p className="mb-0 whitespace-pre-line leading-5">{t("annotate.smart_shortcuts")}</p>}
+            {(ocr || anomaly) && <p className="mb-0 whitespace-pre-line leading-5">{t(`annotate.${task}_shortcuts`)}</p>}
             {video && <p className="mb-0 whitespace-pre-line leading-5">{t("annotate.video_shortcuts")}</p>}
           </details>
         </aside>
       </div>
     </div>
+  );
+}
+
+/** The text of a box. Typing keeps the box selected; Enter goes on with the next box that has no text. */
+function TextField({ value, pending, onChange, onDone, ref }: { value: string; pending: boolean; onChange: (v: string) => void; onDone: (v: string) => void; ref: Ref<HTMLInputElement> }) {
+  const { t } = useTranslation();
+  const [text, setText] = useState(value);
+  const now = useRef({ text, value, onChange });
+  now.current = { text, value, onChange };
+  useEffect(() => setText(value), [value]);
+  const store = () => { const n = now.current; if (n.text !== n.value) n.onChange(n.text.trim()); };
+  useEffect(() => () => store(), []); // eslint-disable-line react-hooks/exhaustive-deps -- a click on the canvas takes the field away before it loses the focus
+  return (
+    <div className="mb-2">
+      <label htmlFor="box-text" className="mb-1 block text-xs text-muted">{t("annotate.text")}</label>
+      <input id="box-text" ref={ref} autoFocus={!value || pending} value={text} onChange={(e) => setText(e.target.value)} onBlur={store} autoComplete="off" spellCheck={false}
+        onKeyDown={(e) => {
+          if (e.nativeEvent.isComposing) return; // Enter picks a word of an input method
+          if (e.key === "Enter") { e.preventDefault(); onDone(text.trim()); }
+          else if (e.key === "Escape") { now.current.text = value; setText(value); e.currentTarget.blur(); }
+        }} className={clsx(compactCls, "h-9 w-full")} />
+      <p className="mt-1 mb-0 text-[11px] text-muted">{t("annotate.text_hint")}</p>
+    </div>
+  );
+}
+
+/** Anomaly projects: whether the image is normal, or which defects it has without outlining them. */
+function AnomalyPanel({ tags, anns, onEdit }: { tags: TagDef[]; anns: Ann[]; onEdit: (fn: (a: Ann[]) => Ann[]) => void }) {
+  const { t } = useTranslation();
+  const state = (id: number) => anns.find((a) => a.shape_type === "tag" && a.label_id === id)?.status;
+  const areas = anns.filter((a) => a.shape_type !== "tag").length;
+  const look = (id: number, on: string) => clsx("h-8 rounded-md border px-3 text-[13px]", state(id) === "accepted" ? on : state(id) === "pending" ? "border-dashed border-blue text-blue" : "border-line2 hover:bg-hover");
+  return (
+    <section className="border-b border-line p-3" data-testid="anomaly-panel">
+      <h2 className="mt-0 mb-2 text-[13px] font-bold text-muted">{t("annotate.image_state")}</h2>
+      <button type="button" aria-pressed={state(GOOD_TAG) === "accepted"} onClick={() => onEdit(markGood)} className={clsx(look(GOOD_TAG, "border-accent bg-accent-soft text-accent"), "mb-2 w-full")}>{t("annotate.good")}{state(GOOD_TAG) === "pending" ? "?" : ""} (N)</button>
+      <div className="flex flex-wrap gap-1.5">
+        {tags.filter((x) => x.id !== GOOD_TAG).map((x) => (
+          <button key={x.id} type="button" aria-pressed={state(x.id) === "accepted"} className={look(x.id, "border-red bg-red-soft text-red")}
+            onClick={() => onEdit((a) => (state(x.id) === "pending" ? withDefect(a).map((v) => (v.shape_type === "tag" && v.label_id === x.id ? { ...v, status: "accepted" } : v)) : toggleTag(withDefect(a), x.id)))}>{x.name}{state(x.id) === "pending" ? "?" : ""}</button>
+        ))}
+      </div>
+      <p className="mt-2 mb-0 text-xs text-muted" data-testid="anomaly-state">{t(areas ? "annotate.state_areas" : state(GOOD_TAG) === "accepted" ? "annotate.state_good" : tags.some((x) => state(x.id) === "accepted") ? "annotate.state_defect" : "annotate.state_open", { count: areas })}</p>
+    </section>
   );
 }
 

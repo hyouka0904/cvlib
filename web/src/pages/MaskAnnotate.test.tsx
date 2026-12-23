@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { typesText } from "./MaskAnnotate";
+import { typesText } from "../components/MaskStage";
 
 const input = (type: string) => Object.assign(document.createElement("input"), { type });
 

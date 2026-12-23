@@ -9,9 +9,17 @@ export const ITEM_STATUSES: ItemStatus[] = ["unlabeled", "in_progress", "done", 
 export type AttrType = "bool" | "select" | "text";
 
 export interface AttrDef { name: string; type: AttrType; options?: string[] }
-export interface Label { id: number; name: string; color: string; attributes: AttrDef[]; skeleton?: Skeleton }
+export interface Label { id: number; name: string; color: string; attributes: AttrDef[]; skeleton?: Skeleton; isthing?: boolean }
 export interface TagDef { id: number; name: string; color?: string }
-export type ProjectTask = "detect" | "classify" | "semantic_seg" | "keypoint" | "action";
+export type ProjectTask = "detect" | "classify" | "semantic_seg" | "keypoint" | "action" | "rotated" | "ocr" | "anomaly" | "panoptic" | "vos";
+/** What these projects label pixel by pixel or per image is counted by the server in one form. */
+export interface Readiness {
+  unit: "texts" | "images" | "videos"; used: number; total: number; frames?: number; characters?: string; warnings?: string[];
+  rows: { key: string; count: number; example: number | null }[];
+  classes: { name: string; count: number; color?: string }[];
+}
+export interface MaskFrames { frames: { frame: number; state: "confirmed" | "propagated"; objects: number[] }[]; objects: number[] }
+export type AssistShape = "bbox" | "polygon" | "rotated_box";
 export type MaskLayerName = "label" | "pending";
 
 export interface Project {
@@ -25,7 +33,7 @@ export interface Project {
   datasets?: DatasetRow[];
 }
 export interface DatasetRow { id: number; project_id: number; name: string; created_at: number }
-export interface SnapshotSplit { images?: number; sources?: number; recordings?: number; segments?: number; boxes?: number; per_class?: Record<string, number> }
+export interface SnapshotSplit { images?: number; sources?: number; recordings?: number; segments?: number; boxes?: number; texts?: number; videos?: number; frames?: number; per_class?: Record<string, number> }
 export interface Snapshot {
   id: number; dataset_id: number; name: string; path: string; val_fraction: number; seed: number;
   counts: { train?: SnapshotSplit; val?: SnapshotSplit; task?: string; skipped?: Record<string, number>; missing_classes?: { train: string[]; val: string[] } };
@@ -75,7 +83,7 @@ export interface Item {
 }
 export interface Ann {
   id?: number;
-  shape_type: "bbox" | "polygon" | "tag" | "keypoints";
+  shape_type: "bbox" | "polygon" | "tag" | "keypoints" | "rotated_box" | "mask";
   geometry: number[];
   label_id: number;
   attributes: Record<string, unknown>;
@@ -97,6 +105,7 @@ export interface Stats {
   classification?: ClassificationStats;
   segmentation?: SegmentationStats;
   keypoints?: KeypointStats;
+  readiness?: Readiness;
 }
 export type KptIssueKey = "no_box" | "no_keypoints" | "pending_only" | "wrong_length" | "other_label";
 /** Readiness of a keypoint dataset (see cvlib.annotate.keypoints.KeypointStore.keypoint_stats). */
@@ -183,7 +192,7 @@ export const ann = {
   snapshot: (id: number, body: { name?: string; val_fraction: number; seed?: number; frame_step?: number; include_partial?: boolean }) => send<Snapshot>("POST", `/datasets/${id}/snapshots`, body),
   train: (snapshotId: number, body: { recipe: string; name?: string; overrides: string[]; weights?: string; gpus?: number | null }) =>
     send<Job & { warnings?: string[] }>("POST", `/snapshots/${snapshotId}/train`, body),
-  prelabel: (id: number, body: { recipe?: string; weights?: string; job_id?: number; conf: number; mode: string; video_step?: number }) =>
+  prelabel: (id: number, body: { recipe?: string; weights?: string; job_id?: number; conf?: number; mode?: string; video_step?: number; item_id?: number; frame?: number; direction?: string }) =>
     send<Job>("POST", `/datasets/${id}/prelabel`, body),
   /** ``frame``: only the annotations of that video frame (an image's are all on frame 0). */
   item: (id: number, status?: string, frame?: number) => {
@@ -220,9 +229,30 @@ export const ann = {
     const q = new URLSearchParams({ layer, ...(status ? { status } : {}) });
     return req<Item>(`/items/${id}/mask?${q}`, { method: "PUT", headers: { "content-type": "application/octet-stream" }, body: (await deflate(data)) as BodyInit });
   },
+  /** Both layers and the classes of the segments of a panoptic image. */
+  saveSegments: async (id: number, label: Uint8Array, pending: Uint8Array, table: Record<number, number>, status?: ItemStatus) => {
+    const both = new Uint8Array(label.length + pending.length);
+    both.set(label); both.set(pending, label.length);
+    const q = new URLSearchParams({ segments: JSON.stringify(table), ...(status ? { status } : {}) });
+    return req<Item>(`/items/${id}/segments?${q}`, { method: "PUT", headers: { "content-type": "application/octet-stream" }, body: (await deflate(both)) as BodyInit });
+  },
+  // masks of objects in videos
+  maskFrames: (id: number) => req<MaskFrames>(`/items/${id}/mask-frames`),
+  resolveFrames: (id: number, body: { accept: boolean; start?: number; end?: number }) => send<{ changed: number }>("POST", `/items/${id}/mask-frames`, body),
+  frameMask: async (id: number, frame: number): Promise<{ data: Uint8Array; state: "confirmed" | "propagated" | "" }> => {
+    const res = await fetch(`${BASE}/items/${id}/frame/${frame}/mask`);
+    if (!res.ok) throw new ApiError(res.status, (await res.json().catch(() => ({}))).detail ?? res.statusText);
+    return { data: await inflate(new Uint8Array(await res.arrayBuffer())), state: (res.headers.get("x-state") ?? "") as "confirmed" | "propagated" | "" };
+  },
+  saveFrameMask: async (id: number, frame: number, data: Uint8Array) =>
+    req<Item>(`/items/${id}/frame/${frame}/mask`, { method: "PUT", headers: { "content-type": "application/octet-stream" }, body: (await deflate(data)) as BodyInit }),
+  deleteFrameMask: (id: number, frame: number) => req<Item>(`/items/${id}/frame/${frame}/mask`, { method: "DELETE" }),
+  /** The same as an editable shape; null when nothing is found. */
+  assistShape: async (id: number, points: [number, number, number][], box: number[] | null, shape: AssistShape, frame = 0): Promise<number[] | null> =>
+    (await send<{ geometry: number[] | null }>("POST", `/items/${id}/assist`, { points, box, shape, frame })).geometry,
   /** The object at the clicks ``[x, y, 1 | 0]`` and / or box ``xyxy`` (Segment Anything): a 0/1 mask, nothing is stored. */
-  assist: async (id: number, points: [number, number, number][], box: number[] | null): Promise<Uint8Array> => {
-    const res = await fetch(`${BASE}/items/${id}/assist`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ points, box }) });
+  assist: async (id: number, points: [number, number, number][], box: number[] | null, frame = 0): Promise<Uint8Array> => {
+    const res = await fetch(`${BASE}/items/${id}/assist`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ points, box, frame }) });
     if (!res.ok) throw new ApiError(res.status, (await res.json().catch(() => ({}))).detail ?? res.statusText);
     return inflate(new Uint8Array(await res.arrayBuffer()));
   },
