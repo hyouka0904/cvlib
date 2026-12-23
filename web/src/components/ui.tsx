@@ -116,7 +116,7 @@ export function Field({ label, hint, htmlFor, children }: { label: string; hint?
   );
 }
 
-export const compactCls = "h-9 rounded-lg border border-line2 bg-inner px-2.5 text-sm text-text";
+export const compactCls = "h-9 rounded-lg border border-line2 bg-inner px-2.5 text-sm text-text disabled:opacity-40";
 export const inputCls = "h-10 w-full rounded-lg border border-line2 bg-inner px-3 text-sm text-text placeholder:text-muted";
 export const textareaCls = "min-h-20 w-full rounded-lg border border-line2 bg-inner px-3 py-2 font-mono text-[13px] text-text placeholder:text-muted";
 
