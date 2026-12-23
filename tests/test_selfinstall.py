@@ -180,6 +180,12 @@ def test_the_installer_needs_nothing_else():
     assert r.returncode == 0 and "--torch" in r.stdout, r.stderr
 
 
+def test_output_that_knows_no_chinese(tmp_path):
+    env = {**os.environ, "PYTHONIOENCODING": "cp1252", "CVLIB_HOME": str(tmp_path / "小明")}
+    r = subprocess.run([sys.executable, "-m", "cvlib", "self"], env=env, capture_output=True)
+    assert r.returncode == 0 and rb"\u5c0f\u660e" in r.stdout, r.stderr
+
+
 def test_self_command_outside_an_installation(capsys):
     from cvlib.cli.main import main
 

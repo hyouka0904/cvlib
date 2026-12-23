@@ -98,7 +98,9 @@ jobs:
           if (-not (cvlib queue ls --all | Select-String done)) { throw 'the training did not finish' }
           cvlib self add einops
           cvlib self repair
-          if (-not (Test-Path "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\cvlib.lnk")) { throw 'no menu entry' }
+          $menu = (New-Object -ComObject Shell.Application).NameSpace("$env:APPDATA\Microsoft\Windows\Start Menu\Programs")
+          $target = $menu.ParseName('cvlib.lnk').GetLink.Path
+          if (-not (Test-Path -LiteralPath $target)) { throw "the menu entry starts '$target'" }
           cvlib self uninstall --yes
           Start-Sleep 20
           if (Test-Path "$env:CVLIB_INSTALL_DIR\envs") { throw 'the program is still there' }

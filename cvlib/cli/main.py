@@ -2104,6 +2104,9 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
+    from cvlib.selfinstall import any_letters
+
+    any_letters()
     argv = list(sys.argv[1:] if argv is None else argv)
     extra: list[str] = []
     if argv[:1] == ["queue"] and "--" in argv:  # `cvlib queue add ... -- <args for the job's command>`

@@ -133,6 +133,14 @@ def release(version: str | None = None) -> dict[str, str]:
     return {"version": str(found), "wheel": wheel, "sha256": str(sha), "url": f"{folder}/{wheel}"}
 
 
+def any_letters() -> None:
+    """Print names that the output's encoding lacks as escapes instead of failing: a pipe on an English Windows knows no
+    小明."""
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):  # None in pythonw
+            stream.reconfigure(errors="backslashreplace")
+
+
 def tell(text: str) -> None:
     print(text, flush=True)  # in step with what uv writes, also into a file
 
@@ -282,9 +290,16 @@ def shortcut(root: Path, state: State) -> None:
         def ps(value: Any) -> str:
             return "'" + str(value).replace("'", "''") + "'"
 
-        script = (f"$s = (New-Object -ComObject WScript.Shell).CreateShortcut({ps(start_menu())}); "
-                  f"$s.TargetPath = {ps(python.with_name('pythonw.exe'))}; $s.Arguments = '-m cvlib app'; "
-                  "$s.WorkingDirectory = [Environment]::GetFolderPath('UserProfile'); $s.Save()")
+        # WScript.Shell writes a .lnk but knows only the letters of the system's code page; Shell.Application knows all,
+        # but only changes an existing one. So: an empty one in a folder with a plain name, change it, move it.
+        script = ("$ErrorActionPreference = 'Stop'; $name = 'cvlib-' + $PID + '.lnk'; $tmp = Join-Path $env:PUBLIC $name; "
+                  "$s = (New-Object -ComObject WScript.Shell).CreateShortcut($tmp); "
+                  "$s.TargetPath = \"$env:WINDIR\\explorer.exe\"; $s.Save(); "
+                  "$l = (New-Object -ComObject Shell.Application).NameSpace($env:PUBLIC).ParseName($name).GetLink; "
+                  f"$l.Path = {ps(python.with_name('pythonw.exe'))}; $l.Arguments = '-m cvlib app'; "
+                  "$l.WorkingDirectory = [Environment]::GetFolderPath('UserProfile'); $l.Save(); "
+                  f"New-Item -ItemType Directory -Force {ps(start_menu().parent)} | Out-Null; "
+                  f"Move-Item -Force -LiteralPath $tmp -Destination {ps(start_menu())}")
         subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", script], check=False)
     else:
         path = str(launcher(root)).replace("\\", "\\\\").replace('"', '\\"').replace("%", "%%")
@@ -451,6 +466,7 @@ def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="installer.py", description="Install cvlib.")
     options(p)
     args = p.parse_args(argv)
+    any_letters()
     root = default_root()
     say: Say = lambda text: tell(f"==> {text}")  # noqa: E731
     try:

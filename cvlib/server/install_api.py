@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import subprocess
 import sys
 import threading
@@ -40,7 +41,8 @@ class Runner:
         flags = {"creationflags": subprocess.CREATE_NO_WINDOW} if sys.platform == "win32" else {}
         try:
             r = subprocess.run([sys.executable, "-m", "cvlib", "self", *args], stdin=subprocess.DEVNULL,
-                               stdout=subprocess.PIPE, stderr=subprocess.STDOUT, **flags)
+                               stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                               env={**os.environ, "PYTHONIOENCODING": "utf-8"}, **flags)
             result = {"action": action, "ok": r.returncode == 0,
                       "text": r.stdout.decode(errors="replace").strip()[-2000:]}
         except OSError as e:
