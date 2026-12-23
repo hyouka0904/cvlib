@@ -1,0 +1,13 @@
+# CPU smoke run of ST-GCN on the synthetic pairs of scripts/make_synthetic_kits.py.
+model: ../models/stgcn_interaction.yaml
+graph_overrides: {stgcn: {width: 16, layers: 5, dropout: 0.0}}
+criterion: {type: InteractionCrossEntropy}
+sequence: {fps: 10, window: 16, stride: 8, min_valid: 0.5}
+data:
+  num_workers: 0
+  train: {ann_file: "${CVLIB_HOME}/datasets/synthetic_interaction/train.json"}
+  val: {ann_file: "${CVLIB_HOME}/datasets/synthetic_interaction/val.json"}
+augment: {pipeline: interaction, scale: [0.9, 1.1], noise: 0.01, hflip: 0.5}
+optim: {type: AdamW, lr: 2.0e-3, base_batch: 16, weight_decay: 0.01}
+schedule: {type: cosine, epochs: 6, warmup_epochs: 0}
+train: {batch: 16, amp: fp32, ema: false, eval_interval: 1, save_interval: 0, log_interval: 5, tensorboard: false}

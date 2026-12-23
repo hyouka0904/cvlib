@@ -28,6 +28,7 @@ the windows are joined into time segments. The video itself is not read by the m
 | [`cvlib/engine/action.py`](../../cvlib/engine/action.py) | `ActionTrainer`, `evaluate_actions`, the report |
 | [`cvlib/annotate/actions.py`](../../cvlib/annotate/actions.py) | segments, sources, recordings, readiness and snapshots of action projects |
 | [`cvlib/pipeline/action_nodes.py`](../../cvlib/pipeline/action_nodes.py) | `pose_input`, `action_model`, `action_output`, `merge_windows`, `read_actions` |
+| [`cvlib/pipeline/person_nodes.py`](../../cvlib/pipeline/person_nodes.py) | The nodes for [actions from pixels](video-classification.md) and [two-person interactions](interaction.md), which use the same projects and results |
 | [`cvlib/pipeline/action_eval.py`](../../cvlib/pipeline/action_eval.py), [`scripts/real_action.py`](../../scripts/real_action.py) | end-to-end score against labels by person; the check on real footage |
 | [`cvlib/pipeline/pose.py`](../../cvlib/pipeline/pose.py) | `job_poses`, `run_poses`, `open_poses`: the pose tracks of a finished run |
 | [`cvlib/tracking/synthetic_action.py`](../../cvlib/tracking/synthetic_action.py), [`scripts/make_synthetic_action.py`](../../scripts/make_synthetic_action.py) | seeded synthetic data |

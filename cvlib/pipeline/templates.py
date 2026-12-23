@@ -186,7 +186,8 @@ def template(name: str, **params: Any) -> PipelineSpec:
     and ``track-keypoints`` take ``keypoint_recipe=``, ``keypoint_weights=``, ``keypoint_job=`` for their keypoint
     model; ``recipe=`` etc. fill the detector. ``recognize-actions`` takes ``pose_job=`` (a finished pose-tracking
     job) or ``pose_path=`` (its JSON Lines file), ``pose_node=``, ``pose_sequence=`` and ``action_recipe=``,
-    ``action_weights=``, ``action_job=``, ``threshold=``."""
+    ``action_weights=``, ``action_job=``, ``threshold=``; a video classification or interaction model puts its own node
+    in the place of the Action Model."""
     import copy
 
     if name not in TEMPLATES:
@@ -230,4 +231,21 @@ def template(name: str, **params: Any) -> PipelineSpec:
             nodes["mot"].setdefault("params", {})["class_names"] = list(v)
         else:
             raise KeyError(f"template '{name}' has nothing to fill with '{k}'")
+    if name == "recognize-actions":
+        nodes["action"]["type"] = _action_node(nodes["action"]["params"])
     return PipelineSpec.from_dict({"name": name, **t})
+
+
+def _action_node(params: dict[str, Any]) -> str:
+    """The node that runs the chosen action model: skeleton, clip or interaction."""
+    from cvlib.core.config import load_recipe
+    from cvlib.pipeline.nodes import ModelParams, resolve_model
+    from cvlib.tasks import recipe_task
+
+    kinds = {"video": "clip_action_model", "interaction": "interaction_model"}
+    try:
+        path, _, overrides = resolve_model(ModelParams(**{k: params[k] for k in ("recipe", "weights", "job")
+                                                          if params.get(k)}))
+        return kinds.get(recipe_task(load_recipe(path, overrides)).name, "action_model")
+    except Exception:  # noqa: BLE001  (nothing chosen yet, or the node's check says what is wrong)
+        return "action_model"

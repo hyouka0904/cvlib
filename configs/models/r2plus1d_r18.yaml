@@ -1,0 +1,16 @@
+# R(2+1)D-18 (Tran et al., CVPR 2018) for clips [B, 3, T, H, W].
+name: r2plus1d_r18
+task: video
+inputs:
+  - {id: image, channels: 3}
+nodes:
+  # ---------------------------------------------------------------- backbone
+  - {id: stem, type: R2Plus1DStem, in: [image], args: {out_ch: 64, mid_ch: 45}, group: backbone}
+  - {id: res2, type: R2Plus1DStage, in: [stem], args: {width: 64, n: 2, s: 1}, group: backbone}
+  - {id: res3, type: R2Plus1DStage, in: [res2], args: {width: 128, n: 2, s: 2}, group: backbone}
+  - {id: res4, type: R2Plus1DStage, in: [res3], args: {width: 256, n: 2, s: 2}, group: backbone}
+  - {id: res5, type: R2Plus1DStage, in: [res4], args: {width: 512, n: 2, s: 2}, group: backbone}
+  # ---------------------------------------------------------------- head
+  - {id: pool, type: ClipPool, in: [res5], group: head}
+  - {id: head, type: ClassifierHead, in: [pool], args: {num_classes: 400, dropout: 0.5}, group: head}
+outputs: [head]

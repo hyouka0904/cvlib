@@ -53,7 +53,7 @@ REASONS = {
     "too_short": "an action shorter than min_duration",
 }
 CSV_COLUMNS = ["video", "sequence", "track_id", "start_frame", "end_frame", "start_time", "end_time", "action", "score",
-               "reason", "candidate", "candidate_score"]
+               "reason", "candidate", "candidate_score", "partner"]
 
 
 def merge_windows(first: int, last: int, windows: list[dict[str, Any]], names: list[str], threshold: float, fps: float,
@@ -164,8 +164,9 @@ class PoseInput(Node):
         return out
 
     def frames(self, seq: SequenceInfo) -> Iterator[PoseTrack]:
-        for tid, series in sorted(self._series.get(seq.name, {}).items()):
-            yield PoseTrack(seq.path, seq.name, tid, series, self.source.skeleton, seq.fps, seq.stride)
+        group = self._series.get(seq.name, {})
+        for tid, series in sorted(group.items()):
+            yield PoseTrack(seq.path, seq.name, tid, series, self.source.skeleton, seq.fps, seq.stride, group)
 
     def provenance(self) -> dict[str, Any]:
         return {"job": self.source.job, "node": self.source.node, "file": str(self.source.path),
@@ -374,3 +375,7 @@ def read_actions(path: str | Path, sequence: str | None = None) -> list[dict[str
     with Path(path).open(encoding="utf-8") as f:
         rows = [json.loads(line) for line in f if line.strip()]
     return [r for r in rows if sequence is None or r["sequence"] == sequence]
+
+
+# registers clip_action_model and interaction_model, which build on this module
+from cvlib.pipeline import person_nodes  # noqa: E402,F401

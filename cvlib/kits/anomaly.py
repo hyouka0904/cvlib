@@ -142,14 +142,7 @@ class AnomalyKit(Kit):
     def load_state(self, ckpt: dict[str, Any]) -> None:
         if ckpt.get("bank_size"):
             self.bank_size, self.threshold = int(ckpt["bank_size"]), ckpt.get("threshold")
-            head = self._head_id()
-            over = self.recipe.setdefault("graph_overrides", {}) or {}
-            self.recipe["graph_overrides"] = {**over, head: {**over.get(head, {}), "bank_size": self.bank_size}}
-
-    def _head_id(self) -> str:
-        from cvlib.graph.spec import load_graph_spec
-
-        return load_graph_spec(self.recipe["model"]).outputs[0]
+            self.override("PatchCoreHead", {"bank_size": self.bank_size})
 
     def score_maps(self, model: nn.Module, x: torch.Tensor, device: torch.device, amp: torch.dtype | None = None
                    ) -> tuple[np.ndarray, np.ndarray]:

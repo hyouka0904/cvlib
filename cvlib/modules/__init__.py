@@ -16,7 +16,9 @@ from cvlib.modules import (  # noqa: F401
     rtdetr,
     rtmdet,
     segment,
+    stgcn,
     temporal,
+    video,
     yolox,
     yolox_seg,
 )

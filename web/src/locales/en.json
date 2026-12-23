@@ -842,7 +842,9 @@
     "retrieval": "Image retrieval",
     "anomaly": "Anomaly detection",
     "depth": "Monocular depth",
-    "flow": "Optical flow"
+    "flow": "Optical flow",
+    "video": "Video classification",
+    "interaction": "Two-person interaction"
   },
   "pipe": {
     "title": "Pipelines",
@@ -1201,7 +1203,7 @@
     "recognise": "Recognise actions",
     "recognise_hint": "A trained action model classifies each track of this run on its own, in sliding windows. The video is not tracked again.",
     "model": "Action model",
-    "model_hint": "Its skeleton must have the same keypoints in the same order as this run.",
+    "model_hint": "A skeleton action model, a video classification model (it looks at the pixels around each person) or a two-person interaction model. Skeleton models need the same keypoints in the same order as this run.",
     "no_model": "No finished action training",
     "threshold": "Score threshold",
     "threshold_hint": "Frames whose best class scores lower are shown as unknown.",
@@ -1297,7 +1299,9 @@
     "track": "Track",
     "see": "See in video",
     "no_job": "no pose job",
-    "confusion_hint": "Rows: true class, columns: predicted class; the unit is a window. Click a cell to list its windows."
+    "confusion_hint": "Rows: true class, columns: predicted class; the unit is a window. Click a cell to list its windows.",
+    "with": "with #{{id}}",
+    "reason_alone": "No other person near"
   },
   "report": {
     "title": "{{task}}: evaluation",
@@ -1314,6 +1318,11 @@
     "nearest": "Nearest images",
     "col_image": "Image",
     "col_similarity": "Similarity",
-    "col_accuracy": "Accuracy"
+    "col_accuracy": "Accuracy",
+    "confused": "Most confused",
+    "col_samples": "Samples",
+    "col_recall": "Recall",
+    "col_precision": "Precision",
+    "col_predicted": "Predicted as"
   }
 }

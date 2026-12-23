@@ -103,6 +103,68 @@ def flow(out: Path, scale: float, seed: int) -> None:
             write_flo(out / split / f"{i:05d}_flow.flo", motion)
 
 
+@maker
+def video(out: Path, scale: float, seed: int) -> None:
+    """Folders per class; the class is the direction in which a square moves."""
+    from cvlib.viz import video_writer
+
+    rng = np.random.default_rng(seed)
+    for split, n in (("train", count(6, scale)), ("val", count(3, scale))):
+        for name, (dx, dy) in {"down": (0, 3), "left": (-3, 0), "right": (3, 0)}.items():
+            (out / split / name).mkdir(parents=True, exist_ok=True)
+            for i in range(n):
+                back, x, y = texture(rng, 64, 80) // 4, 40 - 10 * dx, 32 - 9 * dy
+                w = video_writer(out / split / name / f"{i:02d}.mp4", 10.0, (80, 64))
+                for t in range(20):
+                    im = back.copy()
+                    cx, cy = int(x + dx * t), int(y + dy * t)
+                    cv2.rectangle(im, (cx - 8, cy - 8), (cx + 8, cy + 8), (60, 220, 250), -1)
+                    w.write(im)
+                w.release()
+
+
+@maker
+def interaction(out: Path, scale: float, seed: int) -> None:
+    """Action snapshot with two kites that approach or part, and one far away that carries no class of a pair."""
+    import json
+
+    from cvlib.data.action import dataset_json, write_tracks
+    from cvlib.data.keypoints import Skeleton
+    from cvlib.data.synthetic_kpt import category, kite_points
+
+    rng = np.random.default_rng(seed)
+    names = ["approach", "part"]
+    for split, n in (("train", count(16, scale)), ("val", count(6, scale))):
+        sources, segments = [], []
+        for i in range(n):
+            c, y = i % 2, float(rng.uniform(70, 120))
+            tracks = {}
+            for tid in (1, 2, 3):
+                s: dict = {k: [] for k in ("frames", "time", "state", "track_box", "box", "score", "keypoints",
+                                           "skip_reason")}
+                for f in range(30):
+                    t = f / 29
+                    gap = 90 * (1 - t if c == 0 else t) + 15
+                    x = {1: 160 - gap, 2: 160 + gap, 3: 600}[tid] + rng.normal(0, 0.5)
+                    pts = np.asarray(kite_points(x, y, 20, 0.0), float)[:, :2] + rng.normal(0, 0.5, (5, 2))
+                    x0, y0, x1, y1 = (float(v) for v in (*pts.min(0), *pts.max(0)))
+                    for k, v in (("frames", f), ("time", f / 10), ("state", "tracked"),
+                                 ("track_box", [x0, y0, x1, y1]), ("box", [x0, y0, x1 - x0, y1 - y0]),
+                                 ("score", 0.9), ("keypoints", [[float(a), float(b), 0.9] for a, b in pts]),
+                                 ("skip_reason", None)):
+                        s[k].append(v)
+                tracks[tid] = {"track_id": tid, "class": 0, "name": "kite", **s}
+                segments.append({"id": len(segments) + 1, "source": i + 1, "track_id": tid, "start_frame": 0,
+                                 "end_frame": 29, "category_id": (c if tid < 3 else 1 - c) + 1})
+            rel = f"poses/{split}-{i:03d}.json"
+            write_tracks(out / rel, tracks)
+            sources.append({"id": i + 1, "video": f"{split}-{i:03d}.mp4", "sequence": f"{split}-{i:03d}", "job": None,
+                            "node": None, "group": f"{split}-{i}", "fps": 10.0, "frames": 30, "step": 1, "poses": rel})
+        cats = [{"id": i + 1, "name": v} for i, v in enumerate(names)]
+        data = dataset_json(Skeleton.from_category(category()).to_dict(), cats, sources, segments, "synthetic pairs")
+        (out / f"{split}.json").write_text(json.dumps(data), encoding="utf-8")
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("out", type=Path)

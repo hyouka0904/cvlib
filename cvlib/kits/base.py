@@ -162,6 +162,28 @@ class Kit:
                 return list(model(x.to(device)).float().cpu())
             return [model(v[None].to(device)).float().cpu()[0] for v in x]
 
+    def summary(self) -> Prediction | None:
+        """After :meth:`predict_video` has ended: the result for the whole video, if there is one."""
+        return None
+
+    def node_args(self, type_: str) -> dict[str, Any]:
+        """Settings in the graph file of the first node of a type."""
+        node = self._node(type_)
+        return {**node.args, **((self.recipe.get("graph_overrides") or {}).get(node.id) or {})}
+
+    def override(self, type_: str, args: dict[str, Any]) -> None:
+        """Set arguments of the first node of a type, for what only the data or a checkpoint knows."""
+        over, node = self.recipe.get("graph_overrides") or {}, self._node(type_).id
+        self.recipe["graph_overrides"] = {**over, node: {**(over.get(node) or {}), **args}}
+
+    def _node(self, type_: str) -> Any:
+        from cvlib.graph.spec import load_graph_spec
+
+        for n in load_graph_spec(self.recipe["model"]).nodes:
+            if n.type == type_:
+                return n
+        raise ValueError(f"the model of a {self.task} recipe needs a {type_} node")
+
     def example(self) -> torch.Tensor:
         """An input of the model's size, for speed measurement."""
         return torch.rand(1, 3, *self.size) * 255

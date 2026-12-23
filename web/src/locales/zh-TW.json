@@ -819,7 +819,9 @@
     "retrieval": "影像檢索",
     "anomaly": "異常偵測",
     "depth": "單眼深度",
-    "flow": "光流"
+    "flow": "光流",
+    "video": "影片分類",
+    "interaction": "雙人互動辨識"
   },
   "pipe": {
     "title": "Pipeline",
@@ -1168,7 +1170,7 @@
     "recognise": "辨識動作",
     "recognise_hint": "用訓練好的動作模型以滑動視窗逐一分類本次結果的每條軌跡，不會重新追蹤影片。",
     "model": "動作模型",
-    "model_hint": "模型骨架的點名與順序必須和這次追蹤結果相同。",
+    "model_hint": "可選骨架動作模型、影片分類模型（看每個人周圍的影像）或雙人互動模型。骨架類模型的關鍵點與順序必須和這次執行相同。",
     "no_model": "沒有訓練完成的動作模型",
     "threshold": "分數門檻",
     "threshold_hint": "最高分類別低於門檻的幀顯示為未知。",
@@ -1264,7 +1266,9 @@
     "track": "軌跡",
     "see": "在影片中查看",
     "no_job": "無骨架工作",
-    "confusion_hint": "列：真實類別，欄：預測類別，單位為視窗。點選格子可列出對應視窗。"
+    "confusion_hint": "列：真實類別，欄：預測類別，單位為視窗。點選格子可列出對應視窗。",
+    "with": "與 #{{id}}",
+    "reason_alone": "附近沒有其他人"
   },
   "report": {
     "title": "{{task}}：評估結果",
@@ -1281,6 +1285,11 @@
     "nearest": "最相近的圖片",
     "col_image": "圖片",
     "col_similarity": "相似度",
-    "col_accuracy": "準確率"
+    "col_accuracy": "準確率",
+    "confused": "最常混淆",
+    "col_samples": "樣本數",
+    "col_recall": "召回率",
+    "col_precision": "精確率",
+    "col_predicted": "預測為"
   }
 }

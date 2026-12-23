@@ -70,6 +70,10 @@ TASKS: dict[str, Task] = {
                   heads=("RefineDepthHead",), kit="depth:DepthKit"),
     "flow": Task("flow", "Optical flow", (), "EPE", criteria=("SequenceFlowLoss",), heads=("RAFTUpdate",),
                  kit="flow:FlowKit"),
+    "video": Task("video", "Video classification", (), "top1", criteria=("ClipCrossEntropy",),
+                  heads=("ClassifierHead",), kit="video:VideoKit"),
+    "interaction": Task("interaction", "Two-person interaction", (), "top1", criteria=("InteractionCrossEntropy",),
+                        heads=("ClassifierHead",), kit="interaction:InteractionKit"),
 }
 
 _CLAIMED_CRITERIA = {c for t in TASKS.values() for c in t.criteria}

@@ -245,6 +245,13 @@ SOURCES: dict[str, WeightSource] = {
         "raft",
         "BSD-3-Clause",
     ),
+    "r2plus1d_r18_k400": WeightSource(  # video classification, Kinetics-400
+        "r2plus1d_r18_k400",
+        "https://apache-mxnet.s3-accelerate.dualstack.amazonaws.com/gluon/models/r2plus1d_resnet18_kinetics400-5a14d1f9.zip",
+        "57d17782a94fe8f2c039bb2114e20673d451d6d738eacc9a44b8dc0e67f5a1f0",
+        "r2plus1d_gluon",
+        "Apache-2.0",
+    ),
     "resnet101_a1_in1k": WeightSource(
         "resnet101_a1_in1k",
         "https://github.com/huggingface/pytorch-image-models/releases/download/v0.1-rsb-weights/resnet101_a1_0-cdcb52a9.pth",

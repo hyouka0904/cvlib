@@ -65,6 +65,8 @@ Inputs reference `<node>.<port>`. `position` (editor layout) is optional. `--set
 | `mot_output` | output | `tracks` → MOTChallenge `.txt` per sequence |
 | `pose_input` | input | → `poses` (one item per track of a finished pose run) |
 | `action_model` | model | `poses` → `actions` (windows and time segments of the track) |
+| `clip_action_model` | model | `poses` → `actions`, from the video's pixels around each track ([video classification](video-classification.md)) |
+| `interaction_model` | model | `poses` → `actions` of pairs of tracks ([two-person interaction](interaction.md)) |
 | `action_output` | output | `actions` → `actions.jsonl`, `.csv`, `.meta.json` |
 
 `?` marks optional inputs. `cvlib pipeline nodes` prints every type with its ports and parameters. A model node

@@ -26,6 +26,9 @@ SMOKE: dict[str, tuple[str, list[str], str, list[str]]] = {
               "synthetic_depth/val/images/000.png", []),
     "flow": ("raft", [], "synthetic_flow/val/00000_img1.png",
              ["--second", "@/datasets/synthetic_flow/val/00000_img2.png"]),
+    "video": ("r2plus1d_r18", ["pretrained=null", "data.img_size=32", "clip.frames=4", "clip.test_clips=1"],
+              "synthetic_video/val/left/00.mp4", []),
+    "interaction": ("stgcn_interaction", [], "", []),
 }
 
 
@@ -74,6 +77,9 @@ def test_train_evaluate_predict(task, home, tmp_path, capsys):
     again = json.loads(save.read_text())["metrics"]
     if report["best_epoch"] == report["epoch"]:
         assert again == pytest.approx(report["metrics"], abs=2e-3)  # the checkpoint holds the whole model
+    if not source:  # runs in a pipeline: tests/test_person_nodes.py
+        assert main(["predict", recipe, str(home / "x.jpg"), *weights]) == 2
+        return
     src = home / "datasets" / source
     out = tmp_path / f"out{'.mp4' if src.suffix == '.mp4' else '.jpg'}"
     args = [str(home / a[2:]) if a.startswith("@/") else a for a in extra]

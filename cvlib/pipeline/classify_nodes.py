@@ -181,7 +181,8 @@ def check_trained_model(node_id: str, p: Any, ctx: CheckContext, task_name: str,
     if task.name != task_name:
         node = {"detect": "Detection Model", "instance_seg": "Instance Segmentation Model",
                 "classify": "Classification Model", "semantic_seg": "Segmentation Model",
-                "keypoint": "Keypoint Model", "action": "Action Model"}.get(task.name)
+                "keypoint": "Keypoint Model", "action": "Action Model", "video": "Clip Action Model",
+                "interaction": "Interaction Model"}.get(task.name)
         hint = f"use the {node} node" if node else "this node cannot run it"
         return [_err(node_id, f"'{recipe_path.stem}' is a {task.label} model; this node needs {noun} ({hint})",
                      "recipe")]

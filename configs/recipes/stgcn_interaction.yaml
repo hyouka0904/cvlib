@@ -1,0 +1,13 @@
+# Two-person interactions with ST-GCN (Yan et al., AAAI 2018) on an action snapshot of the GUI, or on the two-person classes
+# of NTU RGB+D converted by scripts/convert_ntu_skeletons.py. Label both people of an interaction with the same class.
+model: ../models/stgcn_interaction.yaml
+criterion: {type: InteractionCrossEntropy}
+sequence: {fps: 15, window: 30, stride: 10, min_point_score: 0.2, min_valid: 0.5}
+data:
+  num_workers: 4
+  train: {ann_file: "${CVLIB_HOME}/datasets/my_interactions/train.json"}
+  val: {ann_file: "${CVLIB_HOME}/datasets/my_interactions/val.json"}
+augment: {pipeline: interaction, scale: [0.9, 1.1], noise: 0.01, hflip: 0.5}
+optim: {type: SGD, lr: 0.1, base_batch: 64, momentum: 0.9, nesterov: true, weight_decay: 1.0e-4}
+schedule: {type: multistep, epochs: 80, milestones: [10, 50], gamma: 0.1}
+train: {batch: 64, amp: auto, ema: false, eval_interval: 5, save_interval: 0, log_interval: 20}

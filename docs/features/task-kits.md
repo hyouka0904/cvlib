@@ -24,6 +24,8 @@ actions) keep their own trainers and pages.
 | `anomaly` | [Anomaly detection](anomaly-detection.md) |
 | `depth` | [Monocular depth](depth.md) |
 | `flow` | [Optical flow](optical-flow.md) |
+| `video` | [Video classification, actions from pixels](video-classification.md) |
+| `interaction` | [Two-person interaction](interaction.md) |
 
 ## How a kit runs
 

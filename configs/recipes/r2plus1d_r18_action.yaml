@@ -1,0 +1,17 @@
+# Action recognition from the pixels of tracked people: R(2+1)D-18 from the Kinetics-400 weights on an action snapshot of
+# the GUI. Clips are sampled at 8 frames per second (2 seconds) and cut out around each person. No horizontal flip, since
+# actions such as "turn left" would change their meaning; set augment.hflip where that does not matter.
+model: ../models/r2plus1d_r18.yaml
+pretrained: {source: r2plus1d_r18_k400}
+input: {color: rgb, scale: 0.00392156862745098, mean: [0.485, 0.456, 0.406], std: [0.229, 0.224, 0.225]}
+clip: {frames: 16, fps: 8, test_clips: 5, margin: 1.25}
+criterion: {type: ClipCrossEntropy}
+data:
+  img_size: 112
+  num_workers: 4
+  train: {ann_file: "${CVLIB_HOME}/datasets/my_actions/train.json"}
+  val: {ann_file: "${CVLIB_HOME}/datasets/my_actions/val.json"}
+augment: {pipeline: video, scale: [1.0, 1.25], hflip: 0.0}
+optim: {type: AdamW, lr: 1.0e-4, base_batch: 16, weight_decay: 0.05, group_lr_mult: {head: 10}}
+schedule: {type: cosine, epochs: 20, warmup_epochs: 1}
+train: {batch: 16, amp: auto, ema: false, eval_interval: 1, save_interval: 0, log_interval: 10}

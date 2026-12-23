@@ -1,0 +1,12 @@
+# ST-GCN (Yan et al., AAAI 2018) for the keypoint sequences of two people. The number of keypoints and their edges are
+# set from the dataset.
+name: stgcn_interaction
+task: interaction
+inputs:
+  - {id: poses, channels: 3}
+nodes:
+  # ---------------------------------------------------------------- backbone
+  - {id: stgcn, type: STGCN, in: [poses], args: {persons: 2, width: 64, layers: 10, dropout: 0.5}, group: backbone}
+  # ---------------------------------------------------------------- head
+  - {id: head, type: ClassifierHead, in: [stgcn], args: {num_classes: 11}, group: head}
+outputs: [head]

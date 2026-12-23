@@ -24,6 +24,7 @@ from cvlib.engine.report import save_record, write_json_atomic
 from cvlib.kits import kit_class
 from cvlib.kits.base import REPORT_NAME, VIDEO_SUFFIXES, Kit, Prediction
 from cvlib.tasks import check_recipe, recipe_task
+from cvlib.weights.convert import LoadReport
 
 
 def kit_of(recipe: dict[str, Any]) -> Kit:
@@ -161,7 +162,7 @@ class KitModel:
 
     def __init__(self, recipe: dict[str, Any], weights: str | None, device: str | None = None,
                  conf: float = 0.3) -> None:
-        from cvlib.engine.predictor import check_whole_load, pick_device, weights_spec
+        from cvlib.engine.predictor import check_whole_load, model_signature, pick_device, weights_spec
 
         self.kit = kit_of(recipe)
         self.kit.conf = conf
@@ -173,13 +174,15 @@ class KitModel:
             raise ValueError(f"{weights} is a '{ckpt['task']}' checkpoint, not a '{self.kit.task}' one")
         self.kit.load_state(ckpt)
         self.det: nn.Module = detector_from_recipe(recipe, with_criterion=False)
+        self.report = LoadReport()
+        self.signature = model_signature(recipe)
         self.summary = "random initialisation"
         if weights:
             if spec.get("path") and not Path(spec["path"]).is_file():
                 raise ValueError(f"no weights file {spec['path']}")
-            report = load_pretrained(self.det, spec)
-            check_whole_load(report, Path(str(recipe.get("_recipe_path", "the recipe"))).name, "model")
-            self.summary = report.summary()
+            self.report = load_pretrained(self.det, spec)
+            check_whole_load(self.report, Path(str(recipe.get("_recipe_path", "the recipe"))).name, "model")
+            self.summary = self.report.summary()
         self.det.to(self.device).eval()
 
     @torch.no_grad()
@@ -235,11 +238,14 @@ def predict_command(args: argparse.Namespace, recipe: dict[str, Any]) -> int:
     m = KitModel(recipe, args.weights, args.device, args.conf)
     print(f"weights: {m.summary}", file=sys.stderr)
     out = Path(args.output) if args.output else None
+    if m.kit.inputs == "poses":
+        raise ValueError("this model runs on the pose tracks of a video: use the recognize-actions pipeline")
     video = src.suffix.lower() in VIDEO_SUFFIXES
     if m.kit.inputs in ("video", "video_mask") and not video:
         raise ValueError(f"this model reads a video, not {src.name}")
     results: list[dict[str, Any]] = []
     arrays: dict[str, np.ndarray] = {}
+    whole: Prediction | None = None
     if video:
         writer, frames, t0 = None, 0, time.time()
         fps = _video_fps(src)
@@ -259,6 +265,9 @@ def predict_command(args: argparse.Namespace, recipe: dict[str, Any]) -> int:
                     print(f"frame {frames} ({frames / (time.time() - t0):.1f} fps)", file=sys.stderr, flush=True)
         if writer:
             writer.release()
+        whole = m.kit.summary()
+        if whole:
+            print(json.dumps({"video": src.name, **whole.data}))
     else:
         image: Any = load_image(src)
         if m.kit.inputs == "pair":
@@ -275,6 +284,7 @@ def predict_command(args: argparse.Namespace, recipe: dict[str, Any]) -> int:
         save = Path(args.save)
         save.parent.mkdir(parents=True, exist_ok=True)
         save.write_text(json.dumps({"source": str(src), "task": m.kit.task, "class_names": m.kit.names() or None,
+                                    **({"summary": whole.data, "tables": whole.tables} if whole else {}),
                                     "results": results}), encoding="utf-8")
         if arrays:
             np.savez_compressed(save.with_suffix(".npz"), **arrays)

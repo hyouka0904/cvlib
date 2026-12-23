@@ -16,11 +16,12 @@ export interface ActionOverview {
   warnings: ActionWarning[];
 }
 
-export type UnknownReason = "low_score" | "not_enough_data" | "no_data" | "too_short";
+export type UnknownReason = "low_score" | "not_enough_data" | "no_data" | "too_short" | "alone";
 /** A stretch of one track with one result; ``action`` is null when it is unknown (then ``reason`` says why). */
 export interface ActionSegment {
   start_frame: number; end_frame: number; start_time: number; end_time: number; class: number | null; action: string | null;
   score: number | null; reason: UnknownReason | null; candidate: string | null; candidate_score: number | null;
+  partner?: number | null; // interactions: the other person's track
 }
 export interface ActionTrack { video: string; sequence: string; track_id: number; name?: string | null; fps: number; first_frame: number; last_frame: number; segments: ActionSegment[] }
 export interface ActionRules { threshold: number; window_stride: number; min_duration: number; min_valid: number; max_gap: number; merge: string }

@@ -397,6 +397,22 @@ def raft(sd: dict[str, torch.Tensor]) -> dict[str, torch.Tensor]:
     return out
 
 
+@register("r2plus1d_gluon")
+def r2plus1d_gluon(sd: dict[str, torch.Tensor]) -> dict[str, torch.Tensor]:
+    """GluonCV ``r2plus1d_v1_resnet18_kinetics400``."""
+    out: dict[str, torch.Tensor] = {}
+    for k, v in sd.items():
+        name = _gluon_name(k)
+        if name.startswith("fc."):
+            new = "nodes.head." + name
+        elif m := re.fullmatch(r"layer(\d)\.(\d+)\.(.+)", name):
+            new = f"nodes.res{int(m[1]) + 1}.blocks.{m[2]}.{m[3]}"
+        else:
+            new = "nodes.stem." + name
+        out[new] = v
+    return out
+
+
 @dataclass
 class LoadReport:
     loaded: list[str] = field(default_factory=list)

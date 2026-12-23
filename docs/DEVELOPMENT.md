@@ -56,6 +56,8 @@ Details: [architecture.md](architecture.md).
 | Anomaly detection (PatchCore) | `cvlib/kits/anomaly.py`, `cvlib/modules/patchcore.py` | [features/anomaly-detection.md](features/anomaly-detection.md) |
 | Monocular depth (MiDaS) | `cvlib/kits/depth.py`, `cvlib/modules/depth.py`, `efficientnet.py` | [features/depth.md](features/depth.md) |
 | Optical flow (RAFT) | `cvlib/kits/flow.py`, `cvlib/modules/raft.py` | [features/optical-flow.md](features/optical-flow.md) |
+| Video classification, actions from pixels (R(2+1)D) | `cvlib/kits/video.py`, `cvlib/modules/video.py`, `cvlib/pipeline/person_nodes.py` | [features/video-classification.md](features/video-classification.md) |
+| Two-person interaction (ST-GCN) | `cvlib/kits/interaction.py`, `cvlib/modules/stgcn.py`, `cvlib/pipeline/person_nodes.py` | [features/interaction.md](features/interaction.md) |
 
 ## Directory structure
 

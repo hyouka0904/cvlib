@@ -234,6 +234,7 @@ class PoseTrack:
     skeleton: dict[str, Any]
     fps: float
     step: int = 1  # the pose run read every step-th frame
+    group: dict[int, dict[str, Any]] = field(default_factory=dict)  # the series of all tracks of the sequence
 
 
 @dataclass

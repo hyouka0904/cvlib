@@ -195,7 +195,7 @@ export function RecogniseDialog({ open, onClose, onQueued, job, seq, node, sever
   const qc = useQueryClient();
   const recipes = useQuery({ queryKey: ["recipes"], queryFn: api.recipes, enabled: open });
   const jobs = useQuery({ queryKey: ["jobs", "train-done"], queryFn: () => api.jobs({ status: ["done"], limit: 200 }), enabled: open });
-  const models = recipes.data ? trainJobsOf(jobs.data?.jobs, recipes.data, "action") : [];
+  const models = recipes.data ? ["action", "video", "interaction"].flatMap((k) => trainJobsOf(jobs.data?.jobs, recipes.data, k)).filter((j, i, all) => all.findIndex((x) => x.id === j.id) === i) : [];
   const [model, setModel] = useState<number | null>(null);
   const [threshold, setThreshold] = useState(0.6);
   const [all, setAll] = useState(false);
@@ -266,7 +266,7 @@ export function ActionPanel({ runs, usable, run, results, error, track, frame, o
                   <div className="flex items-center gap-2"><span className="inline-block h-2.5 w-2.5 rounded-full" style={{ background: trackColor(track) }} /><b>#{track}</b><span className="num text-xs text-muted">{t("trk.frame")} {frame}</span></div>
                   {now ? (
                     <>
-                      <div className="mt-1 text-lg font-bold" data-testid="action-name">{now.action ?? t("act.unknown")}{now.score != null && <span className="num ml-2 text-sm font-normal text-muted">{(now.score * 100).toFixed(1)}%</span>}</div>
+                      <div className="mt-1 text-lg font-bold" data-testid="action-name">{now.action ?? t("act.unknown")}{now.partner != null && <span className="ml-2 text-sm font-normal text-muted">{t("act.with", { id: now.partner })}</span>}{now.score != null && <span className="num ml-2 text-sm font-normal text-muted">{(now.score * 100).toFixed(1)}%</span>}</div>
                       <div className="num text-xs text-muted" data-testid="action-range">{t("act.frames", { a: now.start_frame, b: now.end_frame })} · {timeRange(now, row.fps)}</div>
                       {now.reason && <div className="text-xs text-gold">{t(reasonKey(now.reason))}{now.candidate && ` (${t("act.candidate", { name: now.candidate, score: Math.round((now.candidate_score ?? 0) * 100) })})`}</div>}
                     </>
@@ -299,7 +299,7 @@ export function SegmentTable({ track, frame, classes, labels, onPick }: { track:
       <thead><tr className="text-left text-muted">{[t("act.class"), t("trk.frame"), t("act.time"), t("act.score")].map((h) => <th key={h} className="py-1 font-medium">{h}</th>)}</tr></thead>
       <tbody>{track.segments.map((s) => (
         <tr key={s.start_frame} onClick={() => onPick(s.start_frame)} className={clsx("cursor-pointer hover:bg-hover", frame != null && s.start_frame <= frame && frame <= s.end_frame && "bg-accent-soft")}>
-          <td className="py-1"><span className="mr-1.5 inline-block h-2 w-2 rounded-full" style={{ background: classColor(s.action, classes, labels) }} />{s.action ?? <span className="text-muted" title={t(reasonKey(s.reason))}>{t("act.unknown")}</span>}</td>
+          <td className="py-1"><span className="mr-1.5 inline-block h-2 w-2 rounded-full" style={{ background: classColor(s.action, classes, labels) }} />{s.action ?? <span className="text-muted" title={t(reasonKey(s.reason))}>{t("act.unknown")}</span>}{s.partner != null && <span className="ml-1.5 text-muted">{t("act.with", { id: s.partner })}</span>}</td>
           <td className="num py-1">{s.start_frame}–{s.end_frame}</td><td className="num py-1">{timeRange(s, track.fps)}</td>
           <td className="num py-1">{s.score != null ? `${(s.score * 100).toFixed(1)}%` : "—"}</td>
         </tr>
