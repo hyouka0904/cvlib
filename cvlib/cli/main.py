@@ -7,6 +7,7 @@ import json
 import math
 import sys
 import time
+import traceback
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -57,26 +58,20 @@ def cmd_train(args: argparse.Namespace) -> int:
                    "action": ("engine.action", "ActionTrainer")}.get(
                        task.name, ("kits.run", "KitTrainer") if task.kit else ("engine.trainer", "Trainer"))
     trainer_cls = getattr(import_module(f"cvlib.{module}"), cls)
-    try:
-        trainer = trainer_cls(recipe, work_dir, device=args.device, resume=args.resume)
-    except (ValueError, FileNotFoundError) as e:
-        if not task.kit:
-            raise
-        print(f"error: {e}", file=sys.stderr)
-        return 2
+    trainer = trainer_cls(recipe, work_dir, device=args.device, resume=args.resume)
     metrics = trainer.train()
     if metrics:
         print(json.dumps(metrics, indent=2))
     return 0
 
 
-def _user_errors(command: Any, *args: Any) -> int:
-    """Run a command; wrong input is one line, not a traceback."""
-    try:
-        return command(*args)
-    except (ValueError, FileNotFoundError) as e:
-        print(f"error: {e}", file=sys.stderr)
-        return 2
+def _is_wrong_input(e: Exception) -> bool:
+    """Whether cvlib raised the error on purpose, or a file cannot be used. Anything else is a defect and keeps its
+    traceback."""
+    if isinstance(e, OSError):
+        return True
+    last = traceback.extract_tb(e.__traceback__)[-1]
+    return Path(last.filename).is_relative_to(Path(__file__).parents[1]) and (last.line or "").startswith("raise ")
 
 
 def _limited(dataset: Any, n: int | None) -> tuple[Any, int]:
@@ -118,7 +113,7 @@ def cmd_eval(args: argparse.Namespace) -> int:
     if task.kit:
         from cvlib.kits.run import evaluate_command
 
-        return _user_errors(evaluate_command, args, recipe)
+        return evaluate_command(args, recipe)
     other = {"classify": _eval_classifier, "semantic_seg": _eval_segmenter, "keypoint": _eval_keypoints,
              "action": _eval_actions}.get(task.name)
     if other:
@@ -841,7 +836,7 @@ def cmd_predict(args: argparse.Namespace) -> int:
     if recipe_task(recipe).kit:
         from cvlib.kits.run import predict_command
 
-        return _user_errors(predict_command, args, recipe)
+        return predict_command(args, recipe)
     if recipe_task(recipe).sequence:
         print("error: an action model runs on the pose tracks of a video, not on images: use "
               "`cvlib pipeline template recognize-actions` and `cvlib pipeline run`", file=sys.stderr)
@@ -931,10 +926,6 @@ def _det_json(d, names: list[str] | None = None, polygons: list | None = None) -
 
 
 def cmd_stream(args: argparse.Namespace) -> int:
-    return _user_errors(_stream, args)
-
-
-def _stream(args: argparse.Namespace) -> int:
     from cvlib.server.inference import InferenceService
     from cvlib.stream import LiveStream, VideoRecorder, source_kind
 
@@ -1626,7 +1617,14 @@ def main(argv: list[str] | None = None) -> int:
         argv, extra = argv[:i], argv[i + 1:]
     args = build_parser().parse_args(argv)
     args.extra = extra
-    return int(args.func(args) or 0)
+    try:
+        return int(args.func(args) or 0)
+    except (ValueError, KeyError, FileNotFoundError, FileExistsError, NotADirectoryError, IsADirectoryError,
+            PermissionError) as e:
+        if not _is_wrong_input(e):
+            raise
+        print(f"error: {e.args[0] if isinstance(e, KeyError) and e.args else e}", file=sys.stderr)
+        return 2
 
 
 if __name__ == "__main__":

@@ -73,14 +73,9 @@ def check_class_map(expected: list[dict[str, Any]] | None, actual: list[dict[str
 
 def checkpoint_classes(path: str | Path) -> list[dict[str, Any]] | None:
     """The class map stored in a cvlib checkpoint (``None`` for other files or older checkpoints)."""
-    p = Path(path)
-    if not p.is_file():
-        return None
-    try:
-        ckpt = torch.load(p, map_location="cpu", weights_only=True)
-    except Exception:  # noqa: BLE001  (not a torch file: the weights loader reports it)
-        return None
-    classes = ckpt.get("classes") if isinstance(ckpt, dict) else None
+    from cvlib.weights.convert import checkpoint_contents
+
+    classes = checkpoint_contents(path).get("classes")
     return [dict(c) for c in classes] if classes else None
 
 

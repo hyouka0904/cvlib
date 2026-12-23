@@ -16,6 +16,7 @@ import zipfile
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 
 import torch
 from torch import nn
@@ -340,6 +341,19 @@ def _packed_checkpoint(path: str | Path) -> str | None:
     with zipfile.ZipFile(path) as z:
         found = [n for n in z.namelist() if n.endswith((".pth", ".pt"))]
     return found[0] if len(found) == 1 else None
+
+
+def checkpoint_contents(path: str | Path) -> dict[str, Any]:
+    """Everything a checkpoint file holds, or ``{}`` for no file and for formats that hold weights only."""
+    if not path or not Path(path).is_file():
+        return {}
+    from cvlib.weights.legacy import read_checkpoint
+    from cvlib.weights.mxnet import is_params
+
+    if is_params(path) or _packed_checkpoint(path) is not None:
+        return {}
+    ckpt = read_checkpoint(path)
+    return ckpt if isinstance(ckpt, dict) else {}
 
 
 def read_state_dict(path: str | Path) -> dict[str, torch.Tensor]:

@@ -40,15 +40,10 @@ def format_report(report: dict[str, Any]) -> str:
 
 def checkpoint_dict(path: str | Path | None) -> dict[str, Any]:
     """A cvlib checkpoint as saved by training, or ``{}`` for any other weights."""
-    from cvlib.weights.mxnet import is_params
+    from cvlib.weights.convert import checkpoint_contents
 
-    if not path or not Path(path).is_file() or is_params(path):
-        return {}
-    try:
-        ckpt = torch.load(path, map_location="cpu", weights_only=True)
-    except Exception:  # noqa: BLE001  (another format: the weights loader reports what is wrong)
-        return {}
-    return ckpt if isinstance(ckpt, dict) and "task" in ckpt else {}
+    ckpt = checkpoint_contents(path or "")
+    return ckpt if "task" in ckpt else {}
 
 
 # ---------------------------------------------------------------------------- training

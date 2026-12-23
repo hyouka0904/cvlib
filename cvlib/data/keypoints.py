@@ -233,14 +233,9 @@ def check_skeleton(expected: Any, actual: Any, expected_what: str = "the checkpo
 
 
 def checkpoint_skeleton(path: str | Path) -> Skeleton | None:
-    p = Path(path)
-    if not p.is_file():
-        return None
-    try:
-        ckpt = torch.load(p, map_location="cpu", weights_only=True)
-    except Exception:  # noqa: BLE001
-        return None
-    sk = ckpt.get("skeleton") if isinstance(ckpt, dict) else None
+    from cvlib.weights.convert import checkpoint_contents
+
+    sk = checkpoint_contents(path).get("skeleton")
     return Skeleton.from_dict(sk) if sk else None
 
 

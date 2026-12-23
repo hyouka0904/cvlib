@@ -17,6 +17,7 @@ from typing import Any
 import numpy as np
 
 from cvlib.core.files import replace_file
+from cvlib.weights.convert import checkpoint_contents
 
 _HASH_LOCK = threading.Lock()
 
@@ -322,7 +323,6 @@ class KeypointPredictor:
 
     def __init__(self, recipe_path: str | Path, weights: str, overrides: list[str] | None = None,
                  device: str | None = None, expected_skeleton: Any = None) -> None:
-        import torch
 
         from cvlib.core.config import load_recipe
         from cvlib.data.keypoints import KptConfig, Skeleton, check_skeleton
@@ -332,14 +332,7 @@ class KeypointPredictor:
         recipe = load_recipe(recipe_path, overrides)
         if recipe_task(recipe).name != "keypoint":
             raise ValueError(f"{recipe_path} is a {recipe_task(recipe).label.lower()} recipe, not a keypoint model")
-        ckpt: dict[str, Any] = {}
-        p = Path(weights_spec(str(weights)).get("path", ""))
-        if p.is_file():
-            try:
-                loaded = torch.load(p, map_location="cpu", weights_only=True)
-                ckpt = loaded if isinstance(loaded, dict) else {}
-            except Exception:  # noqa: BLE001  (not a cvlib checkpoint: the weights loader reports it)
-                ckpt = {}
+        ckpt = checkpoint_contents(weights_spec(str(weights)).get("path", ""))
         sk = ckpt.get("skeleton") or recipe.get("skeleton")
         if not sk:
             raise ValueError("the keypoint model's skeleton is unknown: use a checkpoint from cvlib training or set "
@@ -397,16 +390,8 @@ class KeypointPredictor:
 
 def read_checkpoint(weights: str) -> dict[str, Any]:
     """The contents of a cvlib checkpoint; ``{}`` for anything else (the weights loader reports what is wrong)."""
-    import torch
 
-    p = Path(weights_spec(str(weights)).get("path", ""))
-    if not p.is_file():
-        return {}
-    try:
-        loaded = torch.load(p, map_location="cpu", weights_only=True)
-    except Exception:  # noqa: BLE001
-        return {}
-    return loaded if isinstance(loaded, dict) else {}
+    return checkpoint_contents(weights_spec(str(weights)).get("path", ""))
 
 
 def resolve_action_model(recipe: dict[str, Any], weights: str, name: str = "the recipe") -> tuple[Any, Any]:
