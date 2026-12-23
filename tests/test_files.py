@@ -132,3 +132,26 @@ def test_label_and_pending_saves_at_the_same_time_stay_consistent(tmp_path):
     assert row["n_pending"] == int(pending is not None)
     if pending is not None:
         assert not pending[label > 0].any()
+
+
+def test_a_folder_in_use_is_removed_when_it_is_free(tmp_path, monkeypatch):
+    from cvlib.core import files
+
+    (tmp_path / "d" / "e").mkdir(parents=True)
+    files.remove_dir(tmp_path / "none")
+    real, left = files.shutil.rmtree, [2]
+
+    def busy(path):
+        if left[0]:
+            left[0] -= 1
+            raise PermissionError(13, "in use")
+        real(path)
+
+    monkeypatch.setattr(files.shutil, "rmtree", busy)
+    monkeypatch.setattr(files.sys, "platform", "win32")
+    files.remove_dir(tmp_path / "d")
+    assert not (tmp_path / "d").exists() and left == [0]
+    (tmp_path / "d").mkdir()
+    left[0] = 99
+    with pytest.raises(PermissionError):
+        files.remove_dir(tmp_path / "d", timeout=0.3)

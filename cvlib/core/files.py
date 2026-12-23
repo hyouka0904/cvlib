@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
+import sys
 import time
 from collections.abc import Callable
 from pathlib import Path
@@ -54,3 +56,21 @@ def read_json(path: str | Path) -> dict[str, Any]:
     if not isinstance(data, dict):
         raise ValueError(f"{path} is not a dataset file (a JSON object)")
     return data
+
+
+def remove_dir(path: str | Path, timeout: float = 20.0) -> None:
+    """Delete a folder if it is there. On Windows the files of a process that has just been ended stay open for a
+    moment: it is tried again for ``timeout`` seconds, then the error is raised."""
+    end = time.monotonic() + timeout
+    while True:
+        try:
+            shutil.rmtree(path)
+        except FileNotFoundError:
+            if not os.path.lexists(path):
+                return
+        except OSError:
+            if sys.platform != "win32" or time.monotonic() > end:
+                raise
+            time.sleep(0.2)
+        else:
+            return

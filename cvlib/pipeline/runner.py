@@ -10,12 +10,12 @@ frame (and says so in the log), so track IDs and output files are never duplicat
 from __future__ import annotations
 
 import json
-import shutil
 import time
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+from cvlib.core.files import remove_dir
 from cvlib.pipeline.spec import PipelineError, PipelineSpec, _ref, topo_order, validate
 from cvlib.pipeline.types import SequenceInfo
 
@@ -47,8 +47,8 @@ def run_pipeline(spec: PipelineSpec, out_dir: str | Path, device: str | None = N
     if partial.exists() or final.exists() or (out_dir / "result.json").exists():
         log("a previous attempt left outputs behind: they are removed and the run starts again from the first "
             "frame (pipelines cannot resume half way)")
-        shutil.rmtree(partial, ignore_errors=True)
-        shutil.rmtree(final, ignore_errors=True)
+        remove_dir(partial)
+        remove_dir(final)
         (out_dir / "result.json").unlink(missing_ok=True)
     preview = out_dir / "preview.jpg"  # written by a video output now and then, for the GUI
     preview.unlink(missing_ok=True)
@@ -164,7 +164,7 @@ def run_pipeline(spec: PipelineSpec, out_dir: str | Path, device: str | None = N
         groups["detector"]["frames_cached"] = cached
         groups["detector"]["ms_per_model_frame"] = round(1000 * det_s / model_frames, 3) if model_frames else None
 
-    shutil.rmtree(final, ignore_errors=True)
+    remove_dir(final)
     partial.rename(final)
     result = {
         "pipeline": spec.to_dict(), "pipeline_sha256": spec.digest(),
