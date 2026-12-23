@@ -15,7 +15,11 @@ After each milestone: a round of debugging, repeated until it finds nothing new.
 - **M4 done** (dataset making: rotated boxes, texts, anomalies, panoptic segments, video object masks, smart tool): decision
   D35, [annotation.md](docs/features/annotation.md). Each type was run through the GUI from files to predictions with the
   smoke recipes, and the smart tool and propagation with the published SAM and STCN weights on a CPU.
-- Next: M5 (external models).
+- **M5 done** (external models: prediction files, ONNX files): decision D36,
+  [external-models.md](docs/features/external-models.md). Checked with small synthetic models: the same model scored by
+  `cvlib eval`, from its predictions and from its ONNX file gives the same numbers for all five tasks. Found on the way: a
+  detection recipe without `num_classes` was exported with a random head of 80 classes.
+- Next: M6 (comparison report).
 
 ## Where things are
 Module map, architecture and one document per feature: [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).

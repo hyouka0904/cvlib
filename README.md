@@ -99,6 +99,7 @@ the annotation editor, fix them and export a MOTChallenge dataset.
 | **Desktop app** | `cvlib app` opens the GUI in its own window, for this computer or a lab machine over SSH ([guide](docs/features/desktop-app.md)) |
 | **Your own modules** | plain `nn.Module` classes from your files as components of the model editor; every run keeps a copy of the code ([guide](docs/features/own-modules.md)) |
 | **Experiment queue** | jobs start by priority on free GPUs, survive restarts and resume; pause, cancel, sweeps (e.g. SORT vs ByteTrack); live curves and logs |
+| **External models** | score a prediction file or an ONNX file from elsewhere with the same evaluation, next to your own models ([guide](docs/features/external-models.md)) |
 | **Benchmarks** | COCO evaluation, error breakdown, parameters, GFLOPs and latency, Markdown tables from saved records |
 | **Deployment** | ONNX export checked against onnxruntime |
 | **GUI** | English and Traditional Chinese, dark and light themes, command palette (Ctrl+K), guided tour, phone view for monitoring |

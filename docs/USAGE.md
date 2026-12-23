@@ -613,6 +613,17 @@ Data layouts, weights and metrics of each: [docs/features/task-kits.md](features
 GUI → *Live*, or `cvlib stream 0 configs/recipes/dfine_s_coco.yaml --weights dfine_s`, runs a model on a camera, an RTSP /
 HTTP stream or a playing video. Details: [docs/features/live-stream.md](features/live-stream.md).
 
+## Models from outside cvlib
+
+Score a prediction file or an ONNX file with cvlib's evaluation, to compare it with your own models:
+
+```bash
+cvlib external run results.json --task detect --ann val.json --images val/ --name their-model
+```
+
+In the GUI: *Compare* → *Evaluate an external model*. Formats and settings:
+[docs/features/external-models.md](features/external-models.md).
+
 ## ONNX export
 
 ```bash

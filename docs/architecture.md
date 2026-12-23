@@ -74,6 +74,7 @@ lower layer never loads FastAPI.
 | `catalog.py`, `compare.py` | Recipes, graphs, weights and published results; several jobs side by side; used by `server` and `tui` | [Evaluation](features/evaluation-and-benchmarks.md) |
 | `app` | Desktop window around the GUI; starts the server here or through `ssh` on another machine | [Desktop app](features/desktop-app.md) |
 | `custom` | The user's own `nn.Module` files as components, the copy of their code per run | [Own modules](features/own-modules.md) |
+| `external` | Scores of models from outside cvlib: prediction files and ONNX files | [External models](features/external-models.md) |
 | `cli` | `cvlib` command (`cvlib/cli/main.py`) | [USAGE.md](USAGE.md) |
 
 ## Model construction

@@ -406,3 +406,16 @@ Add a new record at the end when a choice is made or changed; keep superseded re
   instead of a state per frame (does not tell a checked frame from an untouched one).
 - **Trade-offs**: an image with more than 254 segments cannot be labelled or imported. A defect's image tag has the number
   of its label plus one, so both lists stay in step.
+
+## D36. External models: a declared description, cvlib's own evaluators, no foreign code
+
+- **Background**: a model has to be compared with others that were trained elsewhere. Their own reports use other image
+  sets, thresholds and metric code, so the numbers do not compare.
+- **Decision**: a YAML description names the data and either a prediction file or an ONNX file. Both end in the evaluators
+  cvlib uses for its own models. Anything that does not fit the data (missing images, unknown classes, another box layout)
+  is refused, not skipped. Records carry `external` and are left out of the search for reproduced papers.
+- **Alternatives**: importing the other project's Python code (runs unknown code, needs its dependencies); accepting the
+  score its authors report (other conditions, cannot be checked); scoring images without a prediction as empty (a file of
+  half the images would look like a weak model).
+- **Trade-offs**: output layouts outside the known formats need a new decoder, or a prediction file. What the user declares
+  about training and size is shown but cannot be verified.

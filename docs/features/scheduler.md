@@ -43,7 +43,7 @@ stateDiagram-v2
 ```
 
 - `add` validates before queuing: `check_recipe_file` for model jobs (graph, task, annotations),
-  `check_pipeline_file` for pipelines, file existence for `track_eval`, `gpus` not negative. Errors raise `ValueError`; warnings
+  `check_pipeline_file` for pipelines, file existence for `track_eval`, the files of an `external` description, `gpus` not negative. Errors raise `ValueError`; warnings
   are returned on the job.
 - `tick()` is one round: reap finished jobs, ingest metrics (after the reap, so a job's last lines are read
   too), escalate stuck stops (SIGKILL after `kill_grace`, 30 s), then start queued jobs by priority (higher first) and id.
@@ -105,6 +105,7 @@ its GPU.
 | `prelabel` | `--db <url> --progress metrics.jsonl --save result.json` |
 | `pipeline` | `pipeline run <yaml> --out <work_dir> --progress metrics.jsonl` (restarts from the first frame) |
 | `track_eval` | `track eval <gt> <pred> --save result.json` (never uses a GPU) |
+| `external` | `external run <description> --save result.json --errors`; prediction files never use a GPU ([External models](external-models.md)) |
 
 CPU jobs get `--device cpu`. Extra arguments and `--set` overrides are appended.
 

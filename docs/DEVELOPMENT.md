@@ -41,6 +41,7 @@ Details: [architecture.md](architecture.md).
 | Detector families (YOLOX, RT-DETR, D-FINE, FCOS, RTMDet, YOLOX-Seg) | `cvlib/detectors`, `cvlib/ops` | [features/detectors.md](features/detectors.md) |
 | Datasets, augmentation, trainer | `cvlib/data`, `cvlib/engine` | [features/data-and-training.md](features/data-and-training.md) |
 | COCO evaluation, error breakdown, benchmarks | `cvlib/engine`, `benchmarks/` | [features/evaluation-and-benchmarks.md](features/evaluation-and-benchmarks.md) |
+| Models from outside cvlib | `cvlib/external` | [features/external-models.md](features/external-models.md) |
 | Inference, ONNX export, official weights | `cvlib/engine/predictor.py`, `cvlib/export`, `cvlib/weights` | [features/inference-export-weights.md](features/inference-export-weights.md) |
 | Experiment scheduler | `cvlib/scheduler` | [features/scheduler.md](features/scheduler.md) |
 | Desktop app, other machines over SSH | `cvlib/app` | [features/desktop-app.md](features/desktop-app.md) |

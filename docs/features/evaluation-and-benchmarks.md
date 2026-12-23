@@ -62,7 +62,8 @@ flowchart LR
 
 A record holds `kind` (`eval` / `bench`), `name`, the metrics and a `provenance` block. `build_tables`
 groups them into accuracy, size and per-device speed tables. An `eval` record also holds `images`, the number of images
-(or samples) evaluated; the table shows it.
+(or samples) evaluated; the table shows it. A record with `external` is of a model from outside cvlib
+([External models](external-models.md)): the tables mark it and the leaderboard ignores it.
 
 ## Leaderboard
 
@@ -138,5 +139,5 @@ print(count_params(det) / 1e6, count_flops(det, 640) / 1e9)   # about 8.97 M par
 
 ## Related
 
-[Training](data-and-training.md) · [Detectors](detectors.md) · [Tracking](tracking.md) (HOTA / CLEAR / IDF1) ·
+[External models](external-models.md) · [Training](data-and-training.md) · [Detectors](detectors.md) · [Tracking](tracking.md) (HOTA / CLEAR / IDF1) ·
 [`benchmarks/README.md`](../../benchmarks/README.md)
