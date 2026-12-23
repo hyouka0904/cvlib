@@ -387,6 +387,38 @@ def create_app(cfg: ServerConfig | None = None) -> FastAPI:
         done = [j for j in sch.list(("done",), limit=2000) if j.kind in ("eval", "bench")]
         return catalog.leaderboard(results_dir, paper_file, catalog.job_records(done[::-1]))
 
+    # ------------------------------------------------------------------ comparison report (cvlib.fairness)
+    def _comparison(jobs: str, papers: str, lang: str) -> dict[str, Any]:
+        from cvlib.compare import Results
+        from cvlib.fairness import report
+
+        try:
+            ids = [int(x) for x in jobs.split(",") if x.strip()]
+        except ValueError:
+            raise HTTPException(422, "jobs: numbers with commas between them") from None
+        names = [x.strip() for x in papers.split(",") if x.strip()]
+        if len(ids) + len(names) > 50 or any(not 0 < i < 2**63 for i in ids):
+            raise HTTPException(422, "at most 50 existing jobs and published models")
+        try:
+            return report(Results(sch, paper_file, results_dir), ids, names, lang)
+        except KeyError as e:
+            raise HTTPException(404, str(e.args[0])) from None
+
+    @api.get("/compare")
+    def compare(jobs: str = "", papers: str = "", lang: Literal["en", "zh-TW"] = "en") -> dict[str, Any]:
+        """Jobs and published models side by side, with everything that makes them hard to compare."""
+        return _comparison(jobs, papers, lang)
+
+    @api.get("/compare/export")
+    def compare_export(jobs: str = "", papers: str = "", lang: Literal["en", "zh-TW"] = "en",
+                       format: Literal["md", "csv"] = "md") -> Response:
+        from cvlib.fairness import csv_text, markdown
+
+        rep = _comparison(jobs, papers, lang)
+        text = csv_text(rep).encode("utf-8-sig") if format == "csv" else markdown(rep).encode()
+        return Response(text, media_type="text/csv" if format == "csv" else "text/markdown", headers={
+            "Content-Disposition": f'attachment; filename="comparison.{format}"'})
+
     # ------------------------------------------------------------------ external models (cvlib.external)
     @api.get("/external")
     def external() -> list[dict[str, Any]]:

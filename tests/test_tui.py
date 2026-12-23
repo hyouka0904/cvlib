@@ -148,7 +148,7 @@ def test_too_small_says_so_and_recovers():
             await wait_for(pilot, lambda: "██████" in picture(app)[0])
             await pilot.resize_terminal(1, 1)
             await pilot.pause()
-            for opened in (app.open_help, lambda: app.open_compare([]), app.open_new):  # no room for one letter
+            for opened in (app.open_help, lambda: app.open_compare([], []), app.open_new):  # no room for one letter
                 opened()
                 await pilot.pause(.2)
                 await pilot.press("pagedown", "pageup", "escape")
@@ -341,12 +341,13 @@ def test_queue_commands(ctx):
     execute(ctx, "/watch")
     execute(ctx, "/log 1")
     execute(ctx, "/compare 3 1 3")
+    execute(ctx, "/compare yolox_s_coco 2")
     for x in ("/new", "/help", "/exit", "/theme light", "/theme ascii", "/lang zh-tw"):
         execute(ctx, x)
     assert screen.calls == [
         ("set_filter", "failed"), ("set_filter", "all"), ("open_job", 2, "watch"), ("open_job", 1, "log"),
-        ("open_compare", [3, 1]), ("open_new",), ("open_help",), ("leave",), ("set_theme", "light"),
-        ("set_ascii", True), ("set_language", "zh-TW")]
+        ("open_compare", [3, 1], []), ("open_compare", [2], ["yolox_s_coco"]), ("open_new",), ("open_help",),
+        ("leave",), ("set_theme", "light"), ("set_ascii", True), ("set_language", "zh-TW")]
 
 
 def test_data_models_weights_gpu_service(ctx, tmp_path):
@@ -488,17 +489,17 @@ def test_compare_rows(tmp_path):
     speed = add_run(sch, tmp_path, "speed", kind="bench", recipe=coco)
     (tmp_path / "runs" / str(speed) / "result.json").write_text(json.dumps(
         {"size": {"params": 9e6, "gflops": 26.8}, "speed": {"latency_ms": 3.2, "device": "cpu"}}))
+    small = add_run(sch, tmp_path, "small", kind="bench", recipe=coco)
+    with sch.Session.begin() as s:
+        s.get(Job, small).extra_args = ["--size", "320"]
+    (tmp_path / "runs" / str(small) / "result.json").write_text(
+        json.dumps({"size": {"params": 1}, "speed": {"latency_ms": 1}}))
     rows = Results(sch).rows([a, b])
     assert (rows[0]["value"], rows[0]["epoch"], rows[0]["paper"], rows[0]["params"], rows[0]["latency_ms"]) == (
         .4, 5, .405, 9e6, 3.2)
     assert rows[1]["params"] is None  # another network
     with pytest.raises(KeyError):
         Results(sch).rows([99])
-    from cvlib.compare import write_table
-
-    md = write_table(rows, tmp_path / "out" / "t.md").read_text()
-    assert md.startswith("| id | name |") and "| a |" in md and len(md.splitlines()) == 4
-    assert write_table(rows, tmp_path / "t.csv").read_text().splitlines()[1].startswith(f"{a},a,train,detect")
 
 
 def test_a_broken_recipe_does_not_stop_the_display(tmp_path):
@@ -660,8 +661,8 @@ def test_pages_with_data(tmp_path):
             assert any("line 0 " in r for r in picture(app))
             await pilot.press("escape")
             await type_line(pilot, f"/compare {ids[0]} {ids[1]}")
-            await wait_for(pilot, lambda: any("* 0.4" in r for r in picture(app)))
-            assert isinstance(app.screen, ComparePage) and any("Paper numbers" in r for r in picture(app))
+            await wait_for(pilot, lambda: any(" 40.0 " in r for r in picture(app)))
+            assert isinstance(app.screen, ComparePage) and any("Can they be compared?" in r for r in picture(app))
             await pilot.press("escape")
             await type_line(pilot, "/models")
             await wait_for(pilot, lambda: isinstance(app.screen, TextPage))

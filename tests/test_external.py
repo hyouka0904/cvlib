@@ -435,7 +435,8 @@ def test_wrong_onnx_descriptions_are_explained(tmp_path, one_image):
     refused({"o": yolo}, "layout nhwc", graph={"layout": "nhwc"})
     refused({"boxes": x, "labels": np.array([1, 2]), "scores": np.array([.9, .8], np.float32)}, "class numbers 2",
             output={"format": "boxes_scores_labels"})
-    refused({"boxes": np.array(1, np.float32), "scores": p}, "needs an output with boxes", output={"format": "boxes_scores"})
+    refused({"boxes": np.array(1, np.float32), "scores": p}, "needs an output with boxes",
+            output={"format": "boxes_scores"})
     refused({"o": yolo}, "needs an output with boxes", output={"format": "boxes_scores"})
     with pytest.raises(ExternalError, match="was not written by 'cvlib export'"):
         check(parse_spec({**one_image["spec"], "onnx": _graph(tmp_path, {"o": yolo})}, tmp_path))

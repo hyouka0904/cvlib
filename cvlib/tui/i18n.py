@@ -77,8 +77,6 @@ TEXTS: dict[str, tuple[str, str]] = {
     "wrote": ("wrote {path}", "已寫入 {path}"),
     "nothing_to_compare": ("no finished experiment to compare", "沒有已完成的實驗可以比較"),
     "compare": ("Comparison", "比較"), "task": ("task", "任務"), "params": ("params", "參數量"),
-    "compare_note": ("Paper numbers hold for the paper's dataset. They cannot be compared with a run on other data.",
-                     "論文數字只適用於論文的資料集，不能直接和其他資料上的結果比較。"),
     "model": ("model", "模型"), "recipe": ("recipe", "配方"), "weights": ("weights", "權重"),
     "output_ok": ("finished", "完成"), "output_failed": ("ended with code {code}", "以代碼 {code} 結束"),
     "new_title": ("New experiment", "新實驗"),

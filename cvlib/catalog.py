@@ -366,6 +366,7 @@ def leaderboard(results_dir: Path | None, paper_file: Path | None,
         out.append({
             "note": None, **m, "task": task, "recipe_id": f"builtin/recipes/{m['recipe']}.yaml", "metric": metric,
             "metric_label": proto.get("label", metric), "set": proto.get("set"),
+            "dataset": proto.get("dataset"), "protocol": proto.get("protocol"),
             "comparable": bool(m.get("comparable", True)), "images": proto.get("images"),
             "params": sizes[-1].get("params") if sizes else None, "gflops": sizes[-1].get("gflops") if sizes else None,
             "speed": speed[-1] if speed else None, "measured": None if measured is None else round(measured, 1),

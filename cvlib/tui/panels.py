@@ -252,35 +252,54 @@ def run_title(pen: Pen, v: RunView | None) -> tuple[str, str]:
     return f"#{v.job.id} {v.job.name}", note
 
 
-def compare(pen: Pen, rows: list[dict[str, Any]], width: int) -> list[Text]:
-    """The table of a comparison; the best value per metric is marked."""
-    p, t = pen.p, pen.t
-    fields = (("#", 5), (t("task"), 15), (t("metric"), 13), (t("best"), 10), (t("paper"), 8), ("epoch", 6),
-              (t("params"), 9), ("GFLOPs", 8), ("ms", 7))
-    name = max(min(width - sum(w for _, w in fields) - len(fields), 40), 12)
-    best: dict[Any, float] = {}
-    for r in rows:
-        if r["value"] is not None:
-            key = (r["metric"], r["dataset"])
-            pick = min if r["better"] == "lower" else max
-            best[key] = pick(best.get(key, r["value"]), r["value"])
-    cells = [draw.fit(fields[0][0], 5, right=True), draw.fit(t("name"), name),
-             *(draw.fit(n, w, right=i > 1) for i, (n, w) in enumerate(fields[1:]))]
-    out = [pen.line((" ".join(cells), p.dim))]
+def compare(pen: Pen, rep: dict[str, Any], width: int) -> list[Text]:
+    """A comparison report (:mod:`cvlib.fairness`): the table, what makes the rows hard to compare, the error types."""
+    from cvlib.fairness import ERRORS, name_of, tr
+
+    p, t, lang, rows = pen.p, pen.t, rep["lang"], rep["rows"]
+    left = ("task", "metric")
+    columns = [("task", t("task"), 15), ("metric", t("metric"), 9), ("score", tr(lang, "score"), 9),
+               ("group", tr(lang, "group"), 6), ("paper_score", t("paper"), 6), ("epoch", "epoch", 5),
+               ("size_text", t("params"), 7), ("gflops", "GFLOPs", 7), ("speed_text", "ms", 7)]
+    for drop in ("task", "epoch", "gflops", "paper_score", "metric"):  # the least needed first
+        if width - sum(w + 1 for _, _, w in columns) >= 20:
+            break
+        columns = [c for c in columns if c[0] != drop]
+    name = max(min(width - sum(w + 1 for _, _, w in columns), 40), 12)
+    head = [draw.fit(t("name"), name), *(draw.fit(n, w, right=k not in left) for k, n, w in columns)]
+    out = [pen.line((" ".join(head), p.dim))]
     for i, r in enumerate(rows):
-        top = r["value"] is not None and best[(r["metric"], r["dataset"])] == r["value"]
-        out.append(pen.line(
-            (draw.fit(str(r["id"]), 5, right=True), p.dim), " ",
-            (draw.fit(f"{t('external')} {r['name']}" if r.get("external") else r["name"], name),
-             p.lines[i % len(p.lines)]), " ", draw.fit(r["task"] or "—", 15), " ",
-            draw.fit(r["metric"] or "—", 13), " ",
-            (draw.fit(("* " if top and len(rows) > 1 else "") + draw.number(r["value"]), 10, right=True),
-             p.good if top else p.fg), " ",
-            (draw.fit(draw.number(r["paper"]), 8, right=True), p.dim), " ",
-            draw.fit("—" if r["epoch"] is None else str(r["epoch"]), 6, right=True), " ",
-            draw.fit(draw.count(r["params"]), 9, right=True), " ",
-            draw.fit(draw.number(r["gflops"]), 8, right=True), " ",
-            draw.fit(draw.number(r["latency_ms"]), 7, right=True)))
+        label = f"{t('external')} {name_of(r)}" if r["external"] else name_of(r)
+        cells: list[Any] = [(draw.fit(label, name), p.lines[i % len(p.lines)])]
+        for k, _, w in columns:
+            text = "—" if r[k] is None or r[k] == "" else str(r[k])
+            if k == "score":
+                text = ("* " if r["best"] else "") + text + ("~" if r["trial"] else "")
+            cells += [" ", (draw.fit(text, w, right=k not in left), p.good if k == "score" and r["best"] else p.fg)]
+        out.append(pen.line(*cells))
+    if any(r["trial"] for r in rows):
+        out.append(pen.line((f"~ {tr(lang, 'trial')}", p.dim)))
+    if rep["checks"]:
+        out += [pen.line(), pen.line((tr(lang, "fairness"), p.system))]
+        look = {"bad": ("✗" if not pen.ascii else "x", p.bad), "note": ("!", p.warn),
+                "ok": ("✓" if not pen.ascii else "ok", p.good)}
+        for c in rep["checks"]:
+            mark, style = look[c["level"]]
+            lines = draw.wrap(f"{c['title']}: {c['text']}", max(width - 3, 10))
+            out += [pen.line((draw.fit(mark if k == 0 else "", 3), style), x) for k, x in enumerate(lines)]
+            if c["level"] != "ok":
+                for g in c["groups"]:
+                    out += [pen.line((f"     {x}", p.dim))
+                            for x in draw.wrap(f"{g['models']}: {g['value']}", max(width - 5, 10))]
+    broken = [r for r in rows if r["errors"]]
+    if broken:
+        name = max(min(width - 6 * 13, 40), 12)
+        w = min(max((width - name) // 6 - 1, 5), 12)
+        out += [pen.line(), pen.line((tr(lang, "errors"), p.system))]
+        out.append(pen.line((" ".join([" " * name, *(draw.fit(tr(lang, k), w, right=True) for k in ERRORS)]), p.dim)))
+        for r in broken:
+            out.append(pen.line(draw.fit(name_of(r), name), " ", " ".join(
+                draw.fit(f"+{r['errors'][k] * 100:.1f}", w, right=True) for k in ERRORS)))
     return out
 
 

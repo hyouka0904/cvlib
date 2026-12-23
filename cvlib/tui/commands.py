@@ -45,7 +45,7 @@ class UI(Protocol):
     def selected(self) -> int | None: ...
     def open_new(self) -> None: ...
     def open_job(self, job_id: int, page: str) -> None: ...
-    def open_compare(self, ids: list[int]) -> None: ...
+    def open_compare(self, ids: list[int], papers: list[str]) -> None: ...
     def open_help(self) -> None: ...
     def show_text(self, title: str, lines: list[str]) -> None: ...
     def set_theme(self, name: str) -> None: ...
@@ -392,23 +392,31 @@ command("watch", "[JOB]", _jobs())(_page("watch"))
 command("log", "[JOB]", _jobs())(_page("log"))
 
 
-@command("compare", "[JOB …] [--export FILE.md|FILE.csv]", _jobs("done", "running", "paused", "failed", "cancelled"))
+def _comparable(ctx: Context, args: list[str]) -> list[tuple[str, str]]:
+    published = ctx.backend.results.paper
+    papers = [(n, f"{ctx.t('paper')} {r['published']} {r['metric_label']}") for n, r in published.items()]
+    return [w for w in _job_words(ctx, ("done", "running", "paused", "failed", "cancelled")) + papers
+            if w[0] not in args]
+
+
+@command("compare", "[JOB … PUBLISHED_MODEL …] [--export FILE.md|FILE.csv]", _comparable)
 def _compare(ctx: Context, args: list[str]) -> list[str]:
     args = list(args)
     target = _take(args, "--export", ctx)
-    ids = list(dict.fromkeys(_id(ctx, a) for a in args))
-    if not ids:
+    papers = [a for a in args if a in ctx.backend.results.paper]
+    ids = list(dict.fromkeys(_id(ctx, a) for a in args if a not in papers))
+    if not ids and not papers:
         ids = [j.id for j in ctx.backend.sch.list(("done", "running"), limit=200)
                if j.kind in ("train", "eval", "external")][:12]
-    if not ids:
+    if not ids and not papers:
         raise CommandError(ctx.t("nothing_to_compare"))
     if target:
-        from cvlib.compare import write_table
+        from cvlib.fairness import report, write
 
-        return [ctx.t("wrote", path=write_table(ctx.backend.results.rows(ids), target).resolve())]
+        return [ctx.t("wrote", path=write(report(ctx.backend.results, ids, papers, ctx.t.lang), target).resolve())]
     for i in ids:
         ctx.backend.sch.get(i)
-    ctx.ui.open_compare(ids)
+    ctx.ui.open_compare(ids, papers)
     return []
 
 

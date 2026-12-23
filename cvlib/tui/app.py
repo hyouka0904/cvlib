@@ -659,8 +659,8 @@ class CvlibApp(App[None]):
         self.on_screen(self.push_screen, WatchPage(title, job_id) if page == "watch"
                        else LogPage(f"{title} {self.t('log')}", job_id))
 
-    def open_compare(self, ids: list[int]) -> None:
-        self.on_screen(self.push_screen, ComparePage(self.t("compare"), ids))
+    def open_compare(self, ids: list[int], papers: list[str]) -> None:
+        self.on_screen(self.push_screen, ComparePage(self.t("compare"), ids, papers))
 
     def open_help(self) -> None:
         self.on_screen(self.push_screen, HelpPage(self.t("help_title")))

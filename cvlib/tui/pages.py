@@ -246,19 +246,22 @@ class WatchPage(LogPage):
 class ComparePage(Page):
     live = True
 
-    def __init__(self, title: str, ids: list[int]) -> None:
+    def __init__(self, title: str, ids: list[int], papers: list[str]) -> None:
         super().__init__(title)
-        self.ids = ids
+        self.ids, self.papers = ids, papers
 
     def load(self) -> Any:
-        rows = self.app.backend.results.rows(self.ids)
-        return rows, [self.app.backend.metric_curve(i) for i in self.ids]
+        from cvlib.fairness import report
+
+        rep = report(self.app.backend.results, self.ids, self.papers, self.app.t.lang)
+        return rep, [self.app.backend.metric_curve(i) for i in self.ids]
 
     def rows(self, data: Any, width: int, height: int) -> list[Text]:
         pen = self.app.pen
         p, t = pen.p, pen.t
-        rows, curves = data
-        out = panels.compare(pen, rows, width)
+        rep, curves = data
+        rows = rep["rows"]
+        out = panels.compare(pen, rep, width)
         metric = next((r["metric"] for r, c in zip(rows, curves) if c), None)
         if metric:
             lines, span = draw.curves(
@@ -266,8 +269,6 @@ class ComparePage(Page):
                 width, max(min(height - len(out) - 5, 14), 5), pen.ascii)
             out += [pen.line(), pen.line(t("val", name=metric), (f"   {draw.number(span[0])} - {draw.number(span[1])}"
                                                                  if span else "", p.dim)), *lines]
-        out.append(pen.line())
-        out += [pen.line((x, p.dim)) for x in draw.wrap(t("compare_note"), width)]
         return out
 
 

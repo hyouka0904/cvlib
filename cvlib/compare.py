@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-import csv
-import io
+import hashlib
 import json
-import math
+import os
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -17,15 +17,117 @@ from cvlib.scheduler import Job, Metric, Scheduler
 
 PAPER_FILE = Path(__file__).resolve().parents[1] / "benchmarks" / "paper.yaml"
 MODEL_KINDS = ("train", "eval", "bench", "predict", "export", "prelabel")
-FIELDS = ("id", "name", "kind", "task", "recipe", "metric", "value", "paper", "epoch", "params", "gflops", "latency_ms",
-          "dataset", "input", "status", "external")
+HASH_LIMIT = 200 << 20  # larger annotation files are told apart by name and size
+IMAGE_ENDS = (".jpg", ".jpeg", ".png", ".bmp", ".webp", ".tif", ".tiff")
+
+
+DATA_KEYS = ("ann_file", "root", "ann_dir", "mask_dir", "depth_dir", "img_dir")  # what names the data, best first
+
+
+@dataclass
+class DataId:
+    name: str
+    label: str  # with the folder it is in, for people
+    key: str | None  # the same key: the same data; None: not known
+    images: int | None = None
+    changed: float | None = None  # when the file was last written
+
+
+_ids: dict[tuple[str, str, int, int], DataId] = {}
+
+
+def data_id(data: Any) -> DataId | None:
+    """Identity of the data a recipe section (``data.val``) names: the content of a JSON annotation file, else the place
+    of the file or folder with everything that selects a part of it."""
+    if not isinstance(data, dict) or not (which := next((k for k in DATA_KEYS if data.get(k)), None)):
+        return None
+    p = Path(str(data[which]))
+    own = which == "ann_file" and p.suffix.lower() == ".json"  # names its images and holds their labels
+    skip = {which, "classes", *(("img_dir", "root") if own else ())}
+    rest = json.dumps({k: v for k, v in sorted(data.items()) if k not in skip and v is not None}, default=str)
+    rest = "" if rest == "{}" else f" {rest}"
+    name, label = p.stem if which == "ann_file" else p.name, "/".join(p.parts[-2:]).lstrip("/")
+    try:
+        st = p.stat()
+    except (OSError, ValueError):
+        return DataId(name, label, None)
+    at = (str(p), rest, st.st_mtime_ns, st.st_size)
+    if at not in _ids:
+        place, changed = f"{p.resolve()}{rest}", None if p.is_dir() else st.st_mtime
+        if p.is_dir():
+            # images/ and masks/ side by side: every image has a mask
+            folder = p / "images" if (p / "images").is_dir() and (p / "masks").is_dir() else p
+            n = sum(f.lower().endswith(IMAGE_ENDS) for _, _, files in os.walk(folder) for f in files)
+            _ids[at] = DataId(name, label, f"folder {place}", n if which == "root" and n else None)
+        elif st.st_size > HASH_LIMIT:
+            _ids[at] = DataId(name, label, f"file {p.name} {st.st_size}{rest}", None, changed)
+        else:
+            raw, n = p.read_bytes(), None
+            key = hashlib.sha256(raw).hexdigest() + rest
+            if own:
+                try:
+                    content = json.loads(raw)
+                    images = content.get("images") if isinstance(content, dict) else None
+                    n = len(images) if isinstance(images, list) else None
+                except ValueError:
+                    pass
+            else:
+                key += f" {p.resolve().parent}"
+            _ids[at] = DataId(name, label, key, n, changed)
+    return _ids[at]
+
+
+def number(v: Any) -> float | None:
+    """A finite number, else ``None``."""
+    ok = isinstance(v, int | float) and not isinstance(v, bool) and -1e18 < v < 1e18
+    return v if ok else None
+
+
+def clean_record(data: Any) -> dict[str, Any]:
+    """A result record without the entries that have the wrong type: the file may come from another program."""
+    if not isinstance(data, dict):
+        return {}
+    out = dict(data)
+
+    def keep(part: dict[str, Any], names: tuple[str, ...], test: Any) -> None:
+        for k in names:
+            if part.get(k) is not None and not test(part[k]):
+                del part[k]
+
+    def side(v: Any) -> bool:
+        return number(v) is not None or isinstance(v, str) or (
+            isinstance(v, list) and len(v) == 2 and all(number(x) is not None for x in v))
+
+    def is_number(v: Any) -> bool:
+        return number(v) is not None
+
+    parts = ("metrics", "size", "speed", "external", "errors")
+    keep(out, parts, lambda v: isinstance(v, dict))
+    out.update({k: dict(out[k]) for k in parts if out.get(k)})
+    keep(out, ("weights", "protocol", "dataset", "data_sha256", "metric"), lambda v: isinstance(v, str))
+    keep(out, ("images",), lambda v: isinstance(v, int) and not isinstance(v, bool) and v >= 0)
+    size, speed, ext = (out.get(k) or {} for k in ("size", "speed", "external"))
+    keep(ext, ("from",), lambda v: isinstance(v, str))
+    keep(ext, ("info",), lambda v: isinstance(v, dict))
+    info = ext["info"] = dict(ext.get("info") or {})
+    for part in (size, speed, info):
+        keep(part, ("params", "gflops", "latency_ms"), is_number)
+        keep(part, ("input", "size"), side)
+        keep(part, ("device", "dtype", "runtime", "source", "training", "notes", "hardware"),
+             lambda v: isinstance(v, str))
+    dap = (out.get("errors") or {}).get("dap")
+    if out.get("errors") is not None:
+        out["errors"]["dap"] = {k: v for k, v in dap.items() if is_number(v)} if isinstance(dap, dict) else None
+    return out
 
 
 class Results:
     """What the jobs of a queue measured. Keeps what it read of recipes; safe to use from one thread at a time."""
 
-    def __init__(self, sch: Scheduler) -> None:
+    def __init__(self, sch: Scheduler, paper_file: Path | None = None, results_dir: Path | None = None) -> None:
         self.sch = sch
+        self.paper_file = paper_file or PAPER_FILE
+        self.results_dir = results_dir or PAPER_FILE.parent / "results"
         self._recipes: dict[Any, dict[str, Any]] = {}
         self._tasks: dict[str, dict[str, Any]] | None = None
         self._paper: dict[str, dict[str, Any]] | None = None
@@ -40,7 +142,7 @@ class Results:
     def paper(self) -> dict[str, dict[str, Any]]:
         """Published results by recipe name."""
         if self._paper is None:
-            self._paper = {r["recipe"]: r for r in catalog.leaderboard(None, PAPER_FILE)}
+            self._paper = {r["recipe"]: r for r in catalog.leaderboard(self.results_dir, self.paper_file)}
         return self._paper
 
     def recipe(self, job: Job) -> dict[str, Any]:
@@ -61,10 +163,12 @@ class Results:
                 t = self.tasks.get(task or "", {})
                 epochs = (r.get("schedule") or {}).get("epochs")
                 data = r.get("data") or {}
-                val = (data.get("val") or {}).get("ann_file")
+                val = data.get("val")
+                val = val if isinstance(val, dict) else {}
                 info = {"task": task, "metric": t.get("metric", ""), "better": t.get("better", "higher"),
                         "epochs": epochs if isinstance(epochs, int) else None,
-                        "dataset": str(val) if val else None, "input": data.get("img_size")}
+                        "dataset": next((str(val[k]) for k in DATA_KEYS if val.get(k)), None), "val": val,
+                        "input": data.get("img_size") or data.get("input_size")}
             except Exception:  # noqa: BLE001  (a moved or broken recipe must not stop a display)
                 info = {}
             self._recipes[key] = info
@@ -74,15 +178,16 @@ class Results:
         """The same of an external model, whose recipe is a description (:mod:`cvlib.external`)."""
         key = (job.recipe, tuple(job.overrides or []), job.status)
         if key not in self._recipes:
-            from cvlib.external import ExternalError, load_spec
+            from cvlib.external import load_spec
 
             try:
                 spec = load_spec(job.recipe, job.overrides)
                 rec = self.result(job)
                 self._recipes[key] = {
                     "task": spec.task, "metric": rec.get("metric") or spec.metric, "better": "higher", "epochs": None,
-                    "dataset": spec.data.ann_file or spec.data.root, "input": (rec.get("size") or {}).get("input")}
-            except (ExternalError, ValueError):
+                    "dataset": spec.data.ann_file or spec.data.root,
+                    "val": spec.data.model_dump(exclude_none=True), "input": (rec.get("size") or {}).get("input")}
+            except Exception:  # noqa: BLE001  (as in recipe)
                 self._recipes[key] = {}
         return self._recipes[key]
 
@@ -93,7 +198,7 @@ class Results:
             data = json.loads((Path(job.work_dir) / "result.json").read_text(encoding="utf-8"))
         except (OSError, ValueError):
             return {}
-        return data if isinstance(data, dict) else {}
+        return clean_record(data)
 
     def best(self, job: Job) -> tuple[float | None, int | None]:
         """Best value of the task's main metric, and the training step it was measured at."""
@@ -102,8 +207,7 @@ class Results:
         if not metric:
             return None, None
         if job.kind in ("eval", "external"):
-            value = (self.result(job).get("metrics") or {}).get(metric)
-            return (float(value) if isinstance(value, int | float) and math.isfinite(value) else None), None
+            return number((self.result(job).get("metrics") or {}).get(metric)), None
         if job.kind != "train":
             return None, None
         order = Metric.value.asc() if info["better"] == "lower" else Metric.value.desc()
@@ -113,19 +217,37 @@ class Results:
                 .limit(1)).first()
         return (row[0], row[1]) if row else (None, None)
 
-    def published(self, job: Job) -> float | None:
-        """The paper's number for a built-in recipe, in the unit of the metric (0.405, not 40.5)."""
+    def paper_row(self, job: Job) -> dict[str, Any] | None:
+        """The published model a job runs: a built-in recipe whose network and input are unchanged."""
         if job.kind == "external" or not (catalog.config_id(Path(job.recipe)) or "").startswith("builtin/"):
             return None
-        row = self.paper.get(Path(job.recipe).stem)
-        if not row or row["metric"] != self.recipe(job).get("metric"):
+        return None if self._model_settings(job)[1] else self.paper.get(Path(job.recipe).stem)
+
+    def published(self, job: Job) -> float | None:
+        """The paper's number, in the unit of the metric (0.405, not 40.5), for a job on the paper's data."""
+        row, info = self.paper_row(job), self.recipe(job)
+        d = data_id(info.get("val"))
+        if not row or not d or not self.protocol(row["task"], info.get("metric"), d.name, d.images, None):
             return None
         return float(row["published"]) / 100
+
+    def protocol(self, task: str | None, metric: str | None, dataset: str, images: int | None, kind: str | None
+                 ) -> dict[str, Any] | None:
+        """A published model that was measured like this: the same metric on the whole of the same data."""
+        for p in self.paper.values():
+            how = (p["task"], p["metric"], p["dataset"], p["protocol"])
+            if how == (task, metric, dataset, kind) and p["comparable"]:
+                # without the files only a name of its own says which data it is
+                if images == p["images"] or (images is None and dataset != "val"):
+                    return p
+        return None
 
     def rows(self, ids: list[int]) -> list[dict[str, Any]]:
         """One row per job (``KeyError``: no such job). Size and speed come from the newest finished measurement of the
         same recipe with the same settings."""
-        benches = self.sch.list(("done",), limit=1000, kind="bench")
+        # measured with a size of its own, a speed belongs to no other job
+        benches = [b for b in self.sch.list(("done",), limit=1000, kind="bench")
+                   if "--size" not in (b.extra_args or [])]
         out = []
         for i in ids:
             j = self.sch.get(i)
@@ -145,7 +267,7 @@ class Results:
                 "task": info.get("task"), "metric": info.get("metric"), "better": info.get("better", "higher"),
                 "value": value, "epoch": self._epoch_at(j, step), "paper": self.published(j),
                 "params": size.get("params"), "gflops": size.get("gflops"), "latency_ms": speed.get("latency_ms"),
-                "device": speed.get("device"), "dataset": dataset, "input": info.get("input"),
+                "device": speed.get("device"), "speed": speed, "dataset": dataset, "input": info.get("input"),
                 "external": j.kind == "external",
             })
         return out
@@ -163,28 +285,3 @@ class Results:
             v = s.scalar(select(func.max(Metric.value)).where(
                 Metric.job_id == job.id, Metric.name == "epoch", Metric.step <= step))
         return None if v is None else int(v)
-
-
-def markdown_table(rows: list[dict[str, Any]], fields: tuple[str, ...] = FIELDS) -> str:
-    def cell(v: Any) -> str:
-        text = "" if v is None else f"{v:.4g}" if isinstance(v, float) else str(v)
-        return text.replace("|", "\\|").replace("\n", " ")
-
-    head = f"| {' | '.join(fields)} |\n|{'---|' * len(fields)}\n"
-    return head + "".join(f"| {' | '.join(cell(r.get(f)) for f in fields)} |\n" for r in rows)
-
-
-def csv_table(rows: list[dict[str, Any]], fields: tuple[str, ...] = FIELDS) -> str:
-    out = io.StringIO()
-    w = csv.DictWriter(out, fields, extrasaction="ignore", lineterminator="\n")
-    w.writeheader()
-    w.writerows(rows)
-    return out.getvalue()
-
-
-def write_table(rows: list[dict[str, Any]], path: str | Path) -> Path:
-    """Write Markdown, or CSV when the name ends in ``.csv``."""
-    path = Path(path).expanduser()
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(csv_table(rows) if path.suffix.lower() == ".csv" else markdown_table(rows), encoding="utf-8")
-    return path
