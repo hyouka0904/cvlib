@@ -499,6 +499,7 @@ function AddImagesDialog({ open, onClose, id }: { open: boolean; onClose: () => 
 const FORMATS = ["coco", "yolo", "voc", "mot"] as const;
 /** Formats a project can exchange: image classes travel only in COCO-style classification files. */
 const formatsFor = (task: string) => (task === "classify" || task === "keypoint" ? (["coco"] as const) : task === "semantic_seg" ? (["masks"] as const) : FORMATS);
+const exportFormatsFor = (task: string) => (task === "keypoint" ? (["coco", "pose"] as const) : formatsFor(task));
 const formatHint = (task: string, format: string) => (task === "classify" ? "data.format_hint_classes" : task === "keypoint" ? "data.format_hint_keypoints" : task === "semantic_seg" ? "data.format_hint_masks" : `data.format_hint_${format}`);
 
 function ImportDialog({ open, onClose, id, task }: { open: boolean; onClose: () => void; id: number; task: string }) {
@@ -540,18 +541,20 @@ function ExportDialog({ open, onClose, id, task }: { open: boolean; onClose: () 
   const [format, setFormat] = useState<string>(formatsFor(task)[0]);
   const [allItems, setAll] = useState(false);
   const [step, setStep] = useState(1);
+  const [pending, setPending] = useState(false);
   return (
     <Modal open={open} onOpenChange={(o) => !o && onClose()} title={t("data.export")}>
       <div className="flex flex-col gap-4">
         <Field label={t("data.format")} htmlFor="ex-format">
           <select id="ex-format" value={format} onChange={(e) => setFormat(e.target.value)} className={inputCls}>
-            {formatsFor(task).map((f) => <option key={f} value={f}>{t(`data.fmt_${f}`)}</option>)}
+            {exportFormatsFor(task).map((f) => <option key={f} value={f}>{t(`data.fmt_${f}`)}</option>)}
           </select>
         </Field>
         <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={allItems} onChange={(e) => setAll(e.target.checked)} />{t("data.export_all")}</label>
-        {task === "detect" || !task ? <FrameStep id="ex-step" value={step} onChange={setStep} /> : <p className="m-0 text-[13px] text-muted">{t(formatHint(task, format))}</p>}
+        {task === "keypoint" && <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={pending} onChange={(e) => setPending(e.target.checked)} />{t("data.export_pending")}</label>}
+        {task === "detect" || !task ? <FrameStep id="ex-step" value={step} onChange={setStep} /> : <p className="m-0 text-[13px] text-muted">{t(format === "pose" ? "data.format_hint_pose" : formatHint(task, format))}</p>}
         <div className="flex justify-end">
-          <a href={ann.exportUrl(id, format, allItems, step)} download className="inline-flex h-10 items-center rounded-[10px] bg-accent px-4 text-sm font-bold text-accent-ink no-underline hover:bg-accent-hi">{t("data.download")}</a>
+          <a href={ann.exportUrl(id, format, allItems, step, pending)} download className="inline-flex h-10 items-center rounded-[10px] bg-accent px-4 text-sm font-bold text-accent-ink no-underline hover:bg-accent-hi">{t("data.download")}</a>
         </div>
       </div>
     </Modal>

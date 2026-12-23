@@ -45,7 +45,8 @@ export function Annotate() {
   const id = Number(useParams().id);
   const [params] = useSearchParams();
   const status = params.get("status") ?? undefined;
-  const data = useQuery({ queryKey: ["ann", "item", id, status], queryFn: () => ann.item(id, status), staleTime: 0, gcTime: 0 });
+  // only to learn the dataset: frame 0 alone, as a video can hold thousands of annotations
+  const data = useQuery({ queryKey: ["ann", "item-dataset", id], queryFn: () => ann.item(id, undefined, 0) });
   const dsId = data.data?.item.dataset_id;
   const ds = useQuery({ queryKey: ["ann", "dataset", dsId], queryFn: () => ann.dataset(dsId!), enabled: dsId != null });
   if (data.error) return <div className="p-6"><ErrorBox error={data.error} onRetry={() => data.refetch()} /></div>;

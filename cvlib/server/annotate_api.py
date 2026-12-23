@@ -55,6 +55,20 @@ class SaveIn(BaseModel):
     status: str | None = None
 
 
+class PosesIn(BaseModel):
+    job_id: int = Field(description="a finished pose-tracking job")
+    node: str | None = Field(None, description="its keypoint output (default: the first)")
+    sequences: list[str] | None = Field(None, description="only these videos (default: every one)")
+    conf: float = Field(0.2, ge=0.0, le=1.0, description="points below stay unlabelled")
+
+
+class TrackIn(BaseModel):
+    track_id: int
+    to: int = Field(ge=0)
+    start: int = Field(0, ge=0, description="first frame of the change")
+    end: int | None = Field(None, ge=0, description="last frame (default: the end of the video)")
+
+
 class StatusIn(BaseModel):
     ids: list[int]
     status: str
@@ -433,14 +447,35 @@ def annotate_router(store: AnnotationStore, scheduler: Any, recipe_path: Callabl
 
     # ------------------------------------------------------------------ items
     @r.get("/items/{item_id}")
-    def item(item_id: int, status: str | None = None) -> dict[str, Any]:
-        """The item, its annotations and its neighbours (among items with ``status``, if given)."""
+    def item(item_id: int, status: str | None = None,
+             frame: Annotated[int | None, Query(ge=0)] = None) -> dict[str, Any]:
+        """The item, its annotations (``frame``: only a video frame's) and its neighbours (among items with ``status``,
+        if given)."""
         it = guard(lambda: store.get_item(item_id))
-        return {"item": it, "annotations": store.get_annotations(item_id), **store.neighbours(item_id, status)}
+        return {"item": it, "annotations": store.get_annotations(item_id, frame), **store.neighbours(item_id, status)}
 
     @r.put("/items/{item_id}/annotations")
-    def save(item_id: int, body: SaveIn) -> dict[str, Any]:
-        return guard(lambda: store.save_annotations(item_id, body.annotations, body.status))
+    def save(item_id: int, body: SaveIn, frame: Annotated[int | None, Query(ge=0)] = None) -> dict[str, Any]:
+        """Replace the annotations of an item, or with ``frame`` those of one video frame."""
+        return guard(lambda: store.save_annotations(item_id, body.annotations, body.status, frame))
+
+    # ------------------------------------------------------------------ keypoints of tracked objects in videos
+    @r.get("/items/{item_id}/keypoint-frames")
+    def keypoint_frames(item_id: int) -> dict[str, Any]:
+        """The labelled frames and the tracks of a video in a keypoint project."""
+        return guard(lambda: store.keypoint_frames(item_id))
+
+    @r.post("/items/{item_id}/tracks")
+    def swap_track(item_id: int, body: TrackIn) -> dict[str, Any]:
+        """Change a Track ID on a range of frames; a track that has the new ID there gets the old one."""
+        return {"changed": guard(lambda: store.swap_track(item_id, body.track_id, body.to, body.start, body.end))}
+
+    @r.post("/datasets/{dataset_id}/poses")
+    def import_poses(dataset_id: int, body: PosesIn) -> dict[str, Any]:
+        """Add the videos of a pose-tracking job with its points as predictions to review; corrections made before
+        stay."""
+        run = poses_of(body.job_id, body.node)
+        return guard(lambda: store.import_poses(dataset_id, run, body.conf, body.sequences))
 
     # ------------------------------------------------------------------ class masks (semantic segmentation)
     @r.get("/items/{item_id}/mask")

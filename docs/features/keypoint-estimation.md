@@ -29,7 +29,9 @@ On top of these they add:
   point. A rerun keeps everything you reviewed.
 - **Pipeline.** The `detect-keypoints` template takes a detector and a keypoint model with separate weights. It
   writes skeleton overlays and JSON, with every detection kept and its points in original pixels.
-- **Status.** Still images only, one skeleton (one category) per project. **Not implemented:**
+- **Videos.** Label or correct keypoints per frame and Track ID, starting from the result of a pose-tracking run
+  ([below](#videos)).
+- **Status.** One skeleton (one category) per project. **Not implemented:**
   - 3D pose;
   - bottom-up (multi-person, box-free) models;
   - several categories with different skeletons in one project.
@@ -46,6 +48,7 @@ On top of these they add:
 | [`cvlib/engine/keypoint.py`](../../cvlib/engine/keypoint.py) | `KeypointTrainer`, `evaluate_keypoints`, `keypoint_report` (`keypoints.json`), `match_detections` |
 | [`cvlib/engine/predictor.py`](../../cvlib/engine/predictor.py) | `KeypointPredictor`: boxes in, points in original pixels out; skeleton and crop settings from the checkpoint |
 | [`cvlib/annotate/keypoints.py`](../../cvlib/annotate/keypoints.py) | `KeypointStore`: instance validation, readiness, COCO keypoints export / import, snapshots, per-point pending review |
+| [`cvlib/annotate/posevideo.py`](../../cvlib/annotate/posevideo.py) | `PoseVideoStore`: keypoints of tracked objects in videos, pose tracks in and out |
 | [`cvlib/annotate/prelabel.py`](../../cvlib/annotate/prelabel.py) | `prelabel_keypoints` |
 | [`cvlib/pipeline/kpt_nodes.py`](../../cvlib/pipeline/kpt_nodes.py), [`types.py`](../../cvlib/pipeline/types.py) | Node `keypoint_model`, value `KeypointResult` |
 | [`configs/models/resnet18_kpt.yaml`](../../configs/models/resnet18_kpt.yaml) | Baseline graph |
@@ -53,6 +56,7 @@ On top of these they add:
 | [`configs/recipes/resnet18_kpt.yaml`](../../configs/recipes/resnet18_kpt.yaml), [`resnet18_kpt_synthetic_smoke.yaml`](../../configs/recipes/resnet18_kpt_synthetic_smoke.yaml) | ImageNet-initialised recipe (256×192) and the CPU smoke recipe (64×64) |
 | [`scripts/make_synthetic_kpt.py`](../../scripts/make_synthetic_kpt.py) | Reproducible dataset (kite5 skeleton): 1–3 instances per image, asymmetric left / right colours, occluders, points outside the image, non-square images |
 | [`web/src/pages/KeypointAnnotate.tsx`](../../web/src/pages/KeypointAnnotate.tsx), [`web/src/lib/keypoints.ts`](../../web/src/lib/keypoints.ts) | Keypoint editor; per-point editing and review rules |
+| [`web/src/components/KeypointVideo.tsx`](../../web/src/components/KeypointVideo.tsx) | Frame bar and track panel of the video editor |
 | [`web/src/components/SkeletonEditor.tsx`](../../web/src/components/SkeletonEditor.tsx) | Skeleton editor (templates, order, edges, flip pairs, sigmas) |
 | [`web/src/components/KeypointReport.tsx`](../../web/src/components/KeypointReport.tsx), [`KeypointOverlay.tsx`](../../web/src/components/KeypointOverlay.tsx) | Experiment report and error viewer; skeleton overlay for inference |
 
@@ -282,7 +286,7 @@ From the CLI: `cvlib annotate new kites --task keypoint --labels kite --skeleton
 - how many instances go into a snapshot;
 - every instance left out, by reason, with an example to open: without a box, box only (no confirmed point),
   only pending points, wrong point count, a removed category;
-- images not marked done, and videos;
+- images not marked done, and videos (their labelled frames are used);
 - pending points still waiting;
 - points per keypoint (visible / occluded / unlabelled), with keypoints never labelled named.
 
@@ -293,6 +297,8 @@ From the CLI: `cvlib annotate new kites --task keypoint --labels kite --skeleton
 - Import (COCO keypoints) refuses a file whose category does not match the project's skeleton, with the exact
   difference. Imported points are confirmed, and the images are marked done.
 - YOLO, VOC and MOT formats are refused for keypoint projects.
+- A dataset with videos exports a zip: the COCO file and its frames, named `<video name>/<frame>.jpg`; the annotations
+  carry `track_id`. The import finds the frames again. In a snapshot all frames of one video are on the same side.
 
 **Pre-labelling.** Pre-label → a trained keypoint job.
 - The model's skeleton must match the project's.
@@ -302,6 +308,29 @@ From the CLI: `cvlib annotate new kites --task keypoint --labels kite --skeleton
 - Only points that are free (unlabelled and not rejected) or still pending are written. Confirmed, manual and
   rejected points are kept, so a rerun never undoes a review.
 - Modes: `unlabeled` and `all` (also in-progress images). Error analysis is not available.
+- In a video, every frame that has an instance box is filled.
+
+### Videos
+
+A video holds one instance per object and frame, with a Track ID. Nothing is interpolated: a frame without an instance is
+not labelled.
+
+1. On the page of a pose-tracking run choose *Send to annotation* → *With keypoints*, and a keypoint project with the same
+   skeleton (or a new one). Every frame's points become predictions to review. CLI:
+   `cvlib annotate import <dataset> poses.jsonl --format pose [--conf 0.2]`; API: `POST /api/annotate/datasets/{id}/poses`
+   with `{"job_id": 7, "node": null, "sequences": null, "conf": 0.2}`.
+2. The editor works as on an image, frame by frame (`/annotate/<item>?frame=120`). The bar under the video marks the
+   labelled frames. `,` `.` step one frame and keep the selected track and point, `N` jumps to the next frame to review,
+   `C` copies the tracks a frame lacks from the last labelled frame (as predictions to check).
+3. *Tracks* changes a Track ID on this frame, from here on, or in the whole video. A track that has the new number there
+   gets the old one, so one step repairs an ID switch, and joins two tracks that never share a frame.
+4. Sending the tracks again, for example after a run with another model, matches new and present instances on each frame
+   by box IoU (0.5 or more). Confirmed, corrected and rejected points, boxes you changed, Track IDs and deletions stay;
+   predictions nobody touched follow the new run. A video marked done is left alone.
+5. Export as *Pose tracks* (`cvlib annotate export <dataset> out.zip --format pose [--all] [--pending]`): a zip with
+   `poses.jsonl` and `poses.meta.json` in the format of a pose-tracking run
+   ([fields](video-pose-tracking.md#output-posesjsonl)). Confirmed points have score 1, pending ones (with `--pending`) the
+   model's score, unlabelled ones 0. `cvlib pipeline template recognize-actions --poses poses.jsonl …` reads it.
 
 ## Inference and pipelines
 
@@ -309,7 +338,7 @@ From the CLI: `cvlib annotate new kites --task keypoint --labels kite --skeleton
   - in `--boxes` (a COCO file, a results list or `{file: [[x, y, w, h], ...]}`);
   - or in boxes found by a detector (`--det-recipe`, `--det-weights`).
 
-  `--kpt-conf` hides low-confidence points in the drawing. Videos are refused.
+  `--kpt-conf` hides low-confidence points in the drawing. Videos are refused: use a `track-keypoints` pipeline.
 - **GUI Inference page.** It takes optional instance boxes as JSON. Without boxes the whole image is one
   instance, and the result says so. It shows the skeleton overlay and every point in original pixels with its
   confidence.

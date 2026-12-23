@@ -102,13 +102,19 @@ export type KptIssueKey = "no_box" | "no_keypoints" | "pending_only" | "wrong_le
 /** Readiness of a keypoint dataset (see cvlib.annotate.keypoints.KeypointStore.keypoint_stats). */
 export interface KeypointStats {
   skeleton: Skeleton;
-  items: { total: number; done: number; not_done: number; videos: number; with_instances: number };
+  items: { total: number; done: number; not_done: number; videos: number; frames: number; with_instances: number };
   instances: { total: number; usable: number; pending_points: number; rejected_points: number } & Record<KptIssueKey, number>;
   per_keypoint: { index: number; name: string; visible: number; occluded: number; unlabelled: number; pending: number }[];
   examples: Partial<Record<KptIssueKey | "videos" | "not_done", number[]>>;
   handling: Record<string, string>;
   empty_keypoints: string[];
 }
+/** The labelled frames and tracks of a video in a keypoint project (PoseVideoStore.keypoint_frames). */
+export interface KeypointFrames {
+  frames: { frame: number; instances: number; usable: number; pending: number }[];
+  tracks: { track_id: number; first: number; last: number; instances: number; pending: number }[];
+}
+export interface PoseImport { videos: { item_id: number; name: string; frames: number }[]; skipped: { sequence: string; reason: string }[] }
 export interface Issue { kind: string; item_id: number; item: string; annotation_id: number | null; [k: string]: unknown }
 export interface Checks { totals: Record<string, number>; issues: Issue[]; truncated: boolean }
 export type ItemOrder = "id" | "errors" | "pending";
@@ -168,7 +174,8 @@ export const ann = {
     form.append("mode", mode);
     return req<{ items: number; annotations: number; unmatched: string[]; unmatched_count: number }>(`/datasets/${id}/import`, { method: "POST", body: form });
   },
-  exportUrl: (id: number, format: string, all: boolean, frameStep = 1) => `${BASE}/datasets/${id}/export?format=${format}&all=${all}${frameStep > 1 ? `&frame_step=${frameStep}` : ""}`,
+  exportUrl: (id: number, format: string, all: boolean, frameStep = 1, pending = false) =>
+    `${BASE}/datasets/${id}/export?format=${format}&all=${all}${frameStep > 1 ? `&frame_step=${frameStep}` : ""}${pending ? "&pending=true" : ""}`,
   stats: (id: number) => req<Stats>(`/datasets/${id}/stats`),
   checks: (id: number) => req<Checks>(`/datasets/${id}/checks`),
   pending: (id: number, accept: boolean, min_confidence = 0, label_ids?: number[], item_ids?: number[]) =>
@@ -178,10 +185,17 @@ export const ann = {
     send<Job & { warnings?: string[] }>("POST", `/snapshots/${snapshotId}/train`, body),
   prelabel: (id: number, body: { recipe?: string; weights?: string; job_id?: number; conf: number; mode: string; video_step?: number }) =>
     send<Job>("POST", `/datasets/${id}/prelabel`, body),
-  item: (id: number, status?: string) =>
-    req<{ item: Item; annotations: Ann[]; prev: number | null; next: number | null }>(`/items/${id}${status ? `?status=${status}` : ""}`),
-  save: (id: number, annotations: Ann[], status?: ItemStatus) =>
-    send<{ item: Item; annotations: Ann[] }>("PUT", `/items/${id}/annotations`, { annotations, status }),
+  /** ``frame``: only the annotations of that video frame (an image's are all on frame 0). */
+  item: (id: number, status?: string, frame?: number) => {
+    const q = new URLSearchParams({ ...(status ? { status } : {}), ...(frame != null ? { frame: String(frame) } : {}) }).toString();
+    return req<{ item: Item; annotations: Ann[]; prev: number | null; next: number | null }>(`/items/${id}${q ? `?${q}` : ""}`);
+  },
+  save: (id: number, annotations: Ann[], status?: ItemStatus, frame?: number) =>
+    send<{ item: Item; annotations: Ann[] }>("PUT", `/items/${id}/annotations${frame != null ? `?frame=${frame}` : ""}`, { annotations, status }),
+  keypointFrames: (id: number) => req<KeypointFrames>(`/items/${id}/keypoint-frames`),
+  /** Give a track another ID on a frame range; the track that has that ID there gets the old one. */
+  changeTrack: (id: number, body: { track_id: number; to: number; start?: number; end?: number }) => send<{ changed: number }>("POST", `/items/${id}/tracks`, body),
+  importPoses: (dataset: number, body: { job_id: number; node?: string; sequences?: string[]; conf?: number }) => send<PoseImport>("POST", `/datasets/${dataset}/poses`, body),
   setStatus: (ids: number[], status: ItemStatus) => send<{ changed: number }>("POST", "/items/status", { ids, status }),
   deleteItems: (ids: number[]) => send<{ deleted: number }>("POST", "/items/delete", { ids }),
   // action datasets: time segments of the tracks of pose jobs

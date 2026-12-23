@@ -579,7 +579,8 @@ def _predict_keypoints(args: argparse.Namespace) -> int:
         return 2
     src = Path(args.source)
     if src.suffix.lower() in VIDEO_SUFFIXES:
-        print("error: keypoint estimation runs on still images (video skeleton tracking is on the roadmap)",
+        print("error: keypoint estimation runs on still images; for a video use a pipeline (cvlib pipeline template "
+              "track-keypoints)",
               file=sys.stderr)
         return 2
     pred = KeypointPredictor(args.recipe, args.weights, args.set, args.device)
@@ -766,12 +767,16 @@ def cmd_annotate(args: argparse.Namespace) -> int:
         print(f"project {p['id']}, dataset {d['id']}")
     elif args.action == "add-images":
         print(f"added {store.import_folder(args.dataset, args.folder)} images and videos")
+    elif args.action == "import" and args.format == "pose":
+        from cvlib.pipeline.pose import open_poses
+
+        print(json.dumps(store.import_poses(args.dataset, open_poses(args.path), args.conf), indent=2))
     elif args.action == "import":
         res = import_annotations(store, args.dataset, args.format, read_bundle(args.path),
                                  mode="append" if args.append else "replace", polygons=args.polygons)
         print(json.dumps(res, indent=2))
     elif args.action == "export":
-        data, _ = export(store, args.dataset, args.format, statuses=None if args.all else ("done", "reviewed"),
+        data, _ = export(store, args.dataset, args.format, None if args.all else ("done", "reviewed"), args.pending,
                          frame_step=args.frame_step)
         Path(args.output).write_bytes(data)
         print(f"wrote {args.output}")
@@ -1338,14 +1343,18 @@ def build_parser() -> argparse.ArgumentParser:
     a = ans.add_parser("import", help="import COCO / YOLO / VOC annotations or class masks into existing items")
     a.add_argument("dataset", type=int)
     a.add_argument("path", help="file, folder or zip")
-    a.add_argument("--format", required=True, choices=["coco", "yolo", "voc", "masks"])
+    a.add_argument("--format", required=True, choices=["coco", "yolo", "voc", "masks", "pose"],
+                   help="pose: the poses.jsonl of a track-keypoints run, as points to review in a keypoint dataset")
+    a.add_argument("--conf", type=float, default=0.2, help="pose: points below this score stay unlabelled")
     a.add_argument("--append", action="store_true")
     a.add_argument("--polygons", action="store_true", help="COCO: keep single-polygon segmentations as polygons")
     a = ans.add_parser("export", help="export finished items")
     a.add_argument("dataset", type=int)
     a.add_argument("output")
-    a.add_argument("--format", default="coco", choices=["coco", "yolo", "voc", "mot", "masks"],
-                   help="mot: MOTChallenge ground truth of the video tracks")
+    a.add_argument("--format", default="coco", choices=["coco", "yolo", "voc", "mot", "masks", "pose"],
+                   help="mot: MOTChallenge ground truth of the video tracks; pose: a zip with the poses.jsonl of "
+                        "corrected videos, for recognize-actions --poses")
+    a.add_argument("--pending", action="store_true", help="also predictions nobody reviewed yet")
     a.add_argument("--all", action="store_true", help="every item, not only done / reviewed ones")
     a.add_argument("--frame-step", type=int, default=1, help="videos: every n-th frame a track covers")
     a = ans.add_parser("snapshot", help="freeze finished items into train / val COCO files")

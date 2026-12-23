@@ -395,11 +395,12 @@ def prelabel_keypoints(store: AnnotationStore, dataset_id: int, recipe: str | Pa
     Only points that are unlabelled and not rejected, or still pending, are written: confirmed points (drawn,
     imported, accepted) and points the user corrected or rejected survive every rerun. Points under ``conf``
     are left unlabelled. ``mode``: ``unlabeled`` (images whose status is unlabeled) or ``all`` (unlabeled and in
-    progress); finished images are left alone. Videos are skipped (keypoints are labelled on still images).
+    progress); finished images are left alone. A video is pre-labelled on every frame that has an instance.
     The model's skeleton must match the project's (keypoint names, order and flip pairs)."""
     import cv2
 
     from cvlib.annotate.keypoints import normalise_instance, project_skeleton
+    from cvlib.annotate.posevideo import fill_points
     from cvlib.engine.predictor import KeypointPredictor
     from cvlib.imageio import imread
 
@@ -420,50 +421,42 @@ def prelabel_keypoints(store: AnnotationStore, dataset_id: int, recipe: str | Pa
     todo = [it for it, _ in store.iter_annotations(dataset_id, statuses)]
     totals = {"items": 0, "instances": 0, "predicted_points": 0, "kept_points": 0, "rejected_points": 0,
               "low_confidence_points": 0, "no_instances": 0, "unreadable": 0, "videos": 0,
-              "changed": 0}
+              "frames": 0, "changed": 0}
     t0 = time.time()
     for it in _progressed(todo, progress):
-        if it["kind"] == "video":
-            totals["videos"] += 1
-            continue
+        video = it["kind"] == "video"
         if _current(store, it, statuses) is None:
             totals["changed"] += 1
             continue
-        anns = store.get_annotations(it["id"])
-        inst = [a for a in anns if a["shape_type"] == "keypoints"]
-        if not inst:
-            totals["no_instances"] += 1
-        else:
-            img = imread(it["path"], cv2.IMREAD_COLOR)
+        everything = store.get_annotations(it["id"])
+        frames = sorted({int(a["frame"]) for a in everything}) if video else [0]
+        found = False
+        for f in frames:
+            anns = [a for a in everything if not video or int(a["frame"]) == f]
+            inst = [a for a in anns if a["shape_type"] == "keypoints" and not is_outside(a)]
+            if not inst:
+                continue
+            found = True
+            img = READER.read(it["path"], f) if video else imread(it["path"], cv2.IMREAD_COLOR)
             if img is None:
                 totals["unreadable"] += 1
-            else:
-                out = pred.predict(img, [a["geometry"] for a in inst])
-                if not _unchanged(store, it, statuses, anns):  # edited while the model ran: a later run fills it in
-                    totals["changed"] += 1
-                    continue
-                for a, kp in zip(inst, out):
-                    attrs = normalise_instance(a.get("attributes") or {}, k)
-                    vals, state, confs = attrs["keypoints"], attrs["kp_state"], attrs["kp_conf"]
-                    for i in range(k):
-                        if state[i] == "rejected":
-                            totals["rejected_points"] += 1
-                            continue
-                        if vals[3 * i + 2] > 0 and state[i] != "pending":
-                            totals["kept_points"] += 1
-                            continue
-                        c = float(kp[i, 2])
-                        if c < conf:
-                            totals["low_confidence_points"] += 1
-                            vals[3 * i:3 * i + 3], state[i], confs[i] = [0.0, 0.0, 0], "", None
-                            continue
-                        vals[3 * i:3 * i + 3] = [round(float(kp[i, 0]), 3), round(float(kp[i, 1]), 3), 2]
-                        state[i], confs[i] = "pending", round(c, 4)
-                        totals["predicted_points"] += 1
-                    a["attributes"] = {**attrs, "keypoints": vals, "kp_state": state, "kp_conf": confs}
-                    totals["instances"] += 1
-                store.save_annotations(it["id"], anns, status=it["status"])
-                totals["items"] += 1
+                continue
+            out = pred.predict(img, [a["geometry"] for a in inst])
+            if _current(store, it, statuses) is None or \
+                    store.get_annotations(it["id"], f if video else None) != anns:
+                totals["changed"] += 1  # edited while the model ran: a later run fills it in
+                continue
+            for a, kp in zip(inst, out):
+                attrs = normalise_instance(a.get("attributes") or {}, k)
+                for key, n in fill_points(attrs, kp, conf).items():
+                    totals[key] += n
+                a["attributes"] = attrs
+                totals["instances"] += 1
+            store.save_annotations(it["id"], anns, status=it["status"], frame=f if video else None)
+            totals["frames"] += video
+        totals["videos"] += video and found
+        totals["items"] += found
+        totals["no_instances"] += not found
     totals.update(mode=mode, conf=conf, seconds=round(time.time() - t0, 1), weights=weights, total=len(todo),
                   task="keypoint", warnings=pred.warnings)
     return totals

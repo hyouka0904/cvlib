@@ -17,10 +17,13 @@ from typing import Any
 
 VIDEO_SUFFIXES = (".mp4", ".avi", ".mov", ".mkv", ".webm", ".m4v")
 OUTSIDE = "_outside"
+DELETED = "_deleted"  # a predicted keypoint instance a person deleted (see cvlib.annotate.posevideo)
 
 
 def is_outside(a: dict[str, Any]) -> bool:
-    return bool((a.get("attributes") or {}).get(OUTSIDE))
+    """Whether the annotation is only a marker (the end of a track, a deleted prediction) and shows nothing."""
+    attrs = a.get("attributes") or {}
+    return bool(attrs.get(OUTSIDE) or attrs.get(DELETED))
 
 
 def video_info(path: str | Path) -> tuple[int, int, int, float]:

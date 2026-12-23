@@ -290,3 +290,14 @@ Add a new record at the end when a choice is made or changed; keep superseded re
 - **Alternatives**: the `segment-anything` package (unmaintained, one more dependency); smaller variants such as MobileSAM
   (faster on a CPU; can be added as another `VARIANTS` entry and encoder); SAM 2 (video memory is not needed here).
 - **Trade-offs**: encoding an image takes seconds on a CPU; the embedding is kept, so only the first click waits.
+
+## D26. Video keypoints are stored per frame, without interpolation
+
+- **Background**: box tracks store keyframes and interpolate between them. Keypoints of a moving body do not move linearly,
+  and a pose-tracking run already gives points on every frame.
+- **Decision**: one instance per object and frame, saved per frame. A new run is merged by box IoU on each frame and never
+  overwrites what a person did; a deleted prediction leaves a marker so that it stays deleted.
+- **Alternatives**: keyframes with interpolated points (fewer clicks, but invented positions would reach training data);
+  editing `poses.jsonl` in place (no review states, and a rerun would lose the corrections).
+- **Trade-offs**: more rows (one per object and frame); starting from nothing, every frame needs its own points (copying
+  from the last labelled frame helps).

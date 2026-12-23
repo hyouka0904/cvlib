@@ -67,6 +67,14 @@ export function toggleVisibility(a: KpAttrs, i: number): KpAttrs {
   return n;
 }
 
+/** An instance to start from on another frame: the placed points as predictions to check, without a confidence. */
+export function asPending(a: KpAttrs): KpAttrs {
+  const n = copy(a);
+  n.kp_state = a.kp_state.map((s, i) => (a.keypoints[3 * i + 2] > 0 ? "pending" : s === "pending" ? "" : s));
+  n.kp_conf = a.kp_conf.map(() => null);
+  return n;
+}
+
 /** Remove point ``i`` (unlabelled). Removing a prediction rejects it, so a rerun of pre-labelling keeps it out. */
 export function clearPoint(a: KpAttrs, i: number): KpAttrs {
   const n = copy(a);

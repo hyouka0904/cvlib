@@ -2,14 +2,15 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import clsx from "clsx";
 import { useCallback, useEffect, useRef, useState, type PointerEvent as RPointerEvent } from "react";
 import { useTranslation } from "react-i18next";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 
 import { usePageCommands, type PaletteItem } from "../components/CommandPalette";
 import { Strip } from "../components/ItemStrip";
+import { FrameBar, neighbourFrame, TracksPanel, type TrackScope } from "../components/KeypointVideo";
 import { Button, ErrorBox, Loading, Tag } from "../components/ui";
 import { ann, STATUS_TONE, type Ann, type DatasetInfo, type Item, type ItemStatus } from "../lib/annotate";
 import {
-  acceptPoint, attrsOf, blankAttrs, clearPoint, kpColor, nextFree, pendingPoints, points, rejectPoint, resolveAll, setPoint, toggleVisibility,
+  acceptPoint, asPending, attrsOf, blankAttrs, clearPoint, kpColor, nextFree, pendingPoints, points, rejectPoint, resolveAll, setPoint, toggleVisibility,
   usable, type KpAttrs,
 } from "../lib/keypoints";
 import { typesText } from "./MaskAnnotate";
@@ -32,9 +33,14 @@ export function clampMove(start: number, size: number, extent: number): number {
 
 /** One instance as edited here: the box and the per-point attributes (other attributes ride along). */
 interface Inst { ann: Ann; attrs: KpAttrs }
+/** A deleted prediction of a video stays as a marker, so that importing poses again does not bring it back. */
+const gone = (x: Inst) => !!x.ann.attributes?._deleted;
+const NO_FRAMES = { frames: [], tracks: [] };
 
 /** The keypoint annotator: instance boxes with the skeleton's points, placed and dragged in order; per-point
- * visibility (visible / occluded / unlabelled) and per-point review of predicted (pending) points. */
+ * visibility (visible / occluded / unlabelled) and per-point review of predicted (pending) points. A video is
+ * edited frame by frame (``?frame=`` in the address): each frame is loaded and saved on its own, and an instance
+ * belongs to a track by its Track ID. */
 export function KeypointAnnotate({ id, status, dataset }: { id: number; status?: string; dataset: DatasetInfo }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
@@ -43,7 +49,10 @@ export function KeypointAnnotate({ id, status, dataset }: { id: number; status?:
   const sk = label?.skeleton ?? { keypoints: [], edges: [], flip_pairs: [] };
   const K = sk.keypoints.length;
 
-  const data = useQuery({ queryKey: ["ann", "item", id, status], queryFn: () => ann.item(id, status), staleTime: 0, gcTime: 0 });
+  const [params, setParams] = useSearchParams();
+  const wanted = Math.max(0, Math.floor(Number(params.get("frame")) || 0));
+  const data = useQuery({ queryKey: ["ann", "item", id, status, wanted], queryFn: () => ann.item(id, status, wanted), staleTime: 0, gcTime: 0 });
+  const [frame, setFrame] = useState(0); // the frame the shown instances belong to
   const [item, setItem] = useState<Item | null>(null);
   const [insts, setInsts] = useState<Inst[]>([]);
   const [others, setOthers] = useState<Ann[]>([]); // annotations this editor does not show (kept as they are)
@@ -61,8 +70,13 @@ export function KeypointAnnotate({ id, status, dataset }: { id: number; status?:
   const [strip, setStrip] = useState(true);
   const [drag, setDrag] = useState<Drag | null>(null);
 
-  const latest = useRef({ insts, others, dirty, item });
-  latest.current = { insts, others, dirty, item };
+  const video = item?.kind === "video";
+  const index = useQuery({ queryKey: ["ann", "kpt-frames", id], queryFn: () => ann.keypointFrames(id), enabled: video, staleTime: 0 });
+  const idx = index.data ?? NO_FRAMES;
+  const wantTrack = useRef<number | null>(null); // the track to select again on the next frame
+
+  const latest = useRef({ insts, others, dirty, item, frame });
+  latest.current = { insts, others, dirty, item, frame };
 
   const toAnns = (list: Inst[], rest: Ann[]): Ann[] => [
     ...rest, ...list.map(({ ann: a, attrs }) => ({ ...a, attributes: { ...a.attributes, ...attrs } })),
@@ -73,22 +87,24 @@ export function KeypointAnnotate({ id, status, dataset }: { id: number; status?:
   const flush = useCallback((statusChange?: ItemStatus): Promise<boolean> => {
     const snap = latest.current;
     const run = async (): Promise<boolean> => {
-      const { insts: list, others: rest, dirty: d, item: it } = snap;
+      const { insts: list, others: rest, dirty: d, item: it, frame: at } = snap;
       if (!it || (!d && !statusChange)) return true;
-      if (latest.current.item?.id === it.id) setSave("saving");
+      const open = () => latest.current.item?.id === it.id && latest.current.frame === at;
+      if (open()) setSave("saving");
       try {
         const st = statusChange ?? (it.status === "unlabeled" && list.length ? "in_progress" : undefined);
-        const res = await ann.save(it.id, toAnns(list, rest), st);
-        if (latest.current.item?.id === it.id) {
-          setItem(res.item);
+        const res = await (it.kind === "video" ? ann.save(it.id, toAnns(list, rest), st, at) : ann.save(it.id, toAnns(list, rest), st));
+        if (latest.current.item?.id === it.id) setItem(res.item);
+        if (open()) {
           if (latest.current.insts === list) { setDirty(false); setSave("saved"); } else setSave("dirty");
         }
+        if (it.kind === "video") void qc.invalidateQueries({ queryKey: ["ann", "kpt-frames", it.id] });
         void qc.invalidateQueries({ queryKey: ["ann", "items"] });
         void qc.invalidateQueries({ queryKey: ["ann", "dataset"] });
         void qc.invalidateQueries({ queryKey: ["ann", "stats"] });
         return true;
       } catch (e) {
-        if (latest.current.item?.id === it.id) setSave("error");
+        if (open()) setSave("error");
         setMessage(e instanceof Error ? e.message : String(e));
         return false;
       }
@@ -101,14 +117,16 @@ export function KeypointAnnotate({ id, status, dataset }: { id: number; status?:
   useEffect(() => {
     if (!data.data) return;
     const it = data.data.item;
-    if (latest.current.item && latest.current.item.id !== it.id) void flush();
+    if (latest.current.item && (latest.current.item.id !== it.id || latest.current.frame !== wanted)) void flush();
     const kp = data.data.annotations.filter((a) => a.shape_type === "keypoints");
     const list = kp.map((a) => ({ ann: a, attrs: attrsOf(a, K) }));
     const rest = data.data.annotations.filter((a) => a.shape_type !== "keypoints");
-    latest.current = { insts: list, others: rest, dirty: false, item: it };
-    setItem(it); setInsts(list); setOthers(rest); setPast([]); setFuture([]); setDirty(false); setSave("saved");
-    setSel(list.length ? 0 : null);
-    setActive(list.length ? nextFree(list[0].attrs) ?? 0 : 0);
+    latest.current = { insts: list, others: rest, dirty: false, item: it, frame: wanted };
+    setFrame(wanted); setItem(it); setInsts(list); setOthers(rest); setPast([]); setFuture([]); setDirty(false); setSave("saved");
+    const same = list.findIndex((x) => !gone(x) && x.ann.track_id != null && x.ann.track_id === wantTrack.current);
+    const first = same >= 0 ? same : list.findIndex((x) => !gone(x));
+    setSel(first >= 0 ? first : null);
+    if (same < 0) setActive(first >= 0 ? nextFree(list[first].attrs) ?? 0 : 0); // following a track: keep the point
     setMode(list.length ? "point" : "box");
     setMessage("");
   }, [data.data]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -128,6 +146,7 @@ export function KeypointAnnotate({ id, status, dataset }: { id: number; status?:
   const go = useCallback(async (target: number | null | undefined, statusChange?: ItemStatus) => {
     const ok = await flush(statusChange);
     if (!ok) return;
+    if (target != null) wantTrack.current = null;
     if (target != null) navigate(`/annotate/${target}${status ? `?status=${status}` : ""}`);
     else if (statusChange) setMessage(t("annotate.end"));
   }, [flush, navigate, status, t]);
@@ -153,8 +172,62 @@ export function KeypointAnnotate({ id, status, dataset }: { id: number; status?:
     setPast((p) => [...p, insts]); setInsts(future[0]); setFuture((f) => f.slice(1)); setDirty(true); setSave("dirty");
   };
 
-  const removeInst = (i: number) => { edit(insts.filter((_, j) => j !== i)); setSel(null); };
+  const removeInst = (i: number) => {
+    const x = insts[i];
+    const marker: Inst = { ann: { ...x.ann, attributes: { _deleted: true } }, attrs: blankAttrs(K) };
+    edit(video && x.ann.source === "model" ? insts.map((y, j) => (j === i ? marker : y)) : insts.filter((_, j) => j !== i));
+    setSel(null);
+  };
   const acceptAll = (accept: boolean) => edit(insts.map((x) => ({ ...x, attrs: resolveAll(x.attrs, accept) })));
+
+  // ------------------------------------------------------------------ frames and tracks of a video
+  const frames = item?.frames ?? 0;
+  const selTrack = sel != null ? insts[sel]?.ann.track_id : null;
+  const seek = async (f: number, track: number | null | undefined = selTrack) => {
+    if (!video || !Number.isFinite(f)) return;
+    const to = Math.min(Math.max(f, 0), Math.max(frames - 1, 0));
+    wantTrack.current = track ?? null;
+    if (to === frame) {
+      const n = insts.findIndex((x) => !gone(x) && x.ann.track_id === track);
+      if (n >= 0) setSel(n);
+      return;
+    }
+    if (!(await flush())) return;
+    setParams((p) => { const n = new URLSearchParams(p); n.set("frame", String(to)); return n; }, { replace: true });
+  };
+  const usedHere = new Set(insts.filter((x) => !gone(x)).map((x) => x.ann.track_id));
+  const newTrackId = () => {
+    const follow = wantTrack.current;
+    if (follow != null && !usedHere.has(follow)) return follow; // the track followed here has no box on this frame yet
+    return Math.max(0, ...idx.tracks.map((x) => x.track_id), ...insts.map((x) => x.ann.track_id ?? 0)) + 1;
+  };
+  const before = neighbourFrame(idx.frames, frame, -1);
+  const copyPrevious = async () => {
+    if (!video || !item || before == null) return;
+    const at = frame;
+    try {
+      const prev = await ann.item(item.id, undefined, before);
+      if (latest.current.item?.id !== item.id || latest.current.frame !== at) return;
+      const cur = latest.current.insts;
+      const have = new Set(cur.map((x) => x.ann.track_id));
+      const add = prev.annotations.filter((a) => a.shape_type === "keypoints" && !a.attributes?._deleted && !have.has(a.track_id)).map((a) => {
+        const attrs = asPending(attrsOf(a, K));
+        return { ann: { ...a, id: undefined, frame: at, source: "manual", confidence: null, attributes: { ...attrs } }, attrs };
+      });
+      if (!add.length) { setMessage(t("kpt.copy_none", { frame: before })); return; }
+      edit([...cur, ...add]);
+      setSel(cur.length); setMode("point");
+    } catch (e) { setMessage(e instanceof Error ? e.message : String(e)); }
+  };
+  const changeTrack = async (to: number, scope: TrackScope) => {
+    if (!item || selTrack == null || !(await flush())) return;
+    try {
+      const range = scope === "all" ? {} : scope === "rest" ? { start: frame } : { start: frame, end: frame };
+      await ann.changeTrack(item.id, { track_id: selTrack, to, ...range });
+      wantTrack.current = to;
+      await Promise.all([data.refetch(), index.refetch()]);
+    } catch (e) { setMessage(e instanceof Error ? e.message : String(e)); }
+  };
 
   // ------------------------------------------------------------------ geometry
   const wrap = useRef<HTMLDivElement>(null);
@@ -227,13 +300,13 @@ export function KeypointAnnotate({ id, status, dataset }: { id: number; status?:
       // never thinner than MIN_BOX: the server refuses a box without width or height, and every save would fail
       const g = [Math.min(...xs), Math.min(...ys), Math.max(Math.abs(xs[1] - xs[0]), MIN_BOX), Math.max(Math.abs(ys[1] - ys[0]), MIN_BOX)]
         .map((v) => Math.round(v * 100) / 100);
-      edit(insts.map((it, j) => (j === drag.inst ? { ...it, ann: { ...it.ann, geometry: g } } : it)), false);
+      edit(insts.map((it, j) => (j === drag.inst ? { ...it, ann: { ...it.ann, geometry: g, source: "manual" } } : it)), false);
       if (!drag.moved) setDrag({ ...drag, moved: true });
     } else if (drag.kind === "move") {
       const [gx, gy, gw, gh] = drag.geom;
       const dx = x - drag.x, dy = y - drag.y;
       const g = [clampMove(gx + dx, gw, W), clampMove(gy + dy, gh, H), gw, gh].map((v) => Math.round(v * 100) / 100);
-      edit(insts.map((it, j) => (j === drag.inst ? { ...it, ann: { ...it.ann, geometry: g } } : it)), false);
+      edit(insts.map((it, j) => (j === drag.inst ? { ...it, ann: { ...it.ann, geometry: g, source: "manual" } } : it)), false);
       if (!drag.moved) setDrag({ ...drag, moved: true });
     }
   };
@@ -246,6 +319,7 @@ export function KeypointAnnotate({ id, status, dataset }: { id: number; status?:
         const a: Ann = {
           shape_type: "keypoints", geometry: [x0, y0, w, h].map((v) => Math.round(v * 100) / 100), label_id: label.id,
           attributes: blankAttrs(K) as unknown as Record<string, unknown>, source: "manual", status: "accepted", confidence: null, flag: "",
+          ...(video ? { frame, track_id: newTrackId() } : {}),
         };
         edit([...insts, { ann: a, attrs: blankAttrs(K) }]);
         setSel(insts.length); setActive(0); setMode("point");
@@ -269,11 +343,17 @@ export function KeypointAnnotate({ id, status, dataset }: { id: number; status?:
     if (k === "b") { setMode("box"); return; }
     if (k === "p") { setMode("point"); return; }
     if (k === "e") { setShowEdges((v) => !v); return; }
+    if (video && (k === "," || e.key === "ArrowLeft")) { e.preventDefault(); void seek(frame - 1); return; }
+    if (video && (k === "." || e.key === "ArrowRight")) { e.preventDefault(); void seek(frame + 1); return; }
+    if (video && k === "n") { const f = neighbourFrame(idx.frames, frame, 1, true); if (f != null) void seek(f); return; }
+    if (video && k === "c") { void copyPrevious(); return; }
     if (k === "d" || e.key === "ArrowRight") { void go(data.data?.next); return; }
     if (k === "s" || e.key === "ArrowLeft") { void go(data.data?.prev); return; }
-    if (e.key === "Tab" && insts.length) {
+    const shown = insts.map((x, i) => (gone(x) ? -1 : i)).filter((i) => i >= 0);
+    if (e.key === "Tab" && shown.length) {
       e.preventDefault();
-      const n = sel == null ? 0 : (sel + (e.shiftKey ? insts.length - 1 : 1)) % insts.length;
+      const here = sel == null ? -1 : shown.indexOf(sel);
+      const n = shown[here < 0 ? 0 : (here + (e.shiftKey ? shown.length - 1 : 1)) % shown.length];
       setSel(n); setMode("point"); setActive(nextFree(insts[n].attrs) ?? 0);
       return;
     }
@@ -333,13 +413,14 @@ export function KeypointAnnotate({ id, status, dataset }: { id: number; status?:
       </header>
       <div className="flex min-h-0 flex-1">
         {strip && <Strip datasetId={item.dataset_id} status={status} current={item.id} onPick={(target) => void go(target)} />}
-        <div ref={wrap} className="relative min-w-0 flex-1 overflow-auto bg-[#0b0d10]" data-testid="kpt-stage">
-          {item.kind === "video" ? <p className="p-6 text-sm text-muted">{t("kpt.video")}</p> : (
+        <div className="flex min-w-0 flex-1 flex-col">
+        <div ref={wrap} className="relative min-h-0 flex-1 overflow-auto bg-[#0b0d10]" data-testid="kpt-stage">
             <div className="relative m-3" style={{ width: W * s, height: H * s }}>
-              <img src={ann.imageUrl(item.id)} alt={item.name} draggable={false} className="absolute inset-0 h-full w-full select-none" />
+              <img src={video ? ann.frameUrl(item.id, frame) : ann.imageUrl(item.id)} alt={item.name} draggable={false} className="absolute inset-0 h-full w-full select-none" />
               <svg ref={svgRef} viewBox={`0 0 ${W} ${H}`} className={clsx("absolute inset-0 h-full w-full", mode === "box" ? "cursor-crosshair" : "cursor-cell")} data-testid="kpt-canvas"
                 onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={() => setDrag(null)}>
                 {insts.map((it, n) => {
+                  if (gone(it)) return null;
                   const [gx, gy, gw, gh] = it.ann.geometry;
                   const pts = points(it.attrs);
                   const on = n === sel;
@@ -347,7 +428,7 @@ export function KeypointAnnotate({ id, status, dataset }: { id: number; status?:
                     <g key={n} data-testid="kpt-instance" opacity={sel == null || on ? 1 : 0.55}>
                       <rect x={gx} y={gy} width={gw} height={gh} fill={on ? "#5bd1ff14" : "transparent"} stroke={on ? "#5bd1ff" : "#9aa4b2"} strokeWidth={stroke}
                         strokeDasharray={usable(it.attrs) ? undefined : `${4 / s}`} onPointerDown={(e) => startMove(e, n)} style={{ cursor: mode === "box" ? "move" : undefined }} />
-                      <text x={gx + 2 / s} y={gy - 3 / s} fontSize={11 / s} fill={on ? "#5bd1ff" : "#9aa4b2"} className="pointer-events-none select-none">#{n + 1}</text>
+                      <text x={gx + 2 / s} y={gy - 3 / s} fontSize={11 / s} fill={on ? "#5bd1ff" : "#9aa4b2"} className="pointer-events-none select-none">#{it.ann.track_id ?? n + 1}</text>
                       {showEdges && sk.edges.map(([a, b], j) => (pts[a]?.v && pts[b]?.v ? (
                         <line key={j} x1={pts[a].x} y1={pts[a].y} x2={pts[b].x} y2={pts[b].y} stroke={kpColor(a)} strokeWidth={stroke}
                           strokeDasharray={pts[a].state === "pending" || pts[b].state === "pending" ? `${3 / s}` : undefined} opacity={0.85} className="pointer-events-none" />
@@ -376,25 +457,29 @@ export function KeypointAnnotate({ id, status, dataset }: { id: number; status?:
                 )}
               </svg>
             </div>
-          )}
+        </div>
+        {video && <FrameBar frames={frames} fps={item.fps} frame={frame} index={idx} track={selTrack ?? null} onSeek={(f) => void seek(f)} />}
         </div>
         <aside className="flex w-80 shrink-0 flex-col overflow-y-auto border-l border-line bg-panel text-sm">
+          {video && <TracksPanel index={idx} selected={selTrack} frame={frame} onSeek={(f, track) => void seek(f, track)} onChange={(to, scope) => void changeTrack(to, scope)}
+            onCopy={() => void copyPrevious()} canCopy={before != null} />}
           <section className="border-b border-line p-3">
-            <h3 className="mt-0 mb-2 flex text-xs font-semibold tracking-wide text-muted uppercase">{t("kpt.instances")}<span className="num ml-auto">{insts.length}</span></h3>
-            {!insts.length && <p className="m-0 text-xs text-muted">{t("kpt.no_instances")}</p>}
+            <h3 className="mt-0 mb-2 flex text-xs font-semibold tracking-wide text-muted uppercase">{t("kpt.instances")}<span className="num ml-auto">{insts.filter((x) => !gone(x)).length}</span></h3>
+            {!insts.some((x) => !gone(x)) && <p className="m-0 text-xs text-muted">{t("kpt.no_instances")}</p>}
             <ul className="m-0 flex list-none flex-col gap-0.5 p-0" data-testid="kpt-instances">
               {insts.map((it, n) => {
+                if (gone(it)) return null;
                 const placed = points(it.attrs).filter((p) => p.v).length, pend = pendingPoints(it.attrs);
                 return (
                   <li key={n} className="flex items-center gap-1">
                     <button type="button" onClick={() => { setSel(n); setMode("point"); setActive(nextFree(it.attrs) ?? 0); }}
                       className={clsx("flex h-8 flex-1 items-center gap-2 rounded-md px-2 text-left", sel === n ? "bg-hover" : "hover:bg-hover/60")}>
-                      <span>#{n + 1}</span>
+                      <span>#{it.ann.track_id ?? n + 1}</span>
                       <span className="num text-xs text-muted">{placed}/{K}</span>
                       {pend > 0 && <Tag tone="blue">{pend}?</Tag>}
                       {!usable(it.attrs) && <span className="text-xs text-gold">{t("kpt.not_usable")}</span>}
                     </button>
-                    <button type="button" onClick={() => removeInst(n)} aria-label={t("kpt.delete_instance", { n: n + 1 })} className="h-8 w-8 rounded-md text-muted hover:bg-hover">×</button>
+                    <button type="button" onClick={() => removeInst(n)} aria-label={t("kpt.delete_instance", { n: it.ann.track_id ?? n + 1 })} className="h-8 w-8 rounded-md text-muted hover:bg-hover">×</button>
                   </li>
                 );
               })}
@@ -402,7 +487,7 @@ export function KeypointAnnotate({ id, status, dataset }: { id: number; status?:
           </section>
           {cur && sel != null && (
             <section className="border-b border-line p-3">
-              <h3 className="mt-0 mb-2 text-xs font-semibold tracking-wide text-muted uppercase">{t("kpt.points_of", { n: sel + 1 })}</h3>
+              <h3 className="mt-0 mb-2 text-xs font-semibold tracking-wide text-muted uppercase">{t("kpt.points_of", { n: cur.ann.track_id ?? sel + 1 })}</h3>
               <ul className="m-0 flex list-none flex-col p-0" data-testid="kpt-points">
                 {points(cur.attrs).map((p, i) => (
                   <li key={i} className={clsx("flex items-center gap-1.5 rounded-md px-1 py-0.5", i === active && "bg-hover")} data-testid={`kpt-row-${i}`}>
@@ -450,6 +535,7 @@ export function KeypointAnnotate({ id, status, dataset }: { id: number; status?:
             <label className="mb-1 flex items-center gap-2 text-[13px]"><input type="checkbox" checked={showNames} onChange={(e) => setShowNames(e.target.checked)} />{t("kpt.show_names")}</label>
             <label className="flex items-center gap-2 text-[13px]"><input type="checkbox" checked={strip} onChange={(e) => setStrip(e.target.checked)} />{t("annotate.toggle_strip")}</label>
             <p className="mt-3 mb-0 text-xs leading-relaxed text-muted">{t("kpt.keys")}</p>
+            {video && <p className="mt-2 mb-0 text-xs leading-relaxed text-muted">{t("kpt.keys_video")}</p>}
             <p className="mt-2 mb-0 text-xs leading-relaxed text-muted">{t("kpt.visibility_rule")}</p>
             {message && <p role="status" className="mt-2 mb-0 text-xs text-gold">{message}</p>}
           </section>

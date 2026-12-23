@@ -592,7 +592,10 @@
     "imported_kpt": "已匯入 {{boxes}} 個關鍵點實例到 {{items}} 張影像。",
     "recipe_hint_kpt": "關鍵點配方訓練關鍵點模型；偵測配方以實例框訓練偵測器，供「偵測 → 關鍵點」Pipeline 使用。",
     "task_action": "動作辨識",
-    "task_action_hint": "在追蹤結果頁為骨架軌跡標註時間區段，每段一個動作。"
+    "task_action_hint": "在追蹤結果頁為骨架軌跡標註時間區段，每段一個動作。",
+    "fmt_pose": "骨架軌跡（poses.jsonl）",
+    "export_pending": "也包含尚未審核的預測",
+    "format_hint_pose": "內含影片中每條軌跡的關鍵點，格式與姿態追蹤結果相同，可供動作辨識讀取。"
   },
   "palette": {
     "placeholder": "搜尋或輸入指令…",
@@ -985,7 +988,10 @@
     "pose_keypoint": "關鍵點",
     "pose_score": "分數",
     "pose_below": "低於繪圖門檻 {{thr}}：保留在 JSON 中，但不畫出",
-    "stage_action": "動作模型"
+    "stage_action": "動作模型",
+    "with_points": "包含關鍵點（關鍵點專案）",
+    "send_points_hint": "每個影格的關鍵點都會成為待審核的預測。重新執行後再送一次，會保留你修正過的點與 Track ID。",
+    "sent_points": "{{frames}} 個影格的關鍵點已可審核。"
   },
   "pres": {
     "nothing": "這次執行沒有存下影像結果。",
@@ -1121,8 +1127,26 @@
     "show_names": "點名稱",
     "keys": "B 框 · P 點 · 點擊放置 · ↑/↓ 或 [ ] 切換點 · V 可見/遮擋 · A 接受 · X 拒絕 · Delete 移除點 · Shift+Delete 刪除實例 · Tab 下一個實例 · Enter 完成 · D/S 下/上一張",
     "visibility_rule": "可見度：2 可見，1 被遮擋但位置可知（訓練時仍使用，除非配方關閉遮擋點），0 未標（忽略）。座標為影像像素，(0, 0) 是左上角。",
-    "video": "關鍵點只在靜態影像上標註；影片不納入。",
-    "no_skeleton": "此專案沒有骨架，請在資料集頁面編輯。"
+    "no_skeleton": "此專案沒有骨架，請在資料集頁面編輯。",
+    "frame": "影格",
+    "prev_frame": "上一影格",
+    "next_frame": "下一影格",
+    "prev_labelled": "◀ 有標註",
+    "next_labelled": "有標註 ▶",
+    "next_pending": "待審核 ▶",
+    "tracks": "軌跡",
+    "copy": "從上一個有標註的影格複製",
+    "copy_hint": "補上這個影格缺少的軌跡，關鍵點視為待確認的預測",
+    "copy_none": "影格 {{frame}} 沒有這裡缺少的軌跡。",
+    "change_id": "#{{id}} 改為",
+    "new_id": "新的 Track ID",
+    "scope": "影格範圍",
+    "scope_frame": "只改這個影格",
+    "scope_rest": "從這裡開始",
+    "scope_all": "整部影片",
+    "change": "更改",
+    "change_hint": "範圍內若已有軌跡使用新編號，它會換成舊編號，可用來修正 ID 互換。",
+    "keys_video": "影片：, . 或 ←/→ 上一／下一影格 · N 下一個待審核影格 · C 從上一個有標註的影格複製。每個影格各自標註，不會內插。"
   },
   "act": {
     "title": "動作",

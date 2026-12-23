@@ -14,7 +14,7 @@ import { Modal } from "../components/Modal";
 import { Bar, Button, Card, Empty, ErrorBox, Field, Loading, PageHeader, StatusBadge, Tag, compactCls, inputCls } from "../components/ui";
 import { actionTags, classColor, reasonKey, trackingLink } from "../lib/actions";
 import { ann } from "../lib/annotate";
-import { ACTIVE, UNFINISHED, api, pipelines, type Job, type PoseFrames, type PoseRow, type TrackError, type TrackingInfo } from "../lib/api";
+import { ACTIVE, UNFINISHED, api, pipelines, type Job, type PoseFrames, type PoseRow, type PoseSkeleton, type TrackError, type TrackingInfo } from "../lib/api";
 import { drawFrame, drawPoses, processedFrame, stepFrame, summarize, trackAt, TrackIndex, trackColor, type DrawOpts, type PoseDrawOpts } from "../lib/tracking";
 import { useJobMetrics } from "../lib/useJobMetrics";
 
@@ -262,7 +262,8 @@ function Viewer({ job, info, seq, node, hasGt }: { job: number; info: TrackingIn
         {hasGt && <ErrorList events={errors.data?.events} error={errors.error} onPick={(e) => jump(e.frame, [e.pred_id, e.prev_pred_id].filter((v): v is number => v != null), e.gt_id != null ? [e.gt_id] : [])} />}
       </div>
       {poseNode && <RecogniseDialog open={recognise} onClose={() => setRecognise(false)} onQueued={() => setChosenRun(null)} job={job} seq={seq} node={poseNode} several={info.sequences.length > 1} />}
-      <SendDialog open={send} onClose={() => setSend(false)} job={job} seq={seq} node={node} />
+      <SendDialog open={send} onClose={() => setSend(false)} job={job} seq={seq} node={node} frame={frame}
+        pose={poseNode && info.poses?.[poseNode].skeleton ? { node: poseNode, skeleton: info.poses[poseNode].skeleton, name: names?.[0] ?? "object" } : undefined} />
     </div>
   );
 }
@@ -518,22 +519,29 @@ function SweepCompare({ sweep, current }: { sweep: number; current: number }) {
   );
 }
 
-function SendDialog({ open, onClose, job, seq, node }: { open: boolean; onClose: () => void; job: number; seq: string; node: string }) {
+/** Send this video's tracks to the annotation tool: as box tracks or, for a pose run, with their keypoints. */
+function SendDialog({ open, onClose, job, seq, node, frame, pose }: {
+  open: boolean; onClose: () => void; job: number; seq: string; node: string; frame: number; pose?: { node: string; skeleton: PoseSkeleton; name: string };
+}) {
   const { t } = useTranslation();
   const projects = useQuery({ queryKey: ["projects"], queryFn: ann.projects, enabled: open });
   const [project, setProject] = useState<number | null>(null);
   const [dataset, setDataset] = useState<number | null>(null);
   const [lost, setLost] = useState(false);
+  const [points, setPoints] = useState(!!pose);
+  const kpt = points ? pose : undefined;
   const [newName, setNewName] = useState("");
-  const p = projects.data?.find((x) => x.id === project);
+  const fitting = (projects.data ?? []).filter((x) => (x.task || "detect") === (kpt ? "keypoint" : "detect"));
+  const p = fitting.find((x) => x.id === project);
   const run = useMutation({
     mutationFn: async () => {
       let ds = dataset;
       if (project == null) {
-        const created = await ann.createProject({ name: newName || `tracking-${job}`, labels: [], tags: [], dataset: "videos" });
+        const created = await ann.createProject({ name: newName || `tracking-${job}`, labels: kpt ? [kpt.name] : [], tags: [], dataset: "videos", ...(kpt ? { task: "keypoint" as const, skeleton: { ...kpt.skeleton, flip_pairs: kpt.skeleton.flip_pairs ?? [] } } : {}) });
         ds = created.datasets?.[0]?.id ?? null;
       }
-      return pipelines.toAnnotation(job, { dataset_id: ds!, sequence: seq, node, include_lost: lost });
+      if (kpt) return { video: (await ann.importPoses(ds!, { job_id: job, node: kpt.node, sequences: [seq] })).videos[0] };
+      return { boxes: await pipelines.toAnnotation(job, { dataset_id: ds!, sequence: seq, node, include_lost: lost }) };
     },
   });
   const dsList = p?.datasets ?? [];
@@ -541,17 +549,18 @@ function SendDialog({ open, onClose, job, seq, node }: { open: boolean; onClose:
     <Modal open={open} onOpenChange={(o) => { if (!o) { run.reset(); onClose(); } }} title={t("trk.to_annotation")}>
       {run.data ? (
         <div className="flex flex-col gap-3">
-          <p role="status" className="m-0 text-sm">{t("trk.sent", { tracks: run.data.tracks, keys: run.data.keyframes })}</p>
-          {run.data.id_offset > 0 && <p className="m-0 text-xs text-muted">{t("trk.id_offset", { n: run.data.id_offset })}</p>}
-          <Link to={`/annotate/${run.data.item_id}`} className="inline-flex h-10 items-center self-start rounded-[10px] bg-accent px-4 text-sm font-bold text-accent-ink no-underline">{t("trk.open_annotation")}</Link>
+          <p role="status" className="m-0 text-sm">{run.data.boxes ? t("trk.sent", { tracks: run.data.boxes.tracks, keys: run.data.boxes.keyframes }) : t("trk.sent_points", { frames: run.data.video!.frames })}</p>
+          {run.data.boxes && run.data.boxes.id_offset > 0 && <p className="m-0 text-xs text-muted">{t("trk.id_offset", { n: run.data.boxes.id_offset })}</p>}
+          <Link to={run.data.boxes ? `/annotate/${run.data.boxes.item_id}` : `/annotate/${run.data.video!.item_id}?frame=${frame}`} className="inline-flex h-10 items-center self-start rounded-[10px] bg-accent px-4 text-sm font-bold text-accent-ink no-underline">{t("trk.open_annotation")}</Link>
         </div>
       ) : (
         <form className="flex flex-col gap-4" onSubmit={(e) => { e.preventDefault(); run.mutate(); }}>
-          <p className="m-0 text-xs text-muted">{t("trk.send_hint")}</p>
+          {pose && <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={points} onChange={(e) => { setPoints(e.target.checked); setProject(null); setDataset(null); }} />{t("trk.with_points")}</label>}
+          <p className="m-0 text-xs text-muted">{t(kpt ? "trk.send_points_hint" : "trk.send_hint")}</p>
           <Field label={t("trk.project")} htmlFor="sd-project">
             <select id="sd-project" value={project ?? ""} onChange={(e) => { setProject(e.target.value ? Number(e.target.value) : null); setDataset(null); }} className={inputCls}>
               <option value="">{t("trk.new_project")}</option>
-              {(projects.data ?? []).map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+              {fitting.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
             </select>
           </Field>
           {project == null ? (
@@ -564,7 +573,7 @@ function SendDialog({ open, onClose, job, seq, node }: { open: boolean; onClose:
               </select>
             </Field>
           )}
-          <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={lost} onChange={(e) => setLost(e.target.checked)} />{t("trk.include_lost")}</label>
+          {!kpt && <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={lost} onChange={(e) => setLost(e.target.checked)} />{t("trk.include_lost")}</label>}
           {run.error != null && <ErrorBox error={run.error} />}
           <div className="flex justify-end gap-2"><Button type="button" onClick={onClose}>{t("common.cancel")}</Button>
             <Button type="submit" variant="primary" disabled={run.isPending || (project != null && dataset == null)}>{t("trk.send")}</Button></div>

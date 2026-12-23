@@ -354,6 +354,9 @@ cvlib prelabel runs/<run>/recipe.yaml --dataset 1 --weights runs/<run>/best.pt -
   detector and the keypoint model separately. Train both from a keypoint project: a keypoint recipe, and a
   detection recipe on the same boxes. Every detection keeps its index, box, class, score and skeleton, with its
   points in original pixels.
+- **Correcting a video:** on the page of a pose-tracking run, *Send to annotation* → *With keypoints* opens every frame's
+  points for review, by Track ID. Corrections stay when a new run is sent again; export as *Pose tracks* gives a
+  `poses.jsonl` for action recognition ([details](features/keypoint-estimation.md#videos)).
 - **Video:** template `track-keypoints` follows each object with a tracker and estimates its keypoints on every
   frame it is detected; see [Video pose tracking](#video-pose-tracking).
 - **Not supported yet:** 3D pose, bottom-up models, several skeletons in one project.

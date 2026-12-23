@@ -17,6 +17,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from cvlib.annotate.actions import ActionStore
 from cvlib.annotate.db import ITEM_STATUSES, SHAPE_TYPES, Annotation, Dataset, Item, Project, Snapshot
 from cvlib.annotate.keypoints import (
+    VIDEO_IMAGE_ID,
     KeypointStore,
     check_skeleton_edit,
     has_pending,
@@ -24,6 +25,7 @@ from cvlib.annotate.keypoints import (
     normalise_labels,
     project_skeleton,
 )
+from cvlib.annotate.posevideo import PoseVideoStore
 from cvlib.annotate.semseg import SegmentationStore, check_class_ids
 from cvlib.annotate.snapshot import coco_part, split_val, write_snapshot
 from cvlib.annotate.video import READER, VIDEO_SUFFIXES, annotated_frames, is_outside, shapes_at, tracks, video_info
@@ -40,7 +42,6 @@ DONE = ("done", "reviewed")
 # tracks; the classes are the project's labels, see cvlib.annotate.actions)
 PROJECT_TASKS = ("detect", "classify", "semantic_seg", "keypoint", "action")
 MEDIA_SUFFIXES = IMAGE_SUFFIXES + VIDEO_SUFFIXES
-VIDEO_IMAGE_ID = 1 << 40  # COCO image ids of video frames: VIDEO_IMAGE_ID + item_id * 10**7 + frame
 
 
 def image_size(path: str | Path) -> tuple[int, int]:
@@ -140,7 +141,7 @@ def _count(it: Item, rows: Iterable[Annotation]) -> None:
     it.fn = sum(1 for r in rows if r.flag == "fn")
 
 
-class AnnotationStore(SegmentationStore, KeypointStore, ActionStore):
+class AnnotationStore(SegmentationStore, KeypointStore, PoseVideoStore, ActionStore):
     def __init__(self, db: sessionmaker | str | Path | None = None, files_dir: str | Path | None = None) -> None:
         self.Session = db if isinstance(db, sessionmaker) else open_db(db)
         if files_dir is None:
@@ -427,8 +428,9 @@ class AnnotationStore(SegmentationStore, KeypointStore, ActionStore):
             return [a.to_dict() for a in s.scalars(stmt.order_by(Annotation.id))]
 
     def save_annotations(self, item_id: int, annotations: Iterable[dict[str, Any]],
-                         status: str | None = None) -> dict[str, Any]:
-        """Replace all annotations of an item (what the editor's autosave sends) and update its counters."""
+                         status: str | None = None, frame: int | None = None) -> dict[str, Any]:
+        """Replace all annotations of an item (what the editor's autosave sends) and update its counters. With ``frame``
+        only the annotations of that video frame are replaced (all given ones must be on it)."""
         if status is not None and status not in ITEM_STATUSES:
             raise ValueError(f"status must be one of {', '.join(ITEM_STATUSES)}")
         now = time.time()
@@ -478,18 +480,22 @@ class AnnotationStore(SegmentationStore, KeypointStore, ActionStore):
                     if skeleton is None:
                         skeleton = project_skeleton({"labels": project.labels})
                     attrs = normalise_instance(attrs, skeleton.num_keypoints)
-                frame = int(a.get("frame", 0))
-                if frame < 0 or (it.kind == "video" and it.frames and frame >= it.frames):
+                f = int(a.get("frame", 0) if frame is None else a.get("frame", frame))
+                if f < 0 or (it.kind == "video" and it.frames and f >= it.frames):
                     raise ValueError(f"frame {a.get('frame')} is outside the item")
+                if frame is not None and f != frame:
+                    raise ValueError(f"an annotation of frame {f} in the annotations of frame {frame}")
                 rows.append(Annotation(
-                    item_id=item_id, frame=frame, shape_type=shape, geometry=geom, label_id=label,
+                    item_id=item_id, frame=f, shape_type=shape, geometry=geom, label_id=label,
                     attributes=attrs, track_id=a.get("track_id"),
                     source=a.get("source", "manual"), status=a.get("status", "accepted"),
                     confidence=a.get("confidence"), flag=a.get("flag", "") or "",
                     created_by=int(a.get("created_by", 1)), updated_at=float(a.get("updated_at") or now)))
-            s.execute(delete(Annotation).where(Annotation.item_id == item_id))
+            old = delete(Annotation).where(Annotation.item_id == item_id)
+            s.execute(old if frame is None else old.where(Annotation.frame == frame))
             s.add_all(rows)
-            _count(it, rows)
+            s.flush()
+            _count(it, rows if frame is None else s.scalars(select(Annotation).where(Annotation.item_id == item_id)))
             if status is not None:
                 it.status = status
             elif it.status == "unlabeled" and rows:

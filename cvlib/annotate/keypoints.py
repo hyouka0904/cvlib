@@ -19,6 +19,8 @@ Pending points never reach training, snapshots or exports (unless asked). Pre-la
 that are unlabelled and not rejected, or still pending: confirmed and corrected points survive every rerun.
 ``n_pending`` of an item counts its instances with pending points.
 
+**Videos** hold instances per frame and Track ID, see :mod:`cvlib.annotate.posevideo`.
+
 **Editing the skeleton** of a project that has instances keeps the stored points' meaning: renaming points,
 appending new ones (existing instances get them as unlabelled), and changing edges, flip pairs or sigmas are
 allowed; removing or reordering points is refused with the exact difference.
@@ -30,11 +32,12 @@ import json
 import math
 import random
 import time
-from collections.abc import Callable
-from pathlib import Path
+from collections.abc import Callable, Iterator
+from pathlib import Path, PurePosixPath
 from typing import Any
 
 from cvlib.annotate.snapshot import coco_part, split_val, write_snapshot
+from cvlib.annotate.video import is_outside
 from cvlib.data.keypoints import TEMPLATES, Skeleton, SkeletonError, compare_skeletons
 
 DONE = ("done", "reviewed")
@@ -85,6 +88,10 @@ def check_skeleton_edit(old: Skeleton, new: Skeleton) -> list[str]:
                 + "; ".join(errors) + ". Rename points, append new ones at the end or change edges / flip pairs "
                 "instead (or export, start a new project and import)"]
     return []
+
+
+# COCO image ids of video frames: VIDEO_IMAGE_ID + item_id * 10**7 + frame
+VIDEO_IMAGE_ID = 1 << 40
 
 
 def blank_instance(k: int) -> dict[str, Any]:
@@ -156,12 +163,26 @@ def has_pending(attrs: dict[str, Any]) -> bool:
 class KeypointStore:
     """Mixin of :class:`cvlib.annotate.store.AnnotationStore`."""
 
+    def _keypoint_pictures(self, dataset_id: int, statuses: tuple[str, ...] | None = None
+                           ) -> Iterator[tuple[dict[str, Any], int | None, list[dict[str, Any]]]]:
+        """``(item, frame, instances)`` for every image (frame None) and every video frame that holds an instance."""
+        for it, anns in self.iter_annotations(dataset_id, statuses, include_pending=True):  # type: ignore[attr-defined]
+            shapes = [a for a in anns if a["shape_type"] == "keypoints" and not is_outside(a)]
+            if it["kind"] != "video":
+                yield it, None, shapes
+                continue
+            frames: dict[int, list[dict[str, Any]]] = {}
+            for a in shapes:
+                frames.setdefault(int(a["frame"]), []).append(a)
+            for f in sorted(frames):
+                yield it, f, frames[f]
+
     # ------------------------------------------------------------------ readiness
     def keypoint_stats(self, dataset_id: int, examples: int = 20) -> dict[str, Any]:
         """Which instances a snapshot uses, and how each other one is handled.
 
-        Items: ``videos`` (left out: keypoints are labelled on still images), ``not_done`` (left out until
-        marked done / reviewed). Instances of finished images: ``usable`` (a box and at least one confirmed
+        Items: ``videos`` (their labelled frames count like images; ``frames`` is their number), ``not_done`` (left
+        out until marked done / reviewed). Instances of finished images: ``usable`` (a box and at least one confirmed
         point), ``no_box`` (left out), ``no_keypoints`` (box only: left out; pre-labelling can fill it),
         ``pending_only`` (only unreviewed predictions: left out until accepted), ``wrong_length`` (point count
         other than the skeleton's: left out), ``other_label`` (an instance of a removed category: left out),
@@ -171,7 +192,7 @@ class KeypointStore:
         sk = project_skeleton(project)
         k = sk.num_keypoints
         label_id = project["labels"][0]["id"]
-        items = {"total": 0, "done": 0, "not_done": 0, "videos": 0, "with_instances": 0}
+        items = {"total": 0, "done": 0, "not_done": 0, "videos": 0, "frames": 0, "with_instances": 0}
         inst = {"total": 0, "usable": 0, "no_box": 0, "no_keypoints": 0, "pending_only": 0, "wrong_length": 0,
                 "other_label": 0, "pending_points": 0, "rejected_points": 0}
         ex: dict[str, list[int]] = {key: [] for key in ("videos", "not_done", "no_box", "no_keypoints",
@@ -184,18 +205,19 @@ class KeypointStore:
             if len(ex[kind]) < examples and item_id not in ex[kind]:
                 ex[kind].append(item_id)
 
-        for it, anns in self.iter_annotations(dataset_id, include_pending=True):  # type: ignore[attr-defined]
+        for it, _ in self.iter_annotations(dataset_id):  # type: ignore[attr-defined]
             items["total"] += 1
-            if it["kind"] == "video":
-                note("videos", it["id"], items)
-                continue
             done = it["status"] in DONE
             items["done" if done else "not_done"] += 1
             if not done and len(ex["not_done"]) < examples:
                 ex["not_done"].append(it["id"])
-            shapes = [a for a in anns if a["shape_type"] == "keypoints"]
+            if it["kind"] == "video":
+                note("videos", it["id"], items)
+        for it, frame, shapes in self._keypoint_pictures(dataset_id):
+            done = it["status"] in DONE
             if shapes:
                 items["with_instances"] += 1
+                items["frames"] += frame is not None
             for a in shapes:
                 attrs = a.get("attributes") or {}
                 state = attrs.get("kp_state") or []
@@ -224,7 +246,7 @@ class KeypointStore:
                     per_kp[i]["visible" if v == 2 else "occluded" if v == 1 else "unlabelled"] += 1
                     if i < len(state) and state[i] == "pending":
                         per_kp[i]["pending"] += 1
-        handling = {"videos": "left out (still images only)", "not_done": "left out until marked done",
+        handling = {"videos": "their labelled frames are used", "not_done": "left out until marked done",
                     "no_box": "left out", "no_keypoints": "left out (box only; pre-labelling can fill it)",
                     "pending_only": "left out until its predicted points are accepted",
                     "wrong_length": "left out (point count differs from the skeleton)",
@@ -238,33 +260,44 @@ class KeypointStore:
     def keypoint_coco(self, dataset_id: int, statuses: tuple[str, ...] | None = DONE, include_pending: bool = False,
                       absolute: bool = True, usable_only: bool = True) -> dict[str, Any]:
         """A COCO keypoints file (``"task": "keypoint"``): one category with the skeleton (1-based edges and
-        flip pairs), one annotation per instance (confirmed points; pending ones too with ``include_pending``)."""
+        flip pairs), one annotation per instance (confirmed points; pending ones too with ``include_pending``).
+        A video gives one image per labelled frame, ``<video name>/<frame>.jpg`` (extracted with ``absolute``), and
+        its annotations carry their ``track_id``."""
         ds = self.get_dataset(dataset_id)  # type: ignore[attr-defined]
         project = ds["project"]
         sk = project_skeleton(project)
         k = sk.num_keypoints
         label = project["labels"][0]
         images, anns = [], []
-        for it, rows in self.iter_annotations(dataset_id, statuses, include_pending=True):  # type: ignore
-            if it["kind"] == "video":
-                continue
-            images.append({"id": it["id"], "file_name": it["path"] if absolute else it["name"],
-                           "width": it["width"], "height": it["height"], "status": it["status"]})
+        for it, frame, rows in self._keypoint_pictures(dataset_id, statuses):
+            image = {"id": it["id"], "file_name": it["path"] if absolute else it["name"],
+                     "width": it["width"], "height": it["height"], "status": it["status"]}
+            if frame is not None:
+                image.update(id=VIDEO_IMAGE_ID + it["id"] * 10**7 + frame, file_name=f"{it['name']}/{frame:06d}.jpg",
+                             video=it["name"], frame=frame, item_id=it["id"])
+            before = len(anns)
             for a in rows:
-                if a["shape_type"] != "keypoints" or a["label_id"] != label["id"]:
+                if a["label_id"] != label["id"]:
                     continue
                 attrs = a.get("attributes") or {}
                 kps = confirmed_keypoints(attrs, k, include_pending)
                 g = [float(v) for v in a.get("geometry") or []]
                 if usable_only and (len(g) != 4 or not kps or not any(kps[2::3])):
                     continue
-                ann = {"id": len(anns) + 1, "image_id": it["id"], "category_id": label["id"], "iscrowd": 0,
+                ann = {"id": len(anns) + 1, "image_id": image["id"], "category_id": label["id"], "iscrowd": 0,
                        "bbox": g, "area": g[2] * g[3] if len(g) == 4 else 0.0, "keypoints": kps,
                        "num_keypoints": int(sum(1 for v in kps[2::3] if v > 0))}
                 if include_pending:
                     ann["kp_state"] = attrs.get("kp_state")
                     ann["kp_conf"] = attrs.get("kp_conf")
+                if a["track_id"] is not None:
+                    ann["track_id"] = a["track_id"]
                 anns.append(ann)
+            if frame is not None and usable_only and len(anns) == before:
+                continue  # nothing usable: do not extract the frame
+            if frame is not None and absolute:
+                image["file_name"] = str(self.frame_path(it, frame))  # type: ignore[attr-defined]
+            images.append(image)
         return {"task": "keypoint", "info": {"description": project["name"],
                                              "date_created": time.strftime("%Y-%m-%d %H:%M:%S")},
                 "categories": [sk.to_category(label["id"], label["name"])], "images": images, "annotations": anns}
@@ -319,7 +352,11 @@ class KeypointStore:
                     continue
                 by_image.setdefault(a["image_id"], []).append(a)
             for im in coco.get("images") or []:
-                it = match.file(im["file_name"])
+                it, frame = match.file(im["file_name"]), 0
+                p = PurePosixPath(im["file_name"].replace("\\", "/"))
+                if it is None and p.stem.isdigit():  # <video name>/<frame>.jpg
+                    it, frame = match.file(str(p.parent)), int(p.stem)
+                    it = it if it and it["kind"] == "video" else None
                 if it is None:
                     unmatched.append(im["file_name"])
                     continue
@@ -329,7 +366,7 @@ class KeypointStore:
                                                 "kp_conf": a.get("kp_conf")}, k)
                     rows.append({"shape_type": "keypoints", "geometry": [float(v) for v in a["bbox"]],
                                  "label_id": label_id, "attributes": attrs, "source": a.get("source", "import"),
-                                 "confidence": a.get("score")})
+                                 "confidence": a.get("score"), "frame": frame, "track_id": a.get("track_id")})
                 per_item.setdefault(it["id"], []).extend(rows)
         n_rows = 0
         for n, (iid, rows) in enumerate(per_item.items()):
@@ -347,6 +384,8 @@ class KeypointStore:
         stats = self.keypoint_stats(dataset_id)
         full = self.keypoint_coco(dataset_id)
         used_images = sorted({a["image_id"] for a in full["annotations"]})
+        # frames of one video stay in the same split, or val would hold near-copies of training frames
+        group = {im["id"]: im.get("item_id", im["id"]) for im in full["images"]}
         if not used_images:
             i = stats["instances"]
             raise ValueError(f"no instance is ready: of {i['total']} instances on finished images, {i['no_box']} have "
@@ -363,8 +402,9 @@ class KeypointStore:
         counts = {"task": "keypoint", "skeleton": stats["skeleton"],
                   "skipped": {key: v for key, v in stats["instances"].items() if key not in ("total", "usable")},
                   "not_done": stats["items"]["not_done"], "videos": stats["items"]["videos"]}
-        return write_snapshot(self.Session, self.files_dir, dataset_id, name, val_fraction,  # type: ignore
-                              seed, split_val(used_images, val_fraction, random.Random(seed)), build, counts)
+        val = split_val(list(dict.fromkeys(group[i] for i in used_images)), val_fraction, random.Random(seed))
+        return write_snapshot(self.Session, self.files_dir, dataset_id, name, val_fraction, seed,  # type: ignore
+                              {i for i in used_images if group[i] in val}, build, counts)
 
     # ------------------------------------------------------------------ pending points
     def resolve_keypoint_pending(self, dataset_id: int, accept: bool, min_confidence: float = 0.0,

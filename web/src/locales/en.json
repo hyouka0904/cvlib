@@ -602,7 +602,10 @@
     "imported_kpt": "Imported {{boxes}} keypoint instances into {{items}} images.",
     "recipe_hint_kpt": "Keypoint recipes train the keypoint model. Detection recipes train a detector on the instance boxes, for a detect → keypoints pipeline.",
     "task_action": "Action recognition",
-    "task_action_hint": "Time segments of skeleton tracks, one action each; labelled on the tracking page."
+    "task_action_hint": "Time segments of skeleton tracks, one action each; labelled on the tracking page.",
+    "fmt_pose": "Pose tracks (poses.jsonl)",
+    "export_pending": "Also predictions nobody reviewed yet",
+    "format_hint_pose": "A zip with the videos' keypoints per track, in the format of a pose-tracking run: action recognition can read it."
   },
   "palette": {
     "placeholder": "Search or type a command…",
@@ -1012,7 +1015,10 @@
     "pose_keypoint": "Keypoint",
     "pose_score": "Score",
     "pose_below": "below the drawing threshold {{thr}}: kept in the JSON, not drawn",
-    "stage_action": "Action model"
+    "stage_action": "Action model",
+    "with_points": "With keypoints (keypoint project)",
+    "send_points_hint": "Every frame's keypoints become predictions to review. Sending again after a new run keeps the points and Track IDs you corrected.",
+    "sent_points": "The keypoints of {{frames}} frames are ready to review."
   },
   "pres": {
     "nothing": "This run saved no image results.",
@@ -1154,8 +1160,26 @@
     "show_names": "Point names",
     "keys": "B box · P points · click places · ↑/↓ or [ ] point · V visible/occluded · A accept · X reject · Delete remove point · Shift+Delete delete instance · Tab next instance · Enter done · D/S next/previous",
     "visibility_rule": "Visibility: 2 visible, 1 occluded but its position is known (still used for training unless the recipe turns occluded points off), 0 not labelled (ignored). Coordinates are image pixels; (0, 0) is the top-left corner.",
-    "video": "Keypoints are labelled on still images; videos are left out.",
-    "no_skeleton": "This project has no skeleton. Edit it on the dataset page."
+    "no_skeleton": "This project has no skeleton. Edit it on the dataset page.",
+    "frame": "Frame",
+    "prev_frame": "Previous frame",
+    "next_frame": "Next frame",
+    "prev_labelled": "◀ labelled",
+    "next_labelled": "labelled ▶",
+    "next_pending": "to review ▶",
+    "tracks": "Tracks",
+    "copy": "Copy from the last labelled frame",
+    "copy_hint": "Adds the tracks this frame lacks, their points as predictions to check",
+    "copy_none": "Frame {{frame}} has no track that is missing here.",
+    "change_id": "#{{id}} becomes",
+    "new_id": "New Track ID",
+    "scope": "Frames",
+    "scope_frame": "on this frame",
+    "scope_rest": "from here on",
+    "scope_all": "in the whole video",
+    "change": "Change",
+    "change_hint": "A track that already has the new number there gets the old one, which repairs an ID switch.",
+    "keys_video": "Video: , . or ←/→ previous / next frame · N next frame to review · C copy from the last labelled frame. Every frame is labelled on its own; nothing is interpolated."
   },
   "act": {
     "title": "Actions",

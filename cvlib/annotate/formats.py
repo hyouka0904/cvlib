@@ -21,7 +21,7 @@ from cvlib.annotate.store import DONE, AnnotationStore, polygon_area, shape_box
 from cvlib.annotate.video import shapes_at, tracks
 
 FORMATS = ("coco", "yolo", "voc", "mot", "masks")  # import and export; MOT: video tracks only; masks: semantic seg
-EXPORT_FORMATS = FORMATS
+EXPORT_FORMATS = (*FORMATS, "pose")  # pose: the videos of a keypoint project as pose tracks
 
 
 # ---------------------------------------------------------------------- bundles
@@ -58,6 +58,17 @@ def _zip(files: dict[str, str | bytes]) -> bytes:
 
 
 # ---------------------------------------------------------------------- export
+def _video_frames(store: AnnotationStore, coco: dict[str, Any]) -> dict[str, str | bytes]:
+    """Video frames are not files the user has, so they travel in the archive under ``images/``."""
+    frames: dict[str, str | bytes] = {}
+    items: dict[int, dict[str, Any]] = {}
+    for im in coco["images"]:
+        if "video" in im:
+            it = items.get(im["item_id"]) or items.setdefault(im["item_id"], store.get_item(im["item_id"]))
+            frames[f"images/{im['file_name']}"] = store.frame_path(it, im["frame"]).read_bytes()
+    return frames
+
+
 def export(store: AnnotationStore, dataset_id: int, fmt: str, statuses: tuple[str, ...] | None = DONE,
            include_pending: bool = False, frame_step: int = 1) -> tuple[bytes, str]:
     """Returns ``(content, file name)``. COCO is one JSON file (a zip with the frames when the dataset
@@ -73,12 +84,22 @@ def export(store: AnnotationStore, dataset_id: int, fmt: str, statuses: tuple[st
     if fmt == "masks":
         return _zip(store.export_masks(dataset_id, statuses)), "masks.zip"
     if task == "keypoint":
+        if fmt == "pose":
+            lines, meta = store.pose_tracks(dataset_id, statuses, include_pending)
+            return _zip({"poses.jsonl": "".join(line + "\n" for line in lines),
+                         "poses.meta.json": json.dumps(meta, indent=1)}), "poses.zip"
         if fmt != "coco":
-            raise ValueError("a keypoint project exports COCO keypoints (format coco); YOLO, VOC and MOT hold boxes "
-                             "only")
+            raise ValueError("a keypoint project exports COCO keypoints (format coco) and, for videos, pose tracks "
+                             "(format pose); YOLO, VOC and MOT hold boxes only")
         data = store.keypoint_coco(dataset_id, statuses, include_pending, absolute=False, usable_only=False)
         cat = re.sub(r"[^\w-]+", "_", str(data["categories"][0]["name"])).strip("_") or "object"
-        return json.dumps(data, indent=1).encode(), f"{cat}_keypoints.json"  # COCO's naming: person_keypoints
+        text = json.dumps(data, indent=1)
+        frames = _video_frames(store, data)
+        if frames:
+            return _zip({f"{cat}_keypoints.json": text, **frames}), f"{cat}_keypoints.zip"
+        return text.encode(), f"{cat}_keypoints.json"  # COCO's naming: person_keypoints
+    if fmt == "pose":
+        raise ValueError("pose tracks (format pose) are exported from keypoint projects")
     if task == "classify":
         if fmt != "coco":
             raise ValueError("a classification project exports image classes as a COCO-style classification file "
@@ -88,13 +109,7 @@ def export(store: AnnotationStore, dataset_id: int, fmt: str, statuses: tuple[st
     if fmt == "mot":
         return _mot(store, dataset_id, statuses, include_pending), "mot.zip"
     coco = store.coco(dataset_id, statuses, include_pending, absolute=False, frame_step=frame_step)
-    # video frames are not files the user has, so they travel in the archive under images/
-    frames: dict[str, str | bytes] = {}
-    items: dict[int, dict[str, Any]] = {}
-    for im in coco["images"]:
-        if "video" in im:
-            it = items.get(im["item_id"]) or items.setdefault(im["item_id"], store.get_item(im["item_id"]))
-            frames[f"images/{im['file_name']}"] = store.frame_path(it, im["frame"]).read_bytes()
+    frames = _video_frames(store, coco)
     if fmt == "coco":
         text = json.dumps(coco, indent=1)
         if frames:

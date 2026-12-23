@@ -20,7 +20,6 @@ keypoint checkpoint can be combined.
   - per-track CSV / JSON / zip downloads;
   - `read_pose_series` for Python.
 - **Not implemented** (roadmap):
-  - keypoint editing in video;
   - temporal smoothing or filling of keypoints;
   - association helped by the skeleton (tracks are matched on boxes only);
   - 3D pose.
@@ -178,6 +177,8 @@ The tracking result page shows skeletons over the original frame, in each track'
 - *Skeletons* toggles the overlay. *Point confidence ≥* sets the drawing threshold (it starts at the node's
   `min_score`).
 - Downloads: this track's CSV, and the zip of all tracks.
+- *Send to annotation* → *With keypoints* opens the tracks in the keypoint editor to correct points and Track IDs; see
+  [keypoints in videos](keypoint-estimation.md#videos). The corrected tracks export in the same format.
 
 ## Evaluation
 
