@@ -46,6 +46,13 @@ describe("guided tour", () => {
     expect(screen.queryByPlaceholderText("Search or type a command…")).not.toBeInTheDocument();
   });
 
+  it("leaves a direct link alone on the first visit", async () => {
+    localStorage.removeItem(TOUR_KEY);
+    renderAt("/pipelines");
+    expect(await screen.findByRole("heading", { name: "Pipelines" })).toBeInTheDocument();
+    expect(screen.queryByTestId("tour")).not.toBeInTheDocument();
+  });
+
   it("can be skipped and then stays away", async () => {
     localStorage.removeItem(TOUR_KEY);
     const { unmount } = renderAt("/");
