@@ -31,10 +31,8 @@ On top of these they add:
   writes skeleton overlays and JSON, with every detection kept and its points in original pixels.
 - **Status.** Still images only, one skeleton (one category) per project. **Not implemented:**
   - 3D pose;
-  - skeleton tracking in video;
   - bottom-up (multi-person, box-free) models;
-  - several categories with different skeletons in one project;
-  - ONNX export of keypoint models.
+  - several categories with different skeletons in one project.
 
   These are on the roadmap in [PLAN.md](../PLAN.md).
 

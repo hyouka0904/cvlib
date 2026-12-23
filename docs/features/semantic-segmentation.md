@@ -15,7 +15,6 @@ report with error pixels, and pipeline nodes that write masks and overlays.
   - panoptic segmentation
   - video segmentation
   - multi-label pixels
-  - ONNX export of segmenters
 
   These are on the roadmap in [PLAN.md](../PLAN.md).
 

@@ -148,6 +148,8 @@
     "no_metrics": "還沒有指標。",
     "work_dir": "工作目錄",
     "result": "結果",
+    "download_onnx": "下載 model.onnx",
+    "onnx_hint": "max_abs_diff 是 ONNX Runtime 與 PyTorch 各輸出的最大差異。檔案內含前處理、類別與解碼設定。",
     "restarts": "自動重啟次數",
     "exit_code": "結束代碼",
     "compare": "比較已選 ({{n}})",

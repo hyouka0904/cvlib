@@ -83,11 +83,13 @@ class YOLOXSegPostprocess(YOLOXPostprocess):
     """:class:`YOLOXPostprocess` plus each detection's mask probabilities at the prototype stride
     (``Detections.masks``); :meth:`Detections.image_masks` maps them onto the original image."""
 
-    deploy_outputs: list[str] = []
+    deploy_outputs = ["predictions", "coefficients", "prototypes"]
 
     @staticmethod
-    def deploy(out: SegHeadOutput) -> torch.Tensor:
-        raise NotImplementedError("ONNX export of instance segmentation models is not supported yet")
+    def deploy(out: SegHeadOutput) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:  # type: ignore[override]
+        """YOLOX's ``predictions``, each anchor's mask ``coefficients`` ``[B, A, K]`` and the ``prototypes``
+        ``[B, K, Hp, Wp]``; an instance's mask is ``sigmoid(coefficients @ prototypes)``."""
+        return YOLOXPostprocess.deploy(out), flatten_coefs(out), out.proto
 
     def __call__(self, out: SegHeadOutput) -> list[Detections]:
         coefs = flatten_coefs(out)

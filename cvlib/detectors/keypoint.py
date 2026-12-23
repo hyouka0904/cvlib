@@ -65,6 +65,10 @@ class KeypointPostprocess:
     def __init__(self, shift: float = 0.0, **_: object) -> None:
         self.shift = float(shift)
 
+    @staticmethod
+    def deploy(heat: torch.Tensor) -> torch.Tensor:
+        return heat
+
     def __call__(self, heat: torch.Tensor, input_size: tuple[int, int] | None = None) -> list[KeypointScores]:
         from cvlib.data.keypoints import decode_heatmaps
 

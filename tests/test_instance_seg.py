@@ -174,11 +174,6 @@ def test_detections_without_masks_unchanged():
         d.image_masks(1.0, (10, 10))
 
 
-def test_seg_export_refused():
-    with pytest.raises(NotImplementedError):
-        _seg_detector().postprocess.deploy(None)
-
-
 # ------------------------------------------------------------------------------------------ evaluation
 def test_mask_eval_perfect_and_box_only_gt(synthetic_dataset, tmp_path):
     ann = _with_box_only(synthetic_dataset, tmp_path)
@@ -217,7 +212,7 @@ def test_task_checks(synthetic_dataset, tmp_path):
     det = load_recipe(ROOT / "configs/recipes/yolox_synthetic_smoke.yaml")
     errors, _ = check_recipe({**det, "criterion": {"type": "YOLOXSegCriterion"}})
     assert errors  # a detection graph with the seg criterion
-    assert check_recipe(r, "export")[0]
+    assert not check_recipe(r, "export")[0]
 
     mixed = _with_box_only(synthetic_dataset, tmp_path)
     _, warnings = check_recipe_file(SEG_SMOKE, [f"data.train.ann_file={mixed}", over[1]])

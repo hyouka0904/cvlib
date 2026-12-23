@@ -271,3 +271,13 @@ Add a new record at the end when a choice is made or changed; keep superseded re
   FCOS and RTMDet); weights without a licence or for non-commercial use (refused).
 - **Trade-offs**: older training recipes than the state of the art. Old formats need readers: MXNet `.params` and PyTorch
   files from before 1.6, both read without executing pickled code.
+
+## D24. An exported model carries its preprocessing, and a runtime without PyTorch is the reference
+
+- **Background**: an ONNX graph alone does not say how to resize an image, what class 3 is or how to read a heatmap.
+- **Decision**: only fixed tensor work goes into the graph; NMS, thresholds and geometry stay outside. All settings are JSON
+  in the file's metadata. `cvlib/export/runtime.py` implements the outside part with NumPy and OpenCV and is tested against
+  the PyTorch predictors.
+- **Alternatives**: NMS inside the graph (runtimes differ in support, thresholds become fixed); documentation only (nobody
+  notices when it is wrong).
+- **Trade-offs**: the decoding exists twice, in PyTorch and in NumPy; the tests keep the two equal.

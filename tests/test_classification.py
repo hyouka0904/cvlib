@@ -385,7 +385,7 @@ def test_task_checks_across_detection_and_classification(synthetic_cls, syntheti
     rec = _recipe(synthetic_cls)
     rec["criterion"] = {"type": "YOLOXCriterion"}
     assert any("criterion" in e for e in check_recipe(rec, "train", scan_data=False)[0])
-    assert any("export" in e.lower() for e in check_recipe(_recipe(synthetic_cls), "export")[0])
+    assert not check_recipe(_recipe(synthetic_cls), "export")[0]
 
 
 def test_inference_service_classifies_whole_image(cls_trained, synthetic_cls):

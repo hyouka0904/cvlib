@@ -135,7 +135,7 @@ def test_command_construction(tmp_path, linux):
     assert c[c.index("--save") + 1] == str(Path(ev.work_dir) / "result.json")
     assert c[-4:] == ["--device", "cpu", "--weights", "w.pt"]
     ex = sch.add(RECIPE, kind="export", gpus=0)
-    assert "--output" in sch.command(ex) and "--device" not in sch.command(ex)
+    assert {"--output", "--check", "--save"} <= set(sch.command(ex)) and "--device" not in sch.command(ex)
 
 
 def test_priority_backfill_and_gpu_assignment(tmp_path, linux):

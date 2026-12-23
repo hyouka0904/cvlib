@@ -9,8 +9,7 @@ converting official checkpoints.
   `InputSpec` says, `Detector.predict`, then `Detections.unresize` back to original pixels.
 - Official checkpoints are downloaded from their publishers, checked by SHA-256 and converted to cvlib
   parameter names. Weights are never committed to the repository.
-- ONNX export covers YOLOX, RT-DETR, D-FINE, FCOS and RTMDet. **Instance segmentation (YOLOX-Seg) export is
-  not implemented** (`YOLOXSegPostprocess.deploy` raises `NotImplementedError`).
+- ONNX export covers every task; Mask R-CNN is refused.
 
 ## Source
 
@@ -19,7 +18,8 @@ converting official checkpoints.
 | [`cvlib/api.py`](../../cvlib/api.py) | `detector_from_recipe`, `load_pretrained` |
 | [`cvlib/engine/predictor.py`](../../cvlib/engine/predictor.py) | `Predictor`, `weights_spec`, `weights_identity`, `model_signature`, `file_sha256` |
 | [`cvlib/server/inference.py`](../../cvlib/server/inference.py) | `InferenceService` (GUI, LRU cache of loaded models), `detection_polygons` |
-| [`cvlib/export/onnx.py`](../../cvlib/export/onnx.py) | `export_onnx`, `check_onnx`, `ExportWrapper` |
+| [`cvlib/export/onnx.py`](../../cvlib/export/onnx.py) | `export_onnx`, `check_onnx`, `describe`, `load_for_export` |
+| [`cvlib/export/runtime.py`](../../cvlib/export/runtime.py) | `OnnxModel`: run an exported file without PyTorch |
 | [`cvlib/weights/download.py`](../../cvlib/weights/download.py) | `SOURCES`, `WeightSource`, `fetch`, `cvlib_home` |
 | [`cvlib/weights/convert.py`](../../cvlib/weights/convert.py) | `CONVERTERS`, `read_state_dict`, `convert_state_dict`, `load_into`, `LoadReport` |
 | [`cvlib/weights/mxnet.py`](../../cvlib/weights/mxnet.py) | `read_params`, `parse_params`, `is_params` |
@@ -68,19 +68,39 @@ flowchart LR
 
 ## ONNX export
 
-- `export_onnx(detector, path, size=640, batch=1, opset=18)` exports with a fixed input size through the
-  dynamo exporter. The graph takes `images`: float32 `[B, 3, H, W]`, BGR, 0–255; normalisation is inside.
-- Outputs come from the postprocess's `deploy` method and `deploy_outputs` names:
+- CLI: `cvlib export <recipe> --weights <checkpoint> [--size 640] [--dynamic none|batch|size] [--check] [--save r.json]`
+  (needs the `export` extra). GUI: a job of kind *Export*; its page shows the comparison with ONNX Runtime and a link to
+  `model.onnx`.
+- `load_for_export(recipe, weights)` takes classes, skeleton and preprocessing from the checkpoint, as prediction does.
+  `export_onnx(detector, path, size, batch=1, opset=18, dynamic="none", meta=None)` writes the file through the dynamo
+  exporter; `describe(detector, recipe, size)` makes the metadata.
+- **Input.** `images`: float32 `[B, 3, H, W]`, BGR, 0–255; normalisation is inside the graph. Action models take
+  `skeletons`: float32 `[B, 3, T, K]` (x, y, known), one window per row, made by `cvlib.data.action.window_input`
+  ([how](action-recognition.md)).
+- **Outputs and what is left to do:**
 
-  | Family | Outputs | NMS |
+  | Task | Outputs | After the graph |
   |---|---|---|
-  | YOLOX | `predictions` `[B, A, 4 + 1 + C]` (cxcywh, objectness, class probabilities) | left to the runtime |
-  | RT-DETR, D-FINE | `labels`, `boxes` (xyxy), `scores` | not needed |
-  | FCOS, RTMDet | `boxes`, `scores` | left to the runtime |
+  | YOLOX | `predictions` `[B, A, 4 + 1 + C]`: cxcywh, objectness, class probabilities | score = objectness × best class; threshold; NMS per class |
+  | FCOS, RTMDet | `boxes` `[B, N, 4]` xyxy, `scores` `[B, N, C]` | threshold every (point, class); clip; NMS per class |
+  | RT-DETR, D-FINE | `labels`, `boxes` (xyxy), `scores` | threshold only |
+  | Instance segmentation (YOLOX-Seg) | `predictions` as YOLOX, `coefficients` `[B, A, K]`, `prototypes` `[B, K, H/4, W/4]` | as YOLOX; mask = sigmoid(coefficients · prototypes) > 0.5 inside the box |
+  | Classification | `probs` `[B, C]` | none |
+  | Semantic segmentation | `probs` `[B, C, H, W]` | cut the padding off, resize to the image, argmax |
+  | Keypoints | `heatmaps` `[B, K, H/4, W/4]` of each instance crop | peak + quarter cell, × stride, + `shift`, back through the crop |
+  | Action | `probs` `[B, C]` per window | join windows to segments |
 
-- `check_onnx(detector, path, size, image=None)` runs onnxruntime and returns the largest absolute difference
-  per output. Use a real image for top-k detectors: with noise the scores tie and positions can swap.
-- CLI: `cvlib export <recipe> --weights yolox_s --check` (needs the `export` extra).
+  Mask R-CNN is refused: its second stage works on a varying number of boxes.
+- **Dynamic dimensions.** `--dynamic batch` leaves the batch size free, `size` also height and width (multiples of the
+  model's largest stride). FCOS, RT-DETR and D-FINE compute anchors for one input size and an action model has a fixed
+  window, so they take `batch` only.
+- **Metadata.** The key `cvlib` of the file holds JSON: task, input size, resize rule, padding, classes, NMS settings,
+  skeleton, crop padding, `shift`, sequence settings.
+- **Reference runtime.** [`cvlib/export/runtime.py`](../../cvlib/export/runtime.py) does the whole of pre- and
+  postprocessing with NumPy and OpenCV and imports neither cvlib nor PyTorch, so it can be copied into another program.
+- `check_onnx(detector, path, size, image=None, batch=1)` returns the largest absolute difference per output between ONNX
+  Runtime (CPU) and PyTorch. `--check` also tries another batch (and size) for a dynamic file. Use a real image for top-k
+  detectors: with noise the scores tie and positions can swap.
 
 ## Example
 
@@ -98,16 +118,27 @@ path = export_onnx(p.det, "yolox_s.onnx", size=640)
 print(check_onnx(p.det, path, size=640))   # {'predictions': ~0.005}
 ```
 
+Running a file made by `cvlib export` without PyTorch:
+
+```python
+import cv2
+from cvlib.export.runtime import OnnxModel
+
+model = OnnxModel("model.onnx")
+result = model.predict(cv2.imread("street.jpg"), conf=0.3)   # boxes, scores, labels (and masks)
+print([model.names[i] for i in result["labels"]])
+```
+
 ## Errors
 
 - Unknown source name: `KeyError` from `SOURCES[name]`; `cvlib weights fetch` prints an error and exits with 2.
 - Hash mismatch after download: `RuntimeError("checksum mismatch …")`; the partial file is removed.
-- Export of a postprocess without `deploy`: `TypeError`; YOLOX-Seg: `NotImplementedError`.
+- Export of a postprocess without `deploy_outputs` (Mask R-CNN): `TypeError`; the CLI and the job check refuse it.
 - `POST /api/predict` turns `KeyError`, `FileNotFoundError`, `RuntimeError` and `ValueError` into HTTP 422.
 
 ## Tests
 
-[`tests/test_export.py`](../../tests/test_export.py) (ONNX against PyTorch). Converters and partial loading are
+[`tests/test_export.py`](../../tests/test_export.py) (ONNX against PyTorch, and the reference runtime against each task's predictor). Converters and partial loading are
 tested with each detector family's tests; see [Detectors](detectors.md#tests).
 
 ## Extending

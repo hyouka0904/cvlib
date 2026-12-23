@@ -64,7 +64,7 @@ flowchart LR
   loads.
 - The task rules (criterion, postprocess, `seg` augment pipeline, head) live in
   [`cvlib/tasks.py`](../../cvlib/tasks.py), see [Model graphs](model-graph.md#tasks).
-- Limits: ONNX export is refused; mosaic / mixup / multi-scale are refused for masks; polygons with holes
+- Limits: mosaic / mixup / multi-scale are refused for masks; polygons with holes
   or several parts keep the largest part when masks are turned back into polygons.
 
 ## Instance segmentation (Mask R-CNN)
@@ -78,7 +78,7 @@ whose weights (Apache-2.0) load completely: published box AP 39.2 and mask AP 35
   `MaskRCNNCriterion` adds the RPN, box and mask losses. The `seg` augment pipeline makes full-resolution masks for it.
 - In inference `MaskRCNNPostprocess` picks the boxes first and computes masks for those only. Its masks are 28×28 inside
   each box (`Detections.roi_masks`), and `image_masks` places them on the original image.
-- `mask_rcnn_synthetic_smoke` trains a narrow version on synthetic data on a CPU. Limits: no ONNX export yet.
+- `mask_rcnn_synthetic_smoke` trains a narrow version on synthetic data on a CPU. Limits: no ONNX export.
 
 ```bash
 cvlib predict configs/recipes/mask_rcnn_r50_fpn_coco.yaml photo.jpg --weights mask_rcnn_r50_fpn_coco --output out

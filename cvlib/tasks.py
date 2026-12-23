@@ -455,8 +455,9 @@ def check_recipe(recipe: dict[str, Any], kind: str = "train", scan_limit: int | 
     errors = [msg for _, msg in check_graph(spec)] + check_compatibility(task, recipe)
     errors += [] if errors else check_head(spec, recipe)
     warnings: list[str] = []
-    if kind == "export" and task.name != "detect":
-        errors.append(f"ONNX export of {task.label.lower()} models is not supported yet")
+    if kind == "export" and "MaskRCNNHead" in output_heads(spec):
+        errors.append("Mask R-CNN cannot be exported to ONNX (its second stage works on a varying number of boxes); "
+                      "use a YOLOX-Seg model")
     if task.image_level and scan_data and kind in ("train", "eval"):
         data = recipe.get("data") or {}
         for split in (["train"] if kind == "train" else []) + ["val"]:

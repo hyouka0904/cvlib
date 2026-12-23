@@ -148,6 +148,8 @@
     "no_metrics": "No metrics yet.",
     "work_dir": "Work directory",
     "result": "Result",
+    "download_onnx": "Download model.onnx",
+    "onnx_hint": "max_abs_diff is the largest difference between ONNX Runtime and PyTorch per output. The file holds its preprocessing, classes and decoding settings as metadata.",
     "restarts": "Automatic restarts",
     "exit_code": "Exit code",
     "compare": "Compare selected ({{n}})",

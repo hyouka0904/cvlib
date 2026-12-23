@@ -681,28 +681,40 @@ def cmd_bench(args: argparse.Namespace) -> int:
 
 
 def cmd_export(args: argparse.Namespace) -> int:
-    from cvlib.api import detector_from_recipe, load_pretrained
-    from cvlib.core.config import load_recipe
-    from cvlib.engine.predictor import weights_spec
-    from cvlib.export.onnx import check_onnx, export_onnx
-    from cvlib.tasks import recipe_task
+    from cvlib.export.onnx import check_onnx, describe, export_onnx, load_for_export
 
-    recipe = load_recipe(args.recipe, args.set)
-    recipe.pop("pretrained", None)
-    det = detector_from_recipe(recipe, with_criterion=False).eval()
-    if not hasattr(det.postprocess, "deploy"):
-        raise SystemExit(f"error: {recipe_task(recipe).label.lower()} models cannot be exported to ONNX yet")
+    det, recipe, size, summary = load_for_export(args.recipe, args.weights, args.set)
+    if not getattr(det.postprocess, "deploy_outputs", None):
+        raise SystemExit(f"error: models with {type(det.postprocess).__name__} cannot be exported to ONNX")
     if args.weights:
-        print(f"weights: {load_pretrained(det, weights_spec(args.weights)).summary()}", file=sys.stderr)
+        print(f"weights: {summary}", file=sys.stderr)
     else:
         print("warning: no --weights given, exporting random initialisation", file=sys.stderr)
-    size = args.size or (recipe.get("data") or {}).get("img_size", 640)
+    if args.size:
+        if det.model.spec.task in ("keypoint", "action"):
+            raise SystemExit("error: --size does not apply: the input size belongs to the trained model")
+        size = (args.size, args.size)
     output = args.output or f"{Path(args.recipe).stem}.onnx"
-    path = export_onnx(det, output, size, batch=args.batch, opset=args.opset)
-    print(f"exported {path} (input images [{args.batch}, 3, {size}, {size}], BGR 0-255)")
+    meta = describe(det, recipe, size)
+    try:
+        path = export_onnx(det, output, size, args.batch, args.opset, args.dynamic, meta)
+    except ValueError as exc:
+        raise SystemExit(f"error: {exc}") from None
+    batch = args.batch if args.dynamic == "none" else "any"
+    what = "BGR 0-255" if meta["input"]["name"] == "images" else "x, y, known"
+    print(f"exported {path} (input {meta['input']['name']} [{batch}, 3, {size[0]}, {size[1]}], {what}; "
+          f"dynamic: {args.dynamic})")
     if args.check:
-        diffs = check_onnx(det, path, size, image=args.check_image)
+        diffs = check_onnx(det, path, size, image=args.check_image, batch=args.batch)
+        if args.dynamic != "none":  # another shape than the one it was traced with
+            other = tuple(s + 64 for s in size) if args.dynamic == "size" else size
+            for k, v in check_onnx(det, path, other, batch=3).items():
+                diffs[f"{k} [3 x {other[0]}x{other[1]}]"] = v
         print("onnxruntime max abs diff: " + ", ".join(f"{k}={v:.3g}" for k, v in diffs.items()))
+        if args.save:
+            Path(args.save).write_text(json.dumps({
+                "task": meta["task"], "recipe": str(args.recipe), "weights": args.weights, "input": meta["input"],
+                "outputs": meta["outputs"], "max_abs_diff": diffs}, indent=1), encoding="utf-8")
     return 0
 
 
@@ -1249,14 +1261,17 @@ def build_parser() -> argparse.ArgumentParser:
     b.add_argument("--set", nargs="*")
     b.set_defaults(func=cmd_bench)
 
-    x = sub.add_parser("export", help="export a detector to ONNX (needs the 'export' extra)")
+    x = sub.add_parser("export", help="export a model to ONNX (needs the 'export' extra)")
     x.add_argument("recipe")
     x.add_argument("--weights")
     x.add_argument("--output", "-o", help="output .onnx path (default: <recipe>.onnx)")
-    x.add_argument("--size", type=int, help="square input size (default: recipe data.img_size)")
+    x.add_argument("--size", type=int, help="square input size (default: the recipe's)")
     x.add_argument("--batch", type=int, default=1)
     x.add_argument("--opset", type=int, default=18)
+    x.add_argument("--dynamic", choices=["none", "batch", "size"], default="none",
+                   help="input dimensions left free: batch, or size (batch, height and width)")
     x.add_argument("--check", action="store_true", help="compare onnxruntime against PyTorch")
+    x.add_argument("--save", help="write the --check result as JSON")
     x.add_argument("--check-image", help="image for --check (default: noise; use an image for top-k detectors)")
     x.add_argument("--set", nargs="*")
     x.set_defaults(func=cmd_export)

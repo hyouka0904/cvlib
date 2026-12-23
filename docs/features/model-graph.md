@@ -104,10 +104,10 @@ class Conv(nn.Module):
 |---|---|---|---|
 | `detect` | `bbox` | `AP` | any criterion / postprocess / head not claimed by another task |
 | `instance_seg` | `bbox`, `segm` | `mask_AP` | `YOLOXSegCriterion` or `MaskRCNNCriterion`, `YOLOXSegPostprocess` or `MaskRCNNPostprocess`, augment pipeline `seg`, head `YOLOXSegHead` or `MaskRCNNHead` |
-| `classify` | none (image-level) | `top1` | `ClassificationCriterion`, `ClassificationPostprocess`, augment pipeline `classify`, head `ClassifierHead`; no ONNX export ([details](classification.md)) |
-| `semantic_seg` | none (pixel-level) | `mIoU` | `SegmentationCriterion`, `SegmentationPostprocess`, augment pipeline `semseg`, head `SegHead`; no ONNX export ([details](semantic-segmentation.md)) |
-| `keypoint` | none (top-down, per instance) | `PCK` | `KeypointCriterion`, `KeypointPostprocess`, augment pipeline `keypoint`, head `KeypointHead` or `DeconvKeypointHead` (`num_keypoints` from the skeleton); no multi-scale training, no ONNX export ([details](keypoint-estimation.md)) |
-| `action` | none (windows of tracks) | `macro_f1` | augment pipeline `action`, input layer `SkeletonEmbed`; shares `ClassificationCriterion`, `ClassificationPostprocess` and `ClassifierHead` with `classify`; needs a `sequence` section; no ONNX export ([details](action-recognition.md)) |
+| `classify` | none (image-level) | `top1` | `ClassificationCriterion`, `ClassificationPostprocess`, augment pipeline `classify`, head `ClassifierHead` ([details](classification.md)) |
+| `semantic_seg` | none (pixel-level) | `mIoU` | `SegmentationCriterion`, `SegmentationPostprocess`, augment pipeline `semseg`, head `SegHead` ([details](semantic-segmentation.md)) |
+| `keypoint` | none (top-down, per instance) | `PCK` | `KeypointCriterion`, `KeypointPostprocess`, augment pipeline `keypoint`, head `KeypointHead` or `DeconvKeypointHead` (`num_keypoints` from the skeleton); no multi-scale training ([details](keypoint-estimation.md)) |
+| `action` | none (windows of tracks) | `macro_f1` | augment pipeline `action`, input layer `SkeletonEmbed`; shares `ClassificationCriterion`, `ClassificationPostprocess` and `ClassifierHead` with `classify`; needs a `sequence` section ([details](action-recognition.md)) |
 
 - `check_graph(spec)` checks the graph's output node against its task.
 - `check_compatibility(task, recipe)` checks criterion, postprocess and augmentation.

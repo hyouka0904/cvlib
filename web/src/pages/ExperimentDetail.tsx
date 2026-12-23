@@ -258,11 +258,12 @@ function KeypointView({ job }: { job: Job }) {
 
 function ResultView({ job }: { job: Job }) {
   const { t } = useTranslation();
-  const res = useQuery({ queryKey: ["result", job.id], queryFn: () => api.result(job.id), enabled: job.status === "done" && (job.kind === "eval" || job.kind === "bench") && hasArtifact(job, "result.json", true), retry: false });
+  const res = useQuery({ queryKey: ["result", job.id], queryFn: () => api.result(job.id), enabled: job.status === "done" && (job.kind === "eval" || job.kind === "bench" || job.kind === "export") && hasArtifact(job, "result.json", true), retry: false });
   if (!res.data) return null;
   const { provenance: _p, errors: _e, classification: _c, segmentation: _s, keypoints: _k, ...rest } = res.data as Record<string, unknown>;
   return (
-    <Card title={t("exp.result")}>
+    <Card title={t("exp.result")} extra={job.kind === "export" && <a href={api.fileUrl(job.id, "model.onnx")} download>{t("exp.download_onnx")}</a>}>
+      {job.kind === "export" && <p className="mt-0 text-sm text-muted">{t("exp.onnx_hint")}</p>}
       <pre className="m-0 max-h-80 overflow-auto rounded-[10px] bg-inner p-3 font-mono text-xs">{JSON.stringify(rest, null, 2)}</pre>
     </Card>
   );

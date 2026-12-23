@@ -231,7 +231,6 @@ editor's *Train* refuse, with a readable message:
 
 - a seg graph with a detection criterion, postprocess or augment pipeline (and the reverse);
 - a graph whose output head does not match its task;
-- ONNX export of a seg model.
 
 **Metrics.** Box metrics keep their names (`AP`, `AP50`, …); mask metrics are
 `mask_AP`, `mask_AP50`, …. `best.pt` is chosen by `mask_AP`.
@@ -275,7 +274,7 @@ cvlib prelabel runs/<run>/recipe.yaml --dataset 1 --weights runs/<run>/best.pt
   (click a cell to see its images), per-class counts and the misclassified images.
 - **Pipelines.** Templates `classify-images` (images → classifier) and `detect-classify` (images → detector →
   crop → classifier). Each detection is listed with its class in `objects.jsonl` and on the result page.
-- **Not supported yet:** multi-label, video classification, ONNX export of classifiers.
+- **Not supported yet:** multi-label, video classification.
 
 ## Semantic segmentation
 
@@ -310,7 +309,7 @@ cvlib annotate export 1 out.zip --format masks
   and a rerun keeps everything you confirmed.
 - **Pipelines.** Template `segment-images` (images → segmenter → mask output): class masks, colour overlays and
   `classes.json` at the original size.
-- **Not supported yet:** panoptic, video, multi-label pixels, ONNX export of segmenters.
+- **Not supported yet:** panoptic, video, multi-label pixels.
 
 ## Keypoint estimation
 
@@ -357,8 +356,7 @@ cvlib prelabel runs/<run>/recipe.yaml --dataset 1 --weights runs/<run>/best.pt -
   points in original pixels.
 - **Video:** template `track-keypoints` follows each object with a tracker and estimates its keypoints on every
   frame it is detected; see [Video pose tracking](#video-pose-tracking).
-- **Not supported yet:** 3D pose, bottom-up models, several skeletons in one project, ONNX
-  export of keypoint models.
+- **Not supported yet:** 3D pose, bottom-up models, several skeletons in one project.
 
 ## Multi-object tracking and pipelines
 
@@ -542,7 +540,7 @@ cvlib pipeline run actions.yaml --out runs/actions
 - **Unknown.** Too little data or a score below the threshold gives an unknown segment with the reason.
 - **Copies of a video** that were re-encoded or cut need the same *Group* text on the dataset page, so that they stay on
   one side of the split.
-- **Not supported yet:** RGB action models, interactions between people, live inference, ONNX export.
+- **Not supported yet:** RGB action models, interactions between people, live inference.
 
 Preprocessing, rules and file formats: [docs/features/action-recognition.md](features/action-recognition.md).
 
@@ -553,12 +551,10 @@ uv pip install -e ".[export]"
 cvlib export configs/recipes/rtdetr_r18vd_coco.yaml --weights rtdetr_r18vd -o rtdetr_r18vd.onnx --check
 ```
 
-The graph takes `images` (float32 `[B, 3, H, W]`, BGR, 0–255) and normalises
-them itself. `--check` compares onnxruntime with PyTorch.
+Every task can be exported; Mask R-CNN cannot. The file takes BGR images (0–255), or skeleton windows for an action model,
+and holds its preprocessing, class names and thresholds as metadata. `--check` compares ONNX Runtime with PyTorch;
+`--dynamic batch` or `--dynamic size` leaves dimensions free. In the GUI, queue a job of kind *Export* and download
+`model.onnx` from its page.
 
-| Family | Outputs |
-| --- | --- |
-| YOLOX | raw `predictions` (cxcywh, objectness, class probabilities); NMS left to the runtime |
-| RT-DETR, D-FINE | `labels`, `boxes` (xyxy pixels), `scores`; no NMS needed |
-| FCOS, RTMDet | `boxes` (xyxy pixels) and per-class `scores` for every point, before thresholding and NMS |
-| YOLOX-Seg | not supported yet (refused) |
+`cvlib/export/runtime.py` runs such a file with NumPy, OpenCV and ONNX Runtime only. Outputs per task and what to do with
+them: [docs/features/inference-export-weights.md](features/inference-export-weights.md#onnx-export).

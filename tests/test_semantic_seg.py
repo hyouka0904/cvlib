@@ -241,7 +241,7 @@ def test_graph_and_recipe_checks(synthetic_seg, synthetic_dataset, tmp_path):
                                               f"data.val.ann_file={synthetic_seg / 'val.json'}"]))
         assert any("semantic segmentation dataset" in x for x in e)
     e, _ = check_recipe(rec, "export")
-    assert any("ONNX export" in x for x in e)
+    assert not e
 
 
 # ---------------------------------------------------------------------------- training, eval, predict

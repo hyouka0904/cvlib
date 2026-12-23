@@ -391,7 +391,7 @@ class Scheduler:
             if job.kind == "eval" and "--errors" not in (job.extra_args or []):
                 args += ["--errors"]
         elif job.kind == "export":
-            args += ["--output", str(wd / "model.onnx")]
+            args += ["--output", str(wd / "model.onnx"), "--check", "--save", str(wd / "result.json")]
         elif job.kind == "predict" and "--output" not in (job.extra_args or []):
             source = _first_positional(job.extra_args or [])
             suffix = Path(source).suffix.lower()

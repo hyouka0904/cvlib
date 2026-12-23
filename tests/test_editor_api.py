@@ -165,5 +165,6 @@ def test_instance_seg_template_in_the_editor(client, synthetic_dataset, tmp_path
     bad_job = client.post("/api/jobs", json={"recipe": rec["id"], "kind": "train",
                                              "overrides": over + ["criterion.type=YOLOXCriterion"]})
     assert bad_job.status_code == 422 and "YOLOXSegCriterion" in bad_job.json()["detail"]
-    export = client.post("/api/jobs", json={"recipe": rec["id"], "kind": "export"})
+    export = client.post("/api/jobs", json={"recipe": "builtin/recipes/mask_rcnn_synthetic_smoke.yaml",
+                                            "kind": "export"})
     assert export.status_code == 422 and "ONNX" in export.json()["detail"]

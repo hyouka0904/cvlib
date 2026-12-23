@@ -3,7 +3,6 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-import pytest
 import torch
 
 from cvlib.api import detector_from_recipe
@@ -140,11 +139,6 @@ def test_cli_bench_uses_the_models_own_input(tmp_path, capsys):
     assert act["size"]["input"] == [17, 16] and 0 < act["size"]["gflops"] < 0.1
     text = build_tables(load_records([tmp_path]))
     assert "| 192x256 |" in text
-
-
-def test_cli_export_of_a_keypoint_model_says_it_cannot(tmp_path):
-    with pytest.raises(SystemExit, match="cannot be exported to ONNX"):
-        main(["export", str(ROOT / "configs/recipes/simplepose_r18_coco.yaml"), "-o", str(tmp_path / "x.onnx")])
 
 
 def test_a_trial_run_on_a_few_images_does_not_verify_a_paper_number(tmp_path):
