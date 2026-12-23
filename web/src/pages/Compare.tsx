@@ -5,6 +5,7 @@ import { Link, useSearchParams } from "react-router-dom";
 
 import { BenchmarkBoard } from "../components/Benchmark";
 import { LineChartView, type Series } from "../components/Chart";
+import { ExternalCard } from "../components/ExternalModels";
 import { Card, Empty, Loading, PageHeader, compactCls } from "../components/ui";
 import { api, UNFINISHED } from "../lib/api";
 import { HIDDEN_METRICS, loadAll, seriesOf } from "../lib/useJobMetrics";
@@ -53,6 +54,7 @@ export function Compare() {
       <PageHeader title={t("cmp.title")} subtitle={t("cmp.hint")} />
       {ids.length > 0 ? <RunCompare ids={ids} /> : <Card title={t("cmp.runs")}><Empty><Link to="/experiments">{t("cmp.none_selected")}</Link></Empty></Card>}
       <Card title={t("cmp.board")} extra={<span className="text-xs text-muted">{t("overview.bench_hint")}</span>}><BenchmarkBoard /></Card>
+      <ExternalCard />
     </>
   );
 }

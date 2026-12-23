@@ -4,7 +4,7 @@ import type { NodeCatalog, PIssue, PSpec } from "./pipeline";
 import type { Skeleton } from "./keypoints";
 
 export type JobStatus = "queued" | "running" | "pausing" | "cancelling" | "paused" | "done" | "failed" | "cancelled";
-export type JobKind = "train" | "eval" | "bench" | "predict" | "export" | "prelabel" | "pipeline" | "track_eval";
+export type JobKind = "train" | "eval" | "bench" | "predict" | "export" | "prelabel" | "pipeline" | "track_eval" | "external";
 export const ACTIVE: JobStatus[] = ["running", "pausing", "cancelling"];
 export const UNFINISHED: JobStatus[] = ["queued", "running", "pausing", "cancelling", "paused"];
 
@@ -99,9 +99,21 @@ export interface OwnSource {
   name: string; path: string; stamp: string; components: OwnComponent[];
   problems: { message: string; file: string; line: number | null; component: string }[];
 }
-export type FileKind = "folder" | "image" | "video" | "media" | "python" | "weights" | "data" | "any";
+export type FileKind = "folder" | "image" | "video" | "media" | "python" | "weights" | "onnx" | "results" | "data" | "any";
 export interface FolderList { path: string; parent: string | null; separator: string; folders: string[]; files: string[]; more: boolean; places: { name: string; path: string }[] }
 export interface SchemaProp { type?: string; default?: unknown; anyOf?: SchemaProp[]; enum?: unknown[]; items?: SchemaProp; title?: string; description?: string }
+
+/** The description of an external model (docs/features/external-models.md). */
+export interface ExternalBody { spec: Record<string, unknown>; limit?: number | null; gpus?: number | null }
+export interface ExternalData { label: string; task: string; data: Record<string, string>; source: "snapshot" | "recipe" }
+export interface ExternalCheck { task: string; images: number; classes: string[]; dataset: string; metric: string; empty: number }
+export interface ExternalRow {
+  name: string; task: string; metric: string; metrics: Record<string, number>; dataset: string; images: number; trial: boolean | null;
+  size?: { params?: number; input?: number | number[]; file_mb?: number } | null;
+  speed?: { latency_ms?: number } | null;
+  external: { from: "onnx" | "predictions"; info?: { source?: string; params?: number; gflops?: number; input?: string | number; latency_ms?: number } };
+  _job?: number | null; _file?: string | null;
+}
 
 export interface LeaderRow {
   name: string;
@@ -297,6 +309,10 @@ export const api = {
   saveGraph: (name: string, yaml: string, overwrite = false) =>
     post<{ id: string; valid: boolean; issues: Issue[] }>("/graphs", { name, yaml, overwrite }),
   deriveRecipe: (base: string, graph: string, name: string, overwrite = false) => post<Recipe>("/recipes", { base, graph, name, overwrite }),
+  external: () => request<ExternalRow[]>("/external"),
+  externalData: () => request<ExternalData[]>("/external/data"),
+  checkExternal: (body: ExternalBody) => post<ExternalCheck>("/external/check", body),
+  addExternal: (body: ExternalBody) => post<Job>("/external", body),
   leaderboard: () => request<LeaderRow[]>("/leaderboard"),
   runLeaderboard: (body: { recipes: string[]; kind: "eval" | "bench"; limit: number | null }) =>
     post<{ jobs: Job[]; errors: { recipe: string; error: string }[] }>("/leaderboard/run", body),

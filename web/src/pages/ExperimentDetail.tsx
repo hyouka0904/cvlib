@@ -8,11 +8,13 @@ import { ClassificationReportView } from "../components/ClassificationReport";
 import { KeypointReportView } from "../components/KeypointReport";
 import { SegmentationReportView } from "../components/SegmentationReport";
 import { TaskReportView } from "../components/TaskReport";
-import { Bar, Button, Card, Empty, ErrorBox, Loading, PageHeader, StatusBadge } from "../components/ui";
+import { Bar, Button, Card, Empty, ErrorBox, Loading, PageHeader, StatusBadge, Tag } from "../components/ui";
 import { api, ACTIVE, type Job } from "../lib/api";
 import { eta, fmtDuration, fmtTime } from "../lib/format";
 import { HIDDEN_METRICS, seriesOf, useJobMetrics } from "../lib/useJobMetrics";
 import { JobActions } from "./Experiments";
+
+const REPORTS = ["train", "eval", "external"]; // job kinds that write the reports of an evaluation
 
 const LOG_LIMIT = 400_000; // characters kept in the browser
 
@@ -102,7 +104,7 @@ function MetricsView({ job }: { job: Job }) {
   const hidden = names.filter((n) => SECONDARY.test(n)).length;
   if (loading) return <Loading />;
   if (error) return <ErrorBox error={error} />;
-  if (!charts.length) return job.kind === "predict" ? null : <Card title={t("exp.metrics")}><Empty>{t("exp.no_metrics")}</Empty></Card>;
+  if (!charts.length) return job.kind === "predict" || job.kind === "external" ? null : <Card title={t("exp.metrics")}><Empty>{t("exp.no_metrics")}</Empty></Card>;
   return (
     <>
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
@@ -225,7 +227,7 @@ function ErrorsView({ job }: { job: Job }) {
       return ((await api.result(job.id)).errors as ErrorBreakdown | undefined) ?? null;
     },
     // a train job writes errors.json only for detectors whose final evaluation ran; an eval job keeps it in result.json
-    enabled: job.status === "done" && (train ? hasArtifact(job, "errors.json", true) : job.kind === "eval" && hasArtifact(job, "result.json", true)),
+    enabled: job.status === "done" && (train ? hasArtifact(job, "errors.json", true) : REPORTS.includes(job.kind) && hasArtifact(job, "result.json", true)),
     retry: false,
   });
   return res.data ? <ErrorsCard errors={res.data} /> : null;
@@ -235,7 +237,7 @@ function ClassificationView({ job }: { job: Job }) {
   const res = useQuery({
     queryKey: ["classification", job.id, job.status],
     queryFn: () => api.classification(job.id),
-    enabled: (job.kind === "train" || job.kind === "eval") && job.status !== "queued"
+    enabled: REPORTS.includes(job.kind) && job.status !== "queued"
       && hasArtifact(job, "classification.json", !job.task || job.task === "classify" || job.task === "action"),
     retry: false,
     refetchInterval: ACTIVE.includes(job.status) ? 30_000 : false,
@@ -247,7 +249,7 @@ function SegmentationView({ job }: { job: Job }) {
   const res = useQuery({
     queryKey: ["segmentation", job.id, job.status, job.artifacts?.includes("segmentation.json")],
     queryFn: () => api.segmentation(job.id),
-    enabled: (job.kind === "train" || job.kind === "eval") && job.status !== "queued" && hasArtifact(job, "segmentation.json", job.task === "semantic_seg"),
+    enabled: REPORTS.includes(job.kind) && job.status !== "queued" && hasArtifact(job, "segmentation.json", job.task === "semantic_seg"),
     retry: false,
     refetchInterval: ACTIVE.includes(job.status) ? 30_000 : false,
   });
@@ -258,7 +260,7 @@ function KeypointView({ job }: { job: Job }) {
   const res = useQuery({
     queryKey: ["keypoints", job.id, job.status, job.artifacts?.includes("keypoints.json")],
     queryFn: () => api.keypoints(job.id),
-    enabled: (job.kind === "train" || job.kind === "eval") && job.status !== "queued" && hasArtifact(job, "keypoints.json", job.task === "keypoint"),
+    enabled: REPORTS.includes(job.kind) && job.status !== "queued" && hasArtifact(job, "keypoints.json", job.task === "keypoint"),
     retry: false,
     refetchInterval: ACTIVE.includes(job.status) ? 30_000 : false,
   });
@@ -269,7 +271,7 @@ function KitView({ job }: { job: Job }) {
   const res = useQuery({
     queryKey: ["report", job.id, job.status, job.artifacts?.includes("report.json")],
     queryFn: () => api.report(job.id),
-    enabled: (job.kind === "train" || job.kind === "eval") && job.status !== "queued" && hasArtifact(job, "report.json", false),
+    enabled: REPORTS.includes(job.kind) && job.status !== "queued" && hasArtifact(job, "report.json", false),
     retry: false,
     refetchInterval: ACTIVE.includes(job.status) ? 30_000 : false,
   });
@@ -278,7 +280,7 @@ function KitView({ job }: { job: Job }) {
 
 function ResultView({ job }: { job: Job }) {
   const { t } = useTranslation();
-  const res = useQuery({ queryKey: ["result", job.id], queryFn: () => api.result(job.id), enabled: job.status === "done" && (job.kind === "eval" || job.kind === "bench" || job.kind === "export") && hasArtifact(job, "result.json", true), retry: false });
+  const res = useQuery({ queryKey: ["result", job.id], queryFn: () => api.result(job.id), enabled: job.status === "done" && ["eval", "bench", "export", "external"].includes(job.kind) && hasArtifact(job, "result.json", true), retry: false });
   if (!res.data) return null;
   const { provenance: _p, errors: _e, classification: _c, segmentation: _s, keypoints: _k, ...rest } = res.data as Record<string, unknown>;
   return (
@@ -305,6 +307,7 @@ export function ExperimentDetail() {
     <>
       <div className="text-sm"><Link to="/experiments">← {t("exp.title")}</Link></div>
       <PageHeader title={`#${j.id} ${j.name}`} subtitle={[t(`kind.${j.kind}`), j.started_at && end ? fmtDuration(end - j.started_at, t) : null, left != null ? t("overview.eta", { t: fmtDuration(left, t) }) : null].filter(Boolean).join(" · ")}>
+        {j.kind === "external" && <Tag tone="blue">{t("ext.tag")}</Tag>}
         <StatusBadge status={j.status} />
         {j.kind === "pipeline" && <Link to={`/tracking/${j.id}`} className="text-sm">{t("exp.open_tracking")}</Link>}
         <JobActions job={j} />
