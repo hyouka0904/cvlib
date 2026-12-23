@@ -821,7 +821,8 @@
     "depth": "單眼深度",
     "flow": "光流",
     "video": "影片分類",
-    "interaction": "雙人互動辨識"
+    "interaction": "雙人互動辨識",
+    "rotated": "旋轉框偵測"
   },
   "pipe": {
     "title": "Pipeline",
@@ -1290,6 +1291,7 @@
     "col_samples": "樣本數",
     "col_recall": "召回率",
     "col_precision": "精確率",
-    "col_predicted": "預測為"
+    "col_predicted": "預測為",
+    "col_boxes": "框數"
   }
 }

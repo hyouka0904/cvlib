@@ -29,6 +29,7 @@ SMOKE: dict[str, tuple[str, list[str], str, list[str]]] = {
     "video": ("r2plus1d_r18", ["pretrained=null", "data.img_size=32", "clip.frames=4", "clip.test_clips=1"],
               "synthetic_video/val/left/00.mp4", []),
     "interaction": ("stgcn_interaction", [], "", []),
+    "rotated": ("rotated_fcos", [], "synthetic_rotated/images/val_000.png", []),
 }
 
 
@@ -252,3 +253,91 @@ def test_flow_of_any_image_size(home):
     assert m.predict([a, a]).arrays["flow"].shape == (50, 131, 2)
     with pytest.raises(ValueError, match="differ in size"):
         m.predict([a, a[:40]])
+
+
+# ---------------------------------------------------------------------------- rotated boxes
+
+
+def test_rotated_boxes_and_iou():
+    from cvlib.ops.rotated import corners, from_polygon, normalize, rotated_iou, rotated_nms
+
+    b = np.array([[50, 40, 30, 10, np.deg2rad(30)]])
+    assert np.allclose(from_polygon(corners(b)[0]), b[0], atol=1e-3)
+    assert np.allclose(normalize(np.array([[0, 0, 10, 30, 0.0]])), [[0, 0, 30, 10, -np.pi / 2]])
+    square = np.array([[0, 0, 2, 2, 0.0]])
+    octagon = 8 * (np.sqrt(2) - 1)  # a square and the same one turned by 45 degrees share an octagon
+    turned = rotated_iou(square, square + [0, 0, 0, 0, np.pi / 4])[0, 0]
+    assert turned == pytest.approx(octagon / (8 - octagon), abs=1e-4)
+    assert rotated_iou(square, square + [1, 0, 0, 0, 0])[0, 0] == pytest.approx(1 / 3)
+    keep = rotated_nms(np.concatenate([square] * 3), np.array([0.5, 0.9, 0.8]), np.array([0, 0, 1]), 0.1)
+    assert keep.tolist() == [1, 2]
+
+
+def test_rotated_targets_and_loss():
+    from cvlib.kits.rotated import assign, kld_loss, side_distances
+
+    box = torch.tensor([[100.0, 100, 60, 20, np.pi / 2]])  # upright on the picture: 20 wide, 60 high
+    dist, _ = side_distances(torch.tensor([[95.0, 120]]), box)
+    assert torch.allclose(dist[0, 0], torch.tensor([50.0, 15, 10, 5]), atol=1e-4)
+    points = torch.tensor([[100.0, 100], [100, 100], [100, 111], [115, 100]])
+    strides = torch.tensor([8.0, 16, 8, 8])
+    assert assign(points, strides, [1, 3], box, 1.5).tolist() == [0, -1, 0, -1]  # 30 pixels fit stride 8, not 16
+    same = kld_loss(box, box + torch.tensor([[0, 0, 0, 0, np.pi]]))
+    assert same.abs().max() < 1e-4
+    near, far = kld_loss(box + 2, box), kld_loss(box + 20, box)
+    assert 0 < near < far < 1
+
+
+def test_rotated_average_precision():
+    from cvlib.kits.rotated import average_precision, rotated_ap
+
+    assert average_precision(np.array([1, 0, 1]), 2, False) == pytest.approx(0.5 + 0.5 * 2 / 3)
+    assert average_precision(np.array([1, 0, 1]), 2, True) == pytest.approx((6 + 5 * 2 / 3) / 11)
+    box = np.float32([[10, 10, 8, 4, 0], [40, 10, 8, 4, 0]])
+    im = {"boxes": box, "labels": np.array([0, 0]), "hard": np.array([False, True])}
+    det = {"boxes": np.concatenate([box, box[:1]]), "scores": np.array([0.8, 0.9, 0.7]), "labels": np.zeros(3, int)}
+    # the difficult box is not counted; the second box on the same object is wrong
+    assert rotated_ap([det], [im], 2, 0.5, False) == [1.0, None]
+
+
+def test_tiled_dota_files(tmp_path):
+    import cv2
+
+    from cvlib.kits.rotated import RotatedDataset, tiles
+
+    assert tiles(100, 250, 100, 20) == [(0, 0, 100, 100), (80, 0, 180, 100), (150, 0, 250, 100)]
+    assert tiles(50, 60, 100, 20) == [(0, 0, 60, 50)]
+    (tmp_path / "images").mkdir()
+    (tmp_path / "labelTxt").mkdir()
+    cv2.imwrite(str(tmp_path / "images/a.png"), np.zeros((100, 250, 3), np.uint8))
+    (tmp_path / "labelTxt/a.txt").write_text("imagesource:x\ngsd:0.1\n200 10 220 10 220 20 200 20 ship 0\n"
+                                             "10 10 30 10 30 40 10 40 plane 1\n")
+    cfg = {"img_dir": str(tmp_path / "images"), "ann_dir": str(tmp_path / "labelTxt")}
+    ds = RotatedDataset(cfg, (64, 64), {"size": 100, "overlap": 20}, None)
+    assert [c["name"] for c in ds.classes] == ["plane", "ship"] and len(ds) == 3
+    x, target, meta = ds[2]
+    assert x.shape == (3, 64, 64) and meta["offset"] == (150, 0) and target["labels"].tolist() == [1]
+    assert np.allclose(target["boxes"][0, :4], np.array([60, 15, 20, 10]) * 0.64)
+    with pytest.raises(ValueError, match="not in the recipe's list: ship"):
+        RotatedDataset({**cfg, "classes": ["plane"]}, (64, 64), None, None)
+
+
+def test_rotated_augmentation_keeps_boxes_on_the_object(home):
+    import cv2
+
+    from cvlib.kits.rotated import RotatedDataset
+    from cvlib.ops.rotated import corners
+
+    root = home / "datasets/synthetic_rotated"
+    ds = RotatedDataset({"ann_file": str(root / "train.json"), "img_dir": str(root / "images")}, (128, 160), None,
+                        {"rotate": 1.0, "degrees": 40})
+    inside = []
+    for i in range(len(ds)):
+        x, t, _ = ds[i]
+        img = x.numpy().transpose(1, 2, 0)
+        for p, c in zip(corners(t["boxes"].numpy()), t["labels"]):
+            mask = np.zeros(img.shape[:2], np.uint8)
+            cv2.fillPoly(mask, [np.round(p).astype(np.int32)], 1)
+            color = np.array(((60, 200, 250), (240, 140, 60))[int(c)])
+            inside.append((np.abs(img[mask > 0] - color).max(1) < 60).mean())
+    assert np.median(inside) > 0.85

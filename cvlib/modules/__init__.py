@@ -13,6 +13,7 @@ from cvlib.modules import (  # noqa: F401
     patchcore,
     raft,
     resnet,
+    rotated,
     rtdetr,
     rtmdet,
     segment,

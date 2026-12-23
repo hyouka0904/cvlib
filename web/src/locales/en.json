@@ -844,7 +844,8 @@
     "depth": "Monocular depth",
     "flow": "Optical flow",
     "video": "Video classification",
-    "interaction": "Two-person interaction"
+    "interaction": "Two-person interaction",
+    "rotated": "Rotated detection"
   },
   "pipe": {
     "title": "Pipelines",
@@ -1323,6 +1324,7 @@
     "col_samples": "Samples",
     "col_recall": "Recall",
     "col_precision": "Precision",
-    "col_predicted": "Predicted as"
+    "col_predicted": "Predicted as",
+    "col_boxes": "Boxes"
   }
 }

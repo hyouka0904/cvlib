@@ -74,6 +74,8 @@ TASKS: dict[str, Task] = {
                   heads=("ClassifierHead",), kit="video:VideoKit"),
     "interaction": Task("interaction", "Two-person interaction", (), "top1", criteria=("InteractionCrossEntropy",),
                         heads=("ClassifierHead",), kit="interaction:InteractionKit"),
+    "rotated": Task("rotated", "Rotated object detection", (), "AP50", criteria=("RotatedFCOSCriterion",),
+                    heads=("RotatedFCOSHead",), kit="rotated:RotatedKit"),
 }
 
 _CLAIMED_CRITERIA = {c for t in TASKS.values() for c in t.criteria}

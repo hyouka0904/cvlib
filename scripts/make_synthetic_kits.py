@@ -165,6 +165,40 @@ def interaction(out: Path, scale: float, seed: int) -> None:
         (out / f"{split}.json").write_text(json.dumps(data), encoding="utf-8")
 
 
+@maker
+def rotated(out: Path, scale: float, seed: int) -> None:
+    """COCO JSON with ``obb``: long bars and squat blocks at any angle."""
+    import json
+
+    from cvlib.ops.rotated import corners, rotated_iou
+
+    rng = np.random.default_rng(seed)
+    (out / "images").mkdir(parents=True, exist_ok=True)
+    for split, n in (("train", count(24, scale)), ("val", count(8, scale))):
+        images, anns = [], []
+        for i in range(n):
+            img, boxes = texture(rng, 128, 160) // 3, np.zeros((0, 5))
+            for _ in range(8):
+                c = int(rng.integers(2))
+                w, h = ((rng.uniform(40, 60), rng.uniform(9, 13)), (rng.uniform(24, 30), rng.uniform(17, 21)))[c]
+                b = np.array([[rng.uniform(30, 130), rng.uniform(30, 98), w, h, rng.uniform(-np.pi / 2, np.pi / 2)]])
+                if len(boxes) == 4 or rotated_iou(b, boxes).any():
+                    continue
+                boxes = np.concatenate([boxes, b])
+                p = corners(b)[0]
+                cv2.fillPoly(img, [np.round(p).astype(np.int32)], ((60, 200, 250), (240, 140, 60))[c])
+                x0, y0, x1, y1 = (float(v) for v in (*p.min(0), *p.max(0)))
+                anns.append({"id": len(anns) + 1, "image_id": i + 1, "category_id": c + 1, "iscrowd": 0,
+                             "bbox": [x0, y0, x1 - x0, y1 - y0], "area": float(w * h),
+                             "obb": [*(float(v) for v in b[0, :4]), float(np.rad2deg(b[0, 4]))]})
+            name = f"{split}_{i:03d}.png"
+            imwrite(out / "images" / name, img)
+            images.append({"id": i + 1, "file_name": name, "width": 160, "height": 128})
+        (out / f"{split}.json").write_text(json.dumps(
+            {"images": images, "annotations": anns, "categories": [{"id": 1, "name": "bar"},
+                                                                   {"id": 2, "name": "block"}]}), encoding="utf-8")
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("out", type=Path)
