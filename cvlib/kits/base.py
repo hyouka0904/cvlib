@@ -1,0 +1,260 @@
+"""What a task has to provide to be trained, evaluated, predicted and shown like every other one.
+
+A :class:`Kit` belongs to one recipe. It builds the datasets, evaluates a model into a **report** and turns one input
+into a :class:`Prediction`. :mod:`cvlib.kits.run` holds everything the kits share: the trainer, the evaluation and
+prediction commands and the model loader.
+
+**Report** (``report.json`` in the work directory; the GUI draws it without knowing the task)::
+
+    {"task": "depth", "best_metric": "abs_rel",
+     "metrics": {"abs_rel": 0.12, "delta1": 0.86},
+     "metric_info": {"abs_rel": {"better": "lower", "percent": false}, ...},
+     "tables": [{"title": "Per class", "columns": ["class", "AP"], "rows": [["cat", 0.71], ...]}],
+     "samples": [{"name": "a.jpg", "score": 0.4, "note": "...", "image": "samples/000.jpg"}, ...],
+     "num_samples": 120}
+
+``samples`` are the worst validation samples, rendered as pictures.
+"""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Callable, Iterator
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, ClassVar
+
+import cv2
+import numpy as np
+import torch
+from torch import nn
+
+from cvlib.data.classification import check_class_map, describe
+
+REPORT_NAME = "report.json"
+MAX_SAMPLES = 24
+VIDEO_SUFFIXES = (".mp4", ".avi", ".mov", ".mkv", ".webm", ".m4v")
+
+
+@dataclass
+class Prediction:
+    """The result for one image, clip or frame: ``data`` is JSON, ``image`` the picture that shows it (BGR), and
+    ``tables`` (as in a report) list the numbers. ``arrays`` are saved next to the output (``.npz``)."""
+
+    data: dict[str, Any]
+    image: np.ndarray | None = None
+    tables: list[dict[str, Any]] = field(default_factory=list)
+    arrays: dict[str, np.ndarray] = field(default_factory=dict)
+
+
+@dataclass
+class Metric:
+    better: str = "higher"
+    percent: bool = True
+
+
+@dataclass
+class Sample:
+    """One validation sample of a report. ``bad`` orders them (largest first); ``draw`` renders it when it is kept."""
+
+    name: str
+    score: float
+    bad: float
+    draw: Callable[[], np.ndarray]
+    note: str = ""
+
+
+class Kit:
+    """Base class. A subclass sets the class attributes and implements :meth:`dataset`, :meth:`evaluate` and
+    :meth:`predict`."""
+
+    task: ClassVar[str]
+    best: ClassVar[str]  # the metric that picks best.pt
+    metric_info: ClassVar[dict[str, Metric]]
+    inputs: ClassVar[str] = "image"  # what prediction takes: image | pair | video | video_mask | poses
+    default_size: ClassVar[int | tuple[int, int]] = 224
+    has_classes: ClassVar[bool] = True
+    frames: ClassVar[bool] = True  # a video can be predicted frame by frame
+    trains: ClassVar[bool] = True
+
+    def __init__(self, recipe: dict[str, Any]) -> None:
+        self.recipe = recipe
+        size = (recipe.get("data") or {}).get("img_size", self.default_size)
+        self.size: tuple[int, int] = (size, size) if isinstance(size, int) else (int(size[0]), int(size[1]))
+        self.classes: list[dict[str, Any]] | None = recipe.get("classes")
+        self.conf = 0.3
+
+    # ------------------------------------------------------------------ checks before anything is loaded
+    @classmethod
+    def check(cls, recipe: dict[str, Any], kind: str) -> tuple[list[str], list[str]]:
+        """``(errors, warnings)`` of a recipe, from its settings and small dataset files."""
+        return [], []
+
+    # ------------------------------------------------------------------ data
+    def dataset(self, cfg: dict[str, Any], train: bool) -> Any:
+        """The dataset of one split. Items are ``(input tensor, target dict of tensors, meta dict)``."""
+        raise NotImplementedError
+
+    def collate(self, batch: list[tuple[torch.Tensor, dict[str, torch.Tensor], dict[str, Any]]]) -> Any:
+        return torch.stack([b[0] for b in batch]), [b[1] for b in batch], [b[2] for b in batch]
+
+    def loader_options(self, dataset: Any) -> dict[str, Any]:
+        """Extra arguments of the training loader."""
+        return {}
+
+    def adopt(self, train: Any, val: Any | None) -> None:
+        """Take over what the training set decides (the class map), and check that ``val`` agrees."""
+        if not self.has_classes:
+            return
+        self.set_classes(train.classes, "the training set")
+        if val is not None:
+            check_class_map(self.classes, val.classes, "the training set", "the validation set")
+
+    def set_classes(self, classes: list[dict[str, Any]], what: str) -> None:
+        r = self.recipe
+        if self.classes:
+            check_class_map(self.classes, classes, "the model", what)
+        n = self.outputs(len(classes))
+        if r.get("num_classes") not in (None, n):
+            raise ValueError(f"recipe num_classes={r['num_classes']} but {what} has {len(classes)} classes "
+                             f"[{describe(classes)}]")
+        self.classes = r["classes"] = classes
+        r["class_names"] = [c["name"] for c in classes]
+        r["num_classes"] = n
+
+    def outputs(self, classes: int) -> int:
+        """Model outputs for a class count."""
+        return classes
+
+    # ------------------------------------------------------------------ what a checkpoint has to remember
+    def state(self) -> dict[str, Any]:
+        return {"classes": self.classes} if self.classes else {}
+
+    def load_state(self, ckpt: dict[str, Any]) -> None:
+        """Before the model is built: take over what :meth:`state` stored."""
+        if self.has_classes and ckpt.get("classes"):
+            self.set_classes([dict(c) for c in ckpt["classes"]], "the checkpoint")
+
+    # ------------------------------------------------------------------ results
+    def evaluate(self, model: nn.Module, loader: Any, device: torch.device, amp: torch.dtype | None,
+                 out: Path | None) -> dict[str, Any]:
+        """Report of ``model`` on ``loader``; sample pictures go to ``out / "samples"``."""
+        raise NotImplementedError
+
+    def predict(self, model: nn.Module, image: Any, device: torch.device) -> Prediction:
+        """``image``: BGR image, a list of two images (``pair``) or a video path (``video``, ``video_mask``)."""
+        raise NotImplementedError
+
+    def predict_video(self, model: nn.Module, path: Path, device: torch.device, options: dict[str, Any]
+                      ) -> Iterator[tuple[int, float, Prediction]]:
+        """``(frame index, time in seconds, prediction)`` for every frame of a video."""
+        for i, t, frame in read_video(path):
+            yield i, t, self.predict(model, frame, device)
+
+    def example(self) -> torch.Tensor:
+        """An input of the model's size, for speed measurement."""
+        return torch.rand(1, 3, *self.size) * 255
+
+    # ------------------------------------------------------------------ helpers
+    def names(self) -> list[str]:
+        return [c["name"] for c in self.classes or []]
+
+    def report(self, metrics: dict[str, float], samples: list[Sample], n: int, out: Path | None,
+               tables: list[dict[str, Any]] | None = None, **extra: Any) -> dict[str, Any]:
+        return {"task": self.task, "best_metric": self.best, "metrics": metrics,
+                "metric_info": {k: vars(v) for k, v in self.metric_info.items() if k in metrics},
+                "tables": tables or [], "samples": write_samples(samples, out), "num_samples": n, **extra}
+
+
+def write_samples(samples: list[Sample], out: Path | None) -> list[dict[str, Any]]:
+    from cvlib.imageio import imwrite
+
+    rows = []
+    for i, s in enumerate(sorted(samples, key=lambda s: -s.bad)[:MAX_SAMPLES]):
+        row = {"name": s.name, "score": round(float(s.score), 5), "note": s.note}
+        if out is not None:
+            (out / "samples").mkdir(parents=True, exist_ok=True)
+            row["image"] = f"samples/{i:03d}.jpg"
+            img = s.draw()
+            f = 640 / max(img.shape[:2])
+            if f < 1:
+                img = cv2.resize(img, None, fx=f, fy=f, interpolation=cv2.INTER_AREA)
+            if not imwrite(str(out / row["image"]), img):
+                raise OSError(f"cannot write {out / row['image']}")
+        rows.append(row)
+    return rows
+
+
+class BestSoFar:
+    """Keeps the worst ``MAX_SAMPLES`` samples of an evaluation, so that not every image stays in memory."""
+
+    def __init__(self) -> None:
+        self.items: list[Sample] = []
+
+    def add(self, sample: Sample) -> None:
+        self.items.append(sample)
+        if len(self.items) > 4 * MAX_SAMPLES:
+            self.items = sorted(self.items, key=lambda s: -s.bad)[:MAX_SAMPLES]
+
+
+def read_video(path: str | Path, step: int = 1) -> Iterator[tuple[int, float, np.ndarray]]:
+    cap = cv2.VideoCapture(str(path))
+    if not cap.isOpened():
+        raise ValueError(f"cannot read the video {path}")
+    fps = cap.get(cv2.CAP_PROP_FPS) or 30.0
+    try:
+        i = 0
+        while True:
+            if not cap.grab():
+                return
+            if i % step == 0:
+                ok, frame = cap.retrieve()
+                if not ok:
+                    return
+                yield i, i / fps, frame
+            i += 1
+    finally:
+        cap.release()
+
+
+def chw(image: np.ndarray) -> torch.Tensor:
+    """BGR uint8 HWC (or a gray HW map) -> float CHW."""
+    if image.ndim == 2:
+        image = image[..., None]
+    return torch.from_numpy(np.ascontiguousarray(image.transpose(2, 0, 1))).float()
+
+
+def read_json(path: str | Path, task: str | None = None) -> dict[str, Any]:
+    p = Path(path)
+    try:
+        data = json.loads(p.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        raise ValueError(f"no dataset file {p}") from None
+    except ValueError as e:
+        raise ValueError(f"{p} is not a JSON file ({e})") from None
+    if not isinstance(data, dict):
+        raise ValueError(f"{p} is not a dataset file (a JSON object)")
+    if task and data.get("task") not in (None, task):
+        raise ValueError(f"{p} is a '{data['task']}' dataset, not a '{task}' one")
+    return data
+
+
+def load_image(path: str | Path, flags: int = cv2.IMREAD_COLOR) -> np.ndarray:
+    from cvlib.imageio import imread
+
+    img = imread(str(path), flags)
+    if img is None:
+        raise FileNotFoundError(f"cannot read image {path}")
+    return img
+
+
+def side_by_side(*images: np.ndarray) -> np.ndarray:
+    """Pictures of the same height next to each other (gray ones become BGR)."""
+    h = images[0].shape[0]
+    out = []
+    for im in images:
+        im = cv2.cvtColor(im, cv2.COLOR_GRAY2BGR) if im.ndim == 2 else im
+        if im.shape[0] != h:
+            im = cv2.resize(im, (max(1, round(im.shape[1] * h / im.shape[0])), h))
+        out.append(im)
+    return np.concatenate(out, 1)

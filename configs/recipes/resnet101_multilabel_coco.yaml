@@ -1,0 +1,16 @@
+# Multi-label classification on MS-COCO 2014 with the asymmetric loss (Ben-Baruch et al., "Asymmetric Loss For
+# Multi-Label Classification", ICCV 2021): ResNet-101 at 448 px, Adam, one image can have any of the 80 classes. The
+# labels come from the detection annotations. The paper also uses RandAugment, Cutout and a one-cycle schedule.
+model: ../models/resnet101_multilabel.yaml
+pretrained: {source: resnet101_a1_in1k_backbone}
+input: {color: rgb, scale: 0.00392156862745098, mean: [0.485, 0.456, 0.406], std: [0.229, 0.224, 0.225], resize: stretch}
+criterion: {type: AsymmetricLoss, gamma_neg: 4.0, gamma_pos: 0.0, clip: 0.05}
+data:
+  img_size: 448
+  num_workers: 8
+  train: {ann_file: "${CVLIB_HOME}/datasets/coco/annotations/instances_train2014.json", img_dir: "${CVLIB_HOME}/datasets/coco/train2014"}
+  val: {ann_file: "${CVLIB_HOME}/datasets/coco/annotations/instances_val2014.json", img_dir: "${CVLIB_HOME}/datasets/coco/val2014"}
+augment: {pipeline: multilabel, scale: [0.35, 1.0], hflip: 0.5, hsv: true}
+optim: {type: AdamW, lr: 1.0e-4, base_batch: 128, weight_decay: 1.0e-4}
+schedule: {type: cosine, epochs: 40, warmup_epochs: 2, min_lr_ratio: 0.01}
+train: {batch: 128, amp: auto, ema: true, ema_decay: 0.9997, eval_interval: 1, save_interval: 0, log_interval: 50}

@@ -39,6 +39,7 @@ class _Loaded:
         self.classifier: Any = None  # a ClassifierPredictor when the recipe is an image classifier
         self.segmenter: Any = None  # a SegmentationPredictor when the recipe is a semantic segmenter
         self.keypointer: Any = None  # a KeypointPredictor when the recipe is a keypoint model
+        self.kit: Any = None  # a KitModel when the task is a kit (cvlib.kits)
 
 
 class InferenceService:
@@ -64,7 +65,13 @@ class InferenceService:
 
         recipe = load_recipe(recipe_path, overrides)
         task, device = recipe_task(recipe).name, P.pick_device(self.device)
-        if task in ("keypoint", "semantic_seg", "classify"):  # their classes or skeleton are in the checkpoint
+        if recipe_task(recipe).kit:
+            from cvlib.kits.run import KitModel
+
+            pred = KitModel(recipe, weights, str(device))
+            loaded = _Loaded(pred.det, pred.kit.size, pred.kit.names() or None, pred.device, pred.summary)
+            loaded.kit = pred
+        elif task in ("keypoint", "semantic_seg", "classify"):  # their classes or skeleton are in the checkpoint
             cls, attr, noun, held = {
                 "keypoint": (P.KeypointPredictor, "keypointer", "keypoint model", "skeleton comes"),
                 "semantic_seg": (P.SegmentationPredictor, "segmenter", "segmenter", "classes come"),
@@ -89,14 +96,18 @@ class InferenceService:
         return loaded
 
     def predict(self, image: np.ndarray, recipe_path: Path, weights: str | None, conf: float = 0.3,
-                overrides: list[str] | None = None, boxes: list[list[float]] | None = None) -> dict[str, Any]:
-        """``boxes`` (keypoint models): instance boxes ``[x, y, w, h]``; without them the whole image is one."""
+                overrides: list[str] | None = None, boxes: list[list[float]] | None = None,
+                second: np.ndarray | None = None) -> dict[str, Any]:
+        """``boxes`` (keypoint models): instance boxes ``[x, y, w, h]``; without them the whole image is one.
+        ``second``: the second image of a model that compares two (optical flow)."""
         import torch
 
         from cvlib.data.transforms import resize_image
 
         m = self.load(recipe_path, weights, overrides)
         t0 = time.perf_counter()
+        if m.kit is not None:
+            return self._predict_kit(m, image, second, conf, t0)
         if m.keypointer is not None:
             h, w = image.shape[:2]
             whole = not boxes
@@ -149,6 +160,31 @@ class InferenceService:
         return {"width": int(image.shape[1]), "height": int(image.shape[0]), "detections": dets,
                 "time_ms": round(ms, 1), "device": str(m.device), "weights": m.weights, "class_names": m.names,
                 "task": "instance_seg" if d.masks is not None else "detect"}
+
+
+    @staticmethod
+    def _predict_kit(m: _Loaded, image: np.ndarray, second: np.ndarray | None, conf: float, t0: float
+                     ) -> dict[str, Any]:
+        import base64
+
+        import cv2
+
+        kit = m.kit.kit
+        if kit.inputs not in ("image", "pair"):
+            raise ValueError(f"a {kit.task} model reads a video, not one image: use the video mode")
+        if kit.inputs == "pair" and second is None:
+            raise ValueError("this model compares two images: choose a second one")
+        with m.lock:
+            kit.conf = conf
+            p = m.kit.predict([image, second] if kit.inputs == "pair" else image)
+        png = None
+        if p.image is not None:
+            ok, buf = cv2.imencode(".jpg", p.image, [cv2.IMWRITE_JPEG_QUALITY, 92])
+            png = base64.b64encode(buf.tobytes()).decode("ascii") if ok else None
+        return {"width": int(image.shape[1]), "height": int(image.shape[0]), "detections": [],
+                "output": {"data": p.data, "tables": p.tables, "image_jpg": png},
+                "time_ms": round((time.perf_counter() - t0) * 1000, 1), "device": str(m.device),
+                "weights": m.weights, "class_names": m.names, "task": kit.task}
 
 
 def detection_polygons(d: Any, ratio: Any, orig_size: tuple[int, int]) -> list[list[float] | None] | None:

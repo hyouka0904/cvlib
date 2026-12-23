@@ -10,6 +10,8 @@ from cvlib.api import graph_spec_from_recipe
 from cvlib.core.config import load_recipe
 from cvlib.core.registry import CRITERIA, POSTPROCESS
 from cvlib.graph.validate import resolve
+from cvlib.kits import kit_class
+from cvlib.tasks import check_compatibility, recipe_task
 from cvlib.weights.download import SOURCES
 
 RECIPES = sorted((Path(__file__).resolve().parents[1] / "configs" / "recipes").glob("*.yaml"))
@@ -19,7 +21,14 @@ RECIPES = sorted((Path(__file__).resolve().parents[1] / "configs" / "recipes").g
 def test_recipe_resolves(path):
     recipe = load_recipe(path)
     resolve(graph_spec_from_recipe(recipe))
-    assert recipe["criterion"]["type"] in CRITERIA.names()
-    assert recipe["postprocess"]["type"] in POSTPROCESS.names()
+    task = recipe_task(recipe)
+    if task.kit:
+        kit = kit_class(task.kit)  # registers the task's criterion
+        assert kit.task == task.name and kit.best in kit.metric_info
+        assert (recipe.get("criterion") or {}).get("type") in (CRITERIA.names() if kit.trains else [None])
+        assert "postprocess" not in recipe and check_compatibility(task, recipe) == []
+    else:
+        assert recipe["criterion"]["type"] in CRITERIA.names()
+        assert recipe["postprocess"]["type"] in POSTPROCESS.names()
     src = (recipe.get("pretrained") or {}).get("source")
     assert src is None or src in SOURCES

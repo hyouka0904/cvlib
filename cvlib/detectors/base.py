@@ -11,6 +11,8 @@ from torch import nn
 from cvlib.core.registry import CRITERIA, POSTPROCESS
 from cvlib.graph.model import GraphModel, build_graph_model
 from cvlib.graph.spec import GraphSpec
+from cvlib.kits import kit_class
+from cvlib.tasks import TASKS
 
 
 @dataclass
@@ -132,12 +134,14 @@ class Detector(nn.Module):
         self.register_buffer("_std", torch.tensor(std).view(1, 3, 1, 1), persistent=False)
 
     def normalize(self, images: torch.Tensor) -> torch.Tensor:
-        """``images``: float tensor [B,3,H,W], BGR, values 0-255 (as produced by the data pipeline)."""
+        """``images``: float tensor [B,3,H,W] (or clips [B,3,T,H,W]), BGR, values 0-255 (as produced by the data
+        pipeline)."""
         if self.input_spec.color == "rgb":
             images = images.flip(1)
         images = images * self.input_spec.scale
         if self.input_spec.mean is not None or self.input_spec.std is not None:
-            images = (images - self._mean) / self._std
+            shape = (1, 3, *([1] * (images.dim() - 2)))
+            images = (images - self._mean.view(shape)) / self._std.view(shape)
         return images
 
     def forward(self, images: torch.Tensor, targets: list[dict[str, torch.Tensor]] | None = None,
@@ -156,9 +160,12 @@ class Detector(nn.Module):
 
 
 def build_detector(graph_spec: GraphSpec, recipe: dict[str, Any], with_criterion: bool = True) -> Detector:
+    kit = graph_spec.task in TASKS and TASKS[graph_spec.task].kit  # a kit decodes the model's output itself
     graph = build_graph_model(graph_spec)
+    if kit:
+        kit_class(kit)  # registers the task's criterion
     criterion = CRITERIA.build(recipe["criterion"]) if with_criterion and recipe.get("criterion") else None
-    post = POSTPROCESS.build(recipe.get("postprocess") or {"type": "YOLOXPostprocess"})
+    post = POSTPROCESS.build(recipe.get("postprocess") or {"type": "YOLOXPostprocess"}) if not kit else None
     spec = InputSpec.from_cfg(recipe.get("input"))
     if graph_spec.task == "classify" and "resize" not in (recipe.get("input") or {}):
         spec.resize = "center_crop"  # the classification default, as in training and evaluation (cls_resize)

@@ -34,11 +34,12 @@ class Task:
     dense: bool = False  # one label per pixel (semantic segmentation), no boxes
     topdown: bool = False  # keypoints of each boxed instance, from a crop (keypoint estimation)
     sequence: bool = False  # one label per window of a track's keypoints over time (action recognition)
+    kit: str = ""  # "module:Class" in cvlib.kits: trained, evaluated and predicted by the shared kit code
 
     @property
     def boxes(self) -> bool:
         """Trained on and evaluated with boxes (detection, instance segmentation)."""
-        return not (self.image_level or self.dense or self.topdown or self.sequence)
+        return not (self.image_level or self.dense or self.topdown or self.sequence or self.kit)
 
 
 TASKS: dict[str, Task] = {
@@ -59,6 +60,8 @@ TASKS: dict[str, Task] = {
     "action": Task("action", "Skeleton action recognition", (), "macro_f1",
                    criteria=("ClassificationCriterion",), postprocesses=("ClassificationPostprocess",),
                    pipelines=("action",), heads=("ClassifierHead",), sequence=True),
+    "multilabel": Task("multilabel", "Multi-label classification", (), "mAP", criteria=("AsymmetricLoss",),
+                       heads=("ClassifierHead",), kit="multilabel:MultiLabelKit"),
 }
 
 _CLAIMED_CRITERIA = {c for t in TASKS.values() for c in t.criteria}
@@ -107,6 +110,13 @@ def check_compatibility(task: Task, recipe: dict[str, Any]) -> list[str]:
     """Model / criterion / postprocess / augmentation mismatches, as readable errors."""
     errors = []
     crit = (recipe.get("criterion") or {}).get("type")
+    if task.kit:
+        errors += [f"the model graph is a {task.label.lower()} model ({task.name}) but the recipe's {what} is {got}; "
+                   f"use {' or '.join(own)}" for what, got, own in (
+                       ("criterion", crit, task.criteria),
+                       ("augment pipeline", (recipe.get("augment") or {}).get("pipeline"), (task.name,)))
+                   if got and got not in own]
+        return errors
     if crit and not _fits(crit, task.criteria, _CLAIMED_CRITERIA):
         want = ", ".join(task.criteria) if task.criteria else "a detection criterion"
         errors.append(f"the model graph is a {task.label.lower()} model ({task.name}) but the recipe's criterion "
@@ -453,6 +463,8 @@ def check_recipe(recipe: dict[str, Any], kind: str = "train", scan_limit: int | 
     except ValueError as exc:
         return [str(exc)], []
     errors = [msg for _, msg in check_graph(spec)] + check_compatibility(task, recipe)
+    if task.kit:
+        return _check_kit(task, recipe, kind, errors)
     errors += [] if errors else check_head(spec, recipe)
     warnings: list[str] = []
     if kind == "export" and "MaskRCNNHead" in output_heads(spec):
@@ -518,6 +530,17 @@ def check_recipe(recipe: dict[str, Any], kind: str = "train", scan_limit: int | 
                 errors += e
                 warnings += w
     return errors, warnings
+
+
+def _check_kit(task: Task, recipe: dict[str, Any], kind: str, errors: list[str]) -> tuple[list[str], list[str]]:
+    from cvlib.kits import kit_class
+
+    if kind in ("export", "prelabel"):
+        what = "exported to ONNX" if kind == "export" else "used for pre-labelling"
+        return [*errors, f"{task.label.lower()} models cannot be {what} yet"], []
+    if errors:
+        return errors, []
+    return kit_class(task.kit).check(recipe, kind)
 
 
 def check_recipe_file(path: str | Path, overrides: list[str] | None = None,

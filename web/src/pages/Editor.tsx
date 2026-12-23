@@ -25,7 +25,7 @@ import { useTheme } from "../lib/theme";
 const GROUPS = ["backbone", "neck", "head"];
 const GROUP_COLOR: Record<string, string> = { backbone: "var(--blue)", neck: "var(--accent)", head: "var(--gold)" };
 // tasks a graph can declare (cvlib/tasks.py); the task decides which criterion, postprocess and metrics apply
-const TASKS = ["detect", "instance_seg", "classify", "semantic_seg", "keypoint", "action"];
+const TASKS = ["detect"]; // until the server has answered
 const EMPTY: GDoc = { name: "new_model", task: "detect", scale: { depth: 1, width: 1 }, inputs: [{ id: "image", channels: 3 }], nodes: [], outputs: [], layout: { image: [0, 0] } };
 
 interface CompData extends Record<string, unknown> { node: GNode; comp?: Component; info?: GraphNode; issues: string[]; output: boolean }
@@ -623,6 +623,7 @@ function SelectionPanel({ count, groups, onCopy, onDuplicate, onDelete, onGroup 
 
 function GraphPanel({ doc, info, edit, onPick }: { doc: GDoc; info?: GraphInfo; edit: (fn: (d: GDoc) => GDoc) => void; onPick: (id: string) => void }) {
   const { t } = useTranslation();
+  const tasks = useQuery({ queryKey: ["tasks"], queryFn: api.tasks, staleTime: Infinity });
   const [name, setName] = useState(doc.name);
   useEffect(() => setName(doc.name), [doc.name]);
   const groups = doc.nodes.reduce<Record<string, number>>((m, n) => ({ ...m, [n.group ?? "other"]: (m[n.group ?? "other"] ?? 0) + 1 }), {});
@@ -633,7 +634,7 @@ function GraphPanel({ doc, info, edit, onPick }: { doc: GDoc; info?: GraphInfo; 
       </Field>
       <Field label={t("models.task_filter")} htmlFor="gp-task" hint={t("editor.task_hint")}>
         <select id="gp-task" value={doc.task ?? "detect"} onChange={(e) => { const task = e.target.value; edit((d) => ({ ...d, task })); }} className={compactCls}>
-          {TASKS.map((k) => <option key={k} value={k}>{t(`task.${k}`)}</option>)}
+          {(tasks.data?.map((x) => x.name) ?? TASKS).map((k) => <option key={k} value={k}>{t(`task.${k}`, { defaultValue: k })}</option>)}
         </select>
       </Field>
       <div className="flex flex-wrap gap-1.5">{Object.entries(groups).map(([g, n]) => <Tag key={g}>{t(`group.${g}`, { defaultValue: g })} {n}</Tag>)}</div>

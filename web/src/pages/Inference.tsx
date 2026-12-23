@@ -6,6 +6,8 @@ import clsx from "clsx";
 
 import { DetectionView } from "../components/DetectionView";
 import { KeypointOverlay } from "../components/KeypointOverlay";
+import { RecipeOptions } from "../components/RecipeOptions";
+import { TableCard } from "../components/TaskReport";
 import { IconUpload } from "../components/icons";
 import { Button, Card, Empty, ErrorBox, Field, PageHeader, inputCls } from "../components/ui";
 import { api } from "../lib/api";
@@ -24,15 +26,20 @@ export function Inference() {
   const url = useMemo(() => (file ? URL.createObjectURL(file) : null), [file]);
   useEffect(() => () => { if (url) URL.revokeObjectURL(url); }, [url]);
   const [boxes, setBoxes] = useState("");
-  const isKpt = recipes.data?.find((r) => r.id === recipe)?.task === "keypoint";
-  const run = useMutation({ mutationFn: (f: File) => api.predict(f, recipe, weights, conf, isKpt && boxes.trim() ? boxes.trim() : undefined) });
+  const task = recipes.data?.find((r) => r.id === recipe)?.task;
+  const isKpt = task === "keypoint";
+  const tasks = useQuery({ queryKey: ["tasks"], queryFn: api.tasks, staleTime: Infinity });
+  const reads = tasks.data?.find((x) => x.name === task)?.inputs ?? "image";
+  const [second, setSecond] = useState<File | null>(null); // optical flow: the later image; video objects: the first frame's mask
+  const run = useMutation({ mutationFn: (f: File) => api.predict(f, recipe, weights, conf, isKpt && boxes.trim() ? boxes.trim() : undefined, reads === "pair" && second ? second : undefined) });
   const navigate = useNavigate();
   const [mode, setMode] = useState<"image" | "video">("image");
   const videoInput = useRef<HTMLInputElement>(null);
   const video = useMutation({
     mutationFn: async (f: File) => {
       const up = await api.upload(f, f.name);
-      const args = [up.path, "--conf", String(conf), ...(weights ? ["--weights", weights] : [])];
+      const mask = reads === "video_mask" && second ? await api.upload(second, second.name) : null;
+      const args = [up.path, "--conf", String(conf), ...(weights ? ["--weights", weights] : []), ...(mask ? ["--mask", mask.path] : [])];
       return api.addJob({ recipe, kind: "predict", name: `predict ${up.name}`, overrides: [], extra_args: args });
     },
     onSuccess: (job) => navigate(`/experiments/${job.id}`),
@@ -43,6 +50,9 @@ export function Inference() {
     setRecipe(id);
     const row = board.data?.find((r) => r.recipe_id === id);
     setWeights(row?.weights ?? "");
+    setSecond(null);
+    const kind = tasks.data?.find((x) => x.name === recipes.data?.find((r) => r.id === id)?.task)?.inputs;
+    if (kind === "video" || kind === "video_mask") setMode("video");
   };
   const pick = (f: File | undefined) => {
     if (!f) return;
@@ -66,7 +76,7 @@ export function Inference() {
           <form className="flex flex-col gap-4" onSubmit={(e) => { e.preventDefault(); if (file) run.mutate(file); }}>
             <Field label={t("inf.recipe")} htmlFor="inf-recipe">
               <select id="inf-recipe" className={inputCls} value={recipe} onChange={(e) => onRecipe(e.target.value)}>
-                {(recipes.data ?? []).map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
+                <RecipeOptions recipes={recipes.data ?? []} />
               </select>
             </Field>
             <Field label={t("inf.weights")} hint={t("inf.weights_hint")} htmlFor="inf-weights">
@@ -81,6 +91,12 @@ export function Inference() {
                 <input id="inf-boxes" className={`${inputCls} font-mono`} value={boxes} onChange={(e) => setBoxes(e.target.value)} placeholder="[[10, 20, 80, 120]]" />
               </Field>
             )}
+            {((mode === "image" && reads === "pair") || (mode === "video" && reads === "video_mask")) && (
+              <Field label={t(reads === "pair" ? "inf.second" : "inf.first_mask")} hint={t(reads === "pair" ? "inf.second_hint" : "inf.first_mask_hint")} htmlFor="inf-second">
+                <input id="inf-second" type="file" accept="image/*" className={inputCls} onChange={(e) => setSecond(e.target.files?.[0] ?? null)} />
+              </Field>
+            )}
+            {mode === "image" && (reads === "video" || reads === "video_mask") && <p className="m-0 text-xs text-gold">{t("inf.needs_video")}</p>}
             <input ref={input} type="file" accept="image/*" hidden onChange={(e) => { pick(e.target.files?.[0]); e.target.value = ""; }} />
             <input ref={videoInput} type="file" accept="video/*" hidden onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) video.mutate(f); }} />
             {mode === "video" ? (
@@ -99,7 +115,7 @@ export function Inference() {
           {!weights && <p className="m-0 text-xs text-gold">{t("inf.random")}</p>}
           {run.data && (
             <div className="text-xs text-muted">
-              <div>{run.data.segmentation ? t("inf.seg_done") : run.data.keypoints ? t("inf.kpt_done", { n: run.data.keypoints.length }) : t("inf.detections", { n: dets.length })} · {t("inf.time", { ms: run.data.time_ms, device: run.data.device })}</div>
+              <div>{run.data.output ? t("report.output") : run.data.segmentation ? t("inf.seg_done") : run.data.keypoints ? t("inf.kpt_done", { n: run.data.keypoints.length }) : t("inf.detections", { n: dets.length })} · {t("inf.time", { ms: run.data.time_ms, device: run.data.device })}</div>
               {run.data.task === "instance_seg" && <div className="mt-1">{t("inf.masks")}</div>}
               <div className="mt-1 break-all">{run.data.weights}</div>
             </div>
@@ -108,7 +124,9 @@ export function Inference() {
         <div className="flex min-w-0 flex-col gap-5">
           {run.error && <ErrorBox error={run.error} />}
           <Card>
-            {mode === "image" && url && run.data?.segmentation ? (
+            {mode === "image" && url && run.data?.output ? (
+              <img src={run.data.output.image_jpg ? `data:image/jpeg;base64,${run.data.output.image_jpg}` : url} alt={t("report.output")} data-testid="inf-output" className="block h-auto w-full" />
+            ) : mode === "image" && url && run.data?.segmentation ? (
               <div className="relative" data-testid="inf-seg">
                 <img src={url} alt="" className="block h-auto w-full" />
                 <img src={`data:image/png;base64,${run.data.segmentation.color_png}`} alt={t("inf.seg_mask")} className="absolute inset-0 h-full w-full [image-rendering:pixelated]" style={{ opacity: segAlpha }} />
@@ -130,6 +148,12 @@ export function Inference() {
               </button>
             )}
           </Card>
+          {run.data?.output && (
+            <>
+              {run.data.output.tables.map((x) => <TableCard key={x.title} table={x} />)}
+              <Card title={t("report.json")}><pre className="m-0 max-h-80 overflow-auto rounded-[10px] bg-inner p-3 font-mono text-xs">{JSON.stringify(run.data.output.data, null, 2)}</pre></Card>
+            </>
+          )}
           {run.data?.classification && (
             <Card title={t("inf.classification")}>
               <div className="mb-2 text-lg font-bold" data-testid="inf-class">{run.data.classification.name} <span className="num text-sm font-normal text-muted">{(run.data.classification.score * 100).toFixed(1)}%</span></div>
@@ -165,7 +189,7 @@ export function Inference() {
               ))}
             </Card>
           )}
-          {run.data && !run.data.classification && !run.data.segmentation && !run.data.keypoints && (
+          {run.data && !run.data.output && !run.data.classification && !run.data.segmentation && !run.data.keypoints && (
             <Card title={t("inf.detections", { n: dets.length })}>
               {dets.length === 0 ? <Empty>{t("common.none")}</Empty> : (
                 <div className="max-h-80 overflow-auto">

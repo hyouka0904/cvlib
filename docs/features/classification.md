@@ -11,9 +11,7 @@ detection crops.
 - Label whole images in a classification project (classes are the project's image tags).
 - Classify each detection of a detector in a pipeline (detect → crop → classify), with every class linked
   back to its box in original image coordinates.
-- Status: still images only. **Not implemented**: multi-label classification, video classification and joint
-  multitask models (detection and classification in one network). These are
-  on the roadmap in [PLAN.md](../PLAN.md).
+- Still images with one class each. Images with several classes: [Multi-label classification](multi-label.md).
 
 ## Source
 

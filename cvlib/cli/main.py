@@ -50,16 +50,33 @@ def cmd_train(args: argparse.Namespace) -> int:
     if args.weights:  # fine-tune from these instead of the recipe's pretrained weights
         recipe["pretrained"] = weights_spec(args.weights)
     work_dir = Path(args.work_dir or Path("runs") / Path(args.recipe).stem)
-    module, cls = {"classify": ("classify", "ClassificationTrainer"),
-                   "semantic_seg": ("segment", "SegmentationTrainer"),
-                   "keypoint": ("keypoint", "KeypointTrainer"),
-                   "action": ("action", "ActionTrainer")}.get(recipe_task(recipe).name, ("trainer", "Trainer"))
-    trainer_cls = getattr(import_module(f"cvlib.engine.{module}"), cls)
-    trainer = trainer_cls(recipe, work_dir, device=args.device, resume=args.resume)
+    task = recipe_task(recipe)
+    module, cls = {"classify": ("engine.classify", "ClassificationTrainer"),
+                   "semantic_seg": ("engine.segment", "SegmentationTrainer"),
+                   "keypoint": ("engine.keypoint", "KeypointTrainer"),
+                   "action": ("engine.action", "ActionTrainer")}.get(
+                       task.name, ("kits.run", "KitTrainer") if task.kit else ("engine.trainer", "Trainer"))
+    trainer_cls = getattr(import_module(f"cvlib.{module}"), cls)
+    try:
+        trainer = trainer_cls(recipe, work_dir, device=args.device, resume=args.resume)
+    except ValueError as e:
+        if not task.kit:
+            raise
+        print(f"error: {e}", file=sys.stderr)
+        return 2
     metrics = trainer.train()
     if metrics:
         print(json.dumps(metrics, indent=2))
     return 0
+
+
+def _user_errors(command: Any, args: argparse.Namespace, recipe: dict[str, Any]) -> int:
+    """Run a command; wrong input is one line, not a traceback."""
+    try:
+        return command(args, recipe)
+    except (ValueError, FileNotFoundError) as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 2
 
 
 def _limited(dataset: Any, n: int | None) -> tuple[Any, int]:
@@ -98,6 +115,10 @@ def cmd_eval(args: argparse.Namespace) -> int:
         print("error: the recipe has no data.val to evaluate on", file=sys.stderr)
         return 2
     task = recipe_task(recipe)
+    if task.kit:
+        from cvlib.kits.run import evaluate_command
+
+        return _user_errors(evaluate_command, args, recipe)
     other = {"classify": _eval_classifier, "semantic_seg": _eval_segmenter, "keypoint": _eval_keypoints,
              "action": _eval_actions}.get(task.name)
     if other:
@@ -660,6 +681,7 @@ def cmd_bench(args: argparse.Namespace) -> int:
     from cvlib.engine.predictor import weights_spec
     from cvlib.engine.provenance import provenance
     from cvlib.engine.report import save_record
+    from cvlib.tasks import recipe_task
 
     recipe = load_recipe(args.recipe, args.set)
     recipe.pop("pretrained", None)
@@ -668,10 +690,18 @@ def cmd_bench(args: argparse.Namespace) -> int:
     det = detector_from_recipe(recipe, with_criterion=False).to(device).eval()
     if args.weights:  # weights do not change speed, but a real model makes score-dependent NMS realistic
         print(f"weights: {load_pretrained(det, weights_spec(args.weights)).summary()}", file=sys.stderr)
-    size = _model_input(recipe, args.size)
+    size: Any = _model_input(recipe, args.size)
+    task = recipe_task(recipe)
+    if task.kit:  # its input may be a clip, a pair of images or keypoints
+        from cvlib.kits.run import kit_of
+
+        if args.size:
+            recipe.setdefault("data", {})["img_size"] = args.size
+        size = kit_of(recipe).example()
     gflops = count_flops(det, size) / 1e9
     stats = {"params": count_params(det.model), "gflops": round(gflops, 2 if gflops >= 0.1 else 5),
-             "input": size if isinstance(size, int) else [size[1], size[0]]}  # width, height
+             "input": (size if isinstance(size, int) else [size[1], size[0]] if isinstance(size, tuple)  # width, height
+                       else list(size.shape[1:]))}
     speed = measure_speed(det, size, args.warmup, args.iters, half=args.half).to_dict() if args.iters > 0 else None
     record = {"kind": "bench", "name": args.name or Path(args.recipe).stem, "recipe": str(args.recipe),
               "weights": args.weights, "size": stats, "speed": speed, "provenance": provenance(recipe, args.recipe)}
@@ -802,6 +832,10 @@ def cmd_predict(args: argparse.Namespace) -> int:
     from cvlib.viz import draw_detections, video_writer
 
     recipe = load_recipe(args.recipe, args.set)
+    if recipe_task(recipe).kit:
+        from cvlib.kits.run import predict_command
+
+        return _user_errors(predict_command, args, recipe)
     if recipe_task(recipe).sequence:
         print("error: an action model runs on the pose tracks of a video, not on images: use "
               "`cvlib pipeline template recognize-actions` and `cvlib pipeline run`", file=sys.stderr)
@@ -1298,6 +1332,8 @@ def build_parser() -> argparse.ArgumentParser:
     pr.add_argument("--det-recipe", help="keypoint models: detector recipe that finds the boxes")
     pr.add_argument("--det-weights", help="keypoint models: detector weights")
     pr.add_argument("--kpt-conf", type=float, default=0.0, help="keypoint models: hide points below this confidence")
+    pr.add_argument("--second", help="optical flow: the second image")
+    pr.add_argument("--mask", help="video object segmentation: mask of the first frame (PNG, one value per object)")
     pr.add_argument("--device")
     pr.add_argument("--set", nargs="*")
     pr.set_defaults(func=cmd_predict)

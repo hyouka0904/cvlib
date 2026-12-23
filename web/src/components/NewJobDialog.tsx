@@ -6,6 +6,7 @@ import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router-dom";
 
 import { api, parseGrid, splitArgs, type JobKind } from "../lib/api";
+import { RecipeOptions } from "./RecipeOptions";
 import { IconX } from "./icons";
 import { Button, ErrorBox, Field, WarningList, inputCls, textareaCls } from "./ui";
 
@@ -89,7 +90,7 @@ export function NewJobDialog({ open, onOpenChange, initialRecipe }: { open: bool
             </div>
             <Field label={t("exp.recipe")} htmlFor="nj-recipe">
               <select id="nj-recipe" className={inputCls} value={recipe} onChange={(e) => setRecipe(e.target.value)}>
-                {(recipes.data ?? []).map((r) => <option key={r.id} value={r.id}>{r.name} ({r.id.split("/")[0]})</option>)}
+                <RecipeOptions recipes={recipes.data ?? []} label={(r) => `${r.name} (${r.id.split("/")[0]})`} />
               </select>
             </Field>
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">

@@ -1,0 +1,74 @@
+# Task kits
+
+A *kit* is the small part of a task that differs from the others. Everything else (trainer, evaluation record, report,
+prediction, scheduler jobs, GUI pages) is shared, so a new task is one module, a model graph and a recipe.
+
+| File | Role |
+|---|---|
+| [`cvlib/kits/base.py`](../../cvlib/kits/base.py) | `Kit` (what a task implements), `Prediction`, `Metric`, `Sample`, the report format |
+| [`cvlib/kits/run.py`](../../cvlib/kits/run.py) | `KitTrainer`, `KitModel` (a model with weights), the `eval` and `predict` commands |
+| [`cvlib/tasks.py`](../../cvlib/tasks.py) | `Task.kit` names the class (`module:Class`); allowed criteria and output heads |
+| [`web/src/components/TaskReport.tsx`](../../web/src/components/TaskReport.tsx) | Report on the experiment page |
+| [`tests/test_kits.py`](../../tests/test_kits.py) | The shared code, tried with multi-label classification |
+
+The older tasks (detection, instance and semantic segmentation, single-label classification, keypoints, skeleton
+actions) keep their own trainers and pages.
+
+## Tasks
+
+| Task | Document |
+|---|---|
+| `multilabel` | [Multi-label classification](multi-label.md) |
+
+## How a kit runs
+
+```mermaid
+flowchart LR
+  R[recipe + graph] --> K[Kit]
+  K -->|dataset, collate| T[KitTrainer]
+  T -->|evaluate| REP[report.json + samples/]
+  T --> C["best.pt, last.pt (with Kit.state)"]
+  C --> M[KitModel] -->|predict| P["Prediction: JSON, picture, tables"]
+  REP --> E[Experiment page]
+  P --> I[Inference page / output file]
+```
+
+1. `check_recipe` compares the graph's task with the criterion, the augmentation pipeline (named like the task) and the
+   output head, then calls `Kit.check`. A job that cannot run is refused when it is queued.
+2. `KitTrainer` builds the datasets, lets the kit take over the class map (`Kit.adopt`), and trains with the same AMP,
+   EMA, accumulation, resume and DDP code as the other trainers. The main process evaluates the whole validation set.
+3. `best.pt` follows `Kit.best`, up or down as `metric_info` says. Checkpoints hold `task` and `Kit.state()` (class map,
+   skeleton, ...); a checkpoint of another task or class map is refused.
+4. `cvlib eval --save x/result.json` writes the record and `x/report.json`; `cvlib predict` writes the picture or video and
+   the JSON.
+
+`report.json` holds `metrics`, `metric_info`, `tables` and the 24 worst validation samples as pictures in `samples/`. The
+GUI draws it without knowing the task.
+
+## Commands and API
+
+```bash
+cvlib train   configs/recipes/<recipe>.yaml --work-dir runs/x
+cvlib eval    configs/recipes/<recipe>.yaml --weights runs/x/best.pt --save runs/x_eval/result.json
+cvlib predict configs/recipes/<recipe>.yaml input.jpg --weights runs/x/best.pt --output out.jpg --save out.json
+cvlib bench   configs/recipes/<recipe>.yaml
+```
+
+- `GET /api/tasks`: every task with its metric and what prediction reads (`inputs`: `image`, `pair`, `video`,
+  `video_mask`, `poses`).
+- `POST /api/predict` answers with `output: {data, tables, image_jpg}` for a kit; `second` is the second image of a pair.
+- `GET /api/jobs/{id}/files/report.json`: the report.
+
+In the GUI: **Experiments → New experiment** (choose the recipe; dataset paths go into the overrides, for example
+`data.train.ann_file=/data/train.json`), the experiment page, and **Inference**.
+
+## Add a task
+
+1. A component for the model, if the existing ones do not cover it, and a graph in `configs/models/` with `task: <name>`.
+2. `cvlib/kits/<name>.py` with a `Kit` subclass: `dataset`, `evaluate`, `predict`, and the criterion.
+3. An entry in `TASKS` with `kit="<name>:<Class>"`, and the task's name in `web/src/locales/*.json` (`task.<name>`).
+4. A recipe for the paper's setting and a `*_synthetic_smoke` one, tests, and a document linked above.
+
+## Limits
+
+ONNX export and pre-labelling of annotation projects are not available for kits; both are refused with a message.

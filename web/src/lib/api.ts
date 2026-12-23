@@ -137,7 +137,16 @@ export interface MetricPoint { step: number; phase: string; name: string; value:
 /** ``polygon``: instance segmentation only, the mask outline as flat [x1, y1, ...] in image pixels (null: empty mask). */
 export interface Detection { box: [number, number, number, number]; score: number; label: number; name: string; polygon?: number[] | null }
 export interface ClassResult { label: number; name: string; score: number; class_id?: number; top: { label: number; name: string; score: number }[] }
+export interface TaskInfo { name: string; label: string; metric: string; better: "higher" | "lower"; kit: boolean; inputs: "image" | "pair" | "video" | "video_mask" | "poses"; frames: boolean }
+export interface ReportTable { title: string; columns: string[]; rows: (string | number | null)[][] }
+export interface TaskReport {
+  task: string; best_metric: string; metrics: Record<string, number>;
+  metric_info: Record<string, { better: "higher" | "lower"; percent: boolean }>;
+  tables: ReportTable[]; samples: { name: string; score: number; note: string; image?: string }[];
+  num_samples: number; epoch?: number; best_epoch?: number | null;
+}
 export interface PredictResult {
+  output?: { data: Record<string, unknown>; tables: ReportTable[]; image_jpg: string | null }; // tasks of cvlib.kits
   width: number; height: number; detections: Detection[]; time_ms: number; device: string; weights: string;
   class_names: string[] | null; task?: string;
   classification?: ClassResult; // image classifiers: the whole image's class instead of detections
@@ -265,6 +274,7 @@ export const api = {
     request<GraphInfo>(`/graphs/${id}?${new URLSearchParams({ ...(scale ? { scale } : {}), params: String(params) })}`),
   graphRaw: (id: string) => request<string>(`/graphs/${id}?raw=true`),
   validateGraph: (yaml: string, scale?: string | null, params = false) => post<GraphInfo>("/graph/validate", { yaml, scale, params }),
+  tasks: () => request<TaskInfo[]>("/tasks"),
   components: () => request<Component[]>("/components"),
   saveGraph: (name: string, yaml: string, overwrite = false) =>
     post<{ id: string; valid: boolean; issues: Issue[] }>("/graphs", { name, yaml, overwrite }),
@@ -305,15 +315,17 @@ export const api = {
   classification: (id: number) => request<ClassificationReport>(`/jobs/${id}/classification`),
   sampleUrl: (id: number, index: number) => `/api/jobs/${id}/classification/samples/${index}`,
   segmentation: (id: number) => request<SegmentationReport>(`/jobs/${id}/segmentation`),
+  report: (id: number) => request<TaskReport>(`/jobs/${id}/files/report.json`),
   keypoints: (id: number) => request<KeypointReport>(`/jobs/${id}/keypoints`),
   kptSampleUrl: (id: number, index: number) => `/api/jobs/${id}/keypoints/samples/${index}/image`,
   segSampleUrl: (id: number, index: number, kind: SegSampleKind) => `/api/jobs/${id}/segmentation/samples/${index}/${kind}`,
-  predict: (file: Blob, recipe: string, weights: string, conf: number, boxes?: string) => {
+  predict: (file: Blob, recipe: string, weights: string, conf: number, boxes?: string, second?: Blob) => {
     const form = new FormData();
     form.append("file", file);
     form.append("recipe", recipe);
     if (weights) form.append("weights", weights);
     if (boxes) form.append("boxes", boxes); // keypoint models: JSON [[x, y, w, h], ...] (none: the whole image)
+    if (second) form.append("second", second); // optical flow: the second image
     form.append("conf", String(conf));
     return request<PredictResult>("/predict", { method: "POST", body: form });
   },

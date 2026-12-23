@@ -9,7 +9,8 @@ cvlib reproduces computer-vision papers in pure PyTorch and compares them with t
 web GUI runs the whole loop in one place: edit a model graph, queue training, benchmark, annotate,
 pre-label, analyse errors and retrain. Supported tasks are object detection, instance segmentation,
 single-label image classification, semantic segmentation, top-down 2D keypoint estimation and
-skeleton-based action recognition, with multi-object tracking on top of detectors.
+skeleton-based action recognition, with multi-object tracking on top of detectors, and the tasks of
+[task kits](features/task-kits.md).
 
 - Models are YAML graphs of named components plus a recipe for data, loss, optimiser and schedule.
 - Every run records its provenance; benchmarks never mix hardware.
@@ -49,6 +50,8 @@ Details: [architecture.md](architecture.md).
 | Keypoint estimation (skeletons, crop geometry, PCK / OKS report, keypoint editor, keypoint node) | `cvlib/data/keypoints.py`, `cvlib/engine/keypoint.py`, `cvlib/annotate/keypoints.py`, `cvlib/pipeline/kpt_nodes.py` | [features/keypoint-estimation.md](features/keypoint-estimation.md) |
 | Video pose tracking (keypoints per track, pose JSON Lines and series, skeleton result page) | `cvlib/pipeline/pose.py`, `cvlib/pipeline/classify_nodes.py` (track crops), `cvlib/tracking/synthetic_pose.py` | [features/video-pose-tracking.md](features/video-pose-tracking.md) |
 | Skeleton action recognition (track segments, windows, temporal CNN, action nodes, end-to-end score) | `cvlib/data/action.py`, `cvlib/engine/action.py`, `cvlib/annotate/actions.py`, `cvlib/pipeline/action_nodes.py`, `cvlib/pipeline/action_eval.py` | [features/action-recognition.md](features/action-recognition.md) |
+| Task kits: the trainer, report, prediction and GUI pages shared by the tasks below | `cvlib/kits/base.py`, `cvlib/kits/run.py` | [features/task-kits.md](features/task-kits.md) |
+| Multi-label classification | `cvlib/kits/multilabel.py` | [features/multi-label.md](features/multi-label.md) |
 
 ## Directory structure
 

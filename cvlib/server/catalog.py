@@ -106,6 +106,20 @@ def _graph_task(recipe_path: Path, model: Any) -> str | None:
         return None
 
 
+def task_list() -> list[dict[str, Any]]:
+    from cvlib.kits import kit_class
+    from cvlib.tasks import TASKS
+
+    out = []
+    for t in TASKS.values():
+        kit = kit_class(t.kit) if t.kit else None
+        out.append({"name": t.name, "label": t.label, "metric": kit.best if kit else t.primary_metric,
+                    "better": kit.metric_info[kit.best].better if kit else "higher", "kit": kit is not None,
+                    "inputs": kit.inputs if kit else "poses" if t.sequence else "image",
+                    "frames": kit.frames if kit else True})
+    return out
+
+
 def list_recipes() -> list[dict[str, Any]]:
     return [recipe_summary(rid, p) for rid, p in _files("recipes")]
 

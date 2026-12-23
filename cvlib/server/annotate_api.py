@@ -154,6 +154,8 @@ def _check_prelabel_model(project: dict[str, Any], recipe: Path, overrides: list
         task = recipe_task(rec)
     except Exception as e:  # noqa: BLE001  (the job would fail the same way: say it now)
         raise HTTPException(422, f"cannot read recipe {recipe}: {e}") from None
+    if task.kit:
+        raise HTTPException(422, f"a {task.label.lower()} model ('{recipe.stem}') cannot pre-label a project")
     if project.get("task") == "keypoint" or task.name == "keypoint":
         if project.get("task") != "keypoint":
             raise HTTPException(422, f"'{recipe.stem}' is a keypoint model; this project labels "

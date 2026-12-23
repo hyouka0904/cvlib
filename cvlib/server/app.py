@@ -241,6 +241,12 @@ def create_app(cfg: ServerConfig | None = None) -> FastAPI:
     def components() -> list[dict[str, Any]]:
         return catalog.components()
 
+    @api.get("/tasks")
+    def tasks() -> list[dict[str, Any]]:
+        """The vision tasks: name, label, the metric that picks the best checkpoint and what prediction reads
+        (``image``, ``pair``, ``video``, ``video_mask`` or ``poses``)."""
+        return catalog.task_list()
+
     @api.get("/benchmarks")
     def benchmarks() -> list[dict[str, Any]]:
         return catalog.benchmark_records(results_dir)
@@ -325,7 +331,8 @@ def create_app(cfg: ServerConfig | None = None) -> FastAPI:
             raise HTTPException(404, f"no job {job_id}") from None
 
     job_tasks: dict[int, str | None] = {}
-    JOB_ARTIFACTS = ("result.json", "errors.json", "classification.json", "segmentation.json", "keypoints.json")
+    JOB_ARTIFACTS = ("result.json", "errors.json", "classification.json", "segmentation.json", "keypoints.json",
+                     "report.json")
 
     def _job_task(j: Any) -> str | None:
         """The model task of a train / eval job (``detect``, ``instance_seg``, ``classify``, ``semantic_seg``), so the
@@ -490,17 +497,23 @@ def create_app(cfg: ServerConfig | None = None) -> FastAPI:
     @api.post("/predict")
     def predict(file: Annotated[UploadFile, File()], recipe: Annotated[str, Form()],
                 weights: Annotated[str | None, Form()] = None, conf: Annotated[float, Form()] = 0.3,
-                boxes: Annotated[str | None, Form()] = None) -> dict[str, Any]:
-        """``boxes`` (keypoint models): JSON list of instance boxes ``[x, y, w, h]``."""
+                boxes: Annotated[str | None, Form()] = None,
+                second: Annotated[UploadFile | None, File()] = None) -> dict[str, Any]:
+        """``boxes`` (keypoint models): JSON list of instance boxes ``[x, y, w, h]``. ``second``: the second image of
+        a model that compares two (optical flow)."""
         import cv2
 
-        data = np.frombuffer(file.file.read(), np.uint8)
-        image = cv2.imdecode(data, cv2.IMREAD_COLOR) if data.size else None
-        if image is None:
-            raise HTTPException(422, "could not decode the image")
+        def decode(f: UploadFile) -> np.ndarray:
+            data = np.frombuffer(f.file.read(), np.uint8)
+            image = cv2.imdecode(data, cv2.IMREAD_COLOR) if data.size else None
+            if image is None:
+                raise HTTPException(422, "could not decode the image")
+            return image
+
+        image, other = decode(file), decode(second) if second is not None else None
         try:
             box_list = json.loads(boxes) if boxes else None
-            return infer.predict(image, _recipe_path(recipe), weights or None, conf, boxes=box_list)
+            return infer.predict(image, _recipe_path(recipe), weights or None, conf, boxes=box_list, second=other)
         except (KeyError, FileNotFoundError, RuntimeError, ValueError) as e:
             raise HTTPException(422, str(e)) from None
 

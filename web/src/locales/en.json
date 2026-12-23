@@ -336,7 +336,12 @@
     "kpt_done_one": "{{count}} instance",
     "kpt_done_other": "{{count}} instances",
     "kpt_whole_image": "no boxes given: whole image",
-    "kpt_coords": "Points in original image pixels; hollow points are under the confidence threshold."
+    "kpt_coords": "Points in original image pixels; hollow points are under the confidence threshold.",
+    "second": "Second image",
+    "second_hint": "This model compares two images of the same size: choose the later one here, then open the first.",
+    "needs_video": "This model reads a video: switch to video mode.",
+    "first_mask": "Mask of the first frame",
+    "first_mask_hint": "A PNG as large as the video: 0 is background, 1, 2, … are the objects to follow. Choose it before the video."
   },
   "models": {
     "title": "Models",
@@ -831,7 +836,8 @@
     "classify": "Image classification",
     "semantic_seg": "Semantic segmentation",
     "keypoint": "Keypoint estimation",
-    "action": "Action recognition"
+    "action": "Action recognition",
+    "multilabel": "Multi-label classification"
   },
   "pipe": {
     "title": "Pipelines",
@@ -1287,5 +1293,17 @@
     "see": "See in video",
     "no_job": "no pose job",
     "confusion_hint": "Rows: true class, columns: predicted class; the unit is a window. Click a cell to list its windows."
+  },
+  "report": {
+    "title": "{{task}}: evaluation",
+    "rule": "Latest validation over {{n}} samples. best.pt is the epoch with the best {{metric}} (★); ↓ means lower is better.",
+    "samples": "Worst samples",
+    "per_class": "Per class",
+    "scores": "Scores",
+    "col_class": "Class",
+    "col_images": "Images",
+    "col_score": "Score",
+    "output": "Result",
+    "json": "All values (JSON)"
   }
 }

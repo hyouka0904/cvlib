@@ -7,6 +7,7 @@ import { LineChartView } from "../components/Chart";
 import { ClassificationReportView } from "../components/ClassificationReport";
 import { KeypointReportView } from "../components/KeypointReport";
 import { SegmentationReportView } from "../components/SegmentationReport";
+import { TaskReportView } from "../components/TaskReport";
 import { Bar, Button, Card, Empty, ErrorBox, Loading, PageHeader, StatusBadge } from "../components/ui";
 import { api, ACTIVE, type Job } from "../lib/api";
 import { eta, fmtDuration, fmtTime } from "../lib/format";
@@ -64,6 +65,7 @@ function LogView({ job }: { job: Job }) {
 
 // AP / AP50 / AP75 share one chart; COCO's size- and recall-breakdowns stay behind "all metrics".
 // Instance segmentation logs box metrics (AP, ...) and mask metrics (mask_AP, ...): two labelled charts.
+const BOX_TASKS = ["detect", "instance_seg"];
 const AP_MAIN = ["AP", "AP50", "AP75"];
 const CLS_MAIN = ["top1", "macro_f1", "top5"]; // classification: accuracy metrics share one chart
 const SEG_MAIN = ["mIoU", "pixel_acc", "mean_acc"]; // semantic segmentation
@@ -227,7 +229,7 @@ function ClassificationView({ job }: { job: Job }) {
     queryKey: ["classification", job.id, job.status],
     queryFn: () => api.classification(job.id),
     enabled: (job.kind === "train" || job.kind === "eval") && job.status !== "queued"
-      && hasArtifact(job, "classification.json", job.task !== "detect" && job.task !== "instance_seg" && job.task !== "semantic_seg" && job.task !== "keypoint"),
+      && hasArtifact(job, "classification.json", !job.task || job.task === "classify" || job.task === "action"),
     retry: false,
     refetchInterval: ACTIVE.includes(job.status) ? 30_000 : false,
   });
@@ -254,6 +256,17 @@ function KeypointView({ job }: { job: Job }) {
     refetchInterval: ACTIVE.includes(job.status) ? 30_000 : false,
   });
   return res.data ? <KeypointReportView jobId={job.id} report={res.data} /> : null;
+}
+
+function KitView({ job }: { job: Job }) {
+  const res = useQuery({
+    queryKey: ["report", job.id, job.status, job.artifacts?.includes("report.json")],
+    queryFn: () => api.report(job.id),
+    enabled: (job.kind === "train" || job.kind === "eval") && job.status !== "queued" && hasArtifact(job, "report.json", false),
+    retry: false,
+    refetchInterval: ACTIVE.includes(job.status) ? 30_000 : false,
+  });
+  return res.data ? <TaskReportView jobId={job.id} report={res.data} /> : null;
 }
 
 function ResultView({ job }: { job: Job }) {
@@ -295,7 +308,8 @@ export function ExperimentDetail() {
       <ClassificationView job={j} />
       <SegmentationView job={j} />
       <KeypointView job={j} />
-      {j.task !== "classify" && j.task !== "semantic_seg" && j.task !== "keypoint" && j.task !== "action" && <ErrorsView job={j} />}
+      <KitView job={j} />
+      {(!j.task || BOX_TASKS.includes(j.task)) && <ErrorsView job={j} />}
       <ResultView job={j} />
       {j.kind === "predict" && <PredictOutput job={j} />}
       <div className="grid grid-cols-1 gap-5 xl:grid-cols-[2fr_1fr]">
