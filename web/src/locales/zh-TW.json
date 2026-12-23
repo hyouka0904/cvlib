@@ -817,7 +817,9 @@
     "action": "動作辨識",
     "multilabel": "多標籤分類",
     "retrieval": "影像檢索",
-    "anomaly": "異常偵測"
+    "anomaly": "異常偵測",
+    "depth": "單眼深度",
+    "flow": "光流"
   },
   "pipe": {
     "title": "Pipeline",

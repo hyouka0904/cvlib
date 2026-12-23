@@ -30,6 +30,7 @@ import torch
 from torch import nn
 
 from cvlib.data.classification import check_class_map, describe
+from cvlib.engine.precision import autocast
 
 REPORT_NAME = "report.json"
 MAX_SAMPLES = 24
@@ -96,7 +97,10 @@ class Kit:
         raise NotImplementedError
 
     def collate(self, batch: list[tuple[torch.Tensor, dict[str, torch.Tensor], dict[str, Any]]]) -> Any:
-        return torch.stack([b[0] for b in batch]), [b[1] for b in batch], [b[2] for b in batch]
+        """Inputs of one size as a tensor, of several sizes as a list (evaluation at the images' own size)."""
+        xs = [b[0] for b in batch]
+        same = all(x.shape == xs[0].shape for x in xs)
+        return torch.stack(xs) if same else xs, [b[1] for b in batch], [b[2] for b in batch]
 
     def loader_options(self, dataset: Any) -> dict[str, Any]:
         """Extra arguments of the training loader."""
@@ -150,6 +154,13 @@ class Kit:
         """``(frame index, time in seconds, prediction)`` for every frame of a video."""
         for i, t, frame in read_video(path):
             yield i, t, self.predict(model, frame, device)
+
+    def run(self, model: nn.Module, x: Any, device: torch.device, amp: torch.dtype | None) -> list[torch.Tensor]:
+        """The model's output for every input of a batch of :meth:`collate`, as float tensors on the CPU."""
+        with autocast(device, amp):
+            if isinstance(x, torch.Tensor):
+                return list(model(x.to(device)).float().cpu())
+            return [model(v[None].to(device)).float().cpu()[0] for v in x]
 
     def example(self) -> torch.Tensor:
         """An input of the model's size, for speed measurement."""

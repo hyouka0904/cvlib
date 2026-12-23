@@ -840,7 +840,9 @@
     "action": "Action recognition",
     "multilabel": "Multi-label classification",
     "retrieval": "Image retrieval",
-    "anomaly": "Anomaly detection"
+    "anomaly": "Anomaly detection",
+    "depth": "Monocular depth",
+    "flow": "Optical flow"
   },
   "pipe": {
     "title": "Pipelines",

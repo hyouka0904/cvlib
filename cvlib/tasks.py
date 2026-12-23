@@ -66,6 +66,10 @@ TASKS: dict[str, Task] = {
                       heads=("EmbeddingHead",), kit="retrieval:RetrievalKit"),
     "anomaly": Task("anomaly", "Anomaly detection", (), "image_AUROC", heads=("PatchCoreHead",),
                     kit="anomaly:AnomalyKit"),
+    "depth": Task("depth", "Monocular depth", (), "abs_rel", criteria=("AffineInvariantDepthLoss",),
+                  heads=("RefineDepthHead",), kit="depth:DepthKit"),
+    "flow": Task("flow", "Optical flow", (), "EPE", criteria=("SequenceFlowLoss",), heads=("RAFTUpdate",),
+                 kit="flow:FlowKit"),
 }
 
 _CLAIMED_CRITERIA = {c for t in TASKS.values() for c in t.criteria}

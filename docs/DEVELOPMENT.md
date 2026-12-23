@@ -54,6 +54,8 @@ Details: [architecture.md](architecture.md).
 | Multi-label classification | `cvlib/kits/multilabel.py` | [features/multi-label.md](features/multi-label.md) |
 | Image retrieval (Proxy-Anchor) | `cvlib/kits/retrieval.py`, `cvlib/modules/embed.py` | [features/image-retrieval.md](features/image-retrieval.md) |
 | Anomaly detection (PatchCore) | `cvlib/kits/anomaly.py`, `cvlib/modules/patchcore.py` | [features/anomaly-detection.md](features/anomaly-detection.md) |
+| Monocular depth (MiDaS) | `cvlib/kits/depth.py`, `cvlib/modules/depth.py`, `efficientnet.py` | [features/depth.md](features/depth.md) |
+| Optical flow (RAFT) | `cvlib/kits/flow.py`, `cvlib/modules/raft.py` | [features/optical-flow.md](features/optical-flow.md) |
 
 ## Directory structure
 

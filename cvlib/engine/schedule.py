@@ -60,6 +60,22 @@ class WarmupMultiStep:
         return lr
 
 
+class WarmupPoly:
+    """Linear warmup from ``warmup_factor * base_lr``, then ``(1 - t) ** power`` down to ``min_lr_ratio * base_lr``
+    (DeepLab: power 0.9 without warmup; the one-cycle schedule of RAFT: power 1 after a warmup of 5 %)."""
+
+    def __init__(self, base_lr: float, total_steps: int, power: float = 0.9, warmup_steps: int = 0,
+                 warmup_factor: float = 0.04, min_lr_ratio: float = 0.0) -> None:
+        self.base_lr, self.total, self.power = base_lr, max(total_steps, 1), power
+        self.warmup, self.factor, self.min_ratio = warmup_steps, warmup_factor, min_lr_ratio
+
+    def __call__(self, step: int) -> float:
+        if step < self.warmup:
+            return self.base_lr * (self.factor + (1 - self.factor) * step / self.warmup)
+        t = min(1.0, (step - self.warmup) / max(self.total - self.warmup, 1))
+        return self.base_lr * (self.min_ratio + (1 - self.min_ratio) * (1 - t) ** self.power)
+
+
 class WarmupFlatCosine:
     """Linear warmup from ``warmup_factor * base_lr``, constant until ``flat_steps``, then cosine decay to
     ``min_lr_ratio * base_lr`` at ``total_steps`` (MMDetection's RTMDet schedule: LinearLR + CosineAnnealingLR

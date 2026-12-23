@@ -231,6 +231,20 @@ SOURCES: dict[str, WeightSource] = {
         "torchvision_resnet",
         "Apache-2.0",
     ),
+    "midas_v21_small": WeightSource(  # monocular depth, mixed-dataset training of the MiDaS paper
+        "midas_v21_small",
+        "https://github.com/isl-org/MiDaS/releases/download/v2_1/midas_v21_small_256.pt",
+        "70d6b9c891758c67f974a6097fb0c608c7ee67fb81ac3e5588847d5596d56fca",
+        "midas_small",
+        "MIT",
+    ),
+    "raft_things": WeightSource(  # optical flow, FlyingChairs then FlyingThings3D (mirror of the authors' file)
+        "raft_things",
+        "https://github.com/hmorimitsu/ptlflow/releases/download/weights1/raft-things-802bbcfd.ckpt",
+        "802bbcfd4d903f57e1109f2d7ff367194672da392cfb27feb7381f6bceb86d6b",
+        "raft",
+        "BSD-3-Clause",
+    ),
     "resnet101_a1_in1k": WeightSource(
         "resnet101_a1_in1k",
         "https://github.com/huggingface/pytorch-image-models/releases/download/v0.1-rsb-weights/resnet101_a1_0-cdcb52a9.pth",

@@ -22,6 +22,8 @@ actions) keep their own trainers and pages.
 | `multilabel` | [Multi-label classification](multi-label.md) |
 | `retrieval` | [Image retrieval](image-retrieval.md) |
 | `anomaly` | [Anomaly detection](anomaly-detection.md) |
+| `depth` | [Monocular depth](depth.md) |
+| `flow` | [Optical flow](optical-flow.md) |
 
 ## How a kit runs
 

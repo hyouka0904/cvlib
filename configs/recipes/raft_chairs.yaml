@@ -1,0 +1,14 @@
+# RAFT, first stage: FlyingChairs (Teed & Deng, ECCV 2020). 100k steps of 10 pairs are 45 epochs of the 22 232 training
+# pairs. The split file is the one published with the dataset.
+model: ../models/raft.yaml
+input: {color: rgb, scale: 0.00784313725490196, mean: [1.0, 1.0, 1.0], std: [1.0, 1.0, 1.0]}  # to [-1, 1]
+criterion: {type: SequenceFlowLoss, gamma: 0.8, max_flow: 400}
+data:
+  img_size: [368, 496]
+  num_workers: 8
+  train: {root: "${CVLIB_HOME}/datasets/flyingchairs/data", format: chairs, split_file: "../FlyingChairs_train_val.txt"}
+  val: {root: "${CVLIB_HOME}/datasets/flyingchairs/data", format: chairs, split_file: "../FlyingChairs_train_val.txt"}
+augment: {pipeline: flow, scale: [-0.1, 1.0], hflip: 0.5, vflip: 0.1, erase: 0.5, hsv: true}
+optim: {type: AdamW, lr: 4.0e-4, base_batch: 10, weight_decay: 1.0e-4}
+schedule: {type: poly, power: 1.0, epochs: 45, warmup_ratio: 0.05, warmup_factor: 0.04}  # one-cycle, linear
+train: {batch: 10, amp: auto, ema: false, clip_grad: 1.0, eval_interval: 5, save_interval: 0, log_interval: 50}

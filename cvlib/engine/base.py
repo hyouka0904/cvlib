@@ -28,7 +28,7 @@ from cvlib.engine.ema import ModelEMA
 from cvlib.engine.logger import MetricLogger, build_logger
 from cvlib.engine.precision import autocast, resolve_amp
 from cvlib.engine.provenance import provenance
-from cvlib.engine.schedule import WarmupConstant, WarmupCosine, WarmupFlatCosine, WarmupMultiStep
+from cvlib.engine.schedule import WarmupConstant, WarmupCosine, WarmupFlatCosine, WarmupMultiStep, WarmupPoly
 
 
 def seed_everything(seed: int) -> None:
@@ -139,7 +139,13 @@ def build_lr_schedule(scfg: dict[str, Any], lr: float, epochs: int, steps_per_ep
         flat = int(scfg.get("flat_epochs", epochs // 2)) * steps_per_epoch
         return WarmupFlatCosine(lr, epochs * steps_per_epoch, flat, int(scfg.get("warmup_steps", 0)),
                                 float(scfg.get("warmup_factor", 1e-5)), float(scfg.get("min_lr_ratio", 0.05)))
-    raise ValueError(f"unknown schedule type '{stype}' (expected 'cosine', 'constant', 'multistep' or 'flat_cosine')")
+    if stype == "poly":  # warmup_ratio: share of all steps, in place of warmup_steps
+        total = epochs * steps_per_epoch
+        warm = int(scfg.get("warmup_steps", round(float(scfg.get("warmup_ratio", 0)) * total)))
+        return WarmupPoly(lr, total, float(scfg.get("power", 0.9)), warm, float(scfg.get("warmup_factor", 0.04)),
+                          float(scfg.get("min_lr_ratio", 0.0)))
+    raise ValueError(f"unknown schedule type '{stype}' (expected 'cosine', 'constant', 'multistep', 'flat_cosine' or "
+                     "'poly')")
 
 
 class BaseTrainer:

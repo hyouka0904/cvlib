@@ -1,0 +1,10 @@
+# RAFT (Teed & Deng, ECCV 2020). The input is a pair of images [B, 3, 2, H, W]; the output is the flow in pixels.
+name: raft
+task: flow
+inputs:
+  - {id: image, channels: 3}
+nodes:
+  - {id: fnet, type: RAFTEncoder, in: [image], args: {out_ch: 256, norm: instance, frames: both}, group: backbone}
+  - {id: cnet, type: RAFTEncoder, in: [image], args: {out_ch: 256, norm: batch, frames: first}, group: backbone}
+  - {id: refine, type: RAFTUpdate, in: [fnet, cnet], args: {levels: 4, radius: 4, iters: 12, test_iters: 24}, group: head}
+outputs: [refine]

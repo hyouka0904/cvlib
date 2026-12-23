@@ -1,0 +1,15 @@
+# MiDaS v2.1 small on NYU Depth v2: the published weights evaluated on the 654 test images (zero-shot in the paper), or
+# fine-tuned on the training images. Each list has "<image> <depth map>" per line; the maps are PNG in millimetres.
+model: ../models/midas_small.yaml
+pretrained: {source: midas_v21_small}
+input: {color: rgb, scale: 0.00392156862745098, mean: [0.485, 0.456, 0.406], std: [0.229, 0.224, 0.225]}
+criterion: {type: AffineInvariantDepthLoss, alpha: 0.5, scales: 4, trim: 0.2}
+data:
+  img_size: [256, 352]
+  num_workers: 8
+  train: {ann_file: "${CVLIB_HOME}/datasets/nyu/train.txt", depth_scale: 1000, max_depth: 10}
+  val: {ann_file: "${CVLIB_HOME}/datasets/nyu/test.txt", depth_scale: 1000, max_depth: 10}
+augment: {pipeline: depth, scale: [1.0, 1.5], hflip: 0.5, hsv: true}
+optim: {type: AdamW, lr: 1.0e-4, base_batch: 24, weight_decay: 0.0, group_lr_mult: {backbone: 0.1}}
+schedule: {type: constant, epochs: 20}
+train: {batch: 24, amp: auto, ema: false, eval_interval: 1, save_interval: 0, log_interval: 50}

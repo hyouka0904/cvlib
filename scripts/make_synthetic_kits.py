@@ -58,6 +58,51 @@ def anomaly(out: Path, scale: float, seed: int) -> None:
             imwrite(out / f"ground_truth/{kind}/{i:03d}_mask.png", mask)
 
 
+def texture(rng: np.random.Generator, h: int, w: int) -> np.ndarray:
+    small = rng.integers(0, 256, (h // 8, w // 8, 3), dtype=np.uint8)
+    return cv2.resize(small, (w, h), interpolation=cv2.INTER_CUBIC)
+
+
+@maker
+def depth(out: Path, scale: float, seed: int) -> None:
+    """Boxes in front of a sloping floor; what is nearer is brighter. Depth in millimetres, 0 where unknown."""
+    rng = np.random.default_rng(seed)
+    for split, n in (("train", count(8, scale)), ("val", count(4, scale))):
+        for d in ("images", "depth"):
+            (out / split / d).mkdir(parents=True, exist_ok=True)
+        for i in range(n):
+            z = np.repeat(np.linspace(6, 2, 128)[:, None], 160, 1)
+            for _ in range(3):
+                x, y, s = int(rng.integers(0, 120)), int(rng.integers(0, 90)), int(rng.integers(20, 50))
+                z[y:y + s, x:x + s] = np.minimum(z[y:y + s, x:x + s], rng.uniform(1, 3))
+            img = np.clip(300 / z[..., None] * (0.7 + texture(rng, 128, 160) / 850), 0, 255).astype(np.uint8)
+            z[:6] = 0
+            imwrite(out / split / "images" / f"{i:03d}.png", img)
+            imwrite(out / split / "depth" / f"{i:03d}.png", (z * 1000).astype(np.uint16))
+
+
+@maker
+def flow(out: Path, scale: float, seed: int) -> None:
+    """FlyingChairs layout: a textured background and a textured square that move by different whole pixels."""
+    from cvlib.kits.flow import write_flo
+
+    rng = np.random.default_rng(seed)
+    for split, n in (("train", count(8, scale)), ("val", count(4, scale))):
+        (out / split).mkdir(parents=True, exist_ok=True)
+        for i in range(n):
+            back, front = texture(rng, 176, 208), texture(rng, 48, 48)
+            (du, dv), (u, v) = rng.integers(-5, 6, 2), rng.integers(-8, 9, 2)
+            x, y = rng.integers(30, 80, 2)
+            a, b = back[8:152, 8:184].copy(), back[8 - dv:152 - dv, 8 - du:184 - du].copy()
+            motion = np.empty((144, 176, 2), np.float32)
+            motion[:] = du, dv
+            a[y:y + 48, x:x + 48], motion[y:y + 48, x:x + 48] = front, (u, v)
+            b[y + v:y + v + 48, x + u:x + u + 48] = front
+            imwrite(out / split / f"{i:05d}_img1.png", a)
+            imwrite(out / split / f"{i:05d}_img2.png", b)
+            write_flo(out / split / f"{i:05d}_flow.flo", motion)
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("out", type=Path)

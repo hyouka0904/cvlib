@@ -1,0 +1,19 @@
+# MiDaS v2.1 small (Ranftl et al., TPAMI 2022): EfficientNet-Lite3 and a RefineNet decoder. The output is relative inverse
+# depth at the size of the input, whose sides are multiples of 32.
+name: midas_small
+task: depth
+inputs:
+  - {id: image, channels: 3}
+nodes:
+  # ---------------------------------------------------------------- backbone (EfficientNet-Lite3)
+  - {id: stem, type: EffNetLiteStem, in: [image], args: {out_ch: 32}, group: backbone}
+  - {id: s1, type: MBConvStage, in: [stem], args: {out_ch: 24, n: 1, k: 3, s: 1, expand: 1}, group: backbone}
+  - {id: s2, type: MBConvStage, in: [s1], args: {out_ch: 32, n: 3, k: 3, s: 2}, group: backbone}
+  - {id: s3, type: MBConvStage, in: [s2], args: {out_ch: 48, n: 3, k: 5, s: 2}, group: backbone}
+  - {id: s4, type: MBConvStage, in: [s3], args: {out_ch: 96, n: 5, k: 3, s: 2}, group: backbone}
+  - {id: s5, type: MBConvStage, in: [s4], args: {out_ch: 136, n: 5, k: 5, s: 1}, group: backbone}
+  - {id: s6, type: MBConvStage, in: [s5], args: {out_ch: 232, n: 6, k: 5, s: 2}, group: backbone}
+  - {id: s7, type: MBConvStage, in: [s6], args: {out_ch: 384, n: 1, k: 3, s: 1}, group: backbone}
+  # ---------------------------------------------------------------- decoder
+  - {id: head, type: RefineDepthHead, in: [s2, s3, s5, s7], args: {width: 64}, group: head}
+outputs: [head]

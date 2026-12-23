@@ -9,6 +9,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from pydantic import ValidationError
+from torch import nn
 
 from cvlib.core.registry import MODULES
 from cvlib.core.schema import Args, scale_depth, scale_width
@@ -111,6 +112,8 @@ def resolve(spec: GraphSpec) -> ResolvedGraph:
     for n in spec.nodes:
         if n.id in seen:
             issues.append(Issue(n.id, "duplicate id"))
+        elif not n.id or "." in n.id or hasattr(nn.ModuleDict, n.id):  # the module and its parameters bear this name
+            issues.append(Issue(n.id, "this name is reserved (or empty, or contains a dot): choose another id"))
         seen.add(n.id)
         if n.type not in MODULES:
             issues.append(Issue(n.id, f"unknown component type '{n.type}'"))

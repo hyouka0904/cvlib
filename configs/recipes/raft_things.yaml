@@ -1,0 +1,16 @@
+# RAFT, second stage: FlyingThings3D from the weights of raft_chairs.yaml; evaluated on Sintel (train, clean), the C+T row
+# of the paper. 100k steps of 6 pairs are 15 epochs of the 40 302 pairs of one render pass and both directions.
+graph_overrides: {cnet: {freeze_norm: true}}
+model: ../models/raft.yaml
+pretrained: {path: "${CVLIB_HOME}/runs/raft_chairs/best.pt"}
+input: {color: rgb, scale: 0.00784313725490196, mean: [1.0, 1.0, 1.0], std: [1.0, 1.0, 1.0]}  # to [-1, 1]
+criterion: {type: SequenceFlowLoss, gamma: 0.8, max_flow: 400}
+data:
+  img_size: [400, 720]
+  num_workers: 8
+  train: {root: "${CVLIB_HOME}/datasets/flyingthings3d", format: things, render: frames_cleanpass}
+  val: {root: "${CVLIB_HOME}/datasets/sintel", format: sintel, render: clean}
+augment: {pipeline: flow, scale: [-0.4, 0.8], hflip: 0.5, vflip: 0.1, erase: 0.5, hsv: true}
+optim: {type: AdamW, lr: 1.25e-4, base_batch: 6, weight_decay: 1.0e-4}
+schedule: {type: poly, power: 1.0, epochs: 15, warmup_ratio: 0.05, warmup_factor: 0.04}  # one-cycle, linear
+train: {batch: 6, amp: auto, ema: false, clip_grad: 1.0, eval_interval: 5, save_interval: 0, log_interval: 50}

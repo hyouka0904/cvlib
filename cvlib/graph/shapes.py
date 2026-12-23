@@ -14,7 +14,7 @@ from fractions import Fraction
 class Shape:
     channels: int
     stride: Fraction = Fraction(1)
-    kind: str = "feature"  # "feature" | "vector" (pooled) | "head_output"
+    kind: str = "feature"  # "feature" | "clip" (feature maps over time) | "vector" (pooled) | "head_output"
 
     @staticmethod
     def feature(channels: int, stride: int | Fraction = 1) -> Shape:
@@ -31,6 +31,8 @@ class Shape:
         stride = str(s.numerator) if s.denominator == 1 else f"{s.numerator}/{s.denominator}"
         if self.kind == "vector":
             return f"(C={self.channels}, vector)"
+        if self.kind == "clip":
+            return f"(C={self.channels}, T, stride={stride})"
         if self.kind != "feature":
             return f"{self.kind}"
         return f"(C={self.channels}, stride={stride})"

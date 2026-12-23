@@ -94,6 +94,13 @@ def test_unknown_type_and_duplicate_id():
     assert "[image] duplicate id" in str(e.value)
 
 
+@pytest.mark.parametrize("name", ["update", "keys", "forward", "a.b"])
+def test_ids_that_no_module_can_have(name):
+    spec = tiny_graph([{"id": name, "type": "Conv", "in": ["image"], "args": {"out_ch": 8}}], [name])
+    with pytest.raises(GraphError, match="choose another id"):
+        resolve(spec)
+
+
 def test_override_args_and_yaml_roundtrip(yolox_yaml):
     spec = load_graph_spec(yolox_yaml).with_scale("s").override_args({"head": {"num_classes": 3}})
     assert resolve(spec).node("head").args.num_classes == 3

@@ -351,6 +351,52 @@ def convert_state_dict(path: str | Path, converter: str) -> dict[str, torch.Tens
     return CONVERTERS[converter](read_state_dict(path))
 
 
+_MIDAS_STAGES = {"layer1.3": "s1", "layer1.4": "s2", "layer2.0": "s3", "layer3.0": "s4", "layer3.1": "s5",
+                 "layer4.0": "s6", "layer4.1": "s7"}
+
+
+@register("midas_small")
+def midas_small(sd: dict[str, torch.Tensor]) -> dict[str, torch.Tensor]:
+    """MiDaS v2.1 small. The blocks number their norms in order: a block without expansion has two, others three."""
+    out: dict[str, torch.Tensor] = {}
+    names = {"0": "conv", "1": "bn"}
+    for k, v in sd.items():
+        if k.endswith("num_batches_tracked"):
+            continue
+        new = None
+        if m := re.fullmatch(r"pretrained\.layer1\.([01])\.(.+)", k):
+            new = f"nodes.stem.{names[m[1]]}.{m[2]}"
+        elif m := re.fullmatch(r"pretrained\.(layer\d\.\d)\.(\d+)\.(\w+)\.(.+)", k):
+            stage, part = _MIDAS_STAGES[m[1]], m[3]
+            if stage == "s1":  # the depthwise-separable block: conv_dw, bn1, conv_pw, bn2
+                part = {"conv_pw": "conv_pwl", "bn1": "bn_dw", "bn2": "bn_pwl"}.get(part, part)
+            else:
+                part = {"bn1": "bn_pw", "bn2": "bn_dw", "bn3": "bn_pwl"}.get(part, part)
+            new = f"nodes.{stage}.blocks.{m[2]}.{part}.{m[4]}"
+        elif m := re.fullmatch(r"scratch\.layer(\d)_rn\.(.+)", k):
+            new = f"nodes.head.rn.{int(m[1]) - 1}.{m[2]}"
+        elif m := re.fullmatch(r"scratch\.refinenet(\d)\.(.+)", k):
+            if m[1] == "4" and m[2].startswith("resConfUnit1"):
+                continue  # never used: the coarsest fusion has no skip input
+            new = f"nodes.head.refine.{int(m[1]) - 1}.{m[2]}"
+        elif m := re.fullmatch(r"scratch\.output_conv\.([024])\.(.+)", k):
+            new = f"nodes.head.out.{int(m[1]) // 2}.{m[2]}"
+        out[new or "__unmapped__." + k] = v
+    return out
+
+
+@register("raft")
+def raft(sd: dict[str, torch.Tensor]) -> dict[str, torch.Tensor]:
+    """RAFT from the authors or ptlflow. The norm of a shortcut is stored twice (``norm3`` and ``downsample.1``)."""
+    out: dict[str, torch.Tensor] = {}
+    for k, v in sd.items():
+        k = k.removeprefix("module.")
+        if k.endswith("num_batches_tracked") or ".norm3." in k:
+            continue
+        out["nodes." + ("refine." + k[len("update_block."):] if k.startswith("update_block.") else k)] = v
+    return out
+
+
 @dataclass
 class LoadReport:
     loaded: list[str] = field(default_factory=list)

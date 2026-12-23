@@ -2,13 +2,16 @@
 
 from cvlib.modules import (  # noqa: F401
     classify,
+    depth,
     dfine,
+    efficientnet,
     embed,
     fcos,
     keypoint,
     layers,
     mask_rcnn,
     patchcore,
+    raft,
     resnet,
     rtdetr,
     rtmdet,

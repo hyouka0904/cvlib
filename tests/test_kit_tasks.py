@@ -22,6 +22,10 @@ RECIPES = ROOT / "configs/recipes"
 SMOKE: dict[str, tuple[str, list[str], str, list[str]]] = {
     "retrieval": ("resnet18_embed", ["train.batch=8"], "synthetic_cls/images/val_00000.jpg", []),
     "anomaly": ("patchcore_r18", ["pretrained=null"], "synthetic_anomaly/test/spot/000.png", []),
+    "depth": ("midas_small", ["pretrained=null", "data.img_size=64", "train.batch=2"],
+              "synthetic_depth/val/images/000.png", []),
+    "flow": ("raft", [], "synthetic_flow/val/00000_img1.png",
+             ["--second", "@/datasets/synthetic_flow/val/00000_img2.png"]),
 }
 
 
@@ -144,3 +148,101 @@ def test_patchcore_scores_are_distances_to_the_nearest_normal_patch():
     assert torch.allclose(d[:20], torch.zeros(20), atol=2e-2)
     want = torch.stack([(flat[:20] - v).norm(dim=1).min() for v in flat[20:]])
     assert torch.allclose(d[20:], want, atol=2e-2)
+
+
+# ---------------------------------------------------------------------------- depth
+
+
+def test_depth_alignment_and_loss_ignore_scale_and_shift():
+    from cvlib.kits.depth import AffineInvariantDepthLoss, align, depth_metrics
+
+    rng = np.random.default_rng(0)
+    depth = rng.uniform(1, 8, (20, 30)).astype(np.float32)
+    depth[:3] = 0
+    inv = np.where(depth > 0, 1 / np.maximum(depth, 1e-3), 0)
+    m = depth_metrics(align(inv * 37 + 5, depth, 10), depth)
+    assert m["abs_rel"] < 1e-4 and m["delta1"] == 1
+    loss = AffineInvariantDepthLoss()
+    t = [{"depth": torch.from_numpy(depth)}]
+    good = loss(torch.from_numpy(inv * 37 + 5).float()[None, None], t)["loss"]
+    assert good.item() < 1e-4 < loss(torch.from_numpy(depth)[None, None], t)["loss"].item()
+    none = loss(torch.rand(1, 1, 20, 30, requires_grad=True), [{"depth": torch.zeros(20, 30)}])["loss"]
+    none.backward()  # an image without ground truth trains nothing
+    assert none.item() == 0
+
+
+def test_depth_files(tmp_path):
+    import cv2
+
+    from cvlib.kits.depth import depth_pairs, read_depth
+
+    cv2.imwrite(str(tmp_path / "a.png"), np.full((4, 5), 2560, np.uint16))
+    np.save(tmp_path / "b.npy", np.array([[1.5, np.nan]]))
+    assert read_depth(tmp_path / "a.png", 256).max() == 10
+    assert read_depth(tmp_path / "b.npy", 256).tolist() == [[1.5, 0]]
+    (tmp_path / "list.txt").write_text("x.jpg a.png 518.8\ny.jpg None 1\n")
+    assert depth_pairs({"ann_file": str(tmp_path / "list.txt")}) == [(tmp_path / "x.jpg", tmp_path / "a.png")]
+    with pytest.raises(ValueError, match="img_dir and depth_dir"):
+        depth_pairs({"img_dir": str(tmp_path)})
+
+
+# ---------------------------------------------------------------------------- optical flow
+
+
+def test_flow_files_and_layouts(tmp_path):
+    import cv2
+
+    from cvlib.kits.flow import find_pairs, read_flow, write_flo
+
+    flow = np.random.default_rng(0).uniform(-9, 9, (6, 8, 2)).astype(np.float32)
+    write_flo(tmp_path / "a.flo", flow)
+    assert np.array_equal(read_flow(tmp_path / "a.flo")[0], flow)
+    (tmp_path / "bad.flo").write_bytes((tmp_path / "a.flo").read_bytes()[:40])
+    with pytest.raises(ValueError, match="cut off"):
+        read_flow(tmp_path / "bad.flo")
+    png = np.zeros((6, 8, 3), np.uint16)
+    png[..., 2], png[..., 1], png[..., 0] = flow[..., 0] * 64 + 32768, flow[..., 1] * 64 + 32768, 1
+    png[0, 0, 0] = 0
+    cv2.imwrite(str(tmp_path / "k.png"), png)
+    got, ok = read_flow(tmp_path / "k.png")
+    assert np.abs(got - flow).max() < 1 / 32 and not ok[0, 0] and ok.sum() == 47
+    pfm = np.dstack([flow, np.zeros((6, 8), np.float32)])[::-1].astype("<f4").tobytes()
+    (tmp_path / "t.pfm").write_bytes(b"PF\n8 6\n-1.0\n" + pfm)
+    assert np.array_equal(read_flow(tmp_path / "t.pfm")[0], flow)
+
+    past = tmp_path / "optical_flow/TRAIN/A/0000/into_past/left"
+    left = tmp_path / "frames_cleanpass/TRAIN/A/0000/left"
+    for d in (past, left):
+        d.mkdir(parents=True)
+    for n in ("0006", "0007"):
+        (left / f"{n}.png").touch()
+        (past / f"OpticalFlowIntoPast_{n}_L.pfm").touch()
+    assert [(a.name, b.name) for a, b, _ in find_pairs({"root": str(tmp_path), "format": "things"})] == \
+        [("0007.png", "0006.png")]
+
+
+def test_flow_augmentation_moves_the_vectors_with_the_images():
+    from cvlib.kits.flow import FlowAugment
+
+    rng = np.random.default_rng(0)
+    big = rng.integers(0, 256, (40, 50, 3), dtype=np.uint8).repeat(8, 0).repeat(8, 1)
+    a, b = big[20:276, 20:340], big[14:270, 24:344]  # everything moves by (-4, +6)
+    flow = np.broadcast_to(np.float32((-4, 6)), (256, 320, 2)).copy()
+    aug = FlowAugment((128, 128), {"scale": [0.0, 0.0], "erase": 0, "hsv": False, "hflip": 0.5, "vflip": 0.5})
+    for sparse in (False, True):
+        for _ in range(6):
+            x, y, f, ok = aug(a, b, flow, np.ones((256, 320), bool), sparse)
+            u, v = np.round(f[ok].mean(0)).astype(int)
+            h = slice(max(-v, 0) + 8, 120 - max(v, 0)), slice(max(-u, 0) + 8, 120 - max(u, 0))
+            moved = y[h[0].start + v:h[0].stop + v, h[1].start + u:h[1].stop + u].astype(int)
+            assert np.abs(moved - x[h].astype(int)).mean() < 12  # 85 for unrelated pixels
+
+
+def test_flow_of_any_image_size(home):
+    from cvlib.kits.run import KitModel
+
+    m = KitModel(load_recipe(RECIPES / "raft_synthetic_smoke.yaml"), None, "cpu")
+    a = np.random.default_rng(0).integers(0, 256, (50, 131, 3), dtype=np.uint8)
+    assert m.predict([a, a]).arrays["flow"].shape == (50, 131, 2)
+    with pytest.raises(ValueError, match="differ in size"):
+        m.predict([a, a[:40]])
