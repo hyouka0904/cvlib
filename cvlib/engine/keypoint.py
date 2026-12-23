@@ -147,7 +147,7 @@ def predict_crops(det: nn.Module, images: torch.Tensor, device: torch.device,
         heat = det.model(det.normalize(images))
     heat = heat.float()
     pts, conf = decode_heatmaps(heat, images.shape[-1] / heat.shape[-1])
-    return heat, pts, conf
+    return heat, pts + float(getattr(det.postprocess, "shift", 0.0)), conf
 
 
 def to_image(points: np.ndarray, conf: np.ndarray, matrix: np.ndarray) -> np.ndarray:
