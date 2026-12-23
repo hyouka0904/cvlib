@@ -1,0 +1,166 @@
+import { readFileSync } from "node:fs";
+import { expect, test as base, type Page } from "@playwright/test";
+
+// every page starts in English without the guided tour, and must not log an error
+const test = base.extend<{ page: Page }>({
+  page: async ({ page }, use) => {
+    const errors: string[] = [];
+    page.on("pageerror", (e) => errors.push(e.message));
+    page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
+    await page.addInitScript(() => { localStorage.setItem("cvlib.lang", "en"); localStorage.setItem("cvlib.tour.done", "1"); });
+    await use(page);
+    expect(errors, "errors in the browser").toEqual([]);
+  },
+});
+test.describe.configure({ mode: "serial" });
+
+const json = async (page: Page, url: string) => {
+  const r = await page.request.get(url);
+  expect(r.ok(), `${url}: ${r.status()}`).toBeTruthy();
+  return r.json();
+};
+
+/** Wait for a job to end well; a failure shows the end of its log. */
+async function jobDone(page: Page, id: number) {
+  await expect(async () => {
+    const { status } = await json(page, `/api/jobs/${id}`);
+    if (status === "failed" || status === "cancelled") {
+      const log = await (await page.request.get(`/api/jobs/${id}/log`)).text();
+      throw Object.assign(new Error(`job ${id} ${status}: ${log.slice(-3000)}`), { ended: true });
+    }
+    expect(status).toBe("done");
+  }).toPass({ timeout: 200_000, intervals: [1000] });
+}
+
+let poseJob = 0;
+
+test("annotate an image, save, and find it again after reopening", async ({ page }) => {
+  await page.goto("/data");
+  await page.getByRole("button", { name: "New project" }).click();
+  await page.locator("#pj-name").fill("e2e boxes");
+  await page.locator("#pj-labels").fill("kite, other");
+  await page.getByRole("button", { name: "Create", exact: true }).click();
+  await page.waitForURL(/\/data\/\d+/); // the new project opens
+  await page.getByRole("button", { name: "Add images or videos" }).first().click();
+  const home = process.env.E2E_HOME ?? "e2e-home";
+  const set = JSON.parse(readFileSync(`${home}/datasets/synthetic_action/pose/train.json`, "utf8"));
+  const image = set.images[0];
+  await page.locator('input[type="file"][multiple]').setInputFiles(`${home}/datasets/synthetic_action/pose/${image.file_name}`);
+  await expect(page.getByRole("status").filter({ hasText: /1/ })).toBeVisible();
+  await page.getByRole("button", { name: "Close" }).click();
+  await page.getByRole("list", { name: "Images" }).getByRole("button").first().click();
+
+  const canvas = page.getByRole("application");
+  await expect(canvas.locator("image").first()).toBeVisible();
+  await page.waitForTimeout(500); // the view fits itself to the window
+  const img = await canvas.locator("image").first().boundingBox();
+  const k = img!.width / image.width;
+  const [x, y, w, h] = [40, 30, 90, 70];
+  await page.mouse.move(img!.x + x * k, img!.y + y * k);
+  await page.mouse.down();
+  await page.mouse.move(img!.x + (x + w) * k, img!.y + (y + h) * k, { steps: 5 });
+  await page.mouse.up();
+  const url = `/api/annotate/items/${page.url().match(/annotate\/(\d+)/)![1]}`;
+  await expect.poll(async () => (await json(page, url)).annotations.length).toBe(1);
+  const saved = (await json(page, url)).annotations;
+  [x, y, w, h].forEach((v, i) => expect(Math.abs(saved[0].geometry[i] - v)).toBeLessThan(1.5));
+
+  await page.reload();
+  await expect(canvas.locator("rect").first()).toBeVisible();
+  const box = await canvas.locator("rect").first().boundingBox();
+  expect(Math.abs(box!.x - (img!.x + x * k))).toBeLessThan(3);
+  expect(Math.abs(box!.width - w * k)).toBeLessThan(5);
+  await page.keyboard.press("Enter"); // done
+  await expect.poll(async () => (await json(page, url)).item.status).toBe("done");
+  expect((await json(page, url)).annotations[0].geometry).toEqual(saved[0].geometry);
+});
+
+test("queue a training job and read its results", async ({ page }) => {
+  await page.goto("/experiments");
+  await page.getByRole("button", { name: "New experiment" }).first().click();
+  const dialog = page.getByRole("dialog");
+  await dialog.locator("#nj-recipe").selectOption({ label: await dialog.locator("#nj-recipe option", { hasText: "pose_tcn_action_synthetic_smoke" }).innerText() });
+  await dialog.locator("#nj-name").fill("e2e action model");
+  await dialog.locator('button[type="submit"]').click();
+  await page.waitForURL(/\/experiments\/\d+/);
+  const id = Number(page.url().match(/experiments\/(\d+)/)![1]);
+  await jobDone(page, id);
+  await page.reload();
+  const metrics = page.getByTestId("cls-metrics");
+  await expect(metrics).toBeVisible();
+  await expect(metrics).toContainText("Top-1");
+});
+
+test("track poses, and see the recognised actions as they are exported", async ({ page }) => {
+  await page.goto("/pipelines/edit/e2e-poses");
+  await page.getByRole("button", { name: "Check", exact: true }).click();
+  await expect(page.getByTestId("pipeline-status")).toHaveText(/Checked/i, { timeout: 60_000 });
+  await page.getByRole("button", { name: "Run", exact: true }).click();
+  await page.getByRole("dialog").locator('button[type="submit"]').click();
+  await page.waitForURL(/\/tracking\/\d+/);
+  poseJob = Number(page.url().match(/tracking\/(\d+)/)![1]);
+  await jobDone(page, poseJob);
+  await page.reload();
+
+  // the points on the screen are those of the file: smoothed, and as estimated
+  await page.locator('[data-testid^="track-"]:not([data-testid="track-canvas"])').first().click();
+  const table = page.getByTestId("pose-table");
+  await expect(table).toBeVisible();
+  const track = Number((await page.getByTestId("pose-track").innerText()).slice(1));
+  for (let i = 0; i < 6; i++) await page.getByRole("button", { name: "Next frame" }).click();
+  const frame = Number((await page.getByTestId("frame-number").innerText()).match(/\d+/)![0]);
+  const text = await (await page.request.get(`/api/jobs/${poseJob}/files/outputs/poses.jsonl`)).text();
+  const row = text.trim().split("\n").map((l) => JSON.parse(l)).find((r) => r.frame === frame).keypoints.find((o: { track_id: number }) => o.track_id === track);
+  const shown = () => page.getByTestId("pose-kpt-0").locator("td").allInnerTexts();
+  await expect.poll(shown).toEqual([row.keypoints[0].name, row.keypoints[0].x.toFixed(2), row.keypoints[0].y.toFixed(2), row.keypoints[0].score.toFixed(3)]);
+  await page.getByTestId("raw-points").check();
+  await expect.poll(async () => (await shown())[1]).toBe(row.keypoints_raw[0].x.toFixed(2));
+
+  await page.getByTestId("act-recognise").click();
+  await expect(page.locator("#act-model")).toContainText("e2e action model");
+  await page.getByTestId("act-queue").click();
+  await expect(page.getByRole("dialog").getByRole("status")).toBeVisible();
+  const action = Number((await page.getByRole("dialog").getByRole("status").innerText()).match(/#(\d+)/)![1]);
+  await page.getByRole("dialog").getByRole("button", { name: "Close" }).last().click();
+  await jobDone(page, action);
+
+  await expect(page.getByTestId("action-segments")).toBeVisible();
+  const [download] = await Promise.all([page.waitForEvent("download"), page.getByTestId("act-jsonl").click()]);
+  const exported = readFileSync(await download.path(), "utf8").trim().split("\n").map((l) => JSON.parse(l));
+  const mine = exported.find((r) => r.track_id === track);
+  await expect(page.getByTestId("action-segments").locator("tbody tr")).toHaveCount(mine.segments.length);
+  for (const [i, s] of mine.segments.entries()) {
+    const line = page.getByTestId("action-segments").locator("tbody tr").nth(i);
+    await expect(line).toContainText(s.action ?? "Unknown");
+    await expect(line).toContainText(`${s.start_frame}`);
+    await expect(line).toContainText(`${s.end_frame}`);
+  }
+});
+
+test("correct a point of a tracked object in the video", async ({ page }) => {
+  await page.goto(`/tracking/${poseJob}`);
+  await page.getByRole("button", { name: "Send to annotation" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Send", exact: true }).click();
+  await page.getByRole("link", { name: "Open in the annotation editor" }).click();
+  await page.getByTestId("kpt-canvas").waitFor();
+  await page.getByRole("button", { name: "to review ▶" }).click(); // the first frame with predictions
+  const circle = page.getByTestId("kpt-point-0-0").locator("circle").first();
+  await expect(circle).toBeVisible();
+  await page.waitForURL(/frame=\d+/);
+  const [, item, frame] = page.url().match(/annotate\/(\d+).*frame=(\d+)/)!;
+  const url = `/api/annotate/items/${item}?frame=${frame}`;
+  const before = (await json(page, url)).annotations[0].attributes.keypoints;
+  const c = (await circle.boundingBox())!;
+  await page.mouse.move(c.x + c.width / 2, c.y + c.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(c.x + c.width / 2 + 24, c.y + c.height / 2 + 16, { steps: 4 });
+  await page.mouse.up();
+  await page.keyboard.press("."); // stepping to the next frame saves this one
+  await expect.poll(async () => (await json(page, url)).annotations[0].attributes.kp_state?.[0]).toBe("manual");
+  const after = (await json(page, url)).annotations[0].attributes.keypoints;
+  expect(after[0]).toBeGreaterThan(before[0]);
+  expect(after[1]).toBeGreaterThan(before[1]);
+  await page.goto(`/annotate/${item}?frame=${frame}`);
+  await expect(circle).toBeVisible();
+  expect((await json(page, url)).annotations[0].attributes.keypoints).toEqual(after);
+});

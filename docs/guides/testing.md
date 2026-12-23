@@ -32,6 +32,44 @@ npm run build          # type-check + production bundle into cvlib/server/static
 Track editing has property tests (`videoTracks.property.test.ts`); a test checks that every locale key the code
 uses exists in both `en.json` and `zh-TW.json`.
 
+## Browser flows
+
+[`web/e2e/`](../../web/e2e/) drives the built GUI in Chromium (Playwright) against a real server, scheduler and small CPU
+models:
+
+```bash
+cd web
+npm run build
+npx playwright install chromium   # once
+npm run e2e                       # E2E_PYTHON, E2E_HOME and E2E_PORT change the defaults
+```
+
+| Flow | Checked |
+|---|---|
+| Annotate | project, upload, draw a box, reload: the same box on the screen and in the API |
+| Queue | a training job from the *New experiment* dialog runs and its report opens |
+| Poses and actions | check and run a pose pipeline; the points on the screen equal `poses.jsonl` (smoothed and original); recognise actions; the segments on the page equal the downloaded JSONL |
+| Video keypoints | send the tracks to annotation, move a point, reload: it is stored as a correction |
+
+Any error in the browser console fails the flow. [`scripts/e2e_home.py`](../../scripts/e2e_home.py) prepares the data and
+trains the models (one to two minutes, reused while `web/e2e-home/` exists; it downloads the official YOLOX-tiny weights).
+
+## CPU regression per task
+
+Each task trains for a few steps on synthetic data and is then evaluated, predicted, exported and used in a pipeline:
+
+| Task | Tests |
+|---|---|
+| Detection | `test_train_smoke.py`, `test_yolox.py`, `test_fcos.py`, `test_rtdetr.py`, `test_dfine.py`, `test_rtmdet.py` |
+| Instance segmentation | `test_instance_seg.py`, `test_mask_rcnn.py` |
+| Classification | `test_classification.py`, `test_pipeline_classify.py` |
+| Semantic segmentation | `test_semantic_seg.py`, `test_pipeline_semseg.py` |
+| Keypoints | `test_keypoint.py`, `test_simplepose.py`, `test_pipeline_keypoint.py` |
+| Tracking and poses | `test_tracking.py`, `test_pose_tracking.py`, `test_pose_association.py` |
+| Actions | `test_action.py`, `test_action_pipeline.py` |
+| ONNX, all tasks | `test_export.py` |
+| Queued jobs (also on Windows): start, finish, outputs, failure, cancel, rerun | `test_pipeline.py`, `test_scheduler.py` |
+
 ## Continuous integration
 
 [`.github/workflows/ci.yml`](../../.github/workflows/ci.yml):
@@ -42,6 +80,7 @@ uses exists in both `en.json` and `zh-TW.json`.
 | `lint` | Python changed | `uvx ruff check .` |
 | `test` | Python changed | pytest on Ubuntu (Python 3.12 and 3.10) and Windows (3.12), CPU PyTorch, extras `dev,export,server`; two shards on Ubuntu, three on Windows (its runners are about 1.5x slower) |
 | `web` | `web/` changed | `npm ci`, typecheck, test, build (Node 22) |
+| `e2e` | either changed | the browser flows; on failure the artifact `browser-flows` has the report with screenshots and traces, and the job logs |
 
 Pushes that change only Markdown, `docs/` or `LICENSE` do not run CI. Pushes run CI on `main` and `claude`;
 other branches are tested by their pull request, so a commit is tested once.

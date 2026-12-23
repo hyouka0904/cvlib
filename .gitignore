@@ -33,3 +33,8 @@ cvlib/server/static/
 Thumbs.db
 .idea/
 .vscode/
+
+# Browser tests (web/e2e)
+web/e2e-home/
+web/test-results/
+web/playwright-report/
