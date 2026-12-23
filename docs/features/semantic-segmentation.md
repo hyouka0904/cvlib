@@ -7,7 +7,8 @@ report with error pixels, and pipeline nodes that write masks and overlays.
 
 ## Purpose and scope
 
-- Label pixels in a semantic segmentation project: polygon fill, erase, model predictions to accept or reject.
+- Label pixels in a semantic segmentation project: polygon, brush and smart selection (Segment Anything), erase, model predictions to accept or
+  reject.
 - Import and export masks at the original resolution together with their class map.
 - Train, evaluate, predict and pre-label with a segmenter from the CLI or the GUI.
 - Run a segmenter in a pipeline that writes class masks, colour overlays and the class map.
@@ -33,6 +34,7 @@ report with error pixels, and pipeline nodes that write masks and overlays.
 | [`configs/models/resnet18_seg.yaml`](../../configs/models/resnet18_seg.yaml) | Baseline graph |
 | [`configs/recipes/resnet18_seg.yaml`](../../configs/recipes/resnet18_seg.yaml), [`resnet18_seg_synthetic_smoke.yaml`](../../configs/recipes/resnet18_seg_synthetic_smoke.yaml) | ImageNet-initialised recipe and the CPU smoke recipe (96 px) |
 | [`scripts/make_synthetic_seg.py`](../../scripts/make_synthetic_seg.py) | Reproducible dataset: non-square images, background / square / disc (ids 1, 2, 5), unlabelled strips, blank masks |
+| [`cvlib/assist/sam.py`](../../cvlib/assist/sam.py) | `Sam`, `SamAssistant`: Segment Anything for the mask editor |
 | [`web/src/pages/MaskAnnotate.tsx`](../../web/src/pages/MaskAnnotate.tsx), [`web/src/lib/semseg.ts`](../../web/src/lib/semseg.ts) | Mask editor; polygon rasterisation, fill rules, accept / reject, mask transport |
 | [`web/src/components/SegmentationReport.tsx`](../../web/src/components/SegmentationReport.tsx), [`MaskResults.tsx`](../../web/src/components/MaskResults.tsx) | Experiment report and sample viewer; pipeline mask results |
 
@@ -164,19 +166,34 @@ and rejecting deletes them. Accepting drops pending pixels of a class deleted si
 A deleted class's id is never given to a new class while any mask still holds it, so its old pixels stay
 *invalid* instead of turning into the new class.
 
-**Mask editor.** Pick a class (1–9), then draw a polygon. Closing the polygon opens a preview that counts the
-pixels it would change and shows them in white; you then apply or cancel. Tools and settings:
+**Mask editor.** Pick a class (1–9), a way to select pixels and what to do with them. A closed polygon and a smart selection
+first show the pixels they would change, with a count; the brush acts when the pointer is released. Every action is one undo
+step.
+
+| Selection | How |
+|---|---|
+| Polygon (P) | click the corners; close it with the first point, a double click or Enter |
+| Brush (B) | drag; diameter 1–200 image pixels (slider, `[` and `]`) |
+| Smart (G) | click an object or drag a box around it; more clicks add parts, right-click or Alt+click leaves a part out |
 
 | Tool or setting | Effect |
 |---|---|
-| Fill (F) | paints the polygon with the chosen class |
-| Erase (E) | sets the polygon back to unlabelled (ignore) |
-| Accept (A) / Reject (X) | accepts or rejects the predictions inside the polygon |
+| Fill (F) | paints the selection with the chosen class |
+| Erase (E) | sets the selection back to unlabelled (ignore) |
+| Accept (A) / Reject (X) | accepts or rejects the predictions inside the selection |
 | Overlap rule | *replace* paints over other classes; *keep* fills only unlabelled pixels |
 | Opacity, zoom, prediction toggle (H) | change the view only |
 | Undo / redo | 30 steps |
 | Saving | autosave after 1.5 s, or Ctrl+S |
 | Quick actions | accept all / reject all, fill unlabelled with a class, clear |
+
+**Smart selection** uses Segment Anything ([`cvlib/assist/sam.py`](../../cvlib/assist/sam.py), ViT-B). `POST
+/api/annotate/items/{id}/assist` with `{"points": [[x, y, 1 | 0], …], "box": [x1, y1, x2, y2] | null}` (image pixels) returns
+a 0/1 mask in the format below and `X-Score`, the model's own estimate of its IoU; nothing is stored. *Apply* labels the
+pixels, *Keep as prediction* puts them in the pending layer for a later review. The image is encoded once (about 6 s on a
+4-core CPU), later clicks take a fraction of a second; the last eight images stay in memory. The official weights (375 MB) are
+downloaded on first use; `cvlib serve --sam-weights <file>` takes a local file, `--sam sam_vit_l | sam_vit_h` a larger model.
+The network gives the same numbers as Meta's package for the same weights.
 
 The mask travels zlib-compressed at full resolution (`GET/PUT /api/annotate/items/{id}/mask?layer=label|pending`).
 

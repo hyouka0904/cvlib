@@ -990,7 +990,7 @@ def cmd_serve(args: argparse.Namespace) -> int:
     sched = SchedulerConfig(gpus=detect_gpus(), reserved_gpus=[int(g) for g in (args.reserve or [])],
                             max_cpu_jobs=args.max_cpu_jobs)
     cfg = ServerConfig(db=args.db, scheduler=sched, run_scheduler=not args.no_scheduler,
-                       infer_device=args.infer_device)
+                       infer_device=args.infer_device, sam_variant=args.sam, sam_weights=args.sam_weights)
     if args.host not in ("127.0.0.1", "localhost", "::1"):
         print("warning: the server has no authentication yet; anyone who can reach "
               f"{args.host}:{args.port} can start jobs", file=sys.stderr)
@@ -1480,6 +1480,9 @@ def build_parser() -> argparse.ArgumentParser:
     sv.add_argument("--max-cpu-jobs", type=int, default=1)
     sv.add_argument("--no-scheduler", action="store_true", help="serve the API without starting jobs")
     sv.add_argument("--infer-device", help="device for GUI inference (default: cuda if available)")
+    sv.add_argument("--sam", default="sam_vit_b", choices=["sam_vit_b", "sam_vit_l", "sam_vit_h"],
+                    help="Segment Anything model of the mask editor's smart selection")
+    sv.add_argument("--sam-weights", help="its official checkpoint file (default: ViT-B is downloaded on first use)")
     sv.add_argument("--log-level", default="info")
     sv.set_defaults(func=cmd_serve)
     return p

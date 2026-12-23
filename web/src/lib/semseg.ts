@@ -37,6 +37,37 @@ export function polygonPixels(pts: number[], width: number, height: number): Uin
   return out;
 }
 
+/** Pixels under a brush of ``diameter`` drawn along ``pts`` = [x0, y0, x1, y1, ...] (image pixels), as a 0/1 mask: pixel
+ * centres within the radius of the path, and always the pixels the path starts and turns in (thin brushes). */
+export function strokePixels(pts: number[], diameter: number, width: number, height: number): Uint8Array {
+  const out = new Uint8Array(width * height);
+  const r = Math.max(diameter, 1) / 2;
+  for (let i = 0; i < pts.length; i += 2) {
+    const bx = pts[i], by = pts[i + 1], ax = i ? pts[i - 2] : bx, ay = i ? pts[i - 1] : by;
+    const px = Math.floor(bx), py = Math.floor(by);
+    if (px >= 0 && py >= 0 && px < width && py < height) out[py * width + px] = 1;
+    const dx = bx - ax, dy = by - ay, len2 = dx * dx + dy * dy;
+    const x0 = Math.max(0, Math.floor(Math.min(ax, bx) - r)), x1 = Math.min(width - 1, Math.ceil(Math.max(ax, bx) + r));
+    const y0 = Math.max(0, Math.floor(Math.min(ay, by) - r)), y1 = Math.min(height - 1, Math.ceil(Math.max(ay, by) + r));
+    for (let y = y0; y <= y1; y++) {
+      for (let x = x0; x <= x1; x++) {
+        const cx = x + 0.5 - ax, cy = y + 0.5 - ay;
+        const t = len2 ? Math.min(1, Math.max(0, (cx * dx + cy * dy) / len2)) : 0;
+        const ex = cx - t * dx, ey = cy - t * dy;
+        if (ex * ex + ey * ey <= r * r) out[y * width + x] = 1;
+      }
+    }
+  }
+  return out;
+}
+
+/** The pending layer with ``region`` proposed as ``value`` where nothing is labelled (a selection kept for review). */
+export function proposeRegion(label: Uint8Array, pending: Uint8Array, region: Uint8Array, value: number): Uint8Array {
+  const out = pending.slice();
+  for (let i = 0; i < out.length; i++) if (region[i] && label[i] === UNLABELLED) out[i] = value;
+  return out;
+}
+
 /** Pixels a fill of ``region`` with ``value`` would change under ``rule`` (the preview), as a 0/1 mask. */
 export function fillChanges(label: Uint8Array, region: Uint8Array, value: number, rule: OverlapRule): Uint8Array {
   const out = new Uint8Array(label.length);

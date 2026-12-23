@@ -32,6 +32,13 @@ class WeightSource:
 # Official checkpoints (COCO detectors and ImageNet backbones). Add an entry
 # only after checking its license.
 SOURCES: dict[str, WeightSource] = {
+    "sam_vit_b": WeightSource(  # labelling assistant (cvlib.assist.sam), not a graph model
+        "sam_vit_b",
+        "https://dl.fbaipublicfiles.com/segment_anything/sam_vit_b_01ec64.pth",
+        "ec2df62732614e57411cdcf32a23ffdf28910380d03139ee0f4fcbe91eb8c912",
+        "cvlib",
+        "Apache-2.0",
+    ),
     "yolox_s": WeightSource(
         "yolox_s",
         "https://github.com/Megvii-BaseDetection/YOLOX/releases/download/0.1.1rc0/yolox_s.pth",

@@ -281,3 +281,12 @@ Add a new record at the end when a choice is made or changed; keep superseded re
 - **Alternatives**: NMS inside the graph (runtimes differ in support, thresholds become fixed); documentation only (nobody
   notices when it is wrong).
 - **Trade-offs**: the decoding exists twice, in PyTorch and in NumPy; the tests keep the two equal.
+
+## D25. Segment Anything ViT-B, written into cvlib, as the labelling assistant
+
+- **Background**: polygons are slow for objects with a complicated outline.
+- **Decision**: the original SAM (Apache-2.0), ported with its parameter names so that official checkpoints load unchanged. It
+  only suggests: a person applies the mask or keeps it as a prediction.
+- **Alternatives**: the `segment-anything` package (unmaintained, one more dependency); smaller variants such as MobileSAM
+  (faster on a CPU; can be added as another `VARIANTS` entry and encoder); SAM 2 (video memory is not needed here).
+- **Trade-offs**: encoding an image takes seconds on a CPU; the embedding is kept, so only the first click waits.

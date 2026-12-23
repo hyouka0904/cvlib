@@ -299,12 +299,12 @@ cvlib annotate export 1 out.zip --format masks
 - **Metrics.** mIoU over the classes present in the ground truth or the predictions (a class absent from both
   is left out; one that is only predicted scores 0), pixel accuracy and per-class IoU, on the original image
   size. **best.pt** follows mIoU.
-- **GUI.** Data → *New project* → *Semantic segmentation* (`background` is prefilled). The mask editor fills
-  polygons with a class (F), erases them back to unlabelled (E), accepts (A) or rejects (X) predictions inside a
-  polygon, previews each change with the overlap rule (replace / keep) and has opacity, zoom and undo. The
-  Dataset page shows valid / all-ignore / partial / invalid images before training (*include partial* trains
-  unfinished images on their labelled pixels only). The Experiment page shows val loss, mIoU, pixel accuracy,
-  per-class IoU and every validation image's ground truth, prediction and error pixels.
+- **GUI.** Data → *New project* → *Semantic segmentation* (`background` is prefilled). The mask editor selects pixels with a polygon (P), a brush (B, `[` `]` change its size) or a click on an object
+  (G, Segment Anything; its weights are downloaded on first use). The selection is filled with a class (F), erased back to
+  unlabelled (E), or its predictions are accepted (A) or rejected (X). Overlap rule (replace / keep), opacity, zoom and undo
+  are on the page. The Dataset page shows valid / all-ignore / partial / invalid images before training (*include partial*
+  trains unfinished images on their labelled pixels only). The Experiment page shows val loss, mIoU, pixel accuracy, per-class
+  IoU and every validation image's ground truth, prediction and error pixels.
 - **Pre-labelling** writes predictions only to unlabelled pixels; pixels under the confidence stay unlabelled
   and a rerun keeps everything you confirmed.
 - **Pipelines.** Template `segment-images` (images → segmenter → mask output): class masks, colour overlays and

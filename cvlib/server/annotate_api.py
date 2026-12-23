@@ -71,6 +71,13 @@ class PendingIn(BaseModel):
     item_ids: list[int] | None = None  # semantic segmentation: only these images
 
 
+class AssistIn(BaseModel):
+    """Prompts for SAM in image pixels: clicks ``[x, y, 1 = part of the object | 0 = not]`` and / or a box."""
+
+    points: list[tuple[float, float, int]] = Field(default_factory=list, max_length=200)
+    box: tuple[float, float, float, float] | None = None  # xyxy
+
+
 class SnapshotIn(BaseModel):
     name: str | None = None
     val_fraction: float = Field(0.2, ge=0.0, lt=1.0)
@@ -188,7 +195,7 @@ def _check_prelabel_model(project: dict[str, Any], recipe: Path, overrides: list
 
 
 def annotate_router(store: AnnotationStore, scheduler: Any, recipe_path: Callable[[str], Path],
-                    job_view: Callable[[Any], dict[str, Any]]) -> APIRouter:
+                    job_view: Callable[[Any], dict[str, Any]], assistant: Any = None) -> APIRouter:
     r = APIRouter(prefix="/annotate")
 
     def guard(fn: Callable[[], Any]) -> Any:
@@ -513,6 +520,35 @@ def annotate_router(store: AnnotationStore, scheduler: Any, recipe_path: Callabl
             msg = f"cannot read frame {frame}" if it["kind"] == "video" else "cannot decode the image"
             raise HTTPException(422, msg)
         return img
+
+    @r.post("/items/{item_id}/assist")
+    def assist(item_id: int, body: AssistIn) -> Response:
+        """The object at the given clicks or box (Segment Anything), as a 0/1 mask in the format of :func:`get_mask`.
+        Nothing is stored: a person applies it or keeps it as a prediction."""
+        import math
+        import zlib
+
+        it = guard(lambda: store.get_item(item_id))
+        if it["kind"] == "video":
+            raise HTTPException(422, "smart selection works on still images")
+        if not body.points and body.box is None:
+            raise HTTPException(422, "give at least one click or a box")
+        values = [v for p in body.points for v in p[:2]] + list(body.box or [])
+        if not all(math.isfinite(v) for v in values) or any(p[2] not in (0, 1) for p in body.points):
+            raise HTTPException(422, "clicks are [x, y, 1 or 0] with finite numbers")
+        if body.box and (body.box[2] <= body.box[0] or body.box[3] <= body.box[1]):
+            raise HTTPException(422, "the box is [x1, y1, x2, y2] with x2 > x1 and y2 > y1")
+        path = Path(it["path"])
+        key = (item_id, path.stat().st_mtime_ns if path.is_file() else 0)
+        try:
+            m, score = assistant.segment(key, lambda: decode(it), [list(p) for p in body.points],
+                                         list(body.box) if body.box else None)
+        except (OSError, RuntimeError) as e:  # not downloaded, wrong file, out of memory
+            raise HTTPException(503, f"Segment Anything is not available: {e}. Its weights are downloaded on first use; "
+                                     "without internet access start the server with --sam-weights <file>") from None
+        return Response(zlib.compress(m.astype("uint8").tobytes(), 1), media_type="application/octet-stream",
+                        headers={"X-Width": str(m.shape[1]), "X-Height": str(m.shape[0]), "X-Score": f"{score:.4f}",
+                                 "Cache-Control": "no-store"})
 
     def shrink(img: Any, thumb: int | None) -> Any:
         import cv2

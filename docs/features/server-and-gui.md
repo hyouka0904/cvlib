@@ -37,7 +37,7 @@ A FastAPI server with the REST API under `/api`, live updates on `/api/ws`, and 
 | Action reports | `GET /jobs/{id}/classification` with `task: "action"`: one prediction per window, with its pose job, track and frames ([details](action-recognition.md#training-and-metrics)) |
 | Actions | `GET /pose-jobs`, `/annotate/datasets/{id}/actions…`, `/annotate/actions/…`, `GET /jobs/{id}/tracking/actions`, `GET /jobs/{id}/actions` ([details](action-recognition.md#api)) |
 | Inference | `POST /predict` (a classifier answers with `classification`, a segmenter with `segmentation`: classes with pixel shares and a colour mask; neither with detections; a keypoint model takes an optional `boxes` field, JSON `[[x, y, w, h], ...]`, and answers with `keypoints` per box and the `skeleton`), `POST /uploads` |
-| Annotation | `/annotate/projects…` (`task`: `detect`, `classify`, `semantic_seg`, `keypoint` with a `skeleton`, or `action`), `GET /annotate/skeleton-templates`, `/annotate/datasets…` (item listings carry each image's accepted and pending `tags`), `/annotate/items…` (semantic segmentation: `GET/PUT /annotate/items/{id}/mask?layer=label|pending`, zlib bytes with `X-Width` / `X-Height`; `GET …/mask.png`), `/annotate/snapshots/{id}/train` |
+| Annotation | `/annotate/projects…` (`task`: `detect`, `classify`, `semantic_seg`, `keypoint` with a `skeleton`, or `action`), `GET /annotate/skeleton-templates`, `/annotate/datasets…` (item listings carry each image's accepted and pending `tags`), `/annotate/items…` (semantic segmentation: `GET/PUT /annotate/items/{id}/mask?layer=label|pending`, zlib bytes with `X-Width` / `X-Height`; `GET …/mask.png`; `POST …/assist`: the object at clicks or a box), `/annotate/snapshots/{id}/train` |
 | Pipelines and tracking | `/pipeline/nodes`, `/pipeline/templates`, `/pipeline/validate`, `/pipeline/run`, `/pipelines/{name}`, `/jobs/{id}/tracking…` |
 
 All paths are under `/api`. FastAPI's generated docs are at `/docs` while the server runs.
@@ -81,7 +81,8 @@ uv sync --extra server
 cvlib serve                     # http://127.0.0.1:8765
 ```
 
-Options: `--host`, `--port`, `--db`, `--reserve`, `--max-cpu-jobs`, `--no-scheduler`, `--infer-device`.
+Options: `--host`, `--port`, `--db`, `--reserve`, `--max-cpu-jobs`, `--no-scheduler`, `--infer-device`,
+`--sam` and `--sam-weights` (smart selection in the mask editor).
 
 GUI development: `cd web && npm ci && npm run dev` (Vite proxies `/api` and the WebSocket to port 8765).
 `npm run build` writes the bundle to `cvlib/server/static/`, which is git-ignored; without it `/` shows a short

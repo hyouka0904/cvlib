@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
-  acceptPending, deflate, fillChanges, fillRegion, histogram, inflate, maskRgba, polygonPixels, rejectPending,
+  acceptPending, deflate, fillChanges, fillRegion, histogram, inflate, maskRgba, polygonPixels, proposeRegion, strokePixels, rejectPending,
   unknownValues, visiblePending,
 } from "./semseg";
 
@@ -90,5 +90,18 @@ describe("zlib round trip", () => {
     const z = await deflate(data);
     expect(z[0]).toBe(0x78); // zlib header, as Python's zlib.compress writes
     expect(Array.from(await inflate(z))).toEqual(Array.from(data));
+  });
+});
+
+describe("brush strokes and proposals", () => {
+  const on = (m: Uint8Array) => Array.from(m).reduce<number[]>((a, v, i) => (v ? [...a, i] : a), []);
+  it("covers the pixel centres within the radius along the whole path", () => {
+    expect(on(strokePixels([2.5, 2.5], 1, 5, 5))).toEqual([12]);
+    expect(on(strokePixels([2.5, 2.5], 2, 5, 5))).toEqual([7, 11, 12, 13, 17]);
+    expect(on(strokePixels([0.5, 0.5, 4.5, 0.5], 1, 5, 5))).toEqual([0, 1, 2, 3, 4]); // no gaps between two points
+    expect(on(strokePixels([-3, -3, 9, -3], 2, 5, 5))).toEqual([]);
+  });
+  it("proposes only where nothing is labelled", () => {
+    expect(Array.from(proposeRegion(Uint8Array.of(0, 2, 0), Uint8Array.of(3, 0, 3), Uint8Array.of(1, 1, 0), 1))).toEqual([1, 0, 3]);
   });
 });

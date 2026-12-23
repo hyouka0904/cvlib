@@ -21,7 +21,8 @@ keyframes, import and export, model pre-labelling, error analysis and snapshots 
   the tracking page; see [Skeleton action recognition](action-recognition.md).
 - Status: the editors draw **boxes, polygons, class masks and keypoint instances** and pick **whole-image
   classes**. The database also accepts `mask`, `rotated_box` and `polyline` shapes and a `sam` source, but
-  **there are no editor tools for them and no SAM integration yet**.
+  **there are no editor tools for them yet**. Segment Anything helps in the mask editor only
+  ([smart selection](semantic-segmentation.md)).
 
 ## Source
 

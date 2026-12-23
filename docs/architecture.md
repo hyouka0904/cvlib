@@ -62,6 +62,7 @@ lower layer never loads FastAPI.
 | `weights`, `export`, `api` | Official checkpoints and converters, ONNX, recipe → detector | [Inference and export](features/inference-export-weights.md) |
 | `scheduler` | SQLite job queue, worker processes, GPUs | [Scheduler](features/scheduler.md) |
 | `annotate` | Annotation store, formats, pre-labelling, video tracks, pixel masks, keypoint instances, action segments of tracks | [Annotation](features/annotation.md), [Actions](features/action-recognition.md) |
+| `assist` | Segment Anything as a labelling assistant, called by the server | [Semantic segmentation](features/semantic-segmentation.md) |
 | `tracking` | Trackers, MOT files, metrics, synthetic videos | [Tracking](features/tracking.md) |
 | `pipeline` | Node graphs for video inference and tracking; crop, classification, segmentation and keypoint nodes; action nodes on finished pose tracks and their end-to-end score | [Pipelines](features/pipelines.md), [Classification](features/classification.md), [Semantic segmentation](features/semantic-segmentation.md), [Keypoints](features/keypoint-estimation.md), [Actions](features/action-recognition.md) |
 | `server`, `web/` | REST API, WebSocket, React GUI | [Server and GUI](features/server-and-gui.md) |

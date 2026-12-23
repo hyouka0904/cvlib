@@ -206,6 +206,12 @@ export const ann = {
     const q = new URLSearchParams({ layer, ...(status ? { status } : {}) });
     return req<Item>(`/items/${id}/mask?${q}`, { method: "PUT", headers: { "content-type": "application/octet-stream" }, body: (await deflate(data)) as BodyInit });
   },
+  /** The object at the clicks ``[x, y, 1 | 0]`` and / or box ``xyxy`` (Segment Anything): a 0/1 mask, nothing is stored. */
+  assist: async (id: number, points: [number, number, number][], box: number[] | null): Promise<Uint8Array> => {
+    const res = await fetch(`${BASE}/items/${id}/assist`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ points, box }) });
+    if (!res.ok) throw new ApiError(res.status, (await res.json().catch(() => ({}))).detail ?? res.statusText);
+    return inflate(new Uint8Array(await res.arrayBuffer()));
+  },
   maskPngUrl: (id: number, layer: MaskLayerName = "label", color = false) => `${BASE}/items/${id}/mask.png?layer=${layer}${color ? "&color=true" : ""}`,
   imageUrl: (id: number, thumb?: 128 | 256 | 512) => `${BASE}/items/${id}/image${thumb ? `?thumb=${thumb}` : ""}`,
   frameUrl: (id: number, frame: number) => `${BASE}/items/${id}/frame/${frame}`,

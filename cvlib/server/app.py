@@ -25,6 +25,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.websockets import WebSocketDisconnect
 
 from cvlib.annotate import AnnotationStore
+from cvlib.assist.sam import SamAssistant
 from cvlib.scheduler import JOB_KINDS, Scheduler
 from cvlib.scheduler.scheduler import ACTIVE, SchedulerConfig
 from cvlib.server import catalog
@@ -48,6 +49,8 @@ class ServerConfig:
     infer_device: str | None = None
     static_dir: Path | None = None  # built web GUI; default cvlib/server/static
     paper_file: Path | None = None  # published results; default <repo>/benchmarks/paper.yaml
+    sam_variant: str = "sam_vit_b"  # smart selection in the mask editor (cvlib.assist.sam)
+    sam_weights: str | None = None  # its checkpoint file; default: the official ViT-B, fetched on first use
     annotate_dir: Path | None = None  # uploads, thumbnails, snapshots; default $CVLIB_HOME/annotate
 
 
@@ -122,6 +125,7 @@ def create_app(cfg: ServerConfig | None = None) -> FastAPI:
     cfg = cfg or ServerConfig()
     sch = Scheduler(cfg.db, cfg.scheduler)
     infer = InferenceService(cfg.infer_device)
+    assistant = SamAssistant(cfg.sam_variant, cfg.sam_weights, cfg.infer_device)
     results_dir = cfg.results_dir
     if results_dir is None:
         repo_results = REPO / "benchmarks" / "results"
@@ -516,7 +520,7 @@ def create_app(cfg: ServerConfig | None = None) -> FastAPI:
 
     store = AnnotationStore(sch.Session, cfg.annotate_dir)
     app.state.annotations = store
-    api.include_router(annotate_router(store, sch, _recipe_path, _job))
+    api.include_router(annotate_router(store, sch, _recipe_path, _job, assistant))
     api.include_router(pipeline_router(sch, _job, store))
     app.include_router(api)
 

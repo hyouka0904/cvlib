@@ -45,6 +45,69 @@ function deferred<T>() {
   return { promise, resolve };
 }
 
+describe("mask editor brush and smart selection", () => {
+  afterEach(() => vi.restoreAllMocks());
+  globalThis.ResizeObserver ??= class { observe() {} unobserve() {} disconnect() {} } as unknown as typeof ResizeObserver;
+
+  async function open() {
+    setLang("en");
+    vi.spyOn(ann, "item").mockImplementation(async (id) => ({ item: itemRow(id), annotations: [], prev: null, next: null }));
+    vi.spyOn(ann, "mask").mockImplementation(async () => ({ width: W, height: H, data: new Uint8Array(W * H), exists: false }));
+    const saved: Record<string, number[]> = {};
+    vi.spyOn(ann, "saveMask").mockImplementation(async (id, data, layer = "label") => { saved[layer] = Array.from(data); return itemRow(id); });
+    render(<QueryClientProvider client={new QueryClient()}><MemoryRouter><MaskAnnotate id={1} dataset={dataset} /></MemoryRouter></QueryClientProvider>);
+    const canvas = await screen.findByTestId("mask-canvas");
+    const box = canvas.getBoundingClientRect.bind(canvas);
+    const scale = parseFloat((canvas.parentElement as HTMLElement).style.width) / W;
+    canvas.getBoundingClientRect = () => ({ ...box(), left: 0, top: 0 });
+    const at = (x: number, y: number, extra = {}) => ({ clientX: x * scale, clientY: y * scale, button: 0, pointerId: 1, ...extra });
+    return { canvas, at, saved };
+  }
+  const save = () => fireEvent.keyDown(window, { key: "s", ctrlKey: true });
+
+  it("paints a stroke at once, as one undo step", async () => {
+    const { canvas, at, saved } = await open();
+    fireEvent.keyDown(window, { key: "b" });
+    fireEvent.change(screen.getByLabelText("Brush size"), { target: { value: "1" } });
+    fireEvent.pointerDown(canvas, at(0.5, 1.5));
+    fireEvent.pointerMove(canvas, at(2.5, 1.5));
+    expect(screen.getByTestId("mask-stroke")).toBeInTheDocument();
+    fireEvent.pointerUp(canvas, at(2.5, 1.5));
+    save();
+    await waitFor(() => expect(saved.label).toEqual([0, 0, 0, 0, 1, 1, 1, 0, 0, 0, 0, 0]));
+    fireEvent.keyDown(window, { key: "z", ctrlKey: true });
+    save();
+    await waitFor(() => expect(saved.label.every((v) => v === 0)).toBe(true));
+  });
+
+  it("asks for the object under a click, refines it, and keeps it as a prediction", async () => {
+    const { canvas, at, saved } = await open();
+    const region = new Uint8Array(W * H).fill(1, 0, 2);
+    const assist = vi.spyOn(ann, "assist").mockResolvedValue(region);
+    fireEvent.click(screen.getByRole("radio", { name: "Smart" }));
+    fireEvent.pointerDown(canvas, at(1, 1)); fireEvent.pointerUp(canvas, at(1, 1));
+    await screen.findByText("2 pixels become sky");
+    fireEvent.pointerDown(canvas, at(3, 2, { button: 2 }));
+    await waitFor(() => expect(assist).toHaveBeenCalledTimes(2));
+    expect(assist.mock.calls[1][1].map((c) => c[2])).toEqual([1, 0]);
+    fireEvent.click(await screen.findByRole("button", { name: "Keep as prediction" }));
+    save();
+    await waitFor(() => expect(saved.pending?.slice(0, 3)).toEqual([1, 1, 0]));
+    expect(saved.label?.some((v) => v) ?? false).toBe(false);
+  });
+
+  it("ignores the answer to an earlier click and shows why the model cannot run", async () => {
+    const { canvas, at } = await open();
+    const first = deferred<Uint8Array>();
+    vi.spyOn(ann, "assist").mockImplementationOnce(() => first.promise).mockRejectedValueOnce(new Error("Segment Anything is not available"));
+    fireEvent.keyDown(window, { key: "g" });
+    for (let i = 0; i < 2; i++) { fireEvent.pointerDown(canvas, at(1, 1)); fireEvent.pointerUp(canvas, at(1, 1)); }
+    await screen.findByText("Segment Anything is not available");
+    await act(async () => first.resolve(new Uint8Array(W * H).fill(1)));
+    expect(screen.queryByTestId("mask-preview")).toBeNull();
+  });
+});
+
 describe("mask editor saving", () => {
   afterEach(() => vi.restoreAllMocks());
   globalThis.ResizeObserver ??= class { observe() {} unobserve() {} disconnect() {} } as unknown as typeof ResizeObserver;
