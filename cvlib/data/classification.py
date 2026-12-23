@@ -191,6 +191,12 @@ def cls_resize(recipe: dict[str, Any]) -> str:
     return (recipe.get("input") or {}).get("resize", "center_crop")
 
 
+def cls_crop(recipe: dict[str, Any]) -> dict[str, Any]:
+    """Options of the centre crop: ``input.crop_ratio`` and ``input.interpolation``."""
+    cfg = recipe.get("input") or {}
+    return {k: cfg[k] for k in ("crop_ratio", "interpolation") if cfg.get(k) is not None}
+
+
 def _chw(img: np.ndarray) -> np.ndarray:
     return np.ascontiguousarray(img.transpose(2, 0, 1), dtype=np.float32)
 
@@ -246,21 +252,23 @@ class ClsTrainTransform:
 class ClsValTransform:
     """Evaluation resize (``center_crop``, ``stretch`` or ``letterbox``). Output like :class:`ClsTrainTransform`."""
 
-    def __init__(self, size: int | tuple[int, int], resize: str = "center_crop") -> None:
+    def __init__(self, size: int | tuple[int, int], resize: str = "center_crop",
+                 crop: dict[str, Any] | None = None) -> None:
         self.size = (size, size) if isinstance(size, int) else tuple(size)
         if resize == "keep_ratio":
             raise ValueError("classification needs a fixed input size: use center_crop, stretch or letterbox")
-        self.resize = resize
+        self.resize, self.crop = resize, crop
 
     def __call__(self, image: np.ndarray, label: int, meta: dict[str, Any]):
-        img, _ = resize_image(image, self.size, self.resize)
+        img, _ = resize_image(image, self.size, self.resize, crop=self.crop)
         return _chw(img), int(label), meta
 
 
-def prepare(image: np.ndarray, size: int | tuple[int, int], resize: str = "center_crop") -> torch.Tensor:
+def prepare(image: np.ndarray, size: int | tuple[int, int], resize: str = "center_crop",
+            crop: dict[str, Any] | None = None) -> torch.Tensor:
     """One BGR uint8 image → ``[1, 3, H, W]`` float tensor for a classifier."""
     size = (size, size) if isinstance(size, int) else tuple(size)
-    img, _ = resize_image(image, size, resize)
+    img, _ = resize_image(image, size, resize, crop=crop)
     return torch.from_numpy(_chw(img))[None]
 
 

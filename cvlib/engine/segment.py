@@ -118,10 +118,41 @@ def image_scores(gt: np.ndarray, pred: np.ndarray, n: int) -> dict[str, Any]:
             "errors": labelled - int(np.trace(cm))}
 
 
+def test_time_settings(recipe: dict[str, Any]) -> dict[str, Any]:
+    """``eval.scales`` / ``eval.flip`` of a recipe: published mIoU values are often measured with several image
+    scales and mirrored copies averaged. Default: one pass."""
+    cfg = recipe.get("eval") or {}
+    scales = tuple(float(s) for s in cfg.get("scales") or (1.0,))
+    if any(not 0.1 <= s <= 4 for s in scales):
+        raise ValueError(f"eval.scales must be between 0.1 and 4, got {list(scales)}")
+    return {"scales": scales, "flip": bool(cfg.get("flip", False))}
+
+
+def segment_logits(det: nn.Module, images: torch.Tensor, scales: tuple[float, ...] = (1.0,),
+                   flip: bool = False) -> torch.Tensor:
+    """Per-pixel logits ``[B, C, H, W]``; with several scales or ``flip``, the log of the mean probability."""
+    def run(x: torch.Tensor) -> torch.Tensor:
+        return det.model(det.normalize(x)).float()
+
+    if tuple(scales) == (1.0,) and not flip:
+        return run(images)
+    size = images.shape[-2:]
+    total = None
+    for s in scales:
+        x = images if s == 1.0 else F.interpolate(images, scale_factor=s, mode="bilinear", align_corners=False,
+                                                  antialias=s < 1)
+        for mirrored in (False, True)[:2 if flip else 1]:
+            p = F.softmax(run(x.flip(-1) if mirrored else x), 1)
+            p = F.interpolate(p.flip(-1) if mirrored else p, size=size, mode="bilinear", align_corners=False)
+            total = p if total is None else total + p
+    return (total / (len(scales) * (2 if flip else 1))).clamp_min(1e-12).log()
+
+
 @torch.no_grad()
 def evaluate_segmenter(model: nn.Module, loader: Any, device: torch.device, classes: list[dict[str, Any]],
                        amp_dtype: torch.dtype | None = None, pred_dir: Path | None = None,
-                       max_saved: int = 200) -> dict[str, Any]:
+                       max_saved: int = 200, scales: tuple[float, ...] = (1.0,),
+                       flip: bool = False) -> dict[str, Any]:
     """Run ``model`` over a loader made with :class:`SegValTransform` and build the report. Predictions are
     mapped back to each image's original size and compared there with the original mask."""
     model.eval()
@@ -134,7 +165,7 @@ def evaluate_segmenter(model: nn.Module, loader: Any, device: torch.device, clas
     for images, targets, metas in loader:
         images = images.to(device, non_blocking=True)
         with autocast(device, amp_dtype):
-            logits = det.model(det.normalize(images))
+            logits = segment_logits(det, images, scales, flip)
         logits = logits.float()
         mask = torch.stack([t["mask"] for t in targets]).to(device)
         valid = mask != IGNORE_INDEX
@@ -232,7 +263,7 @@ class SegmentationTrainer(ClassificationTrainer):
     def evaluate(self) -> dict[str, Any]:
         pred_dir = self.work_dir / PRED_DIR if dist.is_main() else None
         return evaluate_segmenter(self.eval_model(), self._val_loader(), self.device, self.classes, self.amp_dtype,
-                                  pred_dir, self.max_saved)
+                                  pred_dir, self.max_saved, **test_time_settings(self.recipe))
 
     def _format(self, report: dict[str, Any]) -> str:
         return format_report(report)

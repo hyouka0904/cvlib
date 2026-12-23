@@ -112,6 +112,27 @@ def paste_masks(probs: torch.Tensor, stride: int, ratio: float | tuple[float, fl
     return masks
 
 
+def paste_roi_masks(probs: torch.Tensor, boxes: torch.Tensor, orig_size: tuple[int, int],
+                    threshold: float = 0.5) -> torch.Tensor:
+    """Mask probabilities ``[N, m, m]`` that span their boxes (``xyxy``, original pixels) -> ``bool [N, H, W]``.
+    Sampled at the pixel centres; outside its box a mask is empty."""
+    h, w = orig_size
+    out = torch.zeros((len(probs), h, w), dtype=torch.bool, device=probs.device)
+    for i, (p, b) in enumerate(zip(probs.float(), boxes.tolist())):
+        x0, y0, x1, y1 = b
+        cx0, cy0 = max(0, math.floor(x0)), max(0, math.floor(y0))
+        cx1, cy1 = min(w, math.ceil(x1)), min(h, math.ceil(y1))
+        if cx1 <= cx0 or cy1 <= cy0 or x1 <= x0 or y1 <= y0:
+            continue
+        xs = (torch.arange(cx0, cx1, device=p.device) + 0.5 - x0) / (x1 - x0) * 2 - 1
+        ys = (torch.arange(cy0, cy1, device=p.device) + 0.5 - y0) / (y1 - y0) * 2 - 1
+        gy, gx = torch.meshgrid(ys, xs, indexing="ij")
+        m = F.grid_sample(p[None, None], torch.stack([gx, gy], -1)[None].float(), mode="bilinear",
+                          padding_mode="zeros", align_corners=False)[0, 0]
+        out[i, cy0:cy1, cx0:cx1] = m > threshold
+    return out
+
+
 def encode_rle(mask: np.ndarray) -> dict[str, Any]:
     """COCO RLE of a 2-D mask, with ``counts`` as a str (JSON-ready)."""
     from pycocotools import mask as mask_utils

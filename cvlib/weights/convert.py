@@ -236,13 +236,85 @@ def rtmdet_official(sd: dict[str, torch.Tensor]) -> dict[str, torch.Tensor]:
     return _rename(sd, prefixes)
 
 
+def _gluon_name(k: str) -> str:
+    """BatchNorm's weight / bias are ``gamma`` / ``beta`` in MXNet."""
+    return re.sub(r"\.gamma$", ".weight", re.sub(r"\.beta$", ".bias", k))
+
+
+_GLUON_STEM = {"0": "conv1_1.conv", "1": "conv1_1.norm", "3": "conv1_2.conv", "4": "conv1_2.norm", "6": "conv1_3.conv"}
+
+
+@register("segmenter_gluon")
+def segmenter_gluon(sd: dict[str, torch.Tensor]) -> dict[str, torch.Tensor]:
+    """GluonCV ``fcn_resnet*`` / ``deeplab_resnet*`` (dilated ResNet-v1s with a three-convolution stem, and the
+    auxiliary head)."""
+    prefixes = [("bn1.", "nodes.stem.conv1_3.norm."), ("auxlayer.block.", "nodes.head.aux."),
+                ("head.block.", "nodes.head.block."), ("head.aspp.project.", "nodes.head.project."),
+                ("head.aspp.concurent.4.gap.1.", "nodes.head.image_pool.0."),
+                ("head.aspp.concurent.4.gap.2.", "nodes.head.image_pool.1."),
+                ("head.aspp.concurent.", "nodes.head.branches.")]
+    prefixes += [(f"conv1.{i}.", f"nodes.stem.{n}.") for i, n in _GLUON_STEM.items()]
+    out: dict[str, torch.Tensor] = {}
+    for k, v in sd.items():
+        name = _gluon_name(k)
+        new = _tv_resnet_key(name) if name.startswith("layer") else None
+        for src, dst in prefixes if new is None else ():
+            if name.startswith(src):
+                new = dst + name[len(src):]
+                break
+        out[new if new else "__unmapped__." + k] = v
+    return out
+
+
+_GLUON_RCNN = {
+    "box_features.1.": "box_fc1.", "box_features.3.": "box_fc2.", "class_predictor.": "cls.", "box_predictor.": "reg.",
+    "rpn.rpn_head.conv1.0.": "rpn_conv.", "rpn.rpn_head.score.": "rpn_score.", "rpn.rpn_head.loc.": "rpn_loc.",
+    "mask.deconv.8.": "mask_up.", "mask.mask.": "mask_out.",
+    **{f"mask.deconv.{2 * i}.": f"mask_convs.{i}." for i in range(4)}}
+_GLUON_FEATURE = re.compile(r"features\.resnetv1b_(?:(layers|down)(\d)_)?(conv|batchnorm)(\d+)_(\w+)")
+_GLUON_FPN = re.compile(r"features\.P(\d)_conv(1|_lat)_(weight|bias)")
+
+
+@register("mask_rcnn_gluon")
+def mask_rcnn_gluon(sd: dict[str, torch.Tensor]) -> dict[str, torch.Tensor]:
+    """GluonCV ``mask_rcnn_fpn_resnet*_v1b_coco``. Its backbone counts the convolutions of a whole stage."""
+    per_block = 3 if any(k.startswith("features.resnetv1b_layers1_conv8_") for k in sd) else 2
+    out: dict[str, torch.Tensor] = {}
+    for k, v in sd.items():
+        if k.startswith("rpn.anchor_generator."):
+            continue  # constants, computed by the head
+        new = None
+        m, p = _GLUON_FEATURE.fullmatch(k), _GLUON_FPN.fullmatch(k)
+        if m:
+            kind, stage, layer, i, leaf = m.groups()
+            leaf = {"gamma": "weight", "beta": "bias"}.get(leaf, leaf)
+            part = "conv" if layer == "conv" else "norm"
+            if kind is None:
+                new = f"nodes.stem.conv1_1.{part}.{leaf}"
+            elif kind == "down":
+                new = f"nodes.res{int(stage) + 1}.blocks.0.short.{part}.{leaf}"
+            else:
+                blk, j = divmod(int(i), per_block)
+                new = f"nodes.res{int(stage) + 1}.blocks.{blk}.branch2{'abc'[j]}.{part}.{leaf}"
+        elif p:
+            level, which, leaf = p.groups()
+            new = f"nodes.{'lat' if which == '_lat' else 'p'}{level}.conv.{leaf}"
+        else:
+            for src, dst in _GLUON_RCNN.items():
+                if k.startswith(src):
+                    new = "nodes.head." + dst + k[len(src):]
+                    break
+        out[new if new else "__unmapped__." + k] = v
+    return out
+
+
 @register("simplepose_gluon")
 def simplepose_gluon(sd: dict[str, torch.Tensor]) -> dict[str, torch.Tensor]:
     """GluonCV ``simple_pose_resnet*_v1b`` (SimpleBaseline on COCO keypoints), read from an MXNet file: Gluon numbers
     the children (0 conv1, 1 bn1, 4-7 layer1-4) and calls BatchNorm's weight / bias ``gamma`` / ``beta``."""
     out: dict[str, torch.Tensor] = {}
     for k, v in sd.items():
-        name = re.sub(r"\.gamma$", ".weight", re.sub(r"\.beta$", ".bias", k))
+        name = _gluon_name(k)
         new: str | None = None
         if name.startswith("resnet."):
             _, i, rest = name.split(".", 2)
@@ -259,11 +331,12 @@ def simplepose_gluon(sd: dict[str, torch.Tensor]) -> dict[str, torch.Tensor]:
 
 def read_state_dict(path: str | Path) -> dict[str, torch.Tensor]:
     """Load a checkpoint and return its model state dict (EMA weights when present)."""
+    from cvlib.weights.legacy import is_legacy, load_legacy
     from cvlib.weights.mxnet import is_params, read_params
 
     if is_params(path):
         return read_params(path)
-    ckpt = torch.load(path, map_location="cpu", weights_only=True)
+    ckpt = load_legacy(path) if is_legacy(path) else torch.load(path, map_location="cpu", weights_only=True)
     while isinstance(ckpt, dict):
         for key in ("ema", "model", "state_dict", "module"):  # prefer EMA weights
             if isinstance(ckpt.get(key), dict):

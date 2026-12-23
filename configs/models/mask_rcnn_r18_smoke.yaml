@@ -1,0 +1,28 @@
+# A narrow Mask R-CNN for quick CPU tests (recipe mask_rcnn_synthetic_smoke).
+name: mask_rcnn_r18_smoke
+task: instance_seg
+inputs:
+  - {id: image, channels: 3}
+nodes:
+  # ---------------------------------------------------------------- backbone (small ResNet)
+  - {id: stem, type: ResNetStem, in: [image], args: {out_ch: 64, deep: false}, group: backbone}
+  - {id: res2, type: ResStage, in: [stem], args: {block: basic, width: 64, n: 1, s: 1, variant: b}, group: backbone}
+  - {id: res3, type: ResStage, in: [res2], args: {block: basic, width: 128, n: 1, s: 2, variant: b}, group: backbone}
+  - {id: res4, type: ResStage, in: [res3], args: {block: basic, width: 256, n: 1, s: 2, variant: b}, group: backbone}
+  - {id: res5, type: ResStage, in: [res4], args: {block: basic, width: 512, n: 1, s: 2, variant: b}, group: backbone}
+  # ---------------------------------------------------------------- FPN
+  - {id: lat5, type: ConvBias, in: [res5], args: {out_ch: 64}, group: neck}
+  - {id: lat4, type: ConvBias, in: [res4], args: {out_ch: 64}, group: neck}
+  - {id: lat3, type: ConvBias, in: [res3], args: {out_ch: 64}, group: neck}
+  - {id: lat2, type: ConvBias, in: [res2], args: {out_ch: 64}, group: neck}
+  - {id: td4, type: UpsampleAdd, in: [lat5, lat4], group: neck}
+  - {id: td3, type: UpsampleAdd, in: [td4, lat3], group: neck}
+  - {id: td2, type: UpsampleAdd, in: [td3, lat2], group: neck}
+  - {id: p2, type: ConvBias, in: [td2], args: {out_ch: 64, k: 3}, group: neck}
+  - {id: p3, type: ConvBias, in: [td3], args: {out_ch: 64, k: 3}, group: neck}
+  - {id: p4, type: ConvBias, in: [td4], args: {out_ch: 64, k: 3}, group: neck}
+  - {id: p5, type: ConvBias, in: [lat5], args: {out_ch: 64, k: 3}, group: neck}
+  - {id: p6, type: ConvBias, in: [lat5], args: {out_ch: 64, k: 3, s: 2}, group: neck}
+  # ---------------------------------------------------------------- head
+  - {id: head, type: MaskRCNNHead, in: [p2, p3, p4, p5, p6], args: {num_classes: 80, rpn_channels: 64, box_channels: 128, mask_channels: 32, train_proposals: [1000, 200], test_proposals: [500, 100], roi_samples: 64, anchor_scale: 6}, group: head}
+outputs: [head]

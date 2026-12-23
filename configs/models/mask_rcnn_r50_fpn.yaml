@@ -1,0 +1,30 @@
+# Mask R-CNN (He et al., ICCV 2017) with a ResNet-50 FPN, in the layout of GluonCV's
+# mask_rcnn_fpn_resnet50_v1b_coco so that its COCO weights convert one to one (converter mask_rcnn_gluon).
+# Frozen BatchNorm; P2-P5 feed the box and mask heads, P6 only proposes regions.
+name: mask_rcnn_r50_fpn
+task: instance_seg
+inputs:
+  - {id: image, channels: 3}
+nodes:
+  # ---------------------------------------------------------------- backbone (ResNet-50)
+  - {id: stem, type: ResNetStem, in: [image], args: {out_ch: 64, deep: false, freeze_norm: true}, group: backbone}
+  - {id: res2, type: ResStage, in: [stem], args: {block: bottleneck, width: 64, n: 3, s: 1, variant: b, freeze_norm: true}, group: backbone}
+  - {id: res3, type: ResStage, in: [res2], args: {block: bottleneck, width: 128, n: 4, s: 2, variant: b, freeze_norm: true}, group: backbone}
+  - {id: res4, type: ResStage, in: [res3], args: {block: bottleneck, width: 256, n: 6, s: 2, variant: b, freeze_norm: true}, group: backbone}
+  - {id: res5, type: ResStage, in: [res4], args: {block: bottleneck, width: 512, n: 3, s: 2, variant: b, freeze_norm: true}, group: backbone}
+  # ---------------------------------------------------------------- FPN
+  - {id: lat5, type: ConvBias, in: [res5], args: {out_ch: 256}, group: neck}
+  - {id: lat4, type: ConvBias, in: [res4], args: {out_ch: 256}, group: neck}
+  - {id: lat3, type: ConvBias, in: [res3], args: {out_ch: 256}, group: neck}
+  - {id: lat2, type: ConvBias, in: [res2], args: {out_ch: 256}, group: neck}
+  - {id: td4, type: UpsampleAdd, in: [lat5, lat4], group: neck}
+  - {id: td3, type: UpsampleAdd, in: [td4, lat3], group: neck}
+  - {id: td2, type: UpsampleAdd, in: [td3, lat2], group: neck}
+  - {id: p2, type: ConvBias, in: [td2], args: {out_ch: 256, k: 3}, group: neck}
+  - {id: p3, type: ConvBias, in: [td3], args: {out_ch: 256, k: 3}, group: neck}
+  - {id: p4, type: ConvBias, in: [td4], args: {out_ch: 256, k: 3}, group: neck}
+  - {id: p5, type: ConvBias, in: [lat5], args: {out_ch: 256, k: 3}, group: neck}
+  - {id: p6, type: ConvBias, in: [lat5], args: {out_ch: 256, k: 3, s: 2}, group: neck}
+  # ---------------------------------------------------------------- head
+  - {id: head, type: MaskRCNNHead, in: [p2, p3, p4, p5, p6], args: {num_classes: 80}, group: head}
+outputs: [head]

@@ -8,11 +8,11 @@ postprocess. For how a graph is described and validated, see [Model graphs](mode
 - A `Detector` is a `GraphModel` plus a criterion (training loss with label assignment), a postprocess
   (decoding, NMS or top-k) and an `InputSpec` (how pixels are fed to the network).
 - Families: YOLOX (nano–x), RT-DETR (R18/R34/R50/R50-M/R101), D-FINE (N–X), FCOS (R50-FPN), RTMDet
-  (tiny–x) and YOLOX-Seg (instance segmentation).
+  (tiny–x); for instance segmentation Mask R-CNN (R50-FPN) and YOLOX-Seg.
 - Status: official checkpoints of YOLOX, RT-DETR and D-FINE load tensor for tensor and give the expected
   detections on a test image. **COCO accuracy has not been verified yet** (COCO is not reachable from the
   development environment); FCOS and RTMDet weights could not be fetched. See [HANDOFF.md](../../HANDOFF.md).
-- Not implemented: RTMDet-X-P6, Objects365 checkpoints, Mask R-CNN (no RoI ops).
+- Not implemented: RTMDet-X-P6, Objects365 checkpoints.
 
 ## Source
 
@@ -23,6 +23,7 @@ postprocess. For how a graph is described and validated, see [Model graphs](mode
 | D-FINE | `dfine.py` (HGNetv2, RepNCSPELAN4, SCDown, FDR decoder) | `dfine.py`: `DFINECriterion` (adds FGL and DDF / GO-LSD) | `dfine_*.yaml` | Peterande/D-FINE (Apache-2.0) |
 | FCOS | `resnet.py`, `fcos.py` | `fcos.py`: `FCOSCriterion`, `FCOSPostprocess` | `fcos_r50_fpn.yaml` | torchvision (BSD) |
 | RTMDet | `rtmdet.py` (CSPNeXt, SepBN head) | `rtmdet.py`: `RTMDetCriterion` (dynamic soft labels, QFL, GIoU), `RTMDetPostprocess` | `rtmdet.yaml` | MMDetection 3.x (Apache-2.0) |
+| Mask R-CNN | `mask_rcnn.py` (`MaskRCNNHead`: RPN, box and mask head) | `mask_rcnn.py`: `MaskRCNNCriterion`, `MaskRCNNPostprocess` | `mask_rcnn_r50_fpn.yaml` | GluonCV (Apache-2.0) |
 | YOLOX-Seg | `yolox_seg.py` (`MaskProto`, `YOLOXSegHead`) | `yolox_seg.py`: `YOLOXSegCriterion`, `YOLOXSegPostprocess` | `yolox_seg.yaml` | written from the YOLACT paper |
 
 Shared: [`cvlib/detectors/base.py`](../../cvlib/detectors/base.py) (`Detector`, `Detections`, `InputSpec`,
@@ -66,6 +67,23 @@ flowchart LR
 - Limits: ONNX export is refused; mosaic / mixup / multi-scale are refused for masks; polygons with holes
   or several parts keep the largest part when masks are turned back into polygons.
 
+## Instance segmentation (Mask R-CNN)
+
+`mask_rcnn_r50_fpn_coco` is Mask R-CNN (He et al., 2017) in the layout of GluonCV's `mask_rcnn_fpn_resnet50_v1b_coco`,
+whose weights (Apache-2.0) load completely: published box AP 39.2 and mask AP 35.4 on COCO val2017.
+
+- `MaskRCNNHead` takes P2–P6. One region proposal network runs on every level; RoIAlign takes each proposal from the
+  level that fits its size (P2–P5), 14×14, for the box head and the mask head.
+- In training the head samples 512 RoIs per image (at most a quarter positive) from the proposals and the ground truth;
+  `MaskRCNNCriterion` adds the RPN, box and mask losses. The `seg` augment pipeline makes full-resolution masks for it.
+- In inference `MaskRCNNPostprocess` picks the boxes first and computes masks for those only. Its masks are 28×28 inside
+  each box (`Detections.roi_masks`), and `image_masks` places them on the original image.
+- `mask_rcnn_synthetic_smoke` trains a narrow version on synthetic data on a CPU. Limits: no ONNX export yet.
+
+```bash
+cvlib predict configs/recipes/mask_rcnn_r50_fpn_coco.yaml photo.jpg --weights mask_rcnn_r50_fpn_coco --output out
+```
+
 ## Example
 
 ```python
@@ -95,6 +113,8 @@ For everyday use, [`Predictor`](inference-export-weights.md) does the resizing a
 torchvision numerically with random weights), [`tests/test_rtmdet.py`](../../tests/test_rtmdet.py),
 [`tests/test_instance_seg.py`](../../tests/test_instance_seg.py), and the CPU training smoke tests in
 [`tests/test_train_smoke.py`](../../tests/test_train_smoke.py).
+
+Mask R-CNN: [`tests/test_mask_rcnn.py`](../../tests/test_mask_rcnn.py).
 
 ## Extending: a new detector family
 

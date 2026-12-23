@@ -1,0 +1,14 @@
+# CPU smoke test of Mask R-CNN training on the synthetic dataset from scripts/make_synthetic.py; numbers are meaningless.
+model: ../models/mask_rcnn_r18_smoke.yaml
+input: {color: rgb, scale: 0.00392156862745098, mean: [0.485, 0.456, 0.406], std: [0.229, 0.224, 0.225], resize: keep_ratio}
+criterion: {type: MaskRCNNCriterion}
+postprocess: {type: MaskRCNNPostprocess, score_thr: 0.05, nms_iou: 0.5, max_det: 100}
+data:
+  img_size: [256, 320]
+  num_workers: 0
+  train: {ann_file: "${CVLIB_HOME}/datasets/synthetic/train.json", img_dir: "${CVLIB_HOME}/datasets/synthetic/train"}
+  val: {ann_file: "${CVLIB_HOME}/datasets/synthetic/val.json", img_dir: "${CVLIB_HOME}/datasets/synthetic/val"}
+augment: {pipeline: seg, affine_prob: 0.5}
+optim: {type: SGD, lr: 0.01, base_batch: 16, momentum: 0.9, nesterov: false, weight_decay: 5.0e-4}
+schedule: {epochs: 3, warmup_epochs: 1, no_aug_epochs: 1, min_lr_ratio: 0.05}
+train: {batch: 4, amp: fp32, ema: false, eval_interval: 1, save_interval: 0, log_interval: 5, tensorboard: false}

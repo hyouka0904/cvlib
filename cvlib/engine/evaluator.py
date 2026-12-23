@@ -60,6 +60,7 @@ class COCOEvaluator:
         unknown = set(self.iou_types) - set(IOU_PREFIX)
         if unknown:
             raise ValueError(f"unknown COCO IoU type(s) {sorted(unknown)}; expected 'bbox' or 'segm'")
+        self.image_ids: list[int] | None = None
         self.last_results: list[dict[str, Any]] = []  # detections of the last evaluate(), for errors()
 
     @torch.no_grad()
@@ -101,8 +102,7 @@ class COCOEvaluator:
             raise ValueError("mask evaluation needs an instance segmentation model (detections have no masks)")
         out: list[dict[str, Any]] = []
         for k in range(0, len(d), 50):  # bounded memory: 50 full-size masks at a time
-            part = type(d)(d.boxes[k:k + 50], d.scores[k:k + 50], d.labels[k:k + 50], d.masks[k:k + 50],
-                           d.mask_stride).image_masks(meta["ratio"], meta["orig_size"])
+            part = d.pick(slice(k, k + 50)).image_masks(meta["ratio"], meta["orig_size"])
             arr = np.asfortranarray(part.numpy().transpose(1, 2, 0).astype(np.uint8))
             for rle in mask_utils.encode(arr):
                 rle["counts"] = rle["counts"].decode("ascii")
@@ -151,12 +151,13 @@ class COCOEvaluator:
         return stats
 
     def evaluate(self, detector: Any, loader: Any, device: torch.device,
-                 amp_dtype: torch.dtype | None = None) -> dict[str, float]:
+                 amp_dtype: torch.dtype | None = None, image_ids: list[int] | None = None) -> dict[str, float]:
+        """``image_ids``: score these images only (the loader covers a part of the annotation file)."""
         results = self.predict(detector, loader, device, amp_dtype)
         if not dist.is_main():
             return {}
-        self.last_results = results
-        return self.score(results)
+        self.last_results, self.image_ids = results, image_ids
+        return self.score(results, image_ids)
 
     def errors(self, results: list[dict[str, Any]] | None = None) -> dict[str, Any]:
         """Error breakdown (cls / loc / both / dupe / bkg / miss, see cvlib.engine.errors) of the results."""
@@ -166,4 +167,8 @@ class COCOEvaluator:
         from cvlib.engine.errors import analyze
 
         gt = json.loads(Path(self.ann_file).read_text(encoding="utf-8"))
+        if self.image_ids is not None:
+            keep = set(self.image_ids)
+            gt = {**gt, "images": [im for im in gt["images"] if im["id"] in keep],
+                  "annotations": [a for a in gt["annotations"] if a["image_id"] in keep]}
         return analyze(gt, self.last_results if results is None else results)

@@ -8,7 +8,7 @@ import math
 import sys
 import time
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from cvlib.scheduler import Scheduler
@@ -62,8 +62,21 @@ def cmd_train(args: argparse.Namespace) -> int:
     return 0
 
 
+def _limited(dataset: Any, n: int | None) -> tuple[Any, int]:
+    """``(dataset cut to n samples spread evenly over it, or as it is, number of samples)``."""
+    if not n or n >= len(dataset):
+        return dataset, len(dataset)
+    from torch.utils.data import Subset
+
+    return Subset(dataset, [i * len(dataset) // n for i in range(n)]), n
+
+
 def cmd_eval(args: argparse.Namespace) -> int:
     import torch
+
+    if args.limit is not None and args.limit < 1:
+        print("error: --limit must be at least 1", file=sys.stderr)
+        return 2
 
     from cvlib.api import detector_from_recipe, load_pretrained
     from cvlib.core.config import load_recipe
@@ -98,10 +111,12 @@ def cmd_eval(args: argparse.Namespace) -> int:
     det = detector_from_recipe(recipe, with_criterion=False).to(device)
     report = load_pretrained(det, weights_spec(args.weights))
     print(f"weights: {report.summary()}")
-    loader = build_loader(dataset, args.batch, shuffle=False, num_workers=args.workers)
+    subset, n_images = _limited(dataset, args.limit)
+    loader = build_loader(subset, args.batch, shuffle=False, num_workers=args.workers)
     amp = resolve_amp(args.amp, device)
     evaluator = COCOEvaluator(str(val["ann_file"]), dataset.cat_ids, task.iou_types)
-    metrics = evaluator.evaluate(det, loader, device, amp)
+    ids = None if n_images == len(dataset) else [dataset.images[i]["id"] for i in subset.indices]
+    metrics = evaluator.evaluate(det, loader, device, amp, ids)
     print(metrics.pop("_summary", ""))
     print(json.dumps(metrics, indent=2))
     errors = None
@@ -118,7 +133,7 @@ def cmd_eval(args: argparse.Namespace) -> int:
         size = recipe["data"].get("img_size", 640)
         record = {
             "kind": "eval", "name": args.name or Path(args.recipe).stem, "recipe": str(args.recipe),
-            "weights": args.weights, "dataset": Path(str(val["ann_file"])).stem, "images": len(dataset),
+            "weights": args.weights, "dataset": Path(str(val["ann_file"])).stem, "images": n_images,
             "metrics": metrics,
             "size": {"params": count_params(det.model), "gflops": round(count_flops(det, size) / 1e9, 2),
                      "input": size},
@@ -133,7 +148,14 @@ def _eval_classifier(args: argparse.Namespace, recipe: dict) -> int:
     import torch
 
     from cvlib.api import detector_from_recipe, load_pretrained
-    from cvlib.data.classification import ClassMapError, ClsValTransform, build_dataset, build_loader, cls_resize
+    from cvlib.data.classification import (
+        ClassMapError,
+        ClsValTransform,
+        build_dataset,
+        build_loader,
+        cls_crop,
+        cls_resize,
+    )
     from cvlib.data.classification import check_class_map as check_map
     from cvlib.engine.classify import REPORT_NAME, evaluate_classifier, format_report
     from cvlib.engine.precision import resolve_amp
@@ -141,7 +163,7 @@ def _eval_classifier(args: argparse.Namespace, recipe: dict) -> int:
 
     val = recipe["data"]["val"]
     resize = cls_resize(recipe)
-    dataset = build_dataset(val, ClsValTransform(recipe["data"].get("img_size", 224), resize))
+    dataset = build_dataset(val, ClsValTransform(recipe["data"].get("img_size", 224), resize, cls_crop(recipe)))
     if len(dataset) == 0:
         print(f"error: the evaluation set has no labelled images (left out: {dataset.skipped})", file=sys.stderr)
         return 2
@@ -163,7 +185,8 @@ def _eval_classifier(args: argparse.Namespace, recipe: dict) -> int:
     except ValueError as e:
         print(f"error: {e}", file=sys.stderr)
         return 2
-    loader = build_loader(dataset, args.batch, shuffle=False, num_workers=args.workers)
+    subset, n_images = _limited(dataset, args.limit)
+    loader = build_loader(subset, args.batch, shuffle=False, num_workers=args.workers)
     report = evaluate_classifier(det, loader, device, classes, resolve_amp(args.amp, device))
     report["val_counts"] = dataset.counts()
     report["skipped"] = dataset.skipped
@@ -178,7 +201,8 @@ def _eval_classifier(args: argparse.Namespace, recipe: dict) -> int:
         size = recipe["data"].get("img_size", 224)
         record = {"kind": "eval", "task": "classify", "name": args.name or Path(args.recipe).stem,
                   "recipe": str(args.recipe), "weights": args.weights,
-                  "dataset": Path(str(val.get("ann_file") or val.get("root"))).stem, "metrics": metrics,
+                  "dataset": Path(str(val.get("ann_file") or val.get("root"))).stem, "images": n_images,
+                  "metrics": metrics,
                   "size": {"params": count_params(det.model), "gflops": round(count_flops(det, size) / 1e9, 2),
                            "input": size},
                   "provenance": provenance(recipe, args.recipe), "classification": report}
@@ -196,7 +220,7 @@ def _eval_segmenter(args: argparse.Namespace, recipe: dict) -> int:
     from cvlib.data.segmentation import SegValTransform, build_dataset, build_loader, check_class_map, seg_resize
     from cvlib.engine.precision import resolve_amp
     from cvlib.engine.predictor import check_whole_load, resolve_classes, weights_spec
-    from cvlib.engine.segment import REPORT_NAME, evaluate_segmenter, format_report
+    from cvlib.engine.segment import REPORT_NAME, evaluate_segmenter, format_report, test_time_settings
 
     val = recipe["data"]["val"]
     try:
@@ -225,9 +249,11 @@ def _eval_segmenter(args: argparse.Namespace, recipe: dict) -> int:
     except ValueError as e:
         print(f"error: {e}", file=sys.stderr)
         return 2
-    loader = build_loader(dataset, args.batch, shuffle=False, num_workers=args.workers)
+    subset, n_images = _limited(dataset, args.limit)
+    loader = build_loader(subset, args.batch, shuffle=False, num_workers=args.workers)
     pred_dir = Path(args.save).parent / "seg_preds" if args.save else None
-    report = evaluate_segmenter(det, loader, device, classes, resolve_amp(args.amp, device), pred_dir)
+    report = evaluate_segmenter(det, loader, device, classes, resolve_amp(args.amp, device), pred_dir,
+                                **test_time_settings(recipe))
     report["val_scan"] = dataset.scan.to_dict()
     print(format_report(report))
     metrics = report["metrics"]
@@ -239,7 +265,8 @@ def _eval_segmenter(args: argparse.Namespace, recipe: dict) -> int:
 
         record = {"kind": "eval", "task": "semantic_seg", "name": args.name or Path(args.recipe).stem,
                   "recipe": str(args.recipe), "weights": args.weights,
-                  "dataset": Path(str(val.get("ann_file") or val.get("root"))).stem, "metrics": metrics,
+                  "dataset": Path(str(val.get("ann_file") or val.get("root"))).stem, "images": n_images,
+                  "metrics": metrics,
                   "size": {"params": count_params(det.model), "input": recipe["data"].get("img_size", 256)},
                   "provenance": provenance(recipe, args.recipe)}
         saved = save_record(args.save, record)
@@ -351,12 +378,68 @@ def _predict_classifier(args: argparse.Namespace) -> int:
     return 0
 
 
+def _eval_coco_topdown(args: argparse.Namespace, recipe: dict) -> int:
+    """Keypoint AP by the papers' protocol: all person detections, flip test, rescoring, OKS suppression."""
+    from cvlib.engine.bench import count_params
+    from cvlib.engine.keypoint import evaluate_coco_topdown
+    from cvlib.engine.predictor import KeypointPredictor, Predictor
+    from cvlib.engine.provenance import provenance
+    from cvlib.engine.report import save_record
+    from cvlib.imageio import imread
+
+    val = recipe["data"]["val"]
+    try:
+        pred = KeypointPredictor(args.recipe, args.weights, args.set, args.device)
+    except ValueError as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 2
+    data = json.loads(Path(val["ann_file"]).read_text(encoding="utf-8"))
+    subset, n_images = _limited(sorted(data["images"], key=lambda im: im["id"]), args.limit)
+    images = [subset[i] for i in range(n_images)]
+    if args.det_boxes:
+        dets = json.loads(Path(args.det_boxes).read_text(encoding="utf-8"))
+        dets = dets.get("results", dets) if isinstance(dets, dict) else dets
+        source = str(args.det_boxes)
+    else:
+        det = Predictor(args.det_recipe, args.det_weights, device=args.device, conf=0.05)
+        source = f"{Path(args.det_recipe).stem} ({args.det_weights})"
+        person = (det.names or []).index("person") if "person" in (det.names or []) else 0
+        cat = next(int(c["id"]) for c in data["categories"] if c.get("keypoints"))
+        dets = []
+        for im in images:
+            image = imread(str(Path(val["img_dir"]) / im["file_name"]))
+            if image is None:
+                print(f"error: cannot read {im['file_name']}", file=sys.stderr)
+                return 2
+            d, _ = det(image)
+            for b, s, lab in zip(d.boxes.tolist(), d.scores.tolist(), d.labels.tolist()):
+                if lab == person:
+                    dets.append({"image_id": im["id"], "category_id": cat, "score": s,
+                                 "bbox": [b[0], b[1], b[2] - b[0], b[3] - b[1]]})
+    metrics, _ = evaluate_coco_topdown(pred, val["ann_file"], val["img_dir"], dets, [im["id"] for im in images])
+    print(json.dumps(metrics, indent=2))
+    if args.save:
+        record = {"kind": "eval", "task": "keypoint", "name": args.name or Path(args.recipe).stem,
+                  "recipe": str(args.recipe), "weights": args.weights, "protocol": "coco", "detections": source,
+                  "dataset": Path(str(val["ann_file"])).stem, "images": n_images, "metrics": metrics,
+                  "size": {"params": count_params(pred.det.model), "input": list(pred.cfg.input_size)},
+                  "provenance": provenance(pred.recipe, args.recipe)}
+        print(f"saved {save_record(args.save, record)}", file=sys.stderr)
+    return 0
+
+
 def _eval_keypoints(args: argparse.Namespace, recipe: dict) -> int:
     from cvlib.data.keypoints import KptConfig, KptTransform, SkeletonError, build_dataset, build_loader
     from cvlib.engine.keypoint import REPORT_NAME, evaluate_keypoints, format_report, match_detections
     from cvlib.engine.precision import resolve_amp
     from cvlib.engine.predictor import KeypointPredictor
 
+    if args.det_recipe or args.protocol == "coco":
+        if not (args.det_boxes or (args.det_recipe and args.det_weights)):
+            print("error: the coco protocol needs person boxes: --det-boxes, or --det-recipe with --det-weights",
+                  file=sys.stderr)
+            return 2
+        return _eval_coco_topdown(args, recipe)
     val = recipe["data"]["val"]
     boxes, box_source = None, "gt"
     if getattr(args, "det_boxes", None):
@@ -376,7 +459,8 @@ def _eval_keypoints(args: argparse.Namespace, recipe: dict) -> int:
         print(f"error: the evaluation set has no usable instance (left out: {dataset.skipped})", file=sys.stderr)
         return 2
     dataset.transform = KptTransform(pred.cfg, pred.skeleton, pred.heat_size, train=False, fill=pred.fill)
-    loader = build_loader(dataset, args.batch, shuffle=False, num_workers=args.workers)
+    subset, n_images = _limited(dataset, args.limit)
+    loader = build_loader(subset, args.batch, shuffle=False, num_workers=args.workers)
     thr = float((pred.recipe.get("eval") or {}).get("pck_thr", 0.1))
     report = evaluate_keypoints(pred.det, loader, pred.device, dataset.skeleton, thr, pred.cfg.use_occluded,
                                 resolve_amp(args.amp, pred.device), box_source)
@@ -395,7 +479,8 @@ def _eval_keypoints(args: argparse.Namespace, recipe: dict) -> int:
 
         record = {"kind": "eval", "task": "keypoint", "name": args.name or Path(args.recipe).stem,
                   "recipe": str(args.recipe), "weights": args.weights, "box_source": box_source,
-                  "dataset": Path(str(val.get("ann_file"))).stem, "metrics": metrics,
+                  "dataset": Path(str(val.get("ann_file"))).stem, "images": n_images,
+                  "metrics": metrics,
                   "size": {"params": count_params(pred.det.model), "input": list(pred.cfg.input_size)},
                   "skeleton": pred.skeleton.to_dict(), "provenance": provenance(pred.recipe, args.recipe)}
         saved = save_record(args.save, record)
@@ -428,7 +513,8 @@ def _eval_actions(args: argparse.Namespace, recipe: dict) -> int:
         print(f"error: {e}", file=sys.stderr)
         return 2
     print(f"weights: {pred.report.summary()}")
-    loader = build_loader(dataset, args.batch, shuffle=False, num_workers=args.workers, collate_fn=collate)
+    subset, n_images = _limited(dataset, args.limit)
+    loader = build_loader(subset, args.batch, shuffle=False, num_workers=args.workers, collate_fn=collate)
     report = add_data_counts(evaluate_actions(pred.det, loader, pred.device, pred.classes,
                                               resolve_amp(args.amp, pred.device)), dataset)
     print(format_report(report))
@@ -440,6 +526,7 @@ def _eval_actions(args: argparse.Namespace, recipe: dict) -> int:
 
         record = {"kind": "eval", "task": "action", "name": args.name or Path(args.recipe).stem,
                   "recipe": str(args.recipe), "weights": args.weights, "dataset": Path(str(val)).stem,
+                  "images": n_images,
                   "metrics": report["metrics"], "size": {"params": count_params(pred.det.model)},
                   "provenance": provenance(recipe, args.recipe), "classification": report}
         saved = save_record(args.save, record)
@@ -1137,9 +1224,16 @@ def build_parser() -> argparse.ArgumentParser:
     e.add_argument("--name", help="model name in the result record (default: recipe file name)")
     e.add_argument("--errors", action="store_true",
                    help="also break AP50 down into error types (cls / loc / both / dupe / bkg / miss)")
+    e.add_argument("--limit", type=int, metavar="N", help="use only N images (or samples), spread over the set: a "
+                   "trial run, never a benchmark number")
     e.add_argument("--det-boxes", help="keypoint models: crop at these detections (COCO results JSON) instead of "
                    "the ground-truth boxes; each ground truth takes the best detection with IoU >= --iou")
     e.add_argument("--iou", type=float, default=0.5, help="IoU to match --det-boxes to ground truth")
+    e.add_argument("--protocol", choices=["matched", "coco"], default="matched", help="keypoint models: 'coco' "
+                   "measures AP as papers do (all person detections, flip test, rescoring, OKS suppression)")
+    e.add_argument("--det-recipe", help="keypoint models: find the persons with this detector "
+                   "(implies --protocol coco)")
+    e.add_argument("--det-weights")
     e.set_defaults(func=cmd_eval)
 
     b = sub.add_parser("bench", help="measure parameters, GFLOPs and batch-1 latency (postprocess included)")

@@ -225,12 +225,12 @@ class ClassifierPredictor:
         """``ClassScores`` (on the CPU) for each BGR image, in order."""
         import torch
 
-        from cvlib.data.classification import prepare
+        from cvlib.data.classification import cls_crop, prepare
 
         out: list[Any] = []
         with torch.inference_mode():
             for i in range(0, len(images), self.batch):
-                x = torch.cat([prepare(im, self.size, self.det.input_spec.resize)
+                x = torch.cat([prepare(im, self.size, self.det.input_spec.resize, cls_crop(self.recipe))
                                for im in images[i:i + self.batch]]).to(self.device)
                 out += [s.to("cpu") for s in self.det.predict(x)]
         return out
@@ -367,8 +367,9 @@ class KeypointPredictor:
         self.names = list(self.skeleton.keypoints)
         self.signature = model_signature(recipe)
 
-    def predict(self, image: np.ndarray, boxes: Any, batch: int = 32) -> list[np.ndarray]:
-        """``[K, 3]`` (x, y, confidence) per box ``[x, y, w, h]`` (original pixels; boxes may reach outside)."""
+    def predict(self, image: np.ndarray, boxes: Any, batch: int = 32, flip: bool = False) -> list[np.ndarray]:
+        """``[K, 3]`` (x, y, confidence) per box ``[x, y, w, h]`` (original pixels; boxes may reach outside).
+        ``flip``: average with the mirrored crop."""
         import torch
 
         from cvlib.data.keypoints import crop_matrix, crop_region, warp_crop
@@ -383,7 +384,8 @@ class KeypointPredictor:
                 mats.append(m)
                 crops.append(warp_crop(image, m, self.cfg.input_size, self.fill).transpose(2, 0, 1))
             x = torch.from_numpy(np.ascontiguousarray(np.stack(crops), dtype=np.float32))
-            _, pts, conf = predict_crops(self.det, x, self.device)
+            _, pts, conf = predict_crops(self.det, x, self.device,
+                                          flip_pairs=list(self.skeleton.flip_pairs) if flip else None)
             out += [to_image(pts[k], conf[k], mats[k]) for k in range(len(mats))]
         return out
 

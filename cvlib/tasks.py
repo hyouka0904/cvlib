@@ -44,14 +44,15 @@ class Task:
 TASKS: dict[str, Task] = {
     "detect": Task("detect", "Object detection", ("bbox",), "AP"),
     "instance_seg": Task("instance_seg", "Instance segmentation", ("bbox", "segm"), "mask_AP",
-                         criteria=("YOLOXSegCriterion",), postprocesses=("YOLOXSegPostprocess",),
-                         pipelines=("seg",), heads=("YOLOXSegHead",), needs_masks=True),
+                         criteria=("YOLOXSegCriterion", "MaskRCNNCriterion"),
+                         postprocesses=("YOLOXSegPostprocess", "MaskRCNNPostprocess"),
+                         pipelines=("seg",), heads=("YOLOXSegHead", "MaskRCNNHead"), needs_masks=True),
     "classify": Task("classify", "Image classification", (), "top1",
                      criteria=("ClassificationCriterion",), postprocesses=("ClassificationPostprocess",),
                      pipelines=("classify",), heads=("ClassifierHead",), image_level=True),
     "semantic_seg": Task("semantic_seg", "Semantic segmentation", (), "mIoU",
                          criteria=("SegmentationCriterion",), postprocesses=("SegmentationPostprocess",),
-                         pipelines=("semseg",), heads=("SegHead",), dense=True),
+                         pipelines=("semseg",), heads=("SegHead", "FCNSegHead", "DeepLabV3Head"), dense=True),
     "keypoint": Task("keypoint", "Keypoint estimation", (), "PCK",
                      criteria=("KeypointCriterion",), postprocesses=("KeypointPostprocess",),
                      pipelines=("keypoint",), heads=("KeypointHead", "DeconvKeypointHead"), topdown=True),
@@ -139,6 +140,37 @@ def check_compatibility(task: Task, recipe: dict[str, Any]) -> list[str]:
     if task.needs_masks and (recipe.get("train") or {}).get("multi_scale"):
         errors.append("train.multi_scale is not supported for instance segmentation (masks are not rescaled); "
                       "remove it")
+    return errors
+
+
+# criteria and postprocesses that read a head's output, where a task has several kinds of head
+_HEAD_PARTS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
+    "YOLOXHead": (("YOLOXCriterion",), ("YOLOXPostprocess",)),
+    "RTMDetHead": (("RTMDetCriterion",), ("RTMDetPostprocess",)),
+    "FCOSHead": (("FCOSCriterion",), ("FCOSPostprocess",)),
+    "RTDETRDecoder": (("RTDETRCriterion",), ("RTDETRPostprocess",)),
+    "DFINEDecoder": (("DFINECriterion", "RTDETRCriterion"), ("RTDETRPostprocess",)),
+    "YOLOXSegHead": (("YOLOXSegCriterion",), ("YOLOXSegPostprocess",)),
+    "MaskRCNNHead": (("MaskRCNNCriterion",), ("MaskRCNNPostprocess",)),
+}
+
+
+def output_heads(spec: Any) -> set[str]:
+    types = {n.id: n.type for n in spec.nodes}
+    return {types[o] for o in spec.outputs if o in types}
+
+
+def check_head(spec: Any, recipe: dict[str, Any]) -> list[str]:
+    """A criterion or postprocess made for another head of the same task."""
+    crit = (recipe.get("criterion") or {}).get("type")
+    post = (recipe.get("postprocess") or {}).get("type", "YOLOXPostprocess")
+    errors = []
+    for head in sorted(output_heads(spec) & set(_HEAD_PARTS)):
+        crits, posts = _HEAD_PARTS[head]
+        for what, got, want in (("criterion", crit, crits), ("postprocess", post, posts)):
+            known = {x for pair in _HEAD_PARTS.values() for x in pair[0 if what == "criterion" else 1]}
+            if got in known and got not in want:  # a component of a plug-in is not judged
+                errors.append(f"the recipe's {what} {got} cannot read the output of the graph's {head}; use {want[0]}")
     return errors
 
 
@@ -421,6 +453,7 @@ def check_recipe(recipe: dict[str, Any], kind: str = "train", scan_limit: int | 
     except ValueError as exc:
         return [str(exc)], []
     errors = [msg for _, msg in check_graph(spec)] + check_compatibility(task, recipe)
+    errors += [] if errors else check_head(spec, recipe)
     warnings: list[str] = []
     if kind == "export" and task.name != "detect":
         errors.append(f"ONNX export of {task.label.lower()} models is not supported yet")

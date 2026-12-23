@@ -103,7 +103,7 @@ class Conv(nn.Module):
 | Task | IoU types | Primary metric (`best.pt`) | Reserved components |
 |---|---|---|---|
 | `detect` | `bbox` | `AP` | any criterion / postprocess / head not claimed by another task |
-| `instance_seg` | `bbox`, `segm` | `mask_AP` | `YOLOXSegCriterion`, `YOLOXSegPostprocess`, augment pipeline `seg`, head `YOLOXSegHead` |
+| `instance_seg` | `bbox`, `segm` | `mask_AP` | `YOLOXSegCriterion` or `MaskRCNNCriterion`, `YOLOXSegPostprocess` or `MaskRCNNPostprocess`, augment pipeline `seg`, head `YOLOXSegHead` or `MaskRCNNHead` |
 | `classify` | none (image-level) | `top1` | `ClassificationCriterion`, `ClassificationPostprocess`, augment pipeline `classify`, head `ClassifierHead`; no ONNX export ([details](classification.md)) |
 | `semantic_seg` | none (pixel-level) | `mIoU` | `SegmentationCriterion`, `SegmentationPostprocess`, augment pipeline `semseg`, head `SegHead`; no ONNX export ([details](semantic-segmentation.md)) |
 | `keypoint` | none (top-down, per instance) | `PCK` | `KeypointCriterion`, `KeypointPostprocess`, augment pipeline `keypoint`, head `KeypointHead` or `DeconvKeypointHead` (`num_keypoints` from the skeleton); no multi-scale training, no ONNX export ([details](keypoint-estimation.md)) |
@@ -111,6 +111,8 @@ class Conv(nn.Module):
 
 - `check_graph(spec)` checks the graph's output node against its task.
 - `check_compatibility(task, recipe)` checks criterion, postprocess and augmentation.
+- `check_head(spec, recipe)` refuses a criterion or postprocess made for another head of the same task (for example
+  `MaskRCNNCriterion` with a `YOLOXSegHead`), when a recipe is derived in the GUI and when a job is queued.
 - `check_recipe(recipe, kind)` adds data checks (for example polygon coverage for instance segmentation, or a
   detection dataset given to a classifier and the reverse) and is what the scheduler runs before it queues a
   job.

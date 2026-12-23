@@ -29,6 +29,7 @@ from cvlib.data.classification import (
     ClsValTransform,
     build_dataset,
     check_class_map,
+    cls_crop,
     cls_resize,
     collate,
     describe,
@@ -196,7 +197,8 @@ class ClassificationTrainer(BaseTrainer):
         resize = cls_resize(recipe)
         self.train_set = build_dataset(dcfg["train"], ClsTrainTransform.from_cfg(size, recipe.get("augment")))
         self.classes = self.train_set.classes
-        self.val_set = build_dataset(dcfg["val"], ClsValTransform(size, resize)) if dcfg.get("val") else None
+        self.val_set = (build_dataset(dcfg["val"], ClsValTransform(size, resize, cls_crop(recipe)))
+                        if dcfg.get("val") else None)
         if self.val_set is not None:
             check_class_map(self.classes, self.val_set.classes, "the training set", "the validation set")
         if len(self.classes) < 2:

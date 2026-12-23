@@ -1,0 +1,20 @@
+# ResNet-34 image classifier (He et al., 2016), torchvision layout: a 7x7 stem, four stages of basic
+# blocks, global average pooling and a linear classifier. Node ids follow cvlib's ResNet backbones
+# (stem, res2..res5), so torchvision ImageNet weights load with the torchvision_resnet converter.
+# num_classes is set from the dataset by the recipe.
+name: resnet34_cls
+task: classify
+inputs:
+  - {id: image, channels: 3}
+nodes:
+  # ---------------------------------------------------------------- backbone
+  - {id: stem, type: ResNetStem, in: [image], args: {out_ch: 64, deep: false}, group: backbone}
+  - {id: res2, type: ResStage, in: [stem], args: {block: basic, width: 64, n: 3, s: 1, variant: b, identity_first: true}, group: backbone}
+  - {id: res3, type: ResStage, in: [res2], args: {block: basic, width: 128, n: 4, s: 2, variant: b}, group: backbone}
+  - {id: res4, type: ResStage, in: [res3], args: {block: basic, width: 256, n: 6, s: 2, variant: b}, group: backbone}
+  - {id: res5, type: ResStage, in: [res4], args: {block: basic, width: 512, n: 3, s: 2, variant: b}, group: backbone}
+  # ---------------------------------------------------------------- neck
+  - {id: pool, type: GlobalPool, in: [res5], args: {pool: avg}, group: neck}
+  # ---------------------------------------------------------------- head
+  - {id: head, type: ClassifierHead, in: [pool], args: {num_classes: 1000, dropout: 0.0}, group: head}
+outputs: [head]

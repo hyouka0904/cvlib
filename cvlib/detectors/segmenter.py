@@ -45,19 +45,24 @@ class SegmentationCriterion(nn.Module):
     """Cross-entropy over labelled pixels; pixels marked ``ignore_index`` add nothing.
 
     A batch whose pixels are all ignored gives a zero loss that still has a gradient path (so DDP and the
-    optimizer step stay in step), not NaN."""
+    optimizer step stay in step), not NaN. A head with an auxiliary output (``(logits, aux)`` in training) adds
+    ``aux_weight`` times its cross-entropy."""
 
     def __init__(self, ignore_index: int = IGNORE_INDEX, label_smoothing: float = 0.0,
-                 class_weights: list[float] | None = None) -> None:
+                 class_weights: list[float] | None = None, aux_weight: float = 0.4) -> None:
         super().__init__()
         if not 0.0 <= label_smoothing < 1.0:
             raise ValueError("label_smoothing must be in [0, 1)")
         self.ignore_index = int(ignore_index)
         self.label_smoothing = float(label_smoothing)
         self.class_weights = list(class_weights) if class_weights else None
+        self.aux_weight = float(aux_weight)
 
-    def forward(self, logits: torch.Tensor, targets: list[dict[str, torch.Tensor]],
-                **_: object) -> dict[str, torch.Tensor]:
+    def forward(self, logits: torch.Tensor | tuple[torch.Tensor, torch.Tensor],
+                targets: list[dict[str, torch.Tensor]], **_: object) -> dict[str, torch.Tensor]:
+        if isinstance(logits, tuple):
+            out, aux = self.forward(logits[0], targets), self.forward(logits[1], targets)
+            return {**out, "loss": out["loss"] + self.aux_weight * aux["loss"], "loss_aux": aux["loss_seg"]}
         if logits.dim() != 4:
             raise ValueError(f"a segmentation criterion needs [B, C, H, W] logits, got {tuple(logits.shape)} "
                              "(is the graph's output a SegHead?)")

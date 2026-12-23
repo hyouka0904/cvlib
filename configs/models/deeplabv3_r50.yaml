@@ -1,0 +1,17 @@
+# DeepLabV3 (Chen et al., 2017) on a dilated ResNet (output stride 8, three-convolution
+# stem), with an auxiliary FCN head on res4 in training. Same layout as GluonCV's models, whose weights load with the
+# segmenter_gluon converter.
+name: deeplabv3_r50
+task: semantic_seg
+inputs:
+  - {id: image, channels: 3}
+nodes:
+  # ---------------------------------------------------------------- backbone
+  - {id: stem, type: ResNetStem, in: [image], args: {out_ch: 128, deep: true}, group: backbone}
+  - {id: res2, type: ResStage, in: [stem], args: {block: bottleneck, width: 64, n: 3, s: 1, variant: b}, group: backbone}
+  - {id: res3, type: ResStage, in: [res2], args: {block: bottleneck, width: 128, n: 4, s: 2, variant: b}, group: backbone}
+  - {id: res4, type: ResStage, in: [res3], args: {block: bottleneck, width: 256, n: 6, s: 1, variant: b, dilation: 2}, group: backbone}
+  - {id: res5, type: ResStage, in: [res4], args: {block: bottleneck, width: 512, n: 3, s: 1, variant: b, dilation: 4}, group: backbone}
+  # ---------------------------------------------------------------- head
+  - {id: head, type: DeepLabV3Head, in: [res5, res4], args: {num_classes: 21}, group: head}
+outputs: [head]

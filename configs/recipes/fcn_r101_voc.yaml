@@ -1,0 +1,23 @@
+# FCN ResNet-101 on Pascal VOC 2012 (background and 20 classes). The published mIoU averages several scales and
+# mirrored images and is of the VOC test server, so a value on the validation set is not the same measurement.
+# scripts/seg_dataset.py voc prepares the dataset.
+model: ../models/fcn_r101.yaml
+input: {color: rgb, scale: 0.00392156862745098, mean: [0.485, 0.456, 0.406], std: [0.229, 0.224, 0.225], resize: letterbox}
+criterion: {type: SegmentationCriterion, aux_weight: 0.5}
+postprocess: {type: SegmentationPostprocess}
+classes: [{id: 1, name: background}, {id: 2, name: aeroplane}, {id: 3, name: bicycle}, {id: 4, name: bird},
+          {id: 5, name: boat}, {id: 6, name: bottle}, {id: 7, name: bus}, {id: 8, name: car},
+          {id: 9, name: cat}, {id: 10, name: chair}, {id: 11, name: cow}, {id: 12, name: diningtable},
+          {id: 13, name: dog}, {id: 14, name: horse}, {id: 15, name: motorbike}, {id: 16, name: person},
+          {id: 17, name: pottedplant}, {id: 18, name: sheep}, {id: 19, name: sofa}, {id: 20, name: train},
+          {id: 21, name: tvmonitor}]
+data:
+  img_size: 480
+  num_workers: 4
+  train: {ann_file: "${CVLIB_HOME}/datasets/voc-seg/train.json", img_dir: "${CVLIB_HOME}/datasets/voc-seg"}
+  val: {ann_file: "${CVLIB_HOME}/datasets/voc-seg/val.json", img_dir: "${CVLIB_HOME}/datasets/voc-seg"}
+augment: {pipeline: semseg, scale: [0.5, 2.0], hflip: 0.5, hsv: true}
+eval: {scales: [0.5, 0.75, 1.0, 1.25, 1.5, 1.75], flip: true}
+optim: {type: SGD, lr: 0.01, base_batch: 16, weight_decay: 1.0e-4, nesterov: false}
+schedule: {type: cosine, epochs: 50, warmup_epochs: 1, min_lr_ratio: 0.01}
+train: {batch: 16, amp: auto, ema: false, eval_interval: 5, save_interval: 0, log_interval: 20}

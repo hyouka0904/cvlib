@@ -64,10 +64,11 @@ class ConvNormLayer(nn.Module):
     """Conv2d -> BatchNorm (PyTorch defaults) -> activation. Keys ``conv`` / ``norm``."""
 
     def __init__(self, c_in: int, c_out: int, k: int, s: int, act: str = "none", bias: bool = False,
-                 padding: int | None = None, frozen_norm: bool = False, groups: int = 1) -> None:
+                 padding: int | None = None, frozen_norm: bool = False, groups: int = 1,
+                 dilation: int = 1) -> None:
         super().__init__()
-        self.conv = nn.Conv2d(c_in, c_out, k, s, (k - 1) // 2 if padding is None else padding, groups=groups,
-                              bias=bias)
+        self.conv = nn.Conv2d(c_in, c_out, k, s, (k - 1) // 2 * dilation if padding is None else padding, dilation,
+                              groups, bias=bias)
         self.norm = FrozenBatchNorm2d(c_out) if frozen_norm else nn.BatchNorm2d(c_out)
         self.act = make_act(act)
 
@@ -118,13 +119,13 @@ class BasicBlock(nn.Module):
     expansion = 1
 
     def __init__(self, c_in: int, c_out: int, stride: int, shortcut: bool, act: str, variant: str,
-                 fn: bool = False) -> None:
+                 fn: bool = False, dilation: int = 1) -> None:
         super().__init__()
         self.shortcut = shortcut
         if not shortcut:
             self.short = _shortcut(c_in, c_out, stride, variant, fn)
-        self.branch2a = ConvNormLayer(c_in, c_out, 3, stride, act=act, frozen_norm=fn)
-        self.branch2b = ConvNormLayer(c_out, c_out, 3, 1, frozen_norm=fn)
+        self.branch2a = ConvNormLayer(c_in, c_out, 3, stride, act=act, frozen_norm=fn, dilation=dilation)
+        self.branch2b = ConvNormLayer(c_out, c_out, 3, 1, frozen_norm=fn, dilation=dilation)
         self.act = make_act(act)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
@@ -136,11 +137,11 @@ class BottleNeck(nn.Module):
     expansion = 4
 
     def __init__(self, c_in: int, c_out: int, stride: int, shortcut: bool, act: str, variant: str,
-                 fn: bool = False) -> None:
+                 fn: bool = False, dilation: int = 1) -> None:
         super().__init__()
         s1, s2 = (stride, 1) if variant == "a" else (1, stride)
         self.branch2a = ConvNormLayer(c_in, c_out, 1, s1, act=act, frozen_norm=fn)
-        self.branch2b = ConvNormLayer(c_out, c_out, 3, s2, act=act, frozen_norm=fn)
+        self.branch2b = ConvNormLayer(c_out, c_out, 3, s2, act=act, frozen_norm=fn, dilation=dilation)
         self.branch2c = ConvNormLayer(c_out, c_out * self.expansion, 1, 1, frozen_norm=fn)
         self.shortcut = shortcut
         if not shortcut:
@@ -207,6 +208,8 @@ class ResStageArgs(Args):
     freeze_norm: bool = Field(False, description="Use frozen BatchNorm (fixed statistics and affine)")
     identity_first: bool = Field(False, description="Identity shortcut in the first block when its input and "
                                  "output shapes match (torchvision ResNet); off: a 1x1 projection (RT-DETR PResNet)")
+    dilation: int = Field(1, ge=1, description="Dilation of the 3x3 convolutions (dilated ResNet for dense "
+                          "prediction: stride 1 with dilation 2, 4); the first block uses half of it, at least 1")
 
 
 @MODULES.register("ResStage", category="backbone")
@@ -229,7 +232,7 @@ class ResStage(nn.Module):
         for i in range(args.n):
             identity = i != 0 or (args.identity_first and args.s == 1 and c_in == args.width * block.expansion)
             self.blocks.append(block(c_in, args.width, args.s if i == 0 else 1, identity, args.act, args.variant,
-                                     args.freeze_norm))
+                                     args.freeze_norm, args.dilation if i else max(1, args.dilation // 2)))
             c_in = args.width * block.expansion
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:

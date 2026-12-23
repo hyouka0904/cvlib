@@ -86,13 +86,24 @@ def keep_ratio(image: np.ndarray, size: tuple[int, int], pad_value: Any = 0,
     return resized, (nw / w, nh / h)
 
 
-def center_crop(image: np.ndarray, size: tuple[int, int], crop_ratio: float = 0.875) -> tuple[np.ndarray, float]:
+def _resize_pil(image: np.ndarray, size: tuple[int, int], mode: str) -> np.ndarray:
+    """Pillow's resize to ``(W, H)``: antialiased when shrinking, as ImageNet models are evaluated."""
+    from PIL import Image
+
+    return np.asarray(Image.fromarray(image).resize(size, getattr(Image.Resampling, mode.upper())))
+
+
+def center_crop(image: np.ndarray, size: tuple[int, int], crop_ratio: float = 0.875,
+                interpolation: str = "linear") -> tuple[np.ndarray, float]:
     """Classification evaluation resize: scale the short side to ``min(size) / crop_ratio`` and cut the centre
-    ``size`` (H, W) out (the ImageNet "resize 256, crop 224" rule)."""
+    ``size`` (H, W) out (the ImageNet "resize 256, crop 224" rule). ``interpolation``: ``linear`` (OpenCV, not
+    antialiased), or ``bilinear`` / ``bicubic`` as Pillow does them (antialiased; what published ImageNet
+    accuracies are measured with)."""
     h, w = image.shape[:2]
     r = (min(size) / crop_ratio) / min(h, w)
     nw, nh = max(size[1], int(round(w * r))), max(size[0], int(round(h * r)))
-    resized = cv2.resize(image, (nw, nh), interpolation=cv2.INTER_LINEAR)
+    resized = (cv2.resize(image, (nw, nh), interpolation=cv2.INTER_LINEAR) if interpolation == "linear"
+               else _resize_pil(image, (nw, nh), interpolation))
     y0, x0 = (nh - size[0]) // 2, (nw - size[1]) // 2
     return np.ascontiguousarray(resized[y0:y0 + size[0], x0:x0 + size[1]]), r
 
@@ -101,11 +112,12 @@ ResizeMode = Literal["letterbox", "stretch", "keep_ratio", "center_crop"]
 
 
 def resize_image(image: np.ndarray, size: tuple[int, int], mode: str = "letterbox",
-                 pad_value: Any = None) -> tuple[np.ndarray, tuple[float, float]]:
+                 pad_value: Any = None, crop: dict[str, Any] | None = None) -> tuple[np.ndarray, tuple[float, float]]:
     """Resize for the network. Returns the image and ``(rx, ry)``: network pixels per original pixel.
 
     ``size`` is ``(H, W)`` for ``letterbox`` / ``stretch`` and ``(short side, max long side)`` for
-    ``keep_ratio`` (output padded to a multiple of 32, so its size varies per image).
+    ``keep_ratio`` (output padded to a multiple of 32, so its size varies per image). ``crop``: options of
+    :func:`center_crop`.
     """
     if mode == "letterbox":
         out, r = letterbox(image, size)
@@ -115,7 +127,7 @@ def resize_image(image: np.ndarray, size: tuple[int, int], mode: str = "letterbo
     if mode == "keep_ratio":
         return keep_ratio(image, size, 0 if pad_value is None else pad_value)
     if mode == "center_crop":  # classification only: the ratio does not map boxes (the crop has an offset)
-        out, r = center_crop(image, size)
+        out, r = center_crop(image, size, **(crop or {}))
         return out, (r, r)
     raise ValueError(f"unknown resize mode '{mode}' (expected 'letterbox', 'stretch', 'keep_ratio' or "
                      "'center_crop')")

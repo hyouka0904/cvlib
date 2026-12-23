@@ -140,12 +140,25 @@ def keypoint_report(instances: list[dict[str, Any]], skeleton: Skeleton, thr: fl
 
 @torch.no_grad()
 def predict_crops(det: nn.Module, images: torch.Tensor, device: torch.device,
-                  amp_dtype: torch.dtype | None = None) -> tuple[torch.Tensor, np.ndarray, np.ndarray]:
-    """``(heatmaps, [N, K, 2] input-space points, [N, K] confidence)`` for a batch of crops."""
+                  amp_dtype: torch.dtype | None = None, flip_pairs: list[tuple[int, int]] | None = None,
+                  ) -> tuple[torch.Tensor, np.ndarray, np.ndarray]:
+    """``(heatmaps, [N, K, 2] input-space points, [N, K] confidence)`` for a batch of crops. ``flip_pairs`` (left /
+    right keypoint indices): average the heatmaps with those of the mirrored crops (the usual flip test)."""
     images = images.to(device, non_blocking=True)
     with autocast(device, amp_dtype):
         heat = det.model(det.normalize(images))
+        mirrored = det.model(det.normalize(images.flip(-1))) if flip_pairs is not None else None
     heat = heat.float()
+    if mirrored is not None:
+        order = list(range(heat.shape[1]))
+        for a, b in flip_pairs or []:
+            order[a], order[b] = b, a
+        mirrored = mirrored.float()[:, order].flip(-1)
+        # a model whose grid is shifted (postprocess.shift) is shifted the other way in the mirrored crop
+        cells = round(-2 * float(getattr(det.postprocess, "shift", 0.0)) * heat.shape[-1] / images.shape[-1])
+        if cells > 0:
+            mirrored = torch.cat([mirrored[..., :cells], mirrored[..., :-cells]], -1)
+        heat = (heat + mirrored) / 2
     pts, conf = decode_heatmaps(heat, images.shape[-1] / heat.shape[-1])
     return heat, pts + float(getattr(det.postprocess, "shift", 0.0)), conf
 
@@ -154,6 +167,87 @@ def to_image(points: np.ndarray, conf: np.ndarray, matrix: np.ndarray) -> np.nda
     """``[K, 3]`` (x, y, confidence) in original image pixels from input-space points."""
     xy = transform_points(invert_affine(matrix), points)
     return np.concatenate([xy, np.asarray(conf, np.float64)[:, None]], 1)
+
+
+def oks_nms(points: np.ndarray, scores: np.ndarray, areas: np.ndarray, sigmas: list[float],
+            thr: float = 0.9) -> list[int]:
+    """Indices kept, best score first: an instance whose keypoints are closer than OKS ``thr`` to a better one is a
+    duplicate. ``points`` ``[N, K, 2]``."""
+    var = (np.asarray(sigmas, np.float64) * 2) ** 2
+    order = np.argsort(-np.asarray(scores), kind="stable")
+    keep: list[int] = []
+    while len(order):
+        i, rest = int(order[0]), order[1:]
+        keep.append(i)
+        if not len(rest):
+            break
+        d2 = ((points[rest] - points[i]) ** 2).sum(-1)
+        e = d2 / var / ((areas[rest] + areas[i])[:, None] / 2 + np.spacing(1)) / 2
+        order = rest[np.exp(-e).mean(1) <= thr]
+    return keep
+
+
+@torch.no_grad()
+def evaluate_coco_topdown(pred: Any, ann_file: str | Path, img_dir: str | Path, detections: list[dict[str, Any]],
+                          image_ids: list[int] | None = None, flip: bool = True, det_thr: float = 0.0,
+                          kpt_thr: float = 0.2) -> tuple[dict[str, float], list[dict[str, Any]]]:
+    """COCO keypoint AP the way papers measure a top-down model: every person detection is cropped (matched to a
+    ground truth or not), flip test, score = box score x mean confidence of the keypoints above ``kpt_thr``, OKS
+    suppression at 0.9, then pycocotools with the annotated areas. Returns the metrics and the COCO results.
+
+    ``pred``: a :class:`cvlib.engine.predictor.KeypointPredictor`."""
+    import contextlib
+    import io
+
+    from pycocotools.coco import COCO
+    from pycocotools.cocoeval import COCOeval
+
+    from cvlib.data.keypoints import keypoint_category
+    from cvlib.imageio import imread
+
+    sk = pred.skeleton
+    if not sk.sigmas:
+        raise ValueError("COCO keypoint AP needs the skeleton's sigmas")
+    data = json.loads(Path(ann_file).read_text(encoding="utf-8"))
+    cat = int(keypoint_category(data)["id"])
+    images = {im["id"]: im for im in data["images"]}
+    ids = list(images) if image_ids is None else list(image_ids)
+    per: dict[Any, list[dict[str, Any]]] = {}
+    for d in detections:
+        if d.get("category_id", cat) == cat and float(d.get("score", 1.0)) >= det_thr:
+            per.setdefault(d["image_id"], []).append(d)
+    results: list[dict[str, Any]] = []
+    for i in ids:
+        dets = per.get(i)
+        if not dets:
+            continue
+        image = imread(str(Path(img_dir) / images[i]["file_name"]))
+        if image is None:
+            raise FileNotFoundError(f"cannot read image {images[i]['file_name']}")
+        kps = np.stack(pred.predict(image, [d["bbox"] for d in dets], flip=flip))
+        conf = kps[..., 2]
+        good = conf > kpt_thr
+        mean = np.where(good.any(1), (conf * good).sum(1) / np.maximum(good.sum(1), 1), 0.0)
+        scores = np.array([float(d.get("score", 1.0)) for d in dets]) * mean
+        areas = np.array([float(d["bbox"][2]) * float(d["bbox"][3]) for d in dets])
+        for k in oks_nms(kps[..., :2], scores, areas, sk.sigmas):
+            results.append({"image_id": i, "category_id": cat, "score": float(scores[k]),
+                            "keypoints": np.concatenate([kps[k, :, :2], np.ones((len(kps[k]), 1))], 1).round(3)
+                            .reshape(-1).tolist()})
+    names = ["OKS_AP", "OKS_AP50", "OKS_AP75", "OKS_APm", "OKS_APl", "OKS_AR"]
+    if not results:
+        return dict.fromkeys(names, 0.0), results
+    with contextlib.redirect_stdout(io.StringIO()):
+        gt = COCO()
+        gt.dataset = data
+        gt.createIndex()
+        ev = COCOeval(gt, gt.loadRes(results), "keypoints")
+        ev.params.kpt_oks_sigmas = np.asarray(sk.sigmas, np.float64)
+        ev.params.imgIds, ev.params.catIds = ids, [cat]
+        ev.evaluate()
+        ev.accumulate()
+        ev.summarize()
+    return {n: float(max(v, 0.0)) for n, v in zip(names, ev.stats)}, results
 
 
 @torch.no_grad()

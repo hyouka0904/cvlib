@@ -3,6 +3,7 @@ from cvlib.detectors import (  # noqa: F401  (registers criteria / postprocesses
     dfine,
     fcos,
     keypoint,
+    mask_rcnn,
     rtdetr,
     rtmdet,
     segmenter,

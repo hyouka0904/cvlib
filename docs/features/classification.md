@@ -42,6 +42,23 @@ converter (outputs match torchvision exactly). The recipe sets `num_classes` fro
 `fc` is skipped as a shape mismatch when fine-tuning. Any backbone feature map can feed `ClassifierHead`
 (it pools itself when given a feature map); the graph editor offers both components under *head* and *neck*.
 
+`resnet34_cls`, `resnet50_cls` and `resnet101_cls` are the larger ResNets with the same node ids.
+
+## ImageNet classifiers with published accuracy
+
+`resnet18_imagenet`, `resnet34_imagenet`, `resnet50_imagenet` and `resnet101_imagenet` are whole 1000-class classifiers
+with the weights of *ResNet strikes back* (Wightman et al., 2021, procedure A1; Apache-2.0): 71.5, 76.4, 80.4 and 81.5 %
+top-1 at 224 px. They work without training, and their backbones (`resnet50_a1_in1k_backbone`, ...) start other models.
+
+```bash
+cvlib predict configs/recipes/resnet50_imagenet.yaml photo.jpg --weights resnet50_a1_in1k
+cvlib eval configs/recipes/resnet50_imagenet.yaml --weights resnet50_a1_in1k   # needs ImageNet val
+```
+
+The validation set is a folder with one sub-folder per WordNet id (`$CVLIB_HOME/datasets/imagenet/val/n01440764/...`). The
+published numbers depend on the resize, so the recipes set `input.crop_ratio: 0.95` and `input.interpolation: bicubic`
+(Pillow's antialiased resize; also `bilinear`, and `linear`, the default, OpenCV's).
+
 ## Class map
 
 The class map is the list `[{id, name}]` of the dataset's categories sorted by category id. Output index `k`
@@ -62,7 +79,7 @@ maps model classes to project tags (by id and name, then by name; unknown classe
 by classification snapshots, `"task": "classify"`) or a folder with one sub-folder per class. Images with no
 label or more than one label are skipped and counted in `skipped` (`unlabeled`, `multiple`); a detection file
 is refused. Training uses a random resized crop, flips and optional HSV jitter (`augment.pipeline: classify`);
-validation and inference resize with `input.resize`: `center_crop` (the default, `crop_ratio` 0.875), `stretch`
+validation and inference resize with `input.resize`: `center_crop` (the default; `input.crop_ratio` 0.875 and `input.interpolation: linear` unless set), `stretch`
 or `letterbox`. `keep_ratio` is refused for classifiers (no fixed input size), and `center_crop` is refused for
 detection and segmentation models (it cuts off boxes).
 

@@ -1,0 +1,28 @@
+# Mask R-CNN ResNet-50 FPN on COCO instance segmentation. Published for these weights (GluonCV model zoo, val2017):
+# box AP 39.2, mask AP 35.4. Short side 800, long side <= 1333, horizontal flip only, SGD lr 0.02 at batch 16.
+model: ../models/mask_rcnn_r50_fpn.yaml
+num_classes: 80
+pretrained: {source: resnet50_imagenet_tv}
+input:
+  color: rgb
+  scale: 0.00392156862745098
+  mean: [0.485, 0.456, 0.406]
+  std: [0.229, 0.224, 0.225]
+  resize: keep_ratio  # padded to a multiple of 32 with the mean colour
+criterion: {type: MaskRCNNCriterion}
+postprocess: {type: MaskRCNNPostprocess, score_thr: 0.01, nms_iou: 0.5, max_det: 100}
+data:
+  img_size: [800, 1333]  # keep_ratio: (short side, max long side)
+  num_workers: 4
+  train: {ann_file: "${CVLIB_HOME}/datasets/coco/annotations/instances_train2017.json", img_dir: "${CVLIB_HOME}/datasets/coco/train2017"}
+  val: {ann_file: "${CVLIB_HOME}/datasets/coco/annotations/instances_val2017.json", img_dir: "${CVLIB_HOME}/datasets/coco/val2017"}
+augment: {pipeline: seg, hsv_prob: 0.0, flip_prob: 0.5, affine_prob: 0.0}
+optim: {type: SGD, lr: 0.02, base_batch: 16, momentum: 0.9, nesterov: false, weight_decay: 1.0e-4}
+schedule: {type: multistep, epochs: 26, milestones: [16, 22], gamma: 0.1, warmup_steps: 1000, warmup_factor: 0.001, no_aug_epochs: 0}
+train:
+  freeze_nodes: [stem, res2]
+  batch: 16
+  amp: auto
+  ema: false
+  eval_interval: 2
+  save_interval: 2

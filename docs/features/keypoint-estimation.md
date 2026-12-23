@@ -184,6 +184,9 @@ cvlib predict configs/recipes/simplepose_r18_coco.yaml photo.jpg --weights simpl
 cvlib eval configs/recipes/simplepose_r18_coco.yaml --weights simplepose_r18_coco   # needs COCO val2017
 ```
 
+The published AP is 68.4 (ResNet-18) and 72.2 (ResNet-50). It is measured with detected boxes and a flip test:
+`--protocol coco`, see [Evaluation and benchmarks](evaluation-and-benchmarks.md#keypoint-protocol-of-the-papers).
+
 In a pipeline, choose the recipe and the weights in the *Keypoint model* node. YOLOX finds 80 classes, so set the
 detector's `classes` to `[0]` (person); the check warns about it.
 

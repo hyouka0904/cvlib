@@ -39,6 +39,7 @@ include = ["cvlib*"]
 
 [tool.setuptools.package-data]
 "cvlib.server" = ["static/**/*"]  # the built web GUI, when present
+"cvlib.data" = ["*.txt"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

@@ -166,6 +166,94 @@ SOURCES: dict[str, WeightSource] = {
         "torchvision_resnet",
         "BSD-3-Clause",
     ),
+    # ResNets of "ResNet strikes back" (Wightman et al., 2021), procedure A1, from the authors' release (timm): the
+    # whole ImageNet classifier; timm uses torchvision's parameter names
+    "resnet18_a1_in1k": WeightSource(
+        "resnet18_a1_in1k",
+        "https://github.com/huggingface/pytorch-image-models/releases/download/v0.1-rsb-weights/resnet18_a1_0-d63eafa0.pth",
+        "d63eafa07a6e32a39d328e364f8c9f89d671444ecc7f02aa0f7eb8882af3dd29",
+        "torchvision_resnet_cls",
+        "Apache-2.0",
+    ),
+    "resnet18_a1_in1k_backbone": WeightSource(
+        "resnet18_a1_in1k_backbone",
+        "https://github.com/huggingface/pytorch-image-models/releases/download/v0.1-rsb-weights/resnet18_a1_0-d63eafa0.pth",
+        "d63eafa07a6e32a39d328e364f8c9f89d671444ecc7f02aa0f7eb8882af3dd29",
+        "torchvision_resnet",
+        "Apache-2.0",
+    ),
+    "resnet34_a1_in1k": WeightSource(
+        "resnet34_a1_in1k",
+        "https://github.com/huggingface/pytorch-image-models/releases/download/v0.1-rsb-weights/resnet34_a1_0-46f8f793.pth",
+        "46f8f7930534e471b9a139b278896db5d11d17b8ea3fcc90ad43deed9e5e27d7",
+        "torchvision_resnet_cls",
+        "Apache-2.0",
+    ),
+    "resnet34_a1_in1k_backbone": WeightSource(
+        "resnet34_a1_in1k_backbone",
+        "https://github.com/huggingface/pytorch-image-models/releases/download/v0.1-rsb-weights/resnet34_a1_0-46f8f793.pth",
+        "46f8f7930534e471b9a139b278896db5d11d17b8ea3fcc90ad43deed9e5e27d7",
+        "torchvision_resnet",
+        "Apache-2.0",
+    ),
+    "resnet50_a1_in1k": WeightSource(
+        "resnet50_a1_in1k",
+        "https://github.com/huggingface/pytorch-image-models/releases/download/v0.1-rsb-weights/resnet50_a1_0-14fe96d1.pth",
+        "14fe96d1f9fb311a60490082d2077e6e60427dcfe21839ddf934cce948f72b0f",
+        "torchvision_resnet_cls",
+        "Apache-2.0",
+    ),
+    "resnet50_a1_in1k_backbone": WeightSource(
+        "resnet50_a1_in1k_backbone",
+        "https://github.com/huggingface/pytorch-image-models/releases/download/v0.1-rsb-weights/resnet50_a1_0-14fe96d1.pth",
+        "14fe96d1f9fb311a60490082d2077e6e60427dcfe21839ddf934cce948f72b0f",
+        "torchvision_resnet",
+        "Apache-2.0",
+    ),
+    "resnet101_a1_in1k": WeightSource(
+        "resnet101_a1_in1k",
+        "https://github.com/huggingface/pytorch-image-models/releases/download/v0.1-rsb-weights/resnet101_a1_0-cdcb52a9.pth",
+        "cdcb52a9df09a641606696e5520e4fbbe8256ee4983d8b4dd1a1ef87a9b8846f",
+        "torchvision_resnet_cls",
+        "Apache-2.0",
+    ),
+    "resnet101_a1_in1k_backbone": WeightSource(
+        "resnet101_a1_in1k_backbone",
+        "https://github.com/huggingface/pytorch-image-models/releases/download/v0.1-rsb-weights/resnet101_a1_0-cdcb52a9.pth",
+        "cdcb52a9df09a641606696e5520e4fbbe8256ee4983d8b4dd1a1ef87a9b8846f",
+        "torchvision_resnet",
+        "Apache-2.0",
+    ),
+    # GluonCV Mask R-CNN (He et al., 2017)
+    "mask_rcnn_r50_fpn_coco": WeightSource(
+        "mask_rcnn_r50_fpn_coco",
+        "https://apache-mxnet.s3-accelerate.dualstack.amazonaws.com/gluon/models/mask_rcnn_fpn_resnet50_v1b_coco-1364d0af.zip",
+        "d424bbcf37140d69f3592f6daf5e47d8d2d75c7c61245fd7e6a87f253569990c",
+        "mask_rcnn_gluon",
+        "Apache-2.0",
+    ),
+    # GluonCV semantic segmenters: DeepLabV3 (Chen et al., 2017) and FCN (Long et al., 2015) on dilated ResNets
+    "deeplabv3_r101_voc": WeightSource(
+        "deeplabv3_r101_voc",
+        "https://apache-mxnet.s3-accelerate.dualstack.amazonaws.com/gluon/models/deeplab_resnet101_voc-311ed22c.zip",
+        "bfd086b9f7f8ef63ff16d4663be4665eade757ce513a5dbe68b6c3591489ac87",
+        "segmenter_gluon",
+        "Apache-2.0",
+    ),
+    "deeplabv3_r50_ade20k": WeightSource(
+        "deeplabv3_r50_ade20k",
+        "https://apache-mxnet.s3-accelerate.dualstack.amazonaws.com/gluon/models/deeplab_resnet50_ade-c7789b23.zip",
+        "13fe18b6108e47dbd7e66c26951864a6886741b25e25415d53ff3dc44a2c138d",
+        "segmenter_gluon",
+        "Apache-2.0",
+    ),
+    "fcn_r101_voc": WeightSource(
+        "fcn_r101_voc",
+        "https://apache-mxnet.s3-accelerate.dualstack.amazonaws.com/gluon/models/fcn_resnet101_voc-12c2b9b3.zip",
+        "eb115d816c9374d49ae24a0ce8b1a80830f644468844d9df56b6cf32fd239636",
+        "segmenter_gluon",
+        "Apache-2.0",
+    ),
     # MMDetection RTMDet (Apache-2.0). download.openmmlab.com was unreachable when these were added: only the
     # hash prefix from the file name is checked and the conversion has not been run on the real files.
     "rtmdet_tiny": WeightSource(

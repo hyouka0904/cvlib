@@ -81,6 +81,28 @@ The recipe sets `num_classes` from the data. The graph opens in the Model Editor
 `semantic_seg`; `SegHead` is in the palette under *head*. A saved graph derives a new recipe from a
 segmentation base recipe.
 
+## Paper models: FCN and DeepLabV3
+
+| Recipe and weights | Network | Published mIoU |
+|---|---|---|
+| `deeplabv3_r50_ade20k` | DeepLabV3 (Chen et al., 2017), ResNet-50 | 42.5 on ADE20K val |
+| `deeplabv3_r101_voc` | DeepLabV3, ResNet-101 | 86.2 on the VOC 2012 test server |
+| `fcn_r101_voc` | FCN (Long et al., 2015), ResNet-101 | 83.6 on the VOC 2012 test server |
+
+The weights are GluonCV's (Apache-2.0) and load completely. All three use a ResNet of output stride 8: `res4` and `res5`
+have stride 1 and `dilation` 2 and 4. `DeepLabV3Head` and `FCNSegHead` take an optional second input (`res4`); it feeds
+an auxiliary head whose loss is added in training with `criterion.aux_weight`. A number on VOC's validation set is not
+the published measurement, so the [leaderboard](evaluation-and-benchmarks.md#leaderboard) never marks it as verified.
+
+`eval.scales` and `eval.flip` average the class probabilities over several input scales and mirrored images, as these
+numbers were measured; without them evaluation is one pass. cvlib averages whole images where GluonCV slides a window.
+
+```bash
+python scripts/seg_dataset.py ade20k ADEChallengeData2016 "$CVLIB_HOME/datasets/ade20k"
+python scripts/seg_dataset.py voc VOCdevkit/VOC2012 "$CVLIB_HOME/datasets/voc-seg"
+cvlib eval configs/recipes/deeplabv3_r50_ade20k.yaml --weights deeplabv3_r50_ade20k --limit 20
+```
+
 ## Data, resize and loss
 
 A dataset is either a snapshot file or a folder:

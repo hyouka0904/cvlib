@@ -39,14 +39,16 @@ flowchart LR
 - `weights_spec(value)` accepts three forms: a name in `SOURCES` (e.g. `yolox_s`), `path:converter` for a
   local official checkpoint, or the path of a cvlib checkpoint (`best.pt`). The `path:converter` form is only
   taken when the converter name is known, so Windows paths with a drive colon still work.
-- `SOURCES` holds 34 entries: COCO detectors (YOLOX, RT-DETR, D-FINE, RTMDet, torchvision FCOS), COCO human keypoint
-  models ([SimpleBaseline](keypoint-estimation.md#human-keypoints-with-official-weights)) and the ImageNet backbones. Each entry records URL, SHA-256 (or a torchvision file-name prefix of at
+- `SOURCES` (list: `cvlib weights list`) holds COCO detectors (YOLOX, RT-DETR, D-FINE, RTMDet, torchvision FCOS), COCO human keypoint
+  models ([SimpleBaseline](keypoint-estimation.md#human-keypoints-with-official-weights)) ImageNet classifiers and backbones, and
+  semantic segmenters. Each entry records URL, SHA-256 (or a torchvision file-name prefix of at
   least 8 hex digits), converter and licence. Add an entry only after checking the licence.
 - `fetch(name)` downloads into `$CVLIB_HOME/weights` (default `~/.cvlib/weights`) through a `.part` file and
   keeps it only if the hash matches.
 - `read_state_dict` loads with `weights_only=True` and prefers EMA weights when the checkpoint has them. MXNet
   `.params` files (also inside a zip) go through `cvlib/weights/mxnet.py`, a reader of plain dense arrays that checks
-  every length and needs no MXNet.
+  every length and needs no MXNet. Checkpoints older than PyTorch 1.6 are refused by `weights_only=True`; they go through
+  `cvlib/weights/legacy.py`, whose unpickler knows only containers and tensors.
 - `load_into` loads matching names and shapes and reports the rest (`loaded`, `missing`, `unexpected`,
   `shape_mismatch`), so a changed graph or class count still loads what fits. `LoadReport.complete` is true
   only when nothing is left over.

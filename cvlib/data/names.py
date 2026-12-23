@@ -24,6 +24,13 @@ VOC20 = [
 ]
 
 
+def imagenet_classes() -> list[tuple[str, str]]:
+    """``(WordNet id, name)`` of the 1000 ImageNet classes in the order of every ImageNet model's output (which is
+    also the order of class folders named by WordNet id)."""
+    text = Path(__file__).with_name("imagenet_classes.txt").read_text(encoding="utf-8")
+    return [tuple(line.split(" ", 1)) for line in text.splitlines()]  # type: ignore[misc]
+
+
 def recipe_class_names(recipe: dict[str, Any]) -> list[str] | None:
     """Recipe ``class_names``, else the validation set's categories, else COCO / VOC names by class count."""
     if recipe.get("class_names"):
@@ -35,4 +42,12 @@ def recipe_class_names(recipe: dict[str, Any]) -> list[str] | None:
             return [c["name"] for c in sorted(cats, key=lambda c: c["id"])]
         except (OSError, ValueError, KeyError):
             pass
-    return {80: COCO80, 20: VOC20}.get(int(recipe.get("num_classes") or 0))
+    n = int(recipe.get("num_classes") or 0)
+    if n == 1000:
+        return [name for _, name in imagenet_classes()]
+    return {80: COCO80, 20: VOC20}.get(n)
+
+
+def ade20k_classes() -> list[str]:
+    """The 150 classes of the ADE20K scene parsing challenge in id order (1..150)."""
+    return Path(__file__).with_name("ade20k_classes.txt").read_text(encoding="utf-8").splitlines()

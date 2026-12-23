@@ -83,7 +83,8 @@ class Trainer(BaseTrainer):
         if pipeline == "seg":  # mask targets are made at the model's prototype stride
             strides = [m.proto_stride for m in self.detector.modules() if hasattr(m, "proto_stride")]
             if not strides:
-                raise ValueError("augment pipeline 'seg' needs a model with a mask branch (MaskProto + YOLOXSegHead)")
+                raise ValueError("augment pipeline 'seg' needs a model with a mask branch "
+                                 "(MaskProto + YOLOXSegHead, or MaskRCNNHead)")
             self.train_data.post.mask_stride = int(strides[0])
 
         # optimisation

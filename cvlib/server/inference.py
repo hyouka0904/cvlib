@@ -137,8 +137,7 @@ class InferenceService:
             d = m.det.predict(x)[0].to("cpu").unresize(r)
         ms = (time.perf_counter() - t0) * 1000
         keep = d.scores >= conf
-        d = type(d)(d.boxes[keep], d.scores[keep], d.labels[keep],
-                    d.masks[keep] if d.masks is not None else None, d.mask_stride)
+        d = d.pick(keep)
         polygons = detection_polygons(d, r, image.shape[:2])
         dets = []
         for i, (b, s, lab) in enumerate(zip(d.boxes.tolist(), d.scores.tolist(), d.labels.tolist())):
@@ -162,7 +161,7 @@ def detection_polygons(d: Any, ratio: Any, orig_size: tuple[int, int]) -> list[l
         return None
     out: list[list[float] | None] = []
     for k in range(0, len(d), 32):
-        part = type(d)(d.boxes[k:k + 32], d.scores[k:k + 32], d.labels[k:k + 32], d.masks[k:k + 32], d.mask_stride)
+        part = d.pick(slice(k, k + 32))
         for m in part.image_masks(ratio, orig_size).numpy():
             out.append(mask_to_polygon(m)[0])
     return out

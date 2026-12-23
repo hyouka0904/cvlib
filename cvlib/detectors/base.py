@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 import torch
@@ -29,14 +29,20 @@ class Detections:
     labels: torch.Tensor  # [N] contiguous class index
     masks: torch.Tensor | None = None  # [N, Hm, Wm] probabilities, network coordinates
     mask_stride: int = 4
+    roi_masks: bool = False  # masks are [N, m, m] probabilities inside each box (two-stage models), not image maps
 
     def _with(self, boxes: torch.Tensor) -> Detections:
-        return Detections(boxes, self.scores, self.labels, self.masks, self.mask_stride)
+        return replace(self, boxes=boxes)
+
+    def pick(self, index: Any) -> Detections:
+        """A subset (slice, index or boolean tensor), masks included."""
+        return replace(self, boxes=self.boxes[index], scores=self.scores[index], labels=self.labels[index],
+                       masks=None if self.masks is None else self.masks[index])
 
     def to(self, device: torch.device | str) -> Detections:
         masks = self.masks.to(device) if self.masks is not None else None
-        return Detections(self.boxes.to(device), self.scores.to(device), self.labels.to(device), masks,
-                          self.mask_stride)
+        return replace(self, boxes=self.boxes.to(device), scores=self.scores.to(device),
+                       labels=self.labels.to(device), masks=masks)
 
     def image_masks(self, ratio: float | tuple[float, float], orig_size: tuple[int, int],
                     threshold: float = 0.5) -> torch.Tensor:
@@ -44,10 +50,12 @@ class Detections:
 
         Call after :meth:`unresize`: ``boxes`` must already be in original pixels; each mask is cleared
         outside its box."""
-        from cvlib.ops.masks import paste_masks
+        from cvlib.ops.masks import paste_masks, paste_roi_masks
 
         if self.masks is None:
             raise ValueError("these detections have no masks (not an instance segmentation model)")
+        if self.roi_masks:
+            return paste_roi_masks(self.masks, self.boxes, orig_size, threshold)
         return paste_masks(self.masks, self.mask_stride, ratio, orig_size, self.boxes, threshold)
 
     def scale_boxes(self, factor: float | tuple[float, float]) -> Detections:
@@ -78,6 +86,14 @@ class InputSpec:
     std: tuple[float, float, float] | None = None
     resize: str = "letterbox"  # "letterbox" (keep aspect, pad) | "stretch" (DETR-style) | "keep_ratio" (FCOS-style)
     # | "center_crop" (classification evaluation)
+    crop_ratio: float = 0.875  # center_crop: crop size / resized short side
+    interpolation: str = "linear"  # center_crop: "linear" (OpenCV) | "bilinear" | "bicubic" (Pillow, antialiased)
+
+    def __post_init__(self) -> None:
+        if self.interpolation not in ("linear", "bilinear", "bicubic"):
+            raise ValueError(f"input.interpolation '{self.interpolation}' is not one of linear, bilinear, bicubic")
+        if not 0 < self.crop_ratio <= 1:
+            raise ValueError(f"input.crop_ratio must be in (0, 1], got {self.crop_ratio}")
 
     @staticmethod
     def from_cfg(cfg: dict[str, Any] | None) -> InputSpec:

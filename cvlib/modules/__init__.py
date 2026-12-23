@@ -6,6 +6,7 @@ from cvlib.modules import (  # noqa: F401
     fcos,
     keypoint,
     layers,
+    mask_rcnn,
     resnet,
     rtdetr,
     rtmdet,
