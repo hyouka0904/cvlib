@@ -271,7 +271,8 @@ def compare(pen: Pen, rows: list[dict[str, Any]], width: int) -> list[Text]:
         top = r["value"] is not None and best[(r["metric"], r["dataset"])] == r["value"]
         out.append(pen.line(
             (draw.fit(str(r["id"]), 5, right=True), p.dim), " ",
-            (draw.fit(r["name"], name), p.lines[i % len(p.lines)]), " ", draw.fit(r["task"] or "—", 15), " ",
+            (draw.fit(f"{t('external')} {r['name']}" if r.get("external") else r["name"], name),
+             p.lines[i % len(p.lines)]), " ", draw.fit(r["task"] or "—", 15), " ",
             draw.fit(r["metric"] or "—", 13), " ",
             (draw.fit(("* " if top and len(rows) > 1 else "") + draw.number(r["value"]), 10, right=True),
              p.good if top else p.fg), " ",

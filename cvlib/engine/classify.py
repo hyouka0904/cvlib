@@ -146,8 +146,11 @@ def predict_dataset(model: nn.Module, loader: Any, device: torch.device,
 
 
 def evaluate_classifier(model: nn.Module, loader: Any, device: torch.device, classes: list[dict[str, Any]],
-                        amp_dtype: torch.dtype | None = None) -> dict[str, Any]:
+                        amp_dtype: torch.dtype | None = None, scores: list[Any] | None = None) -> dict[str, Any]:
+    """The report; ``scores``: a list that receives every image's class probabilities."""
     labels, probs, loss, samples = predict_dataset(model, loader, device, amp_dtype)
+    if scores is not None:
+        scores += probs.tolist()
     return classification_report(labels, probs, classes, loss, samples)
 
 

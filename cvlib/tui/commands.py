@@ -29,6 +29,8 @@ OPTIONS = {
     "predict": ("--weights", "--conf", "--name", "--gpus", "--priority", "--set"),
     "bench": ("--size", "--iters", "--half", "--name", "--gpus", "--priority", "--set"),
     "export": (*EXPORT_CHOICES, "--name", "--priority", "--set"),
+    "external": ("--task", "--ann", "--images", "--masks", "--root", "--name", "--limit", "--gpus", "--priority",
+                 "--set"),
     "sweep": ("--name", "--gpus", "--priority", "--weights", "--set"),
 }
 
@@ -284,6 +286,25 @@ for _kind, _args in (("train", "RECIPE [--name N] [--gpus N] [--weights W] [--se
     command(_kind, _args, _recipes(_kind), slow=True)(_queue_job(_kind))
 
 
+@command("external", "FILE.yaml | FILE --task T --ann A.json [--images FOLDER] [--set key=value …]",
+         lambda ctx, args: [(o, "") for o in OPTIONS["external"] if args and o not in args], slow=True)
+def _external(ctx: Context, args: list[str]) -> list[str]:
+    from cvlib.cli.main import build_parser, external_spec
+    from cvlib.external.jobs import queue
+
+    if not args or args[0].startswith("-"):
+        raise usage(ctx, "external")
+    rest = [_absolute(a) for a in args]
+    gpus, priority = _take(rest, "--gpus", ctx, True), _take(rest, "--priority", ctx, True)
+    with _argparse_errors():
+        a = build_parser().parse_args(["external", "run", *rest])
+    if a.save or a.device or a.errors:
+        raise usage(ctx, "external")
+    if a.limit is not None and a.limit < 1:
+        raise CommandError(ctx.t("not_number", field="--limit", text=str(a.limit)))
+    return _added(ctx, queue(ctx.backend.sch, external_spec(a), a.limit, gpus, priority))
+
+
 @command("sweep", "RECIPE key=v1,v2 [key=v1,v2 …] [--set key=value …]", _recipes("sweep"), slow=True)
 def _sweep(ctx: Context, args: list[str]) -> list[str]:
     if not args or args[0].startswith("-"):
@@ -377,7 +398,8 @@ def _compare(ctx: Context, args: list[str]) -> list[str]:
     target = _take(args, "--export", ctx)
     ids = list(dict.fromkeys(_id(ctx, a) for a in args))
     if not ids:
-        ids = [j.id for j in ctx.backend.sch.list(("done", "running"), limit=200) if j.kind in ("train", "eval")][:12]
+        ids = [j.id for j in ctx.backend.sch.list(("done", "running"), limit=200)
+               if j.kind in ("train", "eval", "external")][:12]
     if not ids:
         raise CommandError(ctx.t("nothing_to_compare"))
     if target:
@@ -574,7 +596,7 @@ def _exit(ctx: Context, args: list[str]) -> list[str]:
 
 
 # the order in which they are listed
-_ORDER = ("new", "train", "eval", "predict", "export", "bench", "sweep", "queue", "pause", "resume", "cancel",
-          "priority", "watch", "log", "compare", "data", "models", "modules", "weights", "gpu", "service", "theme",
-          "lang", "help", "exit")
+_ORDER = ("new", "train", "eval", "predict", "export", "bench", "external", "sweep", "queue", "pause",
+          "resume", "cancel", "priority", "watch", "log", "compare", "data", "models", "modules", "weights",
+          "gpu", "service", "theme", "lang", "help", "exit")
 COMMANDS = {n: COMMANDS[n] for n in _ORDER}

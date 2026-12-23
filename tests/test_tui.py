@@ -6,6 +6,7 @@ import asyncio
 import json
 import math
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -275,6 +276,26 @@ def test_job_commands(ctx, tmp_path, monkeypatch):
     assert execute(ctx, "/sweep yolox_synthetic_smoke optim.lr=0.1,0.2 train.batch=2,4 --set schedule.epochs=1") == [
         "queued 4 jobs: 6–9"]
     assert job(ctx, 9).overrides == ["schedule.epochs=1", "optim.lr=0.2", "train.batch=4"]
+
+
+def test_external_command(ctx, tmp_path, monkeypatch):
+    monkeypatch.setenv("CVLIB_HOME", str(tmp_path / "home"))
+    monkeypatch.chdir(tmp_path)
+    gt = {"images": [{"id": 1, "file_name": "a.jpg", "width": 50, "height": 50}],
+          "categories": [{"id": 1, "name": "a"}],
+          "annotations": [{"id": 1, "image_id": 1, "category_id": 1, "bbox": [1, 2, 9, 9], "area": 81, "iscrowd": 0}]}
+    (tmp_path / "v.json").write_text(json.dumps(gt), encoding="utf-8")
+    (tmp_path / "r.json").write_text(json.dumps([{"image_id": 1, "category_id": 1, "bbox": [1, 2, 9, 9], "score": 1}]),
+                                     encoding="utf-8")
+    line = "/external r.json --task detect --ann v.json --name theirs --priority 4"
+    assert execute(ctx, line) == ["queued job 1: theirs"]
+    j = job(ctx, 1)
+    assert (j.kind, j.gpus, j.priority) == ("external", 0, 4) and Path(j.recipe).is_relative_to(tmp_path / "home")
+    for bad, message in ((f"{line} --set classes=[b]", "no class b"), ("/external r.json", "--task"),
+                         (f"{line} --limit 3", "a limit works for an ONNX model"), ("/external", "usage"),
+                         ("/external none.yaml", "cannot read")):
+        with pytest.raises(CommandError, match=re.escape(message)):
+            execute(ctx, bad)
 
 
 @pytest.mark.parametrize("line, message", [

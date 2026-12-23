@@ -196,12 +196,6 @@ def evaluate_coco_topdown(pred: Any, ann_file: str | Path, img_dir: str | Path, 
     suppression at 0.9, then pycocotools with the annotated areas. Returns the metrics and the COCO results.
 
     ``pred``: a :class:`cvlib.engine.predictor.KeypointPredictor`."""
-    import contextlib
-    import io
-
-    from pycocotools.coco import COCO
-    from pycocotools.cocoeval import COCOeval
-
     from cvlib.data.keypoints import keypoint_category
     from cvlib.imageio import imread
 
@@ -234,20 +228,32 @@ def evaluate_coco_topdown(pred: Any, ann_file: str | Path, img_dir: str | Path, 
             results.append({"image_id": i, "category_id": cat, "score": float(scores[k]),
                             "keypoints": np.concatenate([kps[k, :, :2], np.ones((len(kps[k]), 1))], 1).round(3)
                             .reshape(-1).tolist()})
+    return coco_keypoint_ap(data, results, cat, sk.sigmas, ids), results
+
+
+def coco_keypoint_ap(data: dict[str, Any], results: list[dict[str, Any]], cat: int, sigmas: list[float],
+                     ids: list[Any]) -> dict[str, float]:
+    """COCO keypoint AP of results on the images ``ids`` of an annotation file's content."""
+    import contextlib
+    import io
+
+    from pycocotools.coco import COCO
+    from pycocotools.cocoeval import COCOeval
+
     names = ["OKS_AP", "OKS_AP50", "OKS_AP75", "OKS_APm", "OKS_APl", "OKS_AR"]
     if not results:
-        return dict.fromkeys(names, 0.0), results
+        return dict.fromkeys(names, 0.0)
     with contextlib.redirect_stdout(io.StringIO()):
         gt = COCO()
         gt.dataset = data
         gt.createIndex()
         ev = COCOeval(gt, gt.loadRes(results), "keypoints")
-        ev.params.kpt_oks_sigmas = np.asarray(sk.sigmas, np.float64)
+        ev.params.kpt_oks_sigmas = np.asarray(sigmas, np.float64)
         ev.params.imgIds, ev.params.catIds = ids, [cat]
         ev.evaluate()
         ev.accumulate()
         ev.summarize()
-    return {n: float(max(v, 0.0)) for n, v in zip(names, ev.stats)}, results
+    return {n: float(max(v, 0.0)) for n, v in zip(names, ev.stats)}
 
 
 @torch.no_grad()

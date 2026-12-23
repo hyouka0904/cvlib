@@ -17,6 +17,7 @@ KINDS: dict[str, tuple[str, ...] | None] = {
     "folder": IMAGES + VIDEOS,  # shown so that one sees what a folder holds
     "image": IMAGES, "video": VIDEOS, "media": IMAGES + VIDEOS, "python": (".py",),
     "weights": (".pt", ".pth", ".safetensors", ".onnx"),
+    "onnx": (".onnx",), "results": (".json", ".csv", ".tsv", ".txt"),
     "data": (".json", ".jsonl", ".zip", ".txt", ".xml", ".yaml", ".yml"), "any": None,
 }
 MAX_ENTRIES = 2000

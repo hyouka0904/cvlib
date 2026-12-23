@@ -151,10 +151,11 @@ def segment_logits(det: nn.Module, images: torch.Tensor, scales: tuple[float, ..
 @torch.no_grad()
 def evaluate_segmenter(model: nn.Module, loader: Any, device: torch.device, classes: list[dict[str, Any]],
                        amp_dtype: torch.dtype | None = None, pred_dir: Path | None = None,
-                       max_saved: int = 200, scales: tuple[float, ...] = (1.0,),
-                       flip: bool = False) -> dict[str, Any]:
+                       max_saved: int = 200, save_all: tuple[Path, dict[Any, str]] | None = None,
+                       scales: tuple[float, ...] = (1.0,), flip: bool = False) -> dict[str, Any]:
     """Run ``model`` over a loader made with :class:`SegValTransform` and build the report. Predictions are
-    mapped back to each image's original size and compared there with the original mask."""
+    mapped back to each image's original size and compared there with the original mask. ``save_all``: a folder for
+    every mask and the image's file name for each id."""
     model.eval()
     n = len(classes)
     det = model.module if hasattr(model, "module") else model
@@ -185,6 +186,8 @@ def evaluate_segmenter(model: nn.Module, loader: Any, device: torch.device, clas
                 name = f"{meta.get('image_id', len(samples))}.png"
                 write_mask(pred_dir / name, to_id[pred])
                 rec["pred_file"] = f"{PRED_DIR}/{name}"
+            if save_all is not None:
+                write_mask(save_all[0] / Path(save_all[1][meta["image_id"]]).with_suffix(".png"), to_id[pred])
             samples.append(rec)
     if dist.world_size() > 1:
         parts = dist.all_gather_objects((cm, loss_sum, loss_px, samples))

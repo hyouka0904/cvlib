@@ -100,6 +100,14 @@ class BoardRunIn(BaseModel):
     half: bool = Field(False, description="bench: FP16 (GPU only)")
 
 
+class ExternalIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    spec: dict[str, Any] | None = Field(None, description="the description of cvlib.external; paths are absolute")
+    file: str | None = Field(None, max_length=2000, description="or a YAML file on the server's machine")
+    limit: int | None = Field(None, ge=1, le=10**9, description="ONNX: a trial on this many images")
+    gpus: int | None = Field(None, ge=0, le=1)
+
+
 class SweepIn(JobIn):
     grid: dict[str, list[Any]]
 
@@ -379,6 +387,59 @@ def create_app(cfg: ServerConfig | None = None) -> FastAPI:
         done = [j for j in sch.list(("done",), limit=2000) if j.kind in ("eval", "bench")]
         return catalog.leaderboard(results_dir, paper_file, catalog.job_records(done[::-1]))
 
+    # ------------------------------------------------------------------ external models (cvlib.external)
+    @api.get("/external")
+    def external() -> list[dict[str, Any]]:
+        """Results of models from outside cvlib."""
+        return catalog.external_records(results_dir, sch.list(("done",), limit=2000, kind="external"))
+
+    @api.get("/external/data")
+    def external_data() -> list[dict[str, Any]]:
+        """Evaluation data on this machine that a form can offer."""
+        from cvlib.external.jobs import data_sets
+
+        return data_sets(sch.Session)
+
+    @api.get("/external/template", response_class=PlainTextResponse)
+    def external_template(task: str, onnx: bool = False) -> str:
+        from cvlib.external.spec import ExternalError, template
+
+        try:
+            return template(task, onnx)
+        except ExternalError as e:
+            raise HTTPException(422, str(e)) from None
+
+    def _external(body: ExternalIn) -> Any:
+        from cvlib.external import load_spec
+        from cvlib.external.spec import parse_spec
+
+        if (body.file is None) == (body.spec is None):
+            raise HTTPException(422, "give either file or spec")
+        try:
+            return load_spec(body.file) if body.file else parse_spec(body.spec, Path.home())
+        except ValueError as e:
+            raise HTTPException(422, str(e)) from None
+
+    @api.post("/external/check")
+    def check_external(body: ExternalIn) -> dict[str, Any]:
+        """Read the files and say what does not fit, without a score."""
+        from cvlib.external.run import check
+
+        try:
+            return check(_external(body))
+        except ValueError as e:
+            raise HTTPException(422, str(e)) from None
+
+    @api.post("/external", status_code=201)
+    def add_external(body: ExternalIn) -> dict[str, Any]:
+        """Queue the evaluation of predictions or of an ONNX file."""
+        from cvlib.external.jobs import queue
+
+        try:
+            return _job(queue(sch, _external(body), body.limit, body.gpus))
+        except ValueError as e:
+            raise HTTPException(422, str(e)) from None
+
     @api.post("/leaderboard/run", status_code=201)
     def run_leaderboard(body: BoardRunIn) -> dict[str, Any]:
         """Queue the evaluation (or speed measurement) of several models of the table, each with its official
@@ -460,6 +521,13 @@ def create_app(cfg: ServerConfig | None = None) -> FastAPI:
     def _job_task(j: Any) -> str | None:
         """The model task of a train / eval job (``detect``, ``instance_seg``, ``classify``, ``semantic_seg``), so the
         experiment page asks only for the reports that job writes; ``None`` when the recipe cannot be read."""
+        if j.kind == "external":
+            from cvlib.external import load_spec
+
+            try:
+                return load_spec(j.recipe, j.overrides).task
+            except ValueError:
+                return None
         if j.kind not in ("train", "eval", "bench", "predict", "export", "prelabel"):
             return None
         if j.id not in job_tasks:

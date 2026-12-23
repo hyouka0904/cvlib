@@ -87,6 +87,14 @@ def _limited(dataset: Any, n: int | None) -> tuple[Any, int]:
     return Subset(dataset, [i * len(dataset) // n for i in range(n)]), n
 
 
+def _write_predictions(path: str, **content: Any) -> None:
+    """The file ``cvlib external`` reads (docs/features/external-models.md)."""
+    out = Path(path)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(json.dumps(content), encoding="utf-8")
+    print(f"predictions: {out}", file=sys.stderr)
+
+
 def cmd_eval(args: argparse.Namespace) -> int:
     import torch
 
@@ -114,6 +122,9 @@ def cmd_eval(args: argparse.Namespace) -> int:
         print("error: the recipe has no data.val to evaluate on", file=sys.stderr)
         return 2
     task = recipe_task(recipe)
+    if args.predictions and (task.kit or task.name == "action"):
+        print(f"error: --predictions does not exist for {task.label.lower()} models", file=sys.stderr)
+        return 2
     if task.kit:
         from cvlib.kits.run import evaluate_command
 
@@ -139,6 +150,9 @@ def cmd_eval(args: argparse.Namespace) -> int:
     metrics = evaluator.evaluate(det, loader, device, amp, ids)
     print(metrics.pop("_summary", ""))
     print(json.dumps(metrics, indent=2))
+    if args.predictions:
+        _write_predictions(args.predictions, results=evaluator.last_results,
+                           images=ids or [im["id"] for im in dataset.images])
     errors = None
     if args.errors:
         from cvlib.engine.errors import format_table
@@ -161,6 +175,70 @@ def cmd_eval(args: argparse.Namespace) -> int:
             **({"errors": errors} if errors else {}),
         }
         print(f"saved {save_record(args.save, record)}", file=sys.stderr)
+    return 0
+
+
+# ---------------------------------------------------------------------- external models
+def external_spec(args: argparse.Namespace) -> Any:
+    """The description from a YAML file, or from the options when a result or model file is given."""
+    from cvlib.core.config import parse_overrides, set_by_path
+    from cvlib.external import ExternalError, load_spec
+    from cvlib.external.spec import parse_spec
+
+    file = Path(args.file)
+    if file.suffix.lower() in (".yaml", ".yml"):
+        given = [f"--{k}" for k in ("task", "ann", "images", "masks", "root") if getattr(args, k)]
+        if given:
+            raise ExternalError(f"{', '.join(given)}: the description {file.name} says that already; change it with "
+                                "--set")
+        spec = load_spec(file, args.set)
+        return spec.model_copy(update={"name": args.name}) if args.name else spec
+    if not args.task:
+        raise ExternalError("say which --task this is")
+    data: dict[str, Any] = {
+        "task": args.task, "name": args.name or file.stem,
+        ("onnx" if file.suffix.lower() == ".onnx" else "predictions"): str(file),
+        "data": {"ann_file": args.ann, "img_dir": args.images, "mask_dir": args.masks, "root": args.root}}
+    for k, v in parse_overrides(args.set):
+        set_by_path(data, k, v)
+    return parse_spec(data, Path.cwd(), file.name)
+
+
+def cmd_external(args: argparse.Namespace) -> int:
+    from cvlib.external import ExternalError
+
+    if args.action == "template":
+        from cvlib.external.spec import template
+
+        print(template(args.task, args.onnx), end="")
+        return 0
+    from cvlib.external import run
+
+    try:
+        spec = external_spec(args)
+        if args.action == "check":
+            info = run.check(spec, full=True)
+            print(json.dumps(info, indent=2, ensure_ascii=False))
+            return 0
+        if args.limit is not None and args.limit < 1:
+            raise ExternalError("--limit must be at least 1")
+        save = Path(args.save) if args.save else None
+        res = run.evaluate(spec, args.limit, args.device, save.parent if save else None)
+    except (ExternalError, ValueError, KeyError) as e:
+        print(f"error: {str(e).strip(chr(39))}", file=sys.stderr)
+        return 2
+    print(res.text)
+    if res.errors and args.errors:
+        from cvlib.engine.errors import format_table
+
+        print(format_table(res.errors))
+    print(json.dumps(res.metrics, indent=2))
+    if res.empty:
+        print(f"{res.empty} images have no prediction", file=sys.stderr)
+    if save:
+        yaml_file = str(Path(args.file).resolve()) if Path(args.file).suffix.lower() in (".yaml", ".yml") else None
+        record = run.make_record(spec, res, yaml_file, trial=args.limit is not None)
+        print(f"saved {run.save(save, record, res)}", file=sys.stderr)
     return 0
 
 
@@ -207,7 +285,11 @@ def _eval_classifier(args: argparse.Namespace, recipe: dict) -> int:
         return 2
     subset, n_images = _limited(dataset, args.limit)
     loader = build_loader(subset, args.batch, shuffle=False, num_workers=args.workers)
-    report = evaluate_classifier(det, loader, device, classes, resolve_amp(args.amp, device))
+    scores: list[Any] = []
+    report = evaluate_classifier(det, loader, device, classes, resolve_amp(args.amp, device), scores)
+    if args.predictions:
+        _write_predictions(args.predictions, classes=[c["name"] for c in classes], predictions=[
+            {"image_id": p["image_id"], "scores": s} for p, s in zip(report["predictions"], scores)])
     report["val_counts"] = dataset.counts()
     report["skipped"] = dataset.skipped
     print(format_report(report))
@@ -272,8 +354,9 @@ def _eval_segmenter(args: argparse.Namespace, recipe: dict) -> int:
     subset, n_images = _limited(dataset, args.limit)
     loader = build_loader(subset, args.batch, shuffle=False, num_workers=args.workers)
     pred_dir = Path(args.save).parent / "seg_preds" if args.save else None
+    masks = (Path(args.predictions), {it["id"]: it["file_name"] for it in dataset.items}) if args.predictions else None
     report = evaluate_segmenter(det, loader, device, classes, resolve_amp(args.amp, device), pred_dir,
-                                **test_time_settings(recipe))
+                                save_all=masks, **test_time_settings(recipe))
     report["val_scan"] = dataset.scan.to_dict()
     print(format_report(report))
     metrics = report["metrics"]
@@ -436,8 +519,10 @@ def _eval_coco_topdown(args: argparse.Namespace, recipe: dict) -> int:
                 if lab == person:
                     dets.append({"image_id": im["id"], "category_id": cat, "score": s,
                                  "bbox": [b[0], b[1], b[2] - b[0], b[3] - b[1]]})
-    metrics, _ = evaluate_coco_topdown(pred, val["ann_file"], val["img_dir"], dets, [im["id"] for im in images])
+    metrics, people = evaluate_coco_topdown(pred, val["ann_file"], val["img_dir"], dets, [im["id"] for im in images])
     print(json.dumps(metrics, indent=2))
+    if args.predictions:
+        _write_predictions(args.predictions, results=people, images=[im["id"] for im in images])
     if args.save:
         record = {"kind": "eval", "task": "keypoint", "name": args.name or Path(args.recipe).stem,
                   "recipe": str(args.recipe), "weights": args.weights, "protocol": "coco", "detections": source,
@@ -492,6 +577,10 @@ def _eval_keypoints(args: argparse.Namespace, recipe: dict) -> int:
     print(format_report(report))
     metrics = report["metrics"]
     print(json.dumps(metrics, indent=2))
+    if args.predictions:
+        _write_predictions(args.predictions, results=[
+            {"image_id": im["image_id"], "ann_id": it["ann_id"], "keypoints": it["pred"]}
+            for im in report["samples"] for it in im["instances"]])
     if args.save:
         from cvlib.engine.bench import count_params
         from cvlib.engine.provenance import provenance
@@ -499,8 +588,8 @@ def _eval_keypoints(args: argparse.Namespace, recipe: dict) -> int:
 
         record = {"kind": "eval", "task": "keypoint", "name": args.name or Path(args.recipe).stem,
                   "recipe": str(args.recipe), "weights": args.weights, "box_source": box_source,
-                  "dataset": Path(str(val.get("ann_file"))).stem, "images": n_images,
-                  "metrics": metrics,
+                  "dataset": Path(str(val.get("ann_file"))).stem, "images": report["num_samples"],
+                  "instances": n_images, "metrics": metrics,
                   "size": {"params": count_params(pred.det.model), "input": list(pred.cfg.input_size)},
                   "skeleton": pred.skeleton.to_dict(), "provenance": provenance(pred.recipe, args.recipe)}
         saved = save_record(args.save, record)
@@ -676,6 +765,7 @@ def cmd_bench(args: argparse.Namespace) -> int:
 
     from cvlib.api import detector_from_recipe, load_pretrained
     from cvlib.core.config import load_recipe
+    from cvlib.data.names import fill_num_classes
     from cvlib.engine.bench import count_flops, count_params, measure_speed
     from cvlib.engine.predictor import weights_spec
     from cvlib.engine.provenance import provenance
@@ -765,7 +855,6 @@ def cmd_report(args: argparse.Namespace) -> int:
     return 0
 
 
-    from cvlib.data.names import fill_num_classes
 VIDEO_SUFFIXES = {".mp4", ".avi", ".mov", ".mkv", ".webm", ".m4v"}
 
 
@@ -1522,6 +1611,8 @@ def build_parser() -> argparse.ArgumentParser:
     e.add_argument("--set", nargs="*")
     e.add_argument("--save", help="write a result record (JSON) here, for `cvlib report`")
     e.add_argument("--name", help="model name in the result record (default: recipe file name)")
+    e.add_argument("--predictions", metavar="FILE", help="also write every prediction (semantic segmentation: a folder "
+                   "of masks), in the format 'cvlib external' reads")
     e.add_argument("--errors", action="store_true",
                    help="also break AP50 down into error types (cls / loc / both / dupe / bkg / miss)")
     e.add_argument("--limit", type=int, metavar="N", help="use only N images (or samples), spread over the set: a "
@@ -1535,6 +1626,28 @@ def build_parser() -> argparse.ArgumentParser:
                    "(implies --protocol coco)")
     e.add_argument("--det-weights")
     e.set_defaults(func=cmd_eval)
+
+    ex = sub.add_parser("external", help="evaluate a model from outside cvlib: its predictions or its ONNX file")
+    exs = ex.add_subparsers(dest="action", required=True)
+    for action, what in (("run", "evaluate"), ("check", "only check the files, without a score")):
+        a = exs.add_parser(action, help=what)
+        a.add_argument("file", help="a description (.yaml), a result file or an .onnx file")
+        a.add_argument("--task", choices=["detect", "instance_seg", "classify", "semantic_seg", "keypoint"])
+        a.add_argument("--ann", help="annotation file of the evaluation data")
+        a.add_argument("--images", help="its image folder")
+        a.add_argument("--masks", help="its mask folder (semantic segmentation)")
+        a.add_argument("--root", help="evaluation data as a folder instead (classification, semantic segmentation)")
+        a.add_argument("--name", help="name of the model in the record")
+        a.add_argument("--set", nargs="*", help="further values of the description, e.g. labels=index")
+        if action == "run":
+            a.add_argument("--save", help="write a result record (JSON) here; it is marked as external")
+            a.add_argument("--errors", action="store_true", help="print the error types of detections")
+            a.add_argument("--limit", type=int, metavar="N", help="ONNX: a trial on N images")
+            a.add_argument("--device", help="ONNX: cpu or cuda (default: the GPU if onnxruntime can use it)")
+    a = exs.add_parser("template", help="print an example description")
+    a.add_argument("task", choices=["detect", "instance_seg", "classify", "semantic_seg", "keypoint"])
+    a.add_argument("--onnx", action="store_true", help="for an ONNX file instead of predictions")
+    ex.set_defaults(func=cmd_external)
 
     b = sub.add_parser("bench", help="measure parameters, GFLOPs and batch-1 latency (postprocess included)")
     b.add_argument("recipe")

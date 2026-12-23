@@ -31,6 +31,8 @@ FILE_TYPES = {
     "media": ("Images and videos (*.jpg;*.jpeg;*.png;*.bmp;*.webp;*.tif;*.tiff;*.mp4;*.avi;*.mov;*.mkv;*.webm;*.m4v)",),
     "python": ("Python files (*.py)",),
     "weights": ("Checkpoints (*.pt;*.pth;*.safetensors;*.onnx)",),
+    "onnx": ("ONNX models (*.onnx)",),
+    "results": ("Predictions (*.json;*.csv;*.tsv;*.txt)",),
     "data": ("Annotations (*.json;*.zip;*.txt;*.xml;*.yaml;*.yml)",),
 }
 RETRY = (0, 3, 10, 30, 60)  # seconds between attempts to get a lost connection back

@@ -6,6 +6,8 @@ A result record is one JSON file written by ``cvlib eval --save`` or
     {"kind": "eval" | "bench", "name": "yolox_s", "recipe": "...", "weights": "...",
      "metrics": {...}, "size": {...}, "speed": {...}, "provenance": {...}}
 
+A record with ``external`` comes from a model outside cvlib (:mod:`cvlib.external`) and is marked in the tables.
+
 ``build_tables`` merges records by name: accuracy and model size go into one
 table, speed goes into one table per device (speed numbers from different
 hardware are never compared in the same table).
@@ -78,7 +80,8 @@ def build_tables(records: list[dict[str, Any]]) -> str:
     by_name: dict[str, dict[str, Any]] = {}
     speed: dict[str, list[dict[str, Any]]] = {}
     for rec in records:
-        row = by_name.setdefault(rec["name"], {"name": rec["name"]})
+        name = rec["name"] + (" (external)" if rec.get("external") else "")
+        row = by_name.setdefault(name, {"name": name})
         if _commit(rec) != "-" and (rec["kind"] == "eval" or "commit" not in row):
             row["commit"] = _commit(rec)
         if rec.get("size"):

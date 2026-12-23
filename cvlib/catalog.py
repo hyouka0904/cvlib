@@ -343,9 +343,11 @@ def leaderboard(results_dir: Path | None, paper_file: Path | None,
                 jobs: list[dict[str, Any]] | None = None) -> list[dict[str, Any]]:
     """Published numbers per model and task, joined with cvlib's own records: those in ``results_dir`` and the ones of
     finished jobs (``jobs``). ``measured`` is the best result on the whole validation set of the paper's protocol; a
-    record of another dataset or of a part of it says nothing about the published number and goes to ``trial``."""
+    record of another dataset or of a part of it says nothing about the published number and goes to ``trial``.
+    Records of external models (:mod:`cvlib.external`) are never taken for a reproduction."""
     protocols, models = _paper(paper_file)
     records = benchmark_records(results_dir) + list(jobs or [])
+    records = [r for r in records if not r.get("external")]
     out = []
     for m in models:
         task = m.get("task", "detect")
@@ -396,6 +398,24 @@ def job_records(jobs: list[Any]) -> list[dict[str, Any]]:
         if isinstance(rec, dict) and rec.get("kind") in ("eval", "bench"):
             out.append({**rec, "_job": j.id})
     return out
+
+
+def external_records(results_dir: Path | None, jobs: list[Any]) -> list[dict[str, Any]]:
+    """Evaluations of external models, newest first: of finished jobs, then of the results folder."""
+    out = []
+    for j in jobs:
+        if j.kind != "external" or j.status != "done":
+            continue
+        try:
+            rec = json.loads((Path(j.work_dir) / "result.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if isinstance(rec, dict) and rec.get("external"):
+            out.append({**rec, "_job": j.id})
+    out += [r for r in benchmark_records(results_dir) if r.get("external")]
+    keep = ("name", "task", "metric", "metrics", "dataset", "images", "trial", "protocol", "external", "size", "speed",
+            "_job", "_file")
+    return [{k: r.get(k) for k in keep} for r in out]
 
 
 def missing_data(recipe_path: Path) -> str | None:

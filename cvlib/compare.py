@@ -18,7 +18,7 @@ from cvlib.scheduler import Job, Metric, Scheduler
 PAPER_FILE = Path(__file__).resolve().parents[1] / "benchmarks" / "paper.yaml"
 MODEL_KINDS = ("train", "eval", "bench", "predict", "export", "prelabel")
 FIELDS = ("id", "name", "kind", "task", "recipe", "metric", "value", "paper", "epoch", "params", "gflops", "latency_ms",
-          "dataset", "input", "status")
+          "dataset", "input", "status", "external")
 
 
 class Results:
@@ -46,6 +46,8 @@ class Results:
     def recipe(self, job: Job) -> dict[str, Any]:
         """``task``, ``metric``, ``better``, ``epochs``, ``dataset`` and ``input`` of a job's recipe; empty when it
         cannot be read."""
+        if job.kind == "external":
+            return self._external(job)
         if job.kind not in MODEL_KINDS:
             return {}
         # the jobs of a sweep differ in values that do not matter here
@@ -68,6 +70,22 @@ class Results:
             self._recipes[key] = info
         return self._recipes[key]
 
+    def _external(self, job: Job) -> dict[str, Any]:
+        """The same of an external model, whose recipe is a description (:mod:`cvlib.external`)."""
+        key = (job.recipe, tuple(job.overrides or []), job.status)
+        if key not in self._recipes:
+            from cvlib.external import ExternalError, load_spec
+
+            try:
+                spec = load_spec(job.recipe, job.overrides)
+                rec = self.result(job)
+                self._recipes[key] = {
+                    "task": spec.task, "metric": rec.get("metric") or spec.metric, "better": "higher", "epochs": None,
+                    "dataset": spec.data.ann_file or spec.data.root, "input": (rec.get("size") or {}).get("input")}
+            except (ExternalError, ValueError):
+                self._recipes[key] = {}
+        return self._recipes[key]
+
     @staticmethod
     def result(job: Job) -> dict[str, Any]:
         """The record an evaluation or a speed measurement wrote."""
@@ -83,7 +101,7 @@ class Results:
         metric = info.get("metric")
         if not metric:
             return None, None
-        if job.kind == "eval":
+        if job.kind in ("eval", "external"):
             value = (self.result(job).get("metrics") or {}).get(metric)
             return (float(value) if isinstance(value, int | float) and math.isfinite(value) else None), None
         if job.kind != "train":
@@ -97,7 +115,7 @@ class Results:
 
     def published(self, job: Job) -> float | None:
         """The paper's number for a built-in recipe, in the unit of the metric (0.405, not 40.5)."""
-        if not (catalog.config_id(Path(job.recipe)) or "").startswith("builtin/"):
+        if job.kind == "external" or not (catalog.config_id(Path(job.recipe)) or "").startswith("builtin/"):
             return None
         row = self.paper.get(Path(job.recipe).stem)
         if not row or row["metric"] != self.recipe(job).get("metric"):
@@ -117,7 +135,9 @@ class Results:
             own = [j] if j.kind == "bench" else [b for b in benches if self._model_settings(b) == model]
             record = next((r for b in own if (r := self.result(b))), {})
             size, speed = record.get("size") or {}, record.get("speed") or {}
-            if not size:
+            if j.kind == "external":
+                size, speed = self.result(j).get("size") or {}, self.result(j).get("speed") or {}
+            elif not size:
                 size = self.result(j).get("size") or {}
             dataset = info.get("dataset")
             out.append({
@@ -126,6 +146,7 @@ class Results:
                 "value": value, "epoch": self._epoch_at(j, step), "paper": self.published(j),
                 "params": size.get("params"), "gflops": size.get("gflops"), "latency_ms": speed.get("latency_ms"),
                 "device": speed.get("device"), "dataset": dataset, "input": info.get("input"),
+                "external": j.kind == "external",
             })
         return out
 

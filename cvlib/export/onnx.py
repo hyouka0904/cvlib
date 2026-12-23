@@ -87,6 +87,8 @@ def describe(detector: nn.Module, recipe: dict[str, Any], size: int | tuple[int,
     for key in ("nms_iou", "max_det", "class_agnostic"):
         if hasattr(post, key):
             out[key] = getattr(post, key)
+    if hasattr(post, "score_thr"):  # what an evaluation keeps; a picture needs a higher one
+        out["score_thr"] = float(post.score_thr)
     return out
 
 
@@ -165,9 +167,9 @@ def load_for_export(recipe_path: str | Path, weights: str | None, overrides: lis
     from the checkpoint as they do for prediction, so what is exported is what was trained."""
     from cvlib.api import detector_from_recipe, load_pretrained
     from cvlib.core.config import load_recipe
+    from cvlib.data.names import fill_num_classes
     from cvlib.engine import predictor as P
     from cvlib.tasks import recipe_task
-    from cvlib.data.names import fill_num_classes
 
     recipe = load_recipe(recipe_path, overrides, weights)
     task = recipe_task(recipe).name
@@ -182,13 +184,13 @@ def load_for_export(recipe_path: str | Path, weights: str | None, overrides: lis
         recipe.pop("pretrained", None)
         if weights:
             P.resolve_classes(recipe, weights)
+        fill_num_classes(recipe)
         det = detector_from_recipe(recipe, with_criterion=False)
         summary = ""
         if weights:
             report = load_pretrained(det, P.weights_spec(weights))
             P.check_whole_load(report, Path(recipe_path).name, f"model with {recipe['num_classes']} classes")
             summary = report.summary()
-        fill_num_classes(recipe)
     if task == "action":
         from cvlib.data.action import SequenceConfig
 
