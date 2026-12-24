@@ -83,11 +83,12 @@ function MediaDataset({ id }: { id: number }) {
 
   const g = t("data.dataset");
   const open = (d: DialogName) => () => setDialog(d);
+  const canExplore = info.data != null && info.data.items >= 2 && !["vos", "action", "interaction"].includes(info.data.project.task);
   const commands: PaletteItem[] = [
     { id: "ds:add", group: g, label: t("data.add_images"), run: open("add") },
     { id: "ds:import", group: g, label: t("data.import"), run: open("import") },
     { id: "ds:export", group: g, label: t("data.export"), run: open("export") },
-    { id: "ds:explore", group: g, label: t("ex.open"), run: open("explore") },
+    ...(canExplore ? [{ id: "ds:explore", group: g, label: t("ex.open"), run: open("explore") }] : []),
     { id: "ds:prelabel", group: g, label: t("data.prelabel"), run: open("prelabel") },
     { id: "ds:train", group: g, label: t("data.snapshot_train"), run: open("train") },
     { id: "ds:labels", group: g, label: t("data.edit_labels"), run: open("labels") },
@@ -106,7 +107,7 @@ function MediaDataset({ id }: { id: number }) {
       <Link to="/data" className="text-sm no-underline">← {t("data.title")}</Link>
       <PageHeader title={`${d.project.name} / ${d.name}`} subtitle={t("data.summary", { items: d.items, done, pending: d.pending })}>
         <Button onClick={() => setDialog("add")}>{t("data.add_images")}</Button>
-        {!["vos", "action", "interaction"].includes(d.project.task) && <Button onClick={() => setDialog("explore")} disabled={d.items < 2}>{t("ex.open")}</Button>}
+        {!["vos", "action", "interaction"].includes(d.project.task) && <Button onClick={() => setDialog("explore")} disabled={!canExplore}>{t("ex.open")}</Button>}
         <Button onClick={() => setDialog("prelabel")} disabled={!d.items}>{t("data.prelabel")}</Button>
         <Button onClick={() => setDialog("train")} disabled={!done && d.project.task !== "semantic_seg"}>{t("data.snapshot_train")}</Button>
         <Button variant="primary" onClick={() => annotateFrom()} disabled={!all.length}>{t("data.annotate")}</Button>

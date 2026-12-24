@@ -286,3 +286,29 @@ test("queue an ablation with several seeds and read its table", async ({ page })
   await page.goto("/experiments");
   await expect(page.getByTestId("studies")).toContainText("e2e ablation");
 });
+
+test("look at the input, the data and the speed of a training before it starts", async ({ page }) => {
+  const open = async () => {
+    await page.goto("/experiments");
+    await page.getByRole("button", { name: "New experiment" }).first().click();
+    const dialog = page.getByRole("dialog");
+    await dialog.locator("#nj-recipe").selectOption({ label: await dialog.locator("#nj-recipe option", { hasText: "pose_tcn_action_synthetic_smoke" }).innerText() });
+    return dialog;
+  };
+  const dialog = await open();
+  await dialog.getByRole("button", { name: "Preview input" }).click();
+  await expect(dialog.getByTestId("preview")).toContainText("What goes into the model", { timeout: 60_000 });
+  await dialog.getByRole("button", { name: "Measure speed" }).click();
+  await page.waitForURL(/\/experiments\/\d+/);
+  await expect(page.getByTestId("bottleneck")).toContainText("takes the most time", { timeout: 120_000 });
+  await jobDone(page, Number(page.url().match(/experiments\/(\d+)/)![1]));
+
+  await page.goto("/");
+  await page.getByRole("button", { name: "Use practice data" }).click(); // the same data set as before
+  await page.waitForURL(/\/data\/\d+/);
+  await page.getByRole("button", { name: "Explore data" }).click();
+  await expect(page.getByRole("dialog").getByLabel("What tells pictures apart")).toBeVisible();
+  await page.getByRole("dialog").getByRole("button", { name: "Queue", exact: true }).click();
+  await page.waitForURL(/\/experiments\/\d+/);
+  await expect(page.getByRole("heading", { name: "What is in the data" })).toBeVisible({ timeout: 120_000 });
+});
