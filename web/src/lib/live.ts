@@ -61,7 +61,11 @@ export function connectLive(queryClient: QueryClient): () => void {
         const changed = msg.jobs as Job[];
         useLive.setState((s) => ({ jobs: { ...s.jobs, ...Object.fromEntries(changed.map((j) => [j.id, j])) } }));
         for (const j of changed) {
-          queryClient.setQueryData<Job>(["job", j.id], (old) => (old ? { ...old, ...j } : old));
+          const before = queryClient.getQueryData<Job>(["job", j.id]);
+          if (!before) continue;
+          queryClient.setQueryData<Job>(["job", j.id], { ...before, ...j });
+          // the files a job wrote are not part of this message
+          if (before.status !== j.status) void queryClient.invalidateQueries({ queryKey: ["job", j.id] });
         }
         void queryClient.invalidateQueries({ queryKey: ["jobs"] });
       } else if (msg.type === "metrics") {
