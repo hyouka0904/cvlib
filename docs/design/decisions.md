@@ -483,3 +483,18 @@ Add a new record at the end when a choice is made or changed; keep superseded re
   table; another scheduler beside ours); Hyperband (stops most of the runs a table needs).
 - **Trade-offs**: t-tests assume roughly normal means; with 3 seeds only large differences are found. The baseline cannot be stopped and
   costs full time. mAP and mIoU have no value per image, so the sample test uses the closest thing under its own name.
+
+## D42. An analysis is an ordinary evaluation with a listener
+
+- **Background**: robustness, feature maps and comparison pictures need the data, the model and the scores of 20 tasks and of the user's own
+  experiments. A second way through each task would measure something slightly different from `cvlib eval`.
+- **Decision**: every analysis runs the evaluation of the task unchanged. `cvlib.imageio.as_input` marks where a picture enters a model and is
+  the one place that disturbs it; `cvlib.engine.probe` lets an analysis choose samples and take panels or features while the evaluation
+  runs. Heat maps record the call of a normal prediction and repeat it with gradients. An own experiment takes part through the same two
+  places. A tool that cannot say anything about a model gives the reason. The disturbances, exact t-SNE, Grad-CAM and the PDF writer are
+  our own code. Interfaces state the limits beside the result: heat maps prove nothing, maps are approximations.
+- **Alternatives**: `imagecorruptions` or ImageNet-C's code (needs scikit-image and wand, made for small pictures or fixed sizes; their numbers
+  would be comparable with published ones); scikit-learn for t-SNE and matplotlib for figures (two large dependencies, in every
+  installation); `pytorch-grad-cam` (needs a wrapper for each kind of output); drawing in the browser (not on a machine without one).
+- **Trade-offs**: robustness costs a full evaluation for each strength. Our disturbances give no number to compare with papers. Exact t-SNE is
+  quadratic, so a map takes at most 2000 samples. A user's data set has to call `as_input` itself.

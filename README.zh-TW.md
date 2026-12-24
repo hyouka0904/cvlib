@@ -95,6 +95,7 @@
 | **自己的模組** | 你檔案裡的一般 `nn.Module` 類別可直接當模型編輯器的元件；每次訓練都保存當時的程式碼（[說明](docs/features/own-modules.md)） |
 | **實驗佇列** | 依優先序在空閒 GPU 上啟動，重啟後保留並續訓；暫停、取消、超參數掃描（例如 SORT vs ByteTrack）；即時曲線與日誌 |
 | **實驗設計** | 多個隨機種子、拿掉節點／損失／增強的消融實驗、提前停止、信賴區間與檢定；表格可匯出 LaTeX、Markdown、CSV（[說明](docs/features/experiment-design.md)） |
+| **模型分析** | 哪些樣本變好或變差、對雜訊／模糊／天氣／壓縮的抵抗力、特徵分布圖、Grad-CAM 與注意力、可匯出 PNG、SVG、PDF 的對照圖（[說明](docs/features/model-analysis.md)） |
 | **外部模型** | 匯入別處的預測結果或執行 ONNX 檔，用同一套評估程式計分，和自己的模型並排（[說明](docs/features/external-models.md)） |
 | **比較報告** | 並排準確率、速度、大小和錯誤類型，並指出資料、輸入尺寸、訓練設定和硬體的差異；可匯出 Markdown 和 CSV（[說明](docs/features/comparison-report.md)） |
 | **基準測試** | COCO 評估、錯誤分析、參數量、GFLOPs 與延遲，從保存的紀錄產生 Markdown 表格 |

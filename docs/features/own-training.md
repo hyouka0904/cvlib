@@ -222,6 +222,22 @@ def validation_step(self, batch):
 `evaluate` may add `"scores"`: a dictionary from the name of a sample to its value of the first metric, or a list in the order of the
 validation set.
 
+### Analysing an experiment
+
+The [model analysis](model-analysis.md) works for an experiment too:
+
+- Heat maps and feature maps need nothing. They use the networks that `predict` and `evaluate` call.
+- Comparison pictures: `images` of `evaluate` may also have `"input"` and `"truth"`, pictures like `"image"`.
+- Robustness: pass every picture that goes *into* the model through `as_input`, and keep the target as it is:
+
+```python
+from cvlib.imageio import as_input
+
+def __getitem__(self, i):
+    clean = read(self.files[i])                          # bytes, [H, W, 3]
+    given = as_input(clean, self.files[i].name)          # disturbed while a robustness analysis runs, else unchanged
+```
+
 ### Resuming
 
 A paused or failed run goes on from its last checkpoint and gives the same numbers as an uninterrupted one: weights, optimizers and

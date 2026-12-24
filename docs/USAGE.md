@@ -164,6 +164,18 @@ cvlib study table 1 ablation.tex                         # or .md, .csv
 
 `--stop` ends clearly worse trainings early. Study files, the tests used and their limits: [experiment design](features/experiment-design.md).
 
+## Analyse models
+
+```bash
+cvlib analyze compare 12 15                    # two finished jobs sample by sample
+cvlib analyze robust 12 15 --queue             # noise, blur, weather, compression in five strengths
+cvlib analyze features 12 --node res5          # a map of the samples
+cvlib analyze pictures 12 15 --out figure2 && cvlib analyze figure figure2 figure2.pdf --label 1=Ours
+cvlib analyze explain 12 cat.jpg               # heat map: where the model responds
+```
+
+What each one can and cannot tell: [model analysis](features/model-analysis.md).
+
 ## Desktop app
 
 ```bash

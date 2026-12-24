@@ -35,7 +35,9 @@ After each milestone: a round of debugging, repeated until it finds nothing new.
   [experiment-design.md](docs/features/experiment-design.md). Real studies on a CPU: classification, detection, video object
   segmentation and an own experiment (there early stopping ended 2 of 9 trainings). Every node that is offered for removal was removed from
   every smoke recipe and trained one batch.
-- Now: M12 (model analysis) → M9 (3-D foundations) → M13 (general
+- **M12 done** (sample by sample, robustness, feature maps, heat maps, figures): decision D42,
+  [model-analysis.md](docs/features/model-analysis.md). Every tool was run over all 24 smoke models and an own experiment; each works or says why not.
+- Now: M9 (3-D foundations) → M13 (general
   backbones, looking into data), in this order, approved by the user. Each tool must work on at least three tasks, one of
   them brought by the user. M7 waits for the user's GPU. The 3-D subject (object, scene or body) is not decided; M9 can move
   forward when it is.
