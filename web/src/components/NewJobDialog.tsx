@@ -6,7 +6,9 @@ import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router-dom";
 
 import { api, parseGrid, splitArgs, type JobKind } from "../lib/api";
+import { OwnTerms, readTerms, writeTerms, type Section, type Term } from "./OwnTerms";
 import { RecipeOptions } from "./RecipeOptions";
+import { TrialResult } from "./TrialResult";
 import { IconX } from "./icons";
 import { Button, ErrorBox, Field, WarningList, inputCls, textareaCls } from "./ui";
 
@@ -45,12 +47,28 @@ export function NewJobDialog({ open, onOpenChange, initialRecipe }: { open: bool
     }
   }, [grid, mode]);
 
+  const chosen = recipes.data?.find((r) => r.id === recipe);
+  const [edited, setEdited] = useState<Partial<Record<Section, Term[]>>>({});
+  useEffect(() => setEdited({}), [recipe]);
+  const terms = (s: Section) => edited[s] ?? readTerms(chosen?.[s]) ?? [];
+  const sections: Section[] = !chosen || chosen.experiment ? [] : kind === "train" ? ["losses", "metrics"] : kind === "eval" ? ["metrics"] : [];
+  const typed = overrides.split("\n").map((l) => l.trim()).filter(Boolean);
+  const allOverrides = [...sections.filter((s) => edited[s]).map((s) => writeTerms(s, edited[s]!)), ...typed];
+  // of a sweep, its first point
+  const tryOverrides = [...allOverrides, ...(mode === "sweep" ? Object.entries(gridParsed?.grid ?? {}).map(([k, v]) => `${k}=${typeof v[0] === "string" ? v[0] : JSON.stringify(v[0])}`) : [])];
+  const tryKey = JSON.stringify([recipe, tryOverrides]);
+  const [tried, setTried] = useState<string | null>(null);
+  const attempt = useMutation({ mutationFn: () => api.tryRecipe(recipe, tryOverrides), onSettled: () => setTried(tryKey) });
+  const isTried = tried === tryKey;
+  // the user's own code is tried out before it waits in the queue, only to fail there
+  const hasOwn = kind === "train" && (!!chosen?.own?.length || allOverrides.some((o) => /^(losses|metrics|experiment|args|model)\b/.test(o)));
+
   const submit = useMutation({
     mutationFn: async () => {
       const body = {
         recipe, kind, name: name.trim() || null,
         gpus: gpus === "" ? null : Number(gpus), priority: priority === "" ? null : Number(priority),
-        overrides: overrides.split("\n").map((l) => l.trim()).filter(Boolean), extra_args: splitArgs(extra),
+        overrides: allOverrides, extra_args: splitArgs(extra),
       };
       if (mode === "sweep") {
         const res = await api.addSweep({ ...body, grid: gridParsed?.grid ?? {} });
@@ -68,7 +86,16 @@ export function NewJobDialog({ open, onOpenChange, initialRecipe }: { open: bool
   });
 
   const maxGpus = system.data?.scheduler.gpus.length ?? 0;
-  const canSubmit = recipe && !submit.isPending && (mode === "single" || (gridParsed?.count ?? 0) > 0);
+  const busy = submit.isPending || attempt.isPending;
+  const canSubmit = recipe && !busy && (mode === "single" || (gridParsed?.count ?? 0) > 0);
+
+  const go = async () => {
+    if (hasOwn && !isTried) {
+      const r = await attempt.mutateAsync().catch(() => null);
+      if (!r?.ok) return; // shown; the next press queues it anyway
+    }
+    submit.mutate();
+  };
 
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
@@ -79,7 +106,7 @@ export function NewJobDialog({ open, onOpenChange, initialRecipe }: { open: bool
             <Dialog.Title className="m-0 text-lg font-bold">{t("exp.new")}</Dialog.Title>
             <Dialog.Close aria-label={t("common.close")} className="ml-auto flex h-10 w-10 items-center justify-center rounded-lg text-muted hover:bg-hover"><IconX /></Dialog.Close>
           </div>
-          <form className="flex flex-col gap-4" onSubmit={(e) => { e.preventDefault(); if (canSubmit) submit.mutate(); }}>
+          <form className="flex flex-col gap-4" onSubmit={(e) => { e.preventDefault(); if (canSubmit) void go(); }}>
             <div role="radiogroup" className="flex gap-1 rounded-[10px] bg-inner p-1">
               {(["single", "sweep"] as const).map((m) => (
                 <button key={m} type="button" role="radio" aria-checked={mode === m} onClick={() => setMode(m)}
@@ -118,12 +145,15 @@ export function NewJobDialog({ open, onOpenChange, initialRecipe }: { open: bool
                 <textarea id="nj-grid" className={textareaCls} value={grid} onChange={(e) => setGrid(e.target.value)} placeholder={"optim.lr=0.005,0.01\ntrain.batch=16,32"} />
               </Field>
             )}
+            {sections.map((s) => <OwnTerms key={s} section={s} terms={terms(s)} onChange={(x) => setEdited((e) => ({ ...e, [s]: x }))} />)}
             <Field label={t("exp.overrides")} hint={t("exp.overrides_hint")} htmlFor="nj-ov">
               <textarea id="nj-ov" className={textareaCls} value={overrides} onChange={(e) => setOverrides(e.target.value)} placeholder="schedule.epochs=50" />
             </Field>
             <Field label={t("exp.extra")} hint={t("exp.extra_hint")} htmlFor="nj-extra">
               <input id="nj-extra" className={clsx(inputCls, "font-mono")} value={extra} onChange={(e) => setExtra(e.target.value)} />
             </Field>
+            {isTried && attempt.data && <TrialResult trial={attempt.data} />}
+            {isTried && attempt.error && <ErrorBox error={attempt.error} />}
             {submit.error && <ErrorBox error={submit.error} />}
             {submit.data && submit.data.warnings.length > 0 && (
               <>
@@ -131,9 +161,10 @@ export function NewJobDialog({ open, onOpenChange, initialRecipe }: { open: bool
                 <p role="status" className="m-0 text-sm text-accent">{t("data.queued")} {submit.data.id != null && <a href={`/experiments/${submit.data.id}`} onClick={(e) => { e.preventDefault(); onOpenChange(false); navigate(`/experiments/${submit.data!.id}`); }}>#{submit.data.id}</a>}</p>
               </>
             )}
-            <div className="flex justify-end gap-3">
+            <div className="flex flex-wrap justify-end gap-3">
+              {kind === "train" && <Button className="mr-auto" title={t("trial.hint")} disabled={!canSubmit} onClick={() => attempt.mutate()}>{t(attempt.isPending ? "trial.running" : "trial.run")}</Button>}
               <Dialog.Close asChild><Button variant="ghost">{t("common.cancel")}</Button></Dialog.Close>
-              <Button type="submit" variant="primary" disabled={!canSubmit}>{submit.isPending ? t("exp.submitting") : t("exp.submit")}</Button>
+              <Button type="submit" variant="primary" disabled={!canSubmit}>{t(submit.isPending ? "exp.submitting" : hasOwn && isTried && !attempt.data?.ok ? "trial.anyway" : "exp.submit")}</Button>
             </div>
           </form>
         </Dialog.Content>

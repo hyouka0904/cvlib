@@ -468,7 +468,7 @@
   },
   "own": {
     "title": "My modules",
-    "intro": "Plain PyTorch classes from your own files, used like the built-in components. Arguments in [brackets] are taken from the input.",
+    "intro": "Plain PyTorch classes from your own files, used like the built-in components (arguments in [brackets] are taken from the input), functions for losses and metrics, and whole experiments.",
     "add": "Add a Python file or folder",
     "add_do": "Add",
     "adding": "Loading…",
@@ -480,7 +480,13 @@
     "remove": "Remove {{name}}",
     "remove_sure": "Stop using {{name}}? The file stays on the disk.",
     "unusable": "unusable",
-    "off": "Your own modules are off, because other machines can reach this server."
+    "off": "Your own modules are off, because other machines can reach this server.",
+    "experiment": "experiment",
+    "experiments": "Experiments",
+    "make_recipe": "Make a recipe",
+    "recipe_name": "Name of the recipe",
+    "make": "Make",
+    "functions": "For losses and metrics:"
   },
   "comp": {
     "title": "Components",
@@ -1108,7 +1114,8 @@
     "multitask": "Segmentation + depth",
     "ocr": "Text recognition (OCR)",
     "vos": "Video object segmentation",
-    "pose3d": "3-D human pose"
+    "pose3d": "3-D human pose",
+    "own": "Own experiment"
   },
   "pipe": {
     "title": "Pipelines",
@@ -1610,7 +1617,10 @@
     "per_action": "Per action",
     "per_joint": "Per joint",
     "col_action": "Action",
-    "col_joint": "Joint"
+    "col_joint": "Joint",
+    "files": "Files",
+    "rule_own": "best.pt is the evaluation with the best {{metric}} (★); ↓ means lower is better.",
+    "pictures": "Pictures"
   },
   "live": {
     "title": "Live",
@@ -1692,5 +1702,32 @@
     "frames_hint": "Only confirmed frames are exported and trained on.",
     "keep_others": "Fill only unlabelled pixels",
     "keys": "P polygon · B brush · G smart · F fill · E erase · N new object · 1–9 object · right-click picks an object · C confirm · Enter confirm and go to the next frame to check · , / . frame (Shift ×10) · Space play · Ctrl+Z undo."
+  },
+  "terms": {
+    "losses": "Losses",
+    "metrics": "Additional metrics",
+    "function": "Function {{n}}",
+    "criterion": "the recipe's own loss",
+    "likely": "Your functions",
+    "other": "Other functions in your files",
+    "weight": "weight",
+    "weight_n": "Weight {{n}}",
+    "better_n": "Direction {{n}}",
+    "higher": "higher is better",
+    "lower": "lower is better",
+    "args_n": "Arguments {{n}}",
+    "remove_n": "Remove {{n}}",
+    "add_losses": "Add a loss of my own",
+    "add_metrics": "Add a metric of my own",
+    "none": "To use a loss of your own, add its Python file under"
+  },
+  "trial": {
+    "run": "Try one batch",
+    "running": "Trying…",
+    "hint": "Sends one batch through the training on the CPU: finds wrong shapes, NaN and missing gradients before the job waits in the queue.",
+    "ok": "One batch went through: ready to train.",
+    "bad": "This will not train.",
+    "details": "Details",
+    "anyway": "Queue it anyway"
   }
 }

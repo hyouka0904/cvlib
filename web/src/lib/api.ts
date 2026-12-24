@@ -52,6 +52,10 @@ export interface Recipe {
   lr?: number | null;
   batch?: number | null;
   criterion?: string | null;
+  experiment?: string | null; // an own experiment instead of a model graph
+  own?: string[]; // code of the user's that takes part
+  losses?: unknown;
+  metrics?: unknown;
   task?: string | null; // the model graph's task: "detect" | "instance_seg" | "classify" | "semantic_seg"
   error?: string;
 }
@@ -97,7 +101,15 @@ export interface Component {
 export interface OwnComponent extends Component { source: string; line: number; auto: string | null; unusable: string }
 export interface OwnSource {
   name: string; path: string; stamp: string; components: OwnComponent[];
-  problems: { message: string; file: string; line: number | null; component: string }[];
+  problems: OwnProblem[];
+  functions?: OwnFunction[]; experiments?: OwnExperiment[];
+}
+export interface OwnProblem { message: string; file: string; line: number | null; component: string }
+export interface OwnFunction { name: string; line: number; args: string[]; doc: string; collects: boolean; likely: boolean }
+export interface OwnExperiment { name: string; line: number; args: Record<string, unknown>; doc: string; metrics: Record<string, "higher" | "lower"> }
+export interface Trial {
+  ok: boolean; steps: { name: string; ok: boolean; detail: string; seconds: number }[]; problems: OwnProblem[]; notes: string[];
+  losses: Record<string, number | null>; metrics: Record<string, number | null>;
 }
 export type FileKind = "folder" | "image" | "video" | "media" | "python" | "weights" | "onnx" | "results" | "data" | "any";
 export interface FolderList { path: string; parent: string | null; separator: string; folders: string[]; files: string[]; more: boolean; places: { name: string; path: string }[] }
@@ -167,8 +179,9 @@ export interface ReportTable { title: string; columns: string[]; rows: (string |
 export interface TaskReport {
   task: string; best_metric: string; metrics: Record<string, number>;
   metric_info: Record<string, { better: "higher" | "lower"; percent: boolean }>;
-  tables: ReportTable[]; samples: { name: string; score: number; note: string; image?: string }[];
+  tables: ReportTable[]; samples: { name: string; score: number | null; note: string; image?: string }[];
   num_samples: number; epoch?: number; best_epoch?: number | null;
+  files?: { name: string; file?: string; bytes?: number }[];
 }
 export interface PredictResult {
   output?: { data: Record<string, unknown>; tables: ReportTable[]; image_jpg: string | null }; // tasks of cvlib.kits
@@ -323,6 +336,8 @@ export const api = {
   modules: () => request<{ enabled: boolean; sources: OwnSource[] }>("/modules"),
   addModule: (path: string) => post<OwnSource>("/modules", { path }),
   removeModule: (name: string) => request<void>(`/modules/${encodeURIComponent(name)}`, { method: "DELETE" }),
+  experimentRecipe: (experiment: string, name: string, overwrite = false) => post<Recipe>("/modules/recipes", { experiment, name, overwrite }),
+  tryRecipe: (recipe: string, overrides: string[]) => post<Trial>("/try", { recipe, overrides }),
   saveGraph: (name: string, yaml: string, overwrite = false) =>
     post<{ id: string; valid: boolean; issues: Issue[] }>("/graphs", { name, yaml, overwrite }),
   deriveRecipe: (base: string, graph: string, name: string, overwrite = false) => post<Recipe>("/recipes", { base, graph, name, overwrite }),

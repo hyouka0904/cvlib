@@ -200,3 +200,46 @@ test("follow the first steps with the practice data", async ({ page }) => {
   await page.getByRole("button", { name: "Show the first steps" }).click();
   await expect(page.getByRole("heading", { name: "First steps" })).toBeVisible();
 });
+
+test("train an experiment of one's own, and an action model with a loss of one's own", async ({ page }) => {
+  const add = async (file: string) => {
+    await page.goto("/components");
+    await page.getByRole("button", { name: "Add a Python file or folder" }).click();
+    await page.getByRole("textbox", { name: "Python file or folder" }).fill(fileURLToPath(new URL(`../../examples/own_training/${file}`, import.meta.url)));
+    await page.getByRole("button", { name: "Add", exact: true }).click();
+    await expect(page.getByRole("button", { name: `Remove ${file.replace(".py", "")}` })).toBeVisible({ timeout: 60_000 });
+  };
+  await add("losses.py");
+  await add("curves.py");
+  await page.getByRole("listitem").filter({ hasText: "Blobs" }).getByRole("button", { name: "Make a recipe" }).click();
+  await page.getByLabel("Name of the recipe").fill(`blobs-${Date.now()}`);
+  await page.getByRole("button", { name: "Make", exact: true }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.locator("#nj-recipe")).toHaveValue(/blobs-/);
+  await dialog.locator("#nj-ov").fill("train.steps=60\ntrain.eval_steps=30");
+  await dialog.locator('button[type="submit"]').click(); // tried first, then queued
+  await page.waitForURL(/\/experiments\/\d+/, { timeout: 90_000 });
+  await jobDone(page, Number(page.url().match(/experiments\/(\d+)/)![1]));
+  await page.reload();
+  await expect(page.getByTestId("report-psnr")).toHaveText(/\d/);
+  await expect(page.getByRole("link", { name: "blobs.csv" })).toBeVisible();
+  const picture = page.getByRole("list", { name: "Pictures" }).getByRole("img").first();
+  await picture.scrollIntoViewIfNeeded(); // loaded when it is seen
+  await expect.poll(() => picture.evaluate((x: HTMLImageElement) => x.naturalWidth)).toBeGreaterThan(0);
+
+  await page.goto("/experiments?new=builtin%2Frecipes%2Fpose_tcn_action_synthetic_smoke.yaml");
+  await dialog.getByRole("button", { name: "+ Add a loss of my own" }).click();
+  await dialog.getByLabel("Function 2").selectOption("losses.focal");
+  await dialog.getByLabel("Arguments 2").fill("gamme: 2");
+  await dialog.getByRole("button", { name: "Try one batch" }).click();
+  await expect(dialog.getByTestId("trial")).toContainText("no argument 'gamme'", { timeout: 60_000 });
+  await expect(dialog.locator('button[type="submit"]')).toHaveText("Queue it anyway");
+  await dialog.getByLabel("Arguments 2").fill("gamma: 2");
+  await dialog.getByRole("button", { name: "Try one batch" }).click();
+  await expect(dialog.getByTestId("trial")).toContainText("One batch went through", { timeout: 60_000 });
+
+  await page.goto("/components"); // the tests before this one expect an empty list
+  page.on("dialog", (d) => void d.accept());
+  for (const name of ["losses", "curves"]) await page.getByRole("button", { name: `Remove ${name}` }).click();
+  await expect(page.getByText("Add a .py file with your nn.Module classes.")).toBeVisible();
+});

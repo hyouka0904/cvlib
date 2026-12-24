@@ -465,7 +465,7 @@
   },
   "own": {
     "title": "我的模組",
-    "intro": "你自己的檔案裡的一般 PyTorch 類別，用法和內建元件相同。[方括號] 中的參數由輸入決定。",
+    "intro": "你自己檔案裡的一般 PyTorch 類別，用法和內建元件相同（[方括號] 中的參數由輸入決定）；也可以是損失與指標的函式，或整個實驗。",
     "add": "加入 Python 檔案或資料夾",
     "add_do": "加入",
     "adding": "載入中…",
@@ -477,7 +477,13 @@
     "remove": "移除 {{name}}",
     "remove_sure": "不再使用 {{name}}？檔案會留在磁碟上。",
     "unusable": "無法使用",
-    "off": "其他機器可以連到這個伺服器，因此自己的模組已停用。"
+    "off": "其他機器可以連到這個伺服器，因此自己的模組已停用。",
+    "experiment": "實驗",
+    "experiments": "實驗",
+    "make_recipe": "建立設定檔",
+    "recipe_name": "設定檔名稱",
+    "make": "建立",
+    "functions": "可用於損失與指標："
   },
   "comp": {
     "title": "元件庫",
@@ -1080,7 +1086,8 @@
     "multitask": "分割＋深度",
     "ocr": "文字辨識（OCR）",
     "vos": "影片物件分割",
-    "pose3d": "3D 人體姿態"
+    "pose3d": "3D 人體姿態",
+    "own": "自訂實驗"
   },
   "pipe": {
     "title": "Pipeline",
@@ -1572,7 +1579,10 @@
     "per_action": "各動作",
     "per_joint": "各關節",
     "col_action": "動作",
-    "col_joint": "關節"
+    "col_joint": "關節",
+    "files": "檔案",
+    "rule_own": "best.pt 取自 {{metric}} 最好的那次評估（★）；↓ 表示越低越好。",
+    "pictures": "圖片"
   },
   "live": {
     "title": "即時",
@@ -1652,5 +1662,32 @@
     "frames_hint": "只有已確認的影格會匯出與用於訓練。",
     "keep_others": "只填未標註像素",
     "keys": "P 多邊形 · B 筆刷 · G 智慧選取 · F 填色 · E 擦除 · N 新物件 · 1–9 選物件 · 右鍵點選物件 · C 確認 · Enter 確認並前往下一個待查影格 · , / . 換格（Shift ×10）· 空白鍵播放 · Ctrl+Z 復原。"
+  },
+  "terms": {
+    "losses": "損失函數",
+    "metrics": "額外指標",
+    "function": "函式 {{n}}",
+    "criterion": "設定檔原本的損失",
+    "likely": "你的函式",
+    "other": "檔案中的其他函式",
+    "weight": "權重",
+    "weight_n": "權重 {{n}}",
+    "better_n": "方向 {{n}}",
+    "higher": "越高越好",
+    "lower": "越低越好",
+    "args_n": "參數 {{n}}",
+    "remove_n": "移除 {{n}}",
+    "add_losses": "加入自己的損失",
+    "add_metrics": "加入自己的指標",
+    "none": "想使用自己的損失，先把 Python 檔案加到"
+  },
+  "trial": {
+    "run": "先用一批資料試跑",
+    "running": "試跑中…",
+    "hint": "在 CPU 上用一批資料跑一次訓練，排隊之前就找出尺寸不符、NaN 和沒有梯度的問題。",
+    "ok": "一批資料順利跑完，可以開始訓練。",
+    "bad": "這樣無法訓練。",
+    "details": "詳細內容",
+    "anyway": "仍要排入"
   }
 }

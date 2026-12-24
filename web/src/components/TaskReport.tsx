@@ -9,6 +9,7 @@ import { Card, Empty } from "./ui";
 export function fmtMetric(v: number | null | undefined, percent: boolean): string {
   if (v == null || !Number.isFinite(v)) return "—";
   if (percent) return `${(v * 100).toFixed(1)}%`;
+  if (Number.isInteger(v) && Math.abs(v) >= 1) return String(v);
   return Math.abs(v) >= 100 ? v.toFixed(1) : Math.abs(v) >= 1 ? v.toFixed(2) : v.toFixed(4);
 }
 
@@ -53,21 +54,28 @@ export function TaskReportView({ jobId, report }: { jobId: number; report: TaskR
             );
           })}
         </dl>
-        <p className="mt-3 mb-0 text-xs text-muted">{t("report.rule", { n: report.num_samples, metric: report.best_metric })}</p>
+        <p className="mt-3 mb-0 text-xs text-muted">{t(report.num_samples ? "report.rule" : "report.rule_own", { n: report.num_samples, metric: report.best_metric })}</p>
       </Card>
       {report.tables.length > 0 && <div className="grid grid-cols-1 gap-5 xl:grid-cols-2">{report.tables.map((x) => <TableCard key={x.title} table={x} />)}</div>}
       {report.samples.length > 0 && (
-        <Card title={t("report.samples")}>
-          <ul className="m-0 grid list-none grid-cols-2 gap-3 p-0 sm:grid-cols-3 xl:grid-cols-4" aria-label={t("report.samples")}>
+        <Card title={t(report.task === "own" ? "report.pictures" : "report.samples")}>
+          <ul className="m-0 grid list-none grid-cols-2 gap-3 p-0 sm:grid-cols-3 xl:grid-cols-4" aria-label={t(report.task === "own" ? "report.pictures" : "report.samples")}>
             {report.samples.map((s, i) => (
               <li key={i} className="min-w-0">
                 <button type="button" onClick={() => setOpen(i)} className="block w-full rounded-lg border border-line bg-inner p-1 text-left hover:border-accent-line">
                   {s.image && <img src={url(s.image)} alt={s.name} loading="lazy" className="block h-36 w-full object-contain" />}
-                  <span className="block truncate px-1 pt-1 text-xs">{s.name} <span className="num text-muted">{s.score.toFixed(3)}</span></span>
+                  <span className="block truncate px-1 pt-1 text-xs">{s.name} {s.score != null && <span className="num text-muted">{s.score.toFixed(3)}</span>}</span>
                   {s.note && <span className="block truncate px-1 text-xs text-muted">{s.note}</span>}
                 </button>
               </li>
             ))}
+          </ul>
+        </Card>
+      )}
+      {(report.files?.length ?? 0) > 0 && (
+        <Card title={t("report.files")}>
+          <ul className="m-0 flex list-none flex-col gap-1 p-0 text-sm" aria-label={t("report.files")}>
+            {report.files!.map((f) => <li key={f.name}>{f.file ? <a href={url(f.file)} download={f.name}>{f.name}</a> : f.name}{f.bytes != null && <span className="num ml-2 text-xs text-muted">{f.bytes >= 1e6 ? `${(f.bytes / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(f.bytes / 1e3))} KB`}</span>}</li>)}
           </ul>
         </Card>
       )}
