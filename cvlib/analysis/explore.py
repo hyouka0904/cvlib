@@ -748,7 +748,7 @@ def lines(data: dict[str, Any], show: int = 10) -> list[str]:
     out = [", ".join(f"{s['count']} {s['name']}" for s in data["splits"]) + f"; features: {f['name']}"
            + (f" ({f['node']}, {f['dims']} numbers)" if f["node"] else "")]
     copies = sum(len(g["items"]) - 1 for g in data["groups"])
-    out.append(f"{copies} pictures are there more than once, in {len(data['groups'])} groups" if copies else
+    out.append(f"{copies} pictures are copies of others, in {len(data['groups'])} groups" if copies else
                "no picture is there twice")
     for a, row in data["leaked"].items():
         out += [f"  {n} of {a} are in {b} too" for b, n in row.items()]
