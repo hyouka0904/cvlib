@@ -27,7 +27,9 @@ After each milestone: a round of debugging, repeated until it finds nothing new.
   - the first release: set `__version__`, merge into `main`, push the tag. The one-line commands work only after that;
   - `--torch auto` on a computer with an NVIDIA card, macOS, `cvlib-setup.exe` on a real desktop;
   - 3–5 people trying the first steps; whether to buy a signature for the Windows installer.
-- Next: M7 (needs the user's GPU).
+- Next: M7 (needs the user's GPU). M9 (3-D data, viewer, metrics) and M10 (own losses and training loops) are planned in the
+  delivery plan and wait for the user's go-ahead; the subject (object, scene or body) is not decided. Nothing of them is
+  written.
 
 ## Where things are
 Module map, architecture and one document per feature: [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).

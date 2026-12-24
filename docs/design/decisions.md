@@ -444,3 +444,14 @@ Add a new record at the end when a choice is made or changed; keep superseded re
   updating one environment in place (breaks running jobs, and a failed update leaves nothing that works).
 - **Trade-offs**: installing needs the internet and some minutes; two versions need space until old jobs have ended. The
   checksum comes from the same release as the file, so it finds damaged downloads, not a taken-over repository.
+
+## D39. Non-commercial code stays out; compiled packages are optional
+
+- **Background**: research on 3-D reconstruction often builds on code for non-commercial use only, such as the original 3-D
+  Gaussian Splatting, and on CUDA packages. cvlib is Apache-2.0 and installs without a compiler.
+- **Decision**: cvlib keeps its licence. Non-commercial code is not copied, adapted, bundled or depended on. A package that has
+  to be compiled or needs CUDA may be an optional extra if its licence allows commercial use (`gsplat`, Apache-2.0).
+- **Alternatives**: a non-commercial licence for cvlib (no longer open source, and every package's terms still apply); only pure
+  PyTorch (a splatting renderer without CUDA is too slow for research).
+- **Trade-offs**: some reference implementations cannot be used directly. Users who add such a package themselves have to
+  follow its terms.
