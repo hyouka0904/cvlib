@@ -168,4 +168,6 @@ def shown(t: dict[str, Any], metrics: list[str] | None = None) -> list[str]:
     widths = [max(cell_len(r[i]) for r in rows) for i in range(len(rows[0]))]
     lines = ["  ".join(c + " " * (w - cell_len(c)) for c, w in zip(r, widths)).rstrip() for r in rows]
     stopped = [f"#{j['id']} {j['name']}: {j['stop_reason']}" for r in t["rows"] for j in r["jobs"] if j["stop_reason"]]
-    return [lines[0], *lines[1:], "", "* best, + second best", *t["notes"][1 if t["notes"] else 0:], *stopped]
+    # stars instead of bold here
+    notes = ["* best, + second best" if n == tr(t["lang"], "rank_note") else n for n in t["notes"]]
+    return [*lines, "", *notes, *stopped]

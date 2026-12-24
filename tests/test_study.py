@@ -7,6 +7,7 @@ import io
 import json
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import numpy as np
@@ -132,10 +133,20 @@ def test_a_variant_for_every_part():
     ({"recipe": "nothing_like_it"}, "no recipe"),
     ({"nodes": {"pool": {"type": "Nope"}}}, "unknown component type 'Nope'"),
     ({"nodes": {"pool": {}}}, "gets neither"),
+    ({"set": "optim=3"}, "optim is a section"),
+    ({"set": "input.size=96"}, "input has no setting 'size'"),
+    ({"nodes": {"stem": {"type": "ConvNorm", "args": {"out_ch": -1}}}}, ""),
 ])
 def test_what_cannot_be_trained_is_said_before(variant, says):
     p = plan(seeds=2, variants={"x": variant})
     assert len(p.variants[1].errors) == 1 and says in p.variants[1].errors[0] and not p.variants[0].errors
+
+
+def test_a_misspelled_setting_is_pointed_out():
+    p = plan(variants={"x": {"set": ["optim.learning_rate=1"]}, "y": {"set": ["optim.lr=1"]},
+                       "z": {"without": ["optim.weight_decay", "node:res4"]}})
+    assert not p.errors and "does not mention optim.learning_rate" in p.variants[1].warnings[0]
+    assert not p.variants[2].warnings
 
 
 def test_parts_that_do_not_fit_together_any_more():
@@ -248,8 +259,11 @@ def test_only_finished_trainings_count(sch):
 
 def test_a_training_that_ended_early_is_named_and_not_averaged(sch):
     sweep, jobs, _ = make(sch, stop=True)
+    empty = study_report.table(Results(sch), sweep.id)
+    assert not any("best" in n for n in empty["notes"]) and len(empty["notes"]) == 3
     for j in jobs:
         finish(sch, j, [0.5 + j.seed / 100])
+    assert not any(r["rank"] for r in study_report.table(Results(sch), sweep.id)["rows"])  # all alike
     with sch.Session.begin() as s:
         row = s.merge(jobs[1])
         row.status, row.stop_reason = "cancelled", "top1 0.1 was too low"
@@ -403,6 +417,22 @@ def test_command_line(tmp_path, capsys):
     assert cli_main([*db, "show", "7"]) == 2 and "no study 7" in capsys.readouterr().err
     assert cli_main([*db, "parts", YOLOX]) == 0 and "node:dark3" in capsys.readouterr().out
     assert cli_main([*db, "add", CLS, "--seeds", "x"]) == 2 and cli_main([*db, "add", CLS, "--vary", "a"]) == 2
+
+
+def test_the_server_loads_its_modules_before_the_first_requests(tmp_path):
+    code = f"""
+import sys
+from fastapi.testclient import TestClient
+from cvlib.server.app import ServerConfig, create_app
+loaded = lambda: {{m for m in sys.modules if m.startswith("cvlib.")}}
+with TestClient(create_app(ServerConfig(db={str(tmp_path / "p.db")!r}, run_scheduler=False))) as c:
+    before = loaded()
+    for u in ("studies/parts?recipe=builtin/recipes/{CLS}.yaml", "compare", "external/data", "leaderboard", "modules"):
+        assert c.get("/api/" + u).status_code == 200, u
+    print(sorted(loaded() - before))
+"""
+    r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=300)
+    assert r.returncode == 0 and r.stdout.strip() == "[]", r.stdout + r.stderr[-2000:]
 
 
 def test_server(tmp_path):

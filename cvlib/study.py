@@ -49,6 +49,7 @@ NOT_ZERO = re.compile(r"(.*[._])?(lr|epochs|batch|base_batch|steps|interval|scal
                       r"(input|graph_overrides)\..*")
 # of the settings outside augment, those whose part in the result people ask about
 OFFERED = re.compile(r".*(weight|decay|smoothing|clip_grad|momentum|nesterov|ema|sigma|dropout|noise)[^.]*")
+TOP = ("losses", "metrics", "pretrained", "scale", "num_classes", "eval", "postprocess")  # may be missing
 KINDS = ("node", "loss", "aug")  # what "without" names; anything else is a key of the recipe
 
 
@@ -286,6 +287,7 @@ def _planned(name: str, base: str, common: list[str], v: Variant | None, count: 
         recipe = _loaded(p.recipe, p.overrides)
         spec = spec_before = None if recipe.get("experiment") else load_graph_spec(recipe["model"])
         if v:
+            p.warnings += _new_keys(recipe, v.set)
             changed = _apply(p, v, recipe, spec)
             if changed is not None:
                 spec = changed
@@ -308,6 +310,18 @@ def _planned(name: str, base: str, common: list[str], v: Variant | None, count: 
     except (ValueError, KeyError, OSError, TypeError, yaml.YAMLError) as e:
         p.errors.append(str(e.args[0]) if isinstance(e, KeyError) and e.args else str(e))
     return p
+
+
+def _new_keys(recipe: dict[str, Any], given: list[str]) -> list[str]:
+    """A misspelled setting changes nothing, and the variant would look like one that makes no difference."""
+    out = []
+    for key, _ in parse_overrides(given):
+        try:
+            value_at(recipe, key)
+        except StudyError:
+            if key not in TOP:
+                out.append(f"the recipe does not mention {key}: if the name is wrong, setting it changes nothing")
+    return out
 
 
 def _loaded(path: str, overrides: list[str]) -> dict[str, Any]:
@@ -355,7 +369,7 @@ def _side_effects(p: Planned, info: dict[str, Any]) -> list[str]:
     now = {n["id"]: n for n in info["nodes"]}
     gone = [n for n in before if n not in now]
     out = []
-    asked = {c["part"].split(":", 1)[1] for c in p.changes}
+    asked = {c["part"].partition(":")[2] for c in p.changes}
     if more := [n for n in gone if n not in asked]:
         out.append(f"{', '.join(more)} only led to it and went too")
     wider = [n for n, x in now.items() if n in before and [s["stride"] for s in x.get("out_shapes") or []] !=

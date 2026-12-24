@@ -97,7 +97,8 @@ class Experiment(nn.Module):
 
     # ------------------------------------------------------------------ results
     def validation_step(self, batch: Any) -> dict[str, Any]:
-        """Metrics of a batch, averaged over the samples. Or write :meth:`evaluate`."""
+        """Metrics of a batch: means, or tensors with one value per sample ``[B]`` (kept to compare two models sample
+        by sample). Averaged over all samples. Or write :meth:`evaluate`."""
         raise NotImplementedError
 
     def evaluate(self, loader: Iterable[Any]) -> dict[str, Any]:
@@ -106,6 +107,7 @@ class Experiment(nn.Module):
         * ``images``: ``[{"name", "image", "score", "note"}, ...]``, RGB pictures (``[H, W, 3]`` or ``[3, H, W]``;
           bytes, or floats from 0 to 1);
         * ``tables``: ``[{"title", "columns", "rows"}, ...]``;
+        * ``scores``: the first metric of every sample, ``{name: number}`` or a list in the order of the set;
         * ``files``: ``{"mesh.ply": bytes, a path, or a function that writes to the path it gets}``.
         """
         raise NotImplementedError

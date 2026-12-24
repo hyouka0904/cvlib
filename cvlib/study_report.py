@@ -42,8 +42,8 @@ TEXT = {
     "stopped": ("ended early, not judged", "提前停止，不列入判斷"), "": ("", ""),
     "samples_too_few": ("too few test samples to tell", "測試樣本太少，無法下結論"),
     "samples_no_spread": ("every sample changed by the same amount", "每個樣本的變化量都一樣"),
-    "std_note": ("Mean ± standard deviation over the seeds; bold: best, underlined: second best.",
-                 "數字是各種子的平均 ± 標準差；粗體為最佳，底線為次佳。"),
+    "std_note": ("Mean ± standard deviation over the seeds.", "數字是各種子的平均 ± 標準差。"),
+    "rank_note": ("Bold: best, underlined: second best.", "粗體為最佳，底線為次佳。"),
     "test_note": ("Intervals are for the difference of the means (Welch); the verdict is at the 5% level after Holm's "
                   "correction (comparisons: {n}).",
                   "區間是平均值差異的 95% 信賴區間（Welch）；判斷採 5% 顯著水準，並以 Holm 法修正 {n} 次比較。"),
@@ -254,6 +254,8 @@ def _notes(rows: list[dict[str, Any]], first: dict[str, Any] | None, lang: str) 
     tests = [r["seeds_test"] for r in rows if r["seeds_test"] and r["seeds_test"]["p"] is not None]
     if any(m["std"] is not None for r in rows for m in r["metrics"].values()):
         out.append(tr(lang, "std_note"))
+    if any(r["rank"] for r in rows):
+        out.append(tr(lang, "rank_note"))
     if tests:
         out.append(tr(lang, "test_note", n=len(tests)))
     for r in rows:
@@ -364,12 +366,13 @@ def latex(t: dict[str, Any], metrics: list[str] | None = None) -> str:
             body.append([])
     align = "l" + "c" * len(has["parts"]) + "r" * (len(has["metrics"]) + has["params"])
     notes = [n.replace("\n", " ") for n in table_notes(t)]
+    about = [n for n in notes if n in (tr("en", "std_note"), tr("en", "rank_note"))]
     asian = any(ord(ch) > 0x2E7F for ch in str(t["rows"]) + t["name"])
     return "\n".join([
         r"% needs \usepackage{booktabs,amssymb}" + (" and XeLaTeX or LuaLaTeX with a font for its characters"
                                                     if asian else ""),
         *(f"% {n}" for n in notes),
-        r"\begin{table}[t]", r"  \centering", rf"  \caption{{{tex(t['name'])}. {tex(' '.join(notes[:1]))}"
+        r"\begin{table}[t]", r"  \centering", rf"  \caption{{{tex(t['name'])}. {tex(' '.join(about))}"
         + (r" $^{+}$/$^{-}$: better/worse than the baseline at the 5\% level (Welch's test, Holm's correction)."
            if any(r["seeds_test"] and r["seeds_test"]["verdict"] in marks for r in t["rows"]) else "") + "}",
         rf"  \begin{{tabular}}{{{align}}}", r"    \toprule", f"    {' & '.join(head)} \\\\", r"    \midrule",
