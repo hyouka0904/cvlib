@@ -17,6 +17,8 @@ import { ModelDetail, Models } from "./pages/Models";
 import { Overview } from "./pages/Overview";
 import { Pipelines } from "./pages/Pipelines";
 import { Study } from "./pages/Study";
+import { ScenePage } from "./pages/ScenePage";
+import { Shapes } from "./pages/Shapes";
 import { Settings } from "./pages/Settings";
 import { Tracking } from "./pages/Tracking";
 
@@ -36,6 +38,8 @@ export function AppRoutes() {
         <Route index element={<Overview />} />
         <Route path="data" element={<Data />} />
         <Route path="data/:id" element={<Dataset />} />
+        <Route path="scenes/:name" element={<ScenePage />} />
+        <Route path="3d" element={<Shapes />} />
         <Route path="models" element={<Models />} />
         <Route path="models/*" element={<ModelDetail />} />
         <Route path="components" element={<Components />} />

@@ -4,7 +4,7 @@ import type { NodeCatalog, PIssue, PSpec } from "./pipeline";
 import type { Skeleton } from "./keypoints";
 
 export type JobStatus = "queued" | "running" | "pausing" | "cancelling" | "paused" | "done" | "failed" | "cancelled";
-export type JobKind = "train" | "eval" | "bench" | "predict" | "export" | "prelabel" | "pipeline" | "track_eval" | "external" | "analyze";
+export type JobKind = "train" | "eval" | "bench" | "predict" | "export" | "prelabel" | "pipeline" | "track_eval" | "external" | "analyze" | "cameras";
 export const ACTIVE: JobStatus[] = ["running", "pausing", "cancelling"];
 export const UNFINISHED: JobStatus[] = ["queued", "running", "pausing", "cancelling", "paused"];
 
@@ -114,7 +114,7 @@ export interface Trial {
   ok: boolean; steps: { name: string; ok: boolean; detail: string; seconds: number }[]; problems: OwnProblem[]; notes: string[];
   losses: Record<string, number | null>; metrics: Record<string, number | null>;
 }
-export type FileKind = "folder" | "image" | "video" | "media" | "python" | "weights" | "onnx" | "results" | "data" | "any";
+export type FileKind = "folder" | "image" | "video" | "media" | "python" | "weights" | "onnx" | "results" | "data" | "shape" | "any";
 export interface FolderList { path: string; parent: string | null; separator: string; folders: string[]; files: string[]; more: boolean; places: { name: string; path: string }[] }
 export interface SchemaProp { type?: string; default?: unknown; anyOf?: SchemaProp[]; enum?: unknown[]; items?: SchemaProp; title?: string; description?: string }
 
@@ -183,7 +183,7 @@ export interface TaskReport {
   task: string; best_metric: string; metrics: Record<string, number>;
   metric_info: Record<string, { better: "higher" | "lower"; percent: boolean }>;
   tables: ReportTable[]; samples: { name: string; score: number | null; note: string; image?: string }[];
-  num_samples: number; epoch?: number; best_epoch?: number | null;
+  num_samples: number; epoch?: number; best_epoch?: number | null; protocol?: string; warnings?: string[];
   files?: { name: string; file?: string; bytes?: number }[];
 }
 export interface PredictResult {

@@ -11,6 +11,7 @@ import { KeypointReportView } from "../components/KeypointReport";
 import { SegmentationReportView } from "../components/SegmentationReport";
 import { TaskReportView } from "../components/TaskReport";
 import { Bar, Button, Card, Empty, ErrorBox, Loading, PageHeader, StatusBadge, Tag } from "../components/ui";
+import { is3d, viewerUrl } from "../lib/scenes";
 import { api, ACTIVE, type Job } from "../lib/api";
 import { eta, fmtDuration, fmtTime } from "../lib/format";
 import { HIDDEN_METRICS, seriesOf, useJobMetrics } from "../lib/useJobMetrics";
@@ -108,7 +109,7 @@ function MetricsView({ job }: { job: Job }) {
   const hidden = names.filter((n) => SECONDARY.test(n)).length;
   if (loading) return <Loading />;
   if (error) return <ErrorBox error={error} />;
-  if (!charts.length) return job.kind === "predict" || job.kind === "external" || job.kind === "analyze" ? null : <Card title={t("exp.metrics")}><Empty>{t("exp.no_metrics")}</Empty></Card>;
+  if (!charts.length) return job.kind === "predict" || job.kind === "external" || job.kind === "analyze" || job.kind === "cameras" ? null : <Card title={t("exp.metrics")}><Empty>{t("exp.no_metrics")}</Empty></Card>;
   return (
     <>
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
@@ -295,6 +296,17 @@ function ResultView({ job }: { job: Job }) {
   );
 }
 
+/** Where the result of a job is to be seen in 3-D. */
+function SpaceView({ job }: { job: Job }) {
+  const { t } = useTranslation();
+  const found = job.kind === "cameras", shape = job.kind === "external" && job.task === "shape";
+  const res = useQuery({ queryKey: ["result", job.id], queryFn: () => api.result(job.id), enabled: job.status === "done" && (found || shape), retry: false });
+  const r = res.data as { scene?: string; external?: { file?: string }; data?: { shape?: string } } | undefined;
+  const made = r?.external?.file, real = r?.data?.shape;
+  const to = found && r?.scene ? `/scenes/${encodeURIComponent(r.scene)}` : shape && made && real && is3d(made) && is3d(real) ? viewerUrl({ path: made }, { path: real }) : null;
+  return to ? <p className="m-0"><Link to={to}>{t(found ? "scene.open" : "three.both")} →</Link></p> : null;
+}
+
 export function ExperimentDetail() {
   const { t } = useTranslation();
   const id = Number(useParams().id);
@@ -321,6 +333,7 @@ export function ExperimentDetail() {
       {j.error && <ErrorBox error={j.error} />}
       {j.stop_reason && <p role="status" className="m-0 text-sm text-gold">{t("study.stopped", { why: j.stop_reason })}</p>}
       {j.sweep_id != null && j.kind !== "pipeline" && <p className="m-0 text-sm"><Link to={`/studies/${j.sweep_id}`}>{t("study.part_of")}</Link></p>}
+      <SpaceView job={j} />
       {j.kind === "analyze" ? <AnalysisView job={j} /> : <MetricsView job={j} />}
       <ClassificationView job={j} />
       <SegmentationView job={j} />

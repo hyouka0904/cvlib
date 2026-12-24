@@ -10,6 +10,7 @@ import { externalBody, type ExternalForm } from "./ExternalModels";
 const form: ExternalForm = {
   source: "onnx", task: "detect", name: "", file: "C:\\models\\their.v2.onnx", data: "", ann: "/d/val.json", images: "/d/val", classes: "cat\n-\ndog\n\n", labels: "", empty: true, own: false,
   size: "480x640", resize: "letterbox", color: "bgr", pixels: "raw", format: "yolo", activation: "", nms: "0.6", limit: "20",
+  order: true, ssim: "valid", lpips: "none", points: "5000", threshold: "0.05", unit: "m", align: "none",
 };
 
 describe("the description of a form", () => {
@@ -20,6 +21,10 @@ describe("the description of a form", () => {
     expect(externalBody({ ...form, own: true, classes: "" }, undefined).spec).not.toHaveProperty("input");
     const masks = externalBody({ ...form, source: "predictions", task: "semantic_seg", file: "/out/masks/", ann: "/d/set", classes: "", name: "m" }, undefined);
     expect(masks).toEqual({ limit: null, spec: { task: "semantic_seg", name: "m", data: { root: "/d/set" }, predictions: "/out/masks/", allow_empty: true } });
+    const views = externalBody({ ...form, source: "predictions", task: "novel_view", file: "/out", ann: "/s/scene.json", name: "m" }, undefined);
+    expect(views.spec).toEqual({ task: "novel_view", name: "m", data: { scene: "/s/scene.json" }, predictions: "/out", views: { order: true, ssim: "valid", lpips: "none" } });
+    const shape = externalBody({ ...form, source: "predictions", task: "shape", file: "/a.ply", ann: "/b.ply", name: "m" }, undefined);
+    expect(shape.spec).toEqual({ task: "shape", name: "m", data: { shape: "/b.ply" }, predictions: "/a.ply", shape: { points: 5000, threshold: 0.05, align: "none", unit: "m" } });
   });
 });
 

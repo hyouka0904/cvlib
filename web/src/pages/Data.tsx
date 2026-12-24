@@ -6,6 +6,7 @@ import { Link, useNavigate } from "react-router-dom";
 
 import { IconX } from "../components/icons";
 import { Button, Card, Empty, ErrorBox, Field, Loading, PageHeader, inputCls, textareaCls } from "../components/ui";
+import { SceneList } from "../components/SceneList";
 import { SkeletonEditor } from "../components/SkeletonEditor";
 import { ann, parseNames, type ProjectTask } from "../lib/annotate";
 import type { Skeleton } from "../lib/keypoints";
@@ -61,6 +62,7 @@ export function Data() {
           </Card>
         ))}
       </div>
+      <SceneList />
       <NewProjectDialog open={open} onOpenChange={setOpen} />
     </>
   );

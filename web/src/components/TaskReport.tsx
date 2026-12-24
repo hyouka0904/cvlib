@@ -1,9 +1,11 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
+import { Link } from "react-router-dom";
 
 import { api, type ReportTable, type TaskReport } from "../lib/api";
 import { Modal } from "./Modal";
-import { Card, Empty } from "./ui";
+import { is3d, viewerUrl } from "../lib/scenes";
+import { Card, Empty, WarningList } from "./ui";
 
 /** A report number: percentages with one decimal, small numbers with enough digits to tell two runs apart. */
 export function fmtMetric(v: number | null | undefined, percent: boolean): string {
@@ -23,7 +25,7 @@ export function TableCard({ table }: { table: ReportTable }) {
       {table.rows.length === 0 ? <Empty>{t("common.none")}</Empty> : (
         <div className="max-h-96 overflow-auto">
           <table className="w-full border-collapse text-sm" aria-label={title}>
-            <thead><tr className="text-left text-xs text-muted">{table.columns.map((c, i) => <th key={c} className={`border-b border-line px-2 py-2 font-medium ${i ? "text-right" : ""}`}>{t(`report.col_${c}`, { defaultValue: c })}</th>)}</tr></thead>
+            <thead><tr className="text-left text-xs text-muted">{table.columns.map((c, i) => <th key={c} className={`border-b border-line px-2 py-2 font-medium whitespace-nowrap ${i ? "text-right" : ""}`}>{t(`report.col_${c}`, { defaultValue: c })}</th>)}</tr></thead>
             <tbody>{table.rows.map((r, i) => <tr key={i}>{r.map((v, j) => <td key={j} className={`border-b border-line px-2 py-1.5 ${j ? "num text-right" : ""}`}>{cell(v)}</td>)}</tr>)}</tbody>
           </table>
         </div>
@@ -54,7 +56,8 @@ export function TaskReportView({ jobId, report }: { jobId: number; report: TaskR
             );
           })}
         </dl>
-        <p className="mt-3 mb-0 text-xs text-muted">{t(report.num_samples ? "report.rule" : "report.rule_own", { n: report.num_samples, metric: report.best_metric })}</p>
+        <p className="mt-3 mb-0 text-xs text-muted">{t(report.protocol ? "report.rule_measured" : report.num_samples ? "report.rule" : "report.rule_own", { n: report.num_samples, metric: report.best_metric, how: report.protocol })}</p>
+        <WarningList items={report.warnings} />
       </Card>
       {report.tables.length > 0 && <div className="grid grid-cols-1 gap-5 xl:grid-cols-2">{report.tables.map((x) => <TableCard key={x.title} table={x} />)}</div>}
       {report.samples.length > 0 && (
@@ -75,7 +78,7 @@ export function TaskReportView({ jobId, report }: { jobId: number; report: TaskR
       {(report.files?.length ?? 0) > 0 && (
         <Card title={t("report.files")}>
           <ul className="m-0 flex list-none flex-col gap-1 p-0 text-sm" aria-label={t("report.files")}>
-            {report.files!.map((f) => <li key={f.name}>{f.file ? <a href={url(f.file)} download={f.name}>{f.name}</a> : f.name}{f.bytes != null && <span className="num ml-2 text-xs text-muted">{f.bytes >= 1e6 ? `${(f.bytes / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(f.bytes / 1e3))} KB`}</span>}</li>)}
+            {report.files!.map((f) => <li key={f.name}>{f.file ? <a href={url(f.file)} download={f.name}>{f.name}</a> : f.name}{f.bytes != null && <span className="num ml-2 text-xs text-muted">{f.bytes >= 1e6 ? `${(f.bytes / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(f.bytes / 1e3))} KB`}</span>}{f.file && is3d(f.file) && <Link className="ml-2" to={viewerUrl({ job: jobId, file: f.file })}>{t("three.view")}</Link>}</li>)}
           </ul>
         </Card>
       )}
