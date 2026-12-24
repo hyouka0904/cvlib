@@ -74,6 +74,7 @@ Recipe keys read by the trainer (defaults in [`trainer.py`](../../cvlib/engine/t
 | `optim` | `type` (`SGD` / `AdamW` / `Adam` / `Adadelta`), `lr`, `base_batch` (LR scales with the effective batch), `weight_decay`, `momentum`, `nesterov`, `betas`, `rho` and `eps` (Adadelta), `group_lr_mult` |
 | `schedule` | `type` (`cosine`, `constant`, `exponential`, `multistep`, `flat_cosine`, `poly`), `epochs`, `warmup_epochs` / `warmup_steps`, `no_aug_epochs`, `min_lr_ratio`, `milestones`, `gamma`, `decay_steps` (`exponential`: steps per factor `gamma`), `flat_epochs`, `power`, `warmup_ratio` (`poly`: warm-up as a share of all steps) |
 | `train` | `batch` (effective), `device_batch`, `amp` (`auto` / `bf16` / `fp16` / `fp32`), `ema`, `ema_decay`, `clip_grad`, `multi_scale`, `freeze_nodes`, `eval_interval`, `save_interval`, `log_interval`, `max_steps`, `seed`, `tensorboard` |
+| `lora`, `distill` | train a small part beside the pretrained weights; learn from a teacher ([Fine-tuning](fine-tuning.md)) |
 | top level | `pretrained` (official source name, or `{path, converter}`), `num_classes` (must match the training set) |
 
 - Norm layers and biases get no weight decay (`build_param_groups`).
@@ -141,4 +142,5 @@ checkpoints), [`tests/test_train_smoke.py`](../../tests/test_train_smoke.py) (ev
 ## Related
 
 [Model graphs](model-graph.md) · [Detectors](detectors.md) · [Evaluation](evaluation-and-benchmarks.md) ·
-[Scheduler](scheduler.md) · [Annotation](annotation.md) (snapshots)
+[Scheduler](scheduler.md) · [Annotation](annotation.md) (snapshots) ·
+[Fine-tuning](fine-tuning.md) · [Preview, data exploration and speed](data-exploration.md)

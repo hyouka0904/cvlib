@@ -28,6 +28,7 @@ Datasets, weights, runs and the database live outside the repository, under
 ```bash
 cvlib weights list                    # registered weight sources and whether they are cached
 cvlib weights fetch yolox_s           # download and check the SHA-256 (also happens on first use)
+cvlib weights merge RUN/best.pt out.pt # a checkpoint trained with LoRA as ordinary weights
 python scripts/make_synthetic.py ~/.cvlib/datasets/synthetic   # tiny dataset for CPU smoke runs
 python scripts/voc_to_coco.py ~/data/VOCdevkit ~/.cvlib/datasets/voc        # Pascal VOC 07+12 to COCO json
 python scripts/make_coco_subset.py instances_val2017.json val_500.json --num 500   # a smaller COCO split
@@ -163,6 +164,26 @@ cvlib study table 1 ablation.tex                         # or .md, .csv
 ```
 
 `--stop` ends clearly worse trainings early. Study files, the tests used and their limits: [experiment design](features/experiment-design.md).
+
+## Before training
+
+```bash
+cvlib preview configs/recipes/yolox_s_voc.yaml            # the augmented pictures and labels, as preview.png
+cvlib analyze explore configs/recipes/yolox_s_voc.yaml    # copies in training and validation data, odd pictures
+cvlib analyze explore photos/ --pool unlabelled/ --suggest 50 --features dinov2   # what to label next
+cvlib analyze profile configs/recipes/yolox_s_voc.yaml    # where the time and the memory go
+```
+
+What each one can and cannot find: [data exploration](features/data-exploration.md).
+
+## Fine-tune a large model
+
+```bash
+cvlib train configs/recipes/dinov2_vits14_cls.yaml        # DINOv2 backbone, LoRA
+cvlib train configs/recipes/resnet18_cls.yaml --set 'distill={teacher: {recipe: runs/big/recipe.yaml, path: runs/big/best.pt}}'
+```
+
+Backbones, LoRA and distillation: [fine-tuning](features/fine-tuning.md).
 
 ## Analyse models
 

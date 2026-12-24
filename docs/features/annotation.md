@@ -146,6 +146,11 @@ or appends. A malformed file raises
 - From the GUI it runs as a `prelabel` job in the [scheduler](scheduler.md); the job can use a finished
   training job's `best.pt`.
 
+## What to label next
+
+*Explore data* on the page of a data set finds copies, odd pictures and the pictures without labels that add most to those that have some;
+nothing is changed ([data exploration](data-exploration.md)).
+
 ## Snapshots and training
 
 `AnnotationStore.snapshot(dataset_id, val_fraction=0.2, seed=0, frame_step=5)` writes `train.json` and

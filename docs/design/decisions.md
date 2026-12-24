@@ -513,3 +513,19 @@ Add a new record at the end when a choice is made or changed; keep superseded re
   (slow without a graphics card).
 - **Trade-offs**: rare features of the file formats are refused or left out with a note. Splats lose colour that depends on the direction.
   Results are not drawn on machines without WebGL 2; scores still work.
+
+## D44. Tools around a training use the training itself
+
+- **Background**: fine-tuning, previews, data exploration and profiling have to work for more than twenty tasks and for the user's own
+  experiments. Each could be written once per task, or as a second version of the training that slowly drifts away from it.
+- **Decision**: LoRA acts on weights through `torch.nn.utils.parametrize`, so it fits any layer in any module; whoever reads a checkpoint for
+  something else than resuming gets merged weights. Distillation adds terms to the recipe's losses and compares outputs by kind, or any two
+  nodes; the teacher is no `nn.Module`, so it cannot get into checkpoints. The preview takes batches from the training's own loader. The profile
+  runs the training with a clock put on from outside, so that an ordinary run holds no measuring code. Exploration only makes lists; duplicates
+  come from pixels in any case, everything else from features the user chooses. ViT parts are written by us and tested against numbers of the
+  official code.
+- **Alternatives**: `peft` and `timm` (large dependencies; modules replaced by wrappers, which breaks own code that reads the layer); a LoRA layer
+  class (does not fit `nn.MultiheadAttention`); `torch.profiler` (operators instead of stages, large traces); `faiss` or a perceptual hash for
+  duplicates (another compiled package; a hash of a few bits confuses plain pictures); DINOv3 (its licence is not an open one).
+- **Trade-offs**: the comparison of all pairs limits exploration to 20,000 pictures. Set-based detectors can only be distilled through nodes. On a
+  GPU the clock has to wait for the device, so a measured step is slightly slower. Checkpoints with LoRA are slightly larger until merged.

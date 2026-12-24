@@ -83,8 +83,8 @@ draws it in two directions with PCA and t-SNE. Both are exact and give the same 
 | activation | the strength of the features, whatever the answer | the same |
 | attention | where attention takes from, averaged over heads and queries, or from the class token | an attention layer over places |
 
-The model gets the picture exactly as in a prediction. Without a node, Grad-CAM takes the last part with places before the answer; for a
-detector with several levels, the level that the surest detection comes from. The answer is the predicted class, the surest detection, or
+The model gets the picture exactly as in a prediction. Without a node, Grad-CAM takes the last part with places that the answer depends on
+(in a ViT that answers from its class token, the blocks before the last); for a detector with several levels, the level that the surest detection comes from. The answer is the predicted class, the surest detection, or
 the class that was asked for.
 
 **A heat map is a hint, not a proof.** It shows a correlation at one place in the network, not the reason for the answer, and a map that looks

@@ -41,9 +41,12 @@ After each milestone: a round of debugging, repeated until it finds nothing new.
   NeRF example of M10): decision D43, [scenes.md](docs/features/scenes.md). Tried with the real COLMAP 3.9.1 through the GUI, and with
   2000 rounds of damaged files and requests. Left for a real machine: speed of large files in the desktop window, LPIPS with the
   published weights (their host is blocked here; the code was compared with the `lpips` package on made-up weights).
-- Now: M13 (general
-  backbones, looking into data), approved by the user. Each tool must work on at least three tasks, one of
-  them brought by the user. M7 waits for the user's GPU. The 3-D subject (object, scene or body) is not decided.
+- **M13 done** (ViT with DINO weights, LoRA, distillation, input preview, data exploration, profile): decision D44,
+  [fine-tuning.md](docs/features/fine-tuning.md), [data-exploration.md](docs/features/data-exploration.md). All 7 published weights
+  load and give the numbers of the official code (difference 0 for DINOv2, at most 1e-4 for DINO). Explore and profile ran on all smoke
+  recipes and own experiments; planted copies are found, no false ones. Left for a GPU: G28 in the GPU list, and any accuracy.
+- All milestones that need no GPU are done. M7 waits for the user's GPU. The user has not decided on the 3-D subject (object, scene or
+  body), nor on merging `claude` into `main` and the first release.
 
 ## Where things are
 Module map, architecture and one document per feature: [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).

@@ -227,6 +227,8 @@ validation set.
 
 The [model analysis](model-analysis.md) works for an experiment too:
 
+- The [preview, the exploration of the data and the profile](data-exploration.md) need nothing either; exploring needs a picture
+  in each sample. [LoRA](fine-tuning.md#lora) works with a `lora` section, a [teacher](fine-tuning.md#distillation) in your code.
 - Heat maps and feature maps need nothing. They use the networks that `predict` and `evaluate` call.
 - Comparison pictures: `images` of `evaluate` may also have `"input"` and `"truth"`, pictures like `"image"`.
 - Robustness: pass every picture that goes *into* the model through `as_input`, and keep the target as it is:

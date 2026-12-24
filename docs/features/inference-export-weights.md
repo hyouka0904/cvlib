@@ -40,9 +40,10 @@ flowchart LR
   local official checkpoint, or the path of a cvlib checkpoint (`best.pt`). The `path:converter` form is only
   taken when the converter name is known, so Windows paths with a drive colon still work.
 - `SOURCES` (list: `cvlib weights list`) holds COCO detectors (YOLOX, RT-DETR, D-FINE, RTMDet, torchvision FCOS), COCO human keypoint
-  models ([SimpleBaseline](keypoint-estimation.md#human-keypoints-with-official-weights)) ImageNet classifiers and backbones, and
-  semantic segmenters. Each entry records URL, SHA-256 (or a torchvision file-name prefix of at
+  models ([SimpleBaseline](keypoint-estimation.md#human-keypoints-with-official-weights)), ImageNet classifiers and backbones,
+  [DINO and DINOv2](fine-tuning.md#vit-backbones), and semantic segmenters. Each entry records URL, SHA-256 (or a torchvision file-name prefix of at
   least 8 hex digits), converter and licence. Add an entry only after checking the licence.
+- A checkpoint trained with [LoRA](fine-tuning.md#lora) is read with its additions merged; `cvlib weights merge` writes such a file.
 - `fetch(name)` downloads into `$CVLIB_HOME/weights` (default `~/.cvlib/weights`) through a `.part` file and
   keeps it only if the hash matches.
 - `read_state_dict` loads with `weights_only=True` and prefers EMA weights when the checkpoint has them. MXNet

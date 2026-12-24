@@ -63,7 +63,7 @@ No letter, so no ranking: the data is not on this machine any more, or the annot
 | Metric, and how it was measured (SSIM variant, LPIPS network; points, threshold, unit and alignment of surfaces) | not comparable | the task, the record |
 | Evaluation data | not comparable | see above |
 | Input size | different | the record, else the recipe |
-| Training | different | `recipe.yaml` and `run_info.json` in the folder of the run or of the evaluated checkpoint: epochs, batch size, optimizer, augmentation, start weights, training data. External models: what the user declared |
+| Training | different | `recipe.yaml` and `run_info.json` in the folder of the run or of the evaluated checkpoint: epochs, batch size, optimizer, augmentation, start weights, LoRA, teacher, training data. External models: what the user declared |
 | Speed measurement | not comparable | device, precision, runtime and input size of the measurement; missing with fewer than two latencies |
 
 What is not known is shown as unknown and is never taken as equal.

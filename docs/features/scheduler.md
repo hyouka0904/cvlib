@@ -107,7 +107,7 @@ its GPU.
 | `track_eval` | `track eval <gt> <pred> --save result.json` (never uses a GPU) |
 | `external` | `external run <description> --save result.json --errors`; prediction files never use a GPU ([External models](external-models.md)) |
 | `cameras` | `scene run-estimate <description> --out <work dir>`; no GPU unless asked for ([3-D scenes](scenes.md)) |
-| `analyze` | `analyze run <description> --out <work dir>`, with `--device cpu` without a GPU ([Model analysis](model-analysis.md)) |
+| `analyze` | `analyze run <description> --out <work dir>`, with `--device cpu` without a GPU ([Model analysis](model-analysis.md), [Data exploration](data-exploration.md)) |
 
 CPU jobs get `--device cpu`. Extra arguments and `--set` overrides are appended.
 

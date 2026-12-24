@@ -64,6 +64,7 @@ commit, recipe hash, GPU, driver, CUDA and PyTorch versions by itself.
 | G12 | Real-time streams | 1 GPU; a camera or an RTSP address | `cvlib stream <source> configs/recipes/dfine_s_coco.yaml --weights dfine_s --seconds 600` | delay does not grow; the stream survives unplugging the camera | latency, skipped frames, FPS |
 | G13 | Classifiers on ImageNet | 1 GPU; ImageNet-1k val in class folders | `cvlib eval configs/recipes/resnet50_imagenet.yaml --weights resnet50_a1_in1k --save benchmarks/results/imagenet/resnet50.json`, and R18, R34, R101 | \|top-1 − published\| ≤ 0.3 | top-1, top-5 |
 | G14 | Segmenters on ADE20K | 1 GPU; ADEChallengeData2016 through `scripts/seg_dataset.py ade20k` | `cvlib eval configs/recipes/deeplabv3_r50_ade20k.yaml --weights deeplabv3_r50_ade20k --save benchmarks/results/ade20k/deeplabv3_r50.json` | \|mIoU − 42.5\| ≤ 0.5; whole images instead of windows may cost more: record it | mIoU, pixel accuracy |
+| G28 | Profile and LoRA on a GPU | 1 GPU | `cvlib analyze profile configs/recipes/yolox_s_coco.yaml --steps 50`, then with `--set train.batch=32`; `cvlib train configs/recipes/dinov2_vits14_cls.yaml` on any class folders | the steps per second are within 15 % of an ordinary training; the peak of the memory agrees with `nvidia-smi`; LoRA trains with AMP without NaN | stages, peak VRAM |
 
 ### Tasks added in step 4
 

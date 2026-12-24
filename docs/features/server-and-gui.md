@@ -34,7 +34,7 @@ A FastAPI server with the REST API under `/api`, live updates on `/api/ws`, and 
 | Catalog | `GET /recipes`, `GET /recipes/{ref}`, `POST /recipes` (derive), `GET /graphs`, `GET /graphs/{ref}`, `POST /graphs` (save), `POST /graph/validate`, `GET /components`, `GET /weights`, `GET /benchmarks`, `GET /leaderboard`, `POST /leaderboard/run` (queue evaluations of several models) |
 | Comparison | `GET /compare`, `GET /compare/export` ([Comparison report](comparison-report.md)) |
 | Studies | `GET /studies`, `POST /studies`, `GET /studies/parts`, `POST /studies/check`, `GET /studies/{id}`, `GET /studies/{id}/export`, `POST /studies/{id}/cancel` ([Experiment design](experiment-design.md)) |
-| Analyses | `GET /analysis/options`, `POST /analysis`, `GET /analysis/{id}`, `POST /analysis/{id}/figure`, `GET /compare/samples`, `POST /explain`, `POST /explain/parts` ([Model analysis](model-analysis.md)) |
+| Analyses | `GET /analysis/options`, `POST /analysis`, `GET /analysis/{id}`, `POST /analysis/{id}/figure`, `GET /compare/samples`, `POST /explain`, `POST /explain/parts` ([Model analysis](model-analysis.md)); `POST /preview` ([Data exploration](data-exploration.md)) |
 | External models | `GET /external`, `POST /external`, `POST /external/check`, `GET /external/data`, `GET /external/template` ([External models](external-models.md)) |
 | 3-D scenes and files | `/scenes…`, `/colmap`, `/shape` ([3-D scenes](scenes.md#api)) |
 | Jobs | `GET /jobs`, `POST /jobs`, `POST /sweeps`, `GET /jobs/{id}` (with `command`, the recipe's model `task` and `artifacts`, the report files the job has written), `POST /jobs/{id}/{action}` (cancel / pause / resume), `GET /jobs/{id}/log`, `/metrics`, `/result`, `/files/{name}` |

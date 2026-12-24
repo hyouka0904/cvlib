@@ -102,6 +102,8 @@ the annotation editor, fix them and export a MOTChallenge dataset.
 | **Experiment queue** | jobs start by priority on free GPUs, survive restarts and resume; pause, cancel, sweeps (e.g. SORT vs ByteTrack); live curves and logs |
 | **Experiment design** | several random seeds, ablations that take out nodes, losses or augmentation, early stopping, confidence intervals and tests; tables as LaTeX, Markdown and CSV ([guide](docs/features/experiment-design.md)) |
 | **Model analysis** | which samples got better or worse, robustness against noise, blur, weather and compression, feature maps, Grad-CAM and attention, comparison figures as PNG, SVG and PDF ([guide](docs/features/model-analysis.md)) |
+| **Fine-tuning** | ViT backbones with DINO and DINOv2 weights for any head; LoRA and distillation for built-in and own models ([guide](docs/features/fine-tuning.md)) |
+| **Before training** | preview of the augmented input with its labels; duplicates across training and validation data, odd pictures, what to label next; where a training step spends its time and memory ([guide](docs/features/data-exploration.md)) |
 | **3-D scenes** | photos with cameras from COLMAP or `transforms.json`, or estimated by COLMAP; camera check, fixed test views; point clouds, meshes and Gaussian splats side by side; PSNR, SSIM, LPIPS, Chamfer, F-score ([guide](docs/features/scenes.md)) |
 | **External models** | score a prediction file or an ONNX file from elsewhere with the same evaluation, next to your own models ([guide](docs/features/external-models.md)) |
 | **Comparison report** | accuracy, speed, size and error types side by side; differences in data, input, training and hardware are pointed out; Markdown and CSV ([guide](docs/features/comparison-report.md)) |
