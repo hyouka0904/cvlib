@@ -512,6 +512,12 @@ def check_recipe(recipe: dict[str, Any], kind: str = "train", scan_limit: int | 
     errors += check_kinds(own_types(spec), recipe.get("_code"))
     errors += _check_own_sections(recipe, {n.id for n in spec.nodes}, task, kind)
     errors += _check_training(recipe) if kind == "train" else []
+    if kind == "train" and not errors:
+        from cvlib import distill
+
+        errors += _check_lora(recipe, not task.kit or _kit(task).trains, task.label)
+        errors += distill.check(recipe, task, {n.id for n in spec.nodes})
+    errors += _check_patches(spec, recipe) if kind in ("train", "eval", "export") else []
     if task.kit:
         return _check_kit(task, recipe, kind, errors)
     errors += [] if errors else check_head(spec, recipe)
@@ -581,6 +587,42 @@ def check_recipe(recipe: dict[str, Any], kind: str = "train", scan_limit: int | 
     return errors, warnings
 
 
+def _check_lora(recipe: dict[str, Any], trains: bool, label: str) -> list[str]:
+    from cvlib.weights import lora
+
+    try:
+        if lora.settings(recipe) and not trains:
+            return [f"{label.lower()} models are not trained by a loss; remove the lora section"]
+    except lora.LoRAError as e:
+        return [str(e)]
+    return []
+
+
+def _check_patches(spec: Any, recipe: dict[str, Any]) -> list[str]:
+    """A ViT cuts its input into patches: every size it will get has to divide into them."""
+    from cvlib.graph.validate import GraphError, resolve
+
+    if not any(n.type == "ViTEmbed" for n in spec.nodes):
+        return []
+    try:
+        from cvlib.api import graph_spec_from_recipe
+
+        strides = {s.stride for n in resolve(graph_spec_from_recipe(recipe)).order if n.spec.type == "ViTEmbed"
+                   for s in n.out_shapes}
+    except (GraphError, ValueError, KeyError):
+        return []  # said elsewhere
+    size = (recipe.get("data") or {}).get("img_size")
+    sizes = list(size) if isinstance(size, (list, tuple)) else [size]
+    where = "data.img_size"
+    if (recipe.get("input") or {}).get("resize") == "keep_ratio":
+        sizes, where = [32], "a picture resized with keep_ratio, which is padded to a multiple of 32,"
+    errors = [f"{where} has to be a multiple of {s}, the patch size of the ViT ({', '.join(map(str, sizes))} is not)"
+              for s in strides if any(isinstance(v, int) and v % s for v in sizes)]
+    scales = (recipe.get("train") or {}).get("multi_scale") or []
+    return errors + [f"train.multi_scale: {v} is no multiple of {s}, the patch size of the ViT" for s in strides
+                     for v in scales if isinstance(v, int) and v % s][:1]
+
+
 def _check_own_sections(recipe: dict[str, Any], nodes: set[str], task: Task, kind: str) -> list[str]:
     """What is wrong with ``losses`` (for a training) and ``metrics``."""
     from cvlib.custom.snapshot import check_kinds
@@ -629,10 +671,16 @@ def _check_experiment(recipe: dict[str, Any], kind: str) -> tuple[list[str], lis
         return [f"experiment names a class of yours, for example my_file.MyExperiment, not {name!r}"], []
     if kind not in ("train", "eval", "predict"):
         return [f"an own experiment can be trained, evaluated and tried on pictures; there is no '{kind}' for it"], []
+    if recipe.get("distill"):
+        return ["distill is for model graphs; an own experiment calls its teacher itself (cvlib.distill.Teacher in "
+                "its training_step)"], []
     extra = [k for k in ("model", "losses", "metrics", "criterion") if recipe.get(k)]
     if extra:
         return [f"the recipe names an experiment, which brings its own {extra[0]}; remove the section {extra[0]}"], []
-    return check_kinds([name], recipe.get("_code")) + (_check_training(recipe) if kind == "train" else []), []
+    errors = check_kinds([name], recipe.get("_code"))
+    if kind == "train":
+        errors += _check_training(recipe) + _check_lora(recipe, True, "")
+    return errors, []
 
 
 # settings of a training that are numbers
@@ -642,7 +690,7 @@ NUMBERS = {"train": ("batch", "steps", "eval_steps", "eval_interval", "save_inte
            "schedule": ("epochs", "warmup_epochs", "no_aug_epochs", "warmup_steps", "min_lr_ratio")}
 
 
-SECTIONS = ("data", "input", "augment", "train", "optim", "schedule", "eval")
+SECTIONS = ("data", "input", "augment", "train", "optim", "schedule", "eval", "lora", "distill")
 
 
 def _check_sections(recipe: dict[str, Any]) -> list[str]:

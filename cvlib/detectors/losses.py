@@ -8,7 +8,8 @@
       - {type: my_losses.Focal, args: {gamma: 3}, name: focal}
       - {type: my_losses.sparse, node: neck, weight: 0.01}   # gets the output of a node instead of the model's
 
-Without the section the criterion alone is used. See docs/features/own-training.md.
+Without the section the criterion alone is used. See docs/features/own-training.md. The terms of a ``distill`` section
+(:mod:`cvlib.distill`) join them.
 """
 
 from __future__ import annotations
@@ -22,12 +23,14 @@ from typing import Any
 import torch
 from torch import nn
 
+from cvlib import distill
 from cvlib.core.registry import CRITERIA
 from cvlib.custom.binding import OwnCall, to_float
 from cvlib.custom.errors import CustomError
 from cvlib.custom.sources import is_own
 
 BUILTIN = "criterion"
+DISTILL = "distill"  # the type of the terms that a teacher gives
 NAME_RE = re.compile(r"[A-Za-z][A-Za-z0-9_-]{0,39}")
 TAKEN = ("loss", "lr", "epoch", "progress", "time", "step", "phase")  # keys of the training log
 
@@ -88,7 +91,7 @@ def terms(recipe: dict[str, Any]) -> list[Term]:
             raise LossError(f"losses: '{e['type']}' is neither the word {BUILTIN} nor one of your functions "
                             "(<file>.<name>)")
         out.append(Term(e["type"], e["name"], float(weight), e["args"], e.get("node")))
-    if recipe.get("losses") is not None and not any(t.weight for t in out):
+    if recipe.get("losses") is not None and not any(t.weight for t in out) and not recipe.get("distill"):
         raise LossError("losses has no term with a weight; remove the section to use the criterion alone")
     return [t for t in out if t.weight]
 
@@ -121,10 +124,18 @@ class CombinedLoss(nn.Module):
 
     def __init__(self, recipe: dict[str, Any]) -> None:
         super().__init__()
-        self.terms = terms(recipe)
+        self.terms = terms(recipe) if recipe.get("losses") is not None else [Term(BUILTIN, BUILTIN)]
         self.parts = nn.ModuleDict({
             t.name: CRITERIA.build(recipe["criterion"]) if t.type == BUILTIN
             else OwnCall(t.type, t.args, recipe.get("_code")) for t in self.terms})
+        self.teacher: distill.Teacher | None = None
+        if given := distill.build(recipe):
+            self.teacher, added = given
+            for name, weight, part in added:
+                if name in self.parts:
+                    raise LossError(f"losses: the name '{name}' belongs to a term of distill; choose another one")
+                self.terms.append(Term(DISTILL, name, weight, node=getattr(part, "node", None)))
+                self.parts[name] = part
         self.nodes = tuple(dict.fromkeys(t.node for t in self.terms if t.node))  # outputs of these nodes are wanted
         self.clock = {"epoch": 0, "step": 0, "progress": 0.0}
 
@@ -152,8 +163,14 @@ class CombinedLoss(nn.Module):
         context = {**self.clock, "images": images, "model": model,
                    "image_size": tuple(images.shape[-2:]) if images is not None else None}
         out = {}
+        if self.teacher is not None:
+            context |= {"teacher": self.teacher, "teacher_output": self.teacher(images), "nodes": nodes or {}}
         for t in self.terms:
             part = self.parts[t.name]
+            if t.type == DISTILL:
+                with torch.autocast(device.type, enabled=False):
+                    out[t.name] = (part(output, context), {})
+                continue
             if t.type == BUILTIN:
                 result = dict(part(output, targets, **kwargs))
                 out[t.name] = (result.pop("loss"), result)
@@ -180,6 +197,6 @@ def _device(value: Any) -> torch.device:
 
 def build_criterion(recipe: dict[str, Any]) -> nn.Module | None:
     """The recipe's criterion, or the combination in its ``losses`` section."""
-    if recipe.get("losses") is not None:
+    if recipe.get("losses") is not None or recipe.get("distill"):
         return CombinedLoss(recipe)
     return CRITERIA.build(recipe["criterion"]) if recipe.get("criterion") else None
