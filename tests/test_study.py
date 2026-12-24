@@ -419,13 +419,22 @@ def test_command_line(tmp_path, capsys):
     assert cli_main([*db, "add", CLS, "--seeds", "x"]) == 2 and cli_main([*db, "add", CLS, "--vary", "a"]) == 2
 
 
-def test_the_server_loads_its_modules_before_the_first_requests(tmp_path):
+def test_the_server_loads_its_modules_before_it_answers(tmp_path):
     code = f"""
-import sys
+import sys, threading
 from fastapi.testclient import TestClient
 from cvlib.server.app import ServerConfig, create_app
+from cvlib.server import app
 loaded = lambda: {{m for m in sys.modules if m.startswith("cvlib.")}}
+go, load = threading.Event(), app._load_modules
+app._load_modules = lambda: (go.wait(), load())
 with TestClient(create_app(ServerConfig(db={str(tmp_path / "p.db")!r}, run_scheduler=False))) as c:
+    before = loaded()
+    for u in app.READY:  # the window does not wait for the slow imports
+        assert c.get(u).status_code == 200, u
+    assert loaded() == before
+    threading.Timer(0.5, go.set).start()
+    assert c.get("/api/tasks").status_code == 200 and "cvlib.server.inference" in loaded()
     before = loaded()
     for u in ("studies/parts?recipe=builtin/recipes/{CLS}.yaml", "compare", "external/data", "leaderboard", "modules"):
         assert c.get("/api/" + u).status_code == 200, u

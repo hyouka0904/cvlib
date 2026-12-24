@@ -217,9 +217,13 @@ def _recipe_path(ref: str) -> Path:
         raise HTTPException(404, str(e)) from None
 
 
+READY = ("/api/health", "/api/system", "/api/jobs")  # answered at once: they import nothing
+
+
 def _load_modules() -> None:
-    """Imports what requests need, before there are any. Two threads that import a package and a module of it at the
-    same time wait for each other; Python then hands one of them a half-loaded module, and the request fails."""
+    """Imports what requests need, before one is answered. Two threads that import a package and a module of it at the
+    same time wait for each other; Python then hands one of them a half-loaded module, and the request fails. This
+    takes a minute on a slow disk, so the server starts without waiting for it; the requests outside ``READY`` wait."""
     for name in ("engine", "kits", "kits.run", "study_report", "fairness", "pipeline.nodes", "external.jobs",
                  "engine.predictor", "custom.listing", "server.inference"):
         importlib.import_module(f"cvlib.{name}")
@@ -241,7 +245,16 @@ def create_app(cfg: ServerConfig | None = None) -> FastAPI:
     lock = SchedulerLock(cfg.db, "serve", {"gpus": sch.cfg.gpus, "reserved": sch.cfg.reserved_gpus,
                                            "max_cpu_jobs": sch.cfg.max_cpu_jobs})
 
+    loaded = threading.Event()
+
+    def load() -> None:
+        try:
+            _load_modules()
+        finally:  # what cannot be imported is told by the request that needs it
+            loaded.set()
+
     def loop() -> None:
+        loaded.wait()
         while not stop.is_set():
             try:
                 if lock.acquire():  # else the background service runs the queue; taken over when it ends
@@ -252,7 +265,7 @@ def create_app(cfg: ServerConfig | None = None) -> FastAPI:
 
     @contextlib.asynccontextmanager
     async def lifespan(app: FastAPI):
-        _load_modules()
+        threading.Thread(target=load, name="cvlib-imports", daemon=True).start()
         thread = None
         if cfg.run_scheduler:
             thread = threading.Thread(target=loop, name="cvlib-scheduler", daemon=True)
@@ -296,6 +309,9 @@ def create_app(cfg: ServerConfig | None = None) -> FastAPI:
         if "\0" in request.scope["path"] or "%00" in request.url.query:  # no file, id or name holds one
             return JSONResponse({"detail": "the address holds a NUL character"}, 422)
         request.state.user_id = 1  # always-pass authentication hook
+        if not loaded.is_set() and request.url.path.startswith("/api/") and request.url.path not in READY:
+            while not loaded.is_set():
+                await asyncio.sleep(0.05)
         return await call_next(request)
 
     api = APIRouter(prefix="/api", dependencies=[Depends(current_user)])
