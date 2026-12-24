@@ -106,7 +106,7 @@ def said(plan: Plan) -> list[str]:
     return lines
 
 
-def run(args: argparse.Namespace, sch: Scheduler | None = None) -> tuple[list[str], int]:
+def run(args: argparse.Namespace, sch: Scheduler | None = None, lang: str = "en") -> tuple[list[str], int]:
     """``(lines, exit code)``; ``ValueError`` and ``KeyError`` for what the user can put right."""
     from cvlib import study
 
@@ -132,7 +132,7 @@ def run(args: argparse.Namespace, sch: Scheduler | None = None) -> tuple[list[st
     from cvlib import study_report
     from cvlib.compare import Results
 
-    table = study_report.table(Results(sch), args.id)
+    table = study_report.table(Results(sch), args.id, lang)
     if action == "table":
         return [f"saved {study_report.write(table, args.file, args.metrics)}"], 0
     return shown(table, args.metrics), 0
@@ -169,5 +169,5 @@ def shown(t: dict[str, Any], metrics: list[str] | None = None) -> list[str]:
     lines = ["  ".join(c + " " * (w - cell_len(c)) for c, w in zip(r, widths)).rstrip() for r in rows]
     stopped = [f"#{j['id']} {j['name']}: {j['stop_reason']}" for r in t["rows"] for j in r["jobs"] if j["stop_reason"]]
     # stars instead of bold here
-    notes = ["* best, + second best" if n == tr(t["lang"], "rank_note") else n for n in t["notes"]]
+    notes = [tr(t["lang"], "star_note") if n == tr(t["lang"], "rank_note") else n for n in t["notes"]]
     return [*lines, "", *notes, *stopped]

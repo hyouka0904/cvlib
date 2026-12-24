@@ -565,7 +565,7 @@ def _study(ctx: Context, args: list[str]) -> list[str]:
 
     with _argparse_errors():
         parsed = build_parser().parse_args(["study", *args])
-    lines, _ = run(parsed, ctx.backend.sch)
+    lines, _ = run(parsed, ctx.backend.sch, ctx.t.lang)
     if len(lines) > 3 and parsed.action != "add":
         ctx.ui.show_text("/study", lines)
         return []

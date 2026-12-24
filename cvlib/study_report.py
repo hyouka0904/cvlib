@@ -43,6 +43,7 @@ TEXT = {
     "samples_too_few": ("too few test samples to tell", "測試樣本太少，無法下結論"),
     "samples_no_spread": ("every sample changed by the same amount", "每個樣本的變化量都一樣"),
     "std_note": ("Mean ± standard deviation over the seeds.", "數字是各種子的平均 ± 標準差。"),
+    "star_note": ("* best, + second best", "* 最佳，+ 次佳"),
     "rank_note": ("Bold: best, underlined: second best.", "粗體為最佳，底線為次佳。"),
     "test_note": ("Intervals are for the difference of the means (Welch); the verdict is at the 5% level after Holm's "
                   "correction (comparisons: {n}).",
