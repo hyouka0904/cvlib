@@ -1,7 +1,8 @@
 // The analyses of cvlib/analysis: types and requests (cvlib/server/analysis_api.py).
 import { ApiError, post, request, type Job } from "./api";
 
-export type AnalysisKind = "robust" | "features" | "pictures";
+export type AnalysisKind = "robust" | "features" | "pictures"; // of models
+export type OtherKind = "explore" | "profile"; // of data and trainings
 export type Better = "higher" | "lower";
 
 export interface RobustResult { name: string; group: string; values: (number | null)[]; mean: number | null; kept: number | null }
@@ -20,11 +21,29 @@ export interface Panel { image: string | null; text: string; score: number | nul
 export interface PictureRow { key: string; input: Panel | null; truth: Panel | null; models: (Panel | null)[] }
 export interface Pictures { models: { name: string; task: string; scored_by: string | null; better: Better }[]; rows: PictureRow[]; left_out: string[] }
 
+export interface ExploredItem { key: string; split: string; text: string; path: string | null; item: number | null }
+export interface Explored {
+  features: { name: string; node: string | null; dims: number }; same: number; splits: { name: string; count: number; pool: boolean }[]; items: ExploredItem[]; sheets: Sheets | null;
+  neighbours: number[][]; nearness: number[][]; groups: { items: number[]; splits: string[]; nearness: number; texts_differ: boolean }[]; leaked: Record<string, Record<string, number>>;
+  blank: number[]; outliers: { item: number; score: number }[]; suggested: { item: number; distance: number | null }[]; like: { path: string; items: { item: number; nearness: number }[] } | null; notes: string[];
+}
+
+export type Stage = "read" | "prepare" | "to_device" | "forward" | "loss" | "backward" | "optimizer" | "save" | "other";
+export interface Profiled {
+  recipe: string; device: string; batch: number; accumulate: number; workers: number; amp: string; steps: number; step_seconds: number; samples_per_second: number;
+  stages: { name: Stage; seconds: number; share: number }[]; bottleneck: Stage; workers_needed: number; checkpoint: { seconds: number; bytes: number };
+  data: { read: number; prepare: number; samples: number; slow: { name: string; where: string; seconds: number; calls: number }[] };
+  memory: { parts: { name: string; bytes: number }[]; peak: number | null; total: number | null };
+  parts: { name: string; type: string; seconds: number; parameters: number; kept: number }[]; notes: string[];
+}
+
 export interface AnalysisSpec { analysis: AnalysisKind; name?: string; limit?: number; models: { name: string; recipe: string; weights: string; set?: string[] }[] }
 export type AnalysisResult =
   | { spec: AnalysisSpec & { analysis: "robust" }; data: Robustness | null }
   | { spec: AnalysisSpec & { analysis: "features" }; data: Features | null }
-  | { spec: AnalysisSpec & { analysis: "pictures" }; data: Pictures | null };
+  | { spec: AnalysisSpec & { analysis: "pictures" }; data: Pictures | null }
+  | { spec: { analysis: "explore"; dataset?: number; recipe?: string }; data: Explored | null }
+  | { spec: { analysis: "profile"; recipe: string }; data: Profiled | null };
 
 export interface AnalysisOptions { corruptions: { name: string; group: string }[]; strengths: number[]; max_models: number; max_samples: number }
 
@@ -53,7 +72,7 @@ const form = (ask: ExplainAsk, more: Record<string, string | undefined> = {}) =>
 
 export const analysisApi = {
   options: () => request<AnalysisOptions>("/analysis/options"),
-  add: (body: { analysis: AnalysisKind; jobs: number[]; options: Record<string, unknown> }) => post<Job>("/analysis", body),
+  add: (body: { analysis: AnalysisKind | OtherKind; jobs: number[]; options: Record<string, unknown> }) => post<Job>("/analysis", body),
   get: (id: number) => request<AnalysisResult>(`/analysis/${id}`),
   samples: (a: number, b: number) => request<SampleComparison>(`/compare/samples?a=${a}&b=${b}`),
   samplesCsv: (a: number, b: number) => `/api/compare/samples.csv?a=${a}&b=${b}`,

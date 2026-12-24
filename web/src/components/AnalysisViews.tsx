@@ -5,11 +5,12 @@ import clsx from "clsx";
 
 import {
   analysisApi, cropOf, curve, frequentClasses, thumbAt, MAX_COLOURS,
-  type Features, type FigureFormat, type FigureOptions, type Pictures, type Point, type Robustness,
+  type Explored, type Features, type FigureFormat, type FigureOptions, type Pictures, type Point, type Profiled, type Robustness,
 } from "../lib/analysis";
 import { ACTIVE, api, type Job } from "../lib/api";
 import { useTheme } from "../lib/theme";
 import { LineChartView } from "./Chart";
+import { ExploreView, ProfileView } from "./DataViews";
 import { Modal } from "./Modal";
 import { fmtMetric } from "./TaskReport";
 import { Button, Card, ErrorBox, Field, compactCls, inputCls } from "./ui";
@@ -307,6 +308,8 @@ export function AnalysisView({ job }: { job: Job }) {
   if (!a.data) return job.status === "done" || job.status === "failed" ? null : <Card><p className="m-0 text-sm text-muted">{t("an.waiting")}</p></Card>;
   switch (a.spec.analysis) {
     case "robust": return <RobustView data={a.data as Robustness} />;
+    case "explore": return <ExploreView jobId={job.id} data={a.data as Explored} />;
+    case "profile": return <ProfileView data={a.data as Profiled} />;
     case "features": return <FeaturesView jobId={job.id} data={a.data as Features} />;
     default: return <PicturesView jobId={job.id} data={a.data as Pictures} finished={!live} />;
   }

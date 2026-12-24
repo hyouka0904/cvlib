@@ -5,8 +5,12 @@ import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router-dom";
 
+import { analysisApi } from "../lib/analysis";
 import { api, parseGrid, splitArgs, type JobKind } from "../lib/api";
+import { ExploreDialog } from "./ExploreDialog";
+import { FineTune, NO_TUNING, useTeachers, writeTuning } from "./FineTune";
 import { OwnTerms, readTerms, writeTerms, type Section, type Term } from "./OwnTerms";
+import { PreviewResult } from "./PreviewResult";
 import { RecipeOptions } from "./RecipeOptions";
 import { StudyForm } from "./StudyForm";
 import { TrialResult } from "./TrialResult";
@@ -50,17 +54,27 @@ export function NewJobDialog({ open, onOpenChange, initialRecipe }: { open: bool
 
   const chosen = recipes.data?.find((r) => r.id === recipe);
   const [edited, setEdited] = useState<Partial<Record<Section, Term[]>>>({});
-  useEffect(() => setEdited({}), [recipe]);
+  const [tuning, setTuning] = useState(NO_TUNING);
+  useEffect(() => { setEdited({}); setTuning(NO_TUNING); }, [recipe]);
+  const teachers = useTeachers(open);
   const terms = (s: Section) => edited[s] ?? readTerms(chosen?.[s]) ?? [];
   const sections: Section[] = !chosen || chosen.experiment ? [] : kind === "train" ? ["losses", "metrics"] : kind === "eval" ? ["metrics"] : [];
   const typed = overrides.split("\n").map((l) => l.trim()).filter(Boolean);
-  const allOverrides = [...sections.filter((s) => edited[s]).map((s) => writeTerms(s, edited[s]!)), ...typed];
+  const tuned = kind === "train" ? writeTuning(tuning, (id) => teachers.find((j) => j.id === id)?.work_dir) : [];
+  const allOverrides = [...tuned, ...sections.filter((s) => edited[s]).map((s) => writeTerms(s, edited[s]!)), ...typed];
   // of a sweep, its first point
   const tryOverrides = [...allOverrides, ...(mode === "sweep" ? Object.entries(gridParsed?.grid ?? {}).map(([k, v]) => `${k}=${typeof v[0] === "string" ? v[0] : JSON.stringify(v[0])}`) : [])];
   const tryKey = JSON.stringify([recipe, tryOverrides]);
   const [tried, setTried] = useState<string | null>(null);
   const attempt = useMutation({ mutationFn: () => api.tryRecipe(recipe, tryOverrides), onSettled: () => setTried(tryKey) });
   const isTried = tried === tryKey;
+  const [seen, setSeen] = useState<string | null>(null);
+  const preview = useMutation({ mutationFn: () => api.previewRecipe(recipe, tryOverrides), onSettled: () => setSeen(tryKey) });
+  const [exploring, setExploring] = useState(false);
+  const measure = useMutation({
+    mutationFn: () => analysisApi.add({ analysis: "profile", jobs: [], options: { recipe, set: tryOverrides } }),
+    onSuccess: (job) => { void qc.invalidateQueries({ queryKey: ["jobs"] }); onOpenChange(false); navigate(`/experiments/${job.id}`); },
+  });
   // the user's own code is tried out before it waits in the queue, only to fail there
   const hasOwn = kind === "train" && (!!chosen?.own?.length || allOverrides.some((o) => /^(losses|metrics|experiment|args|model)\b/.test(o)));
 
@@ -87,7 +101,7 @@ export function NewJobDialog({ open, onOpenChange, initialRecipe }: { open: bool
   });
 
   const maxGpus = system.data?.scheduler.gpus.length ?? 0;
-  const busy = submit.isPending || attempt.isPending;
+  const busy = submit.isPending || attempt.isPending || preview.isPending || measure.isPending;
   const canSubmit = recipe && !busy && mode !== "study" && (mode === "single" || (gridParsed?.count ?? 0) > 0);
 
   const go = async () => {
@@ -148,12 +162,24 @@ export function NewJobDialog({ open, onOpenChange, initialRecipe }: { open: bool
               </Field>
             )}
             {sections.map((s) => <OwnTerms key={s} section={s} terms={terms(s)} onChange={(x) => setEdited((e) => ({ ...e, [s]: x }))} />)}
+            {kind === "train" && <FineTune value={tuning} onChange={setTuning} teachers={teachers} own={!!chosen?.experiment} />}
             <Field label={t("exp.overrides")} hint={t("exp.overrides_hint")} htmlFor="nj-ov">
               <textarea id="nj-ov" className={textareaCls} value={overrides} onChange={(e) => setOverrides(e.target.value)} placeholder="schedule.epochs=50" />
             </Field>
             <Field label={t("exp.extra")} hint={t("exp.extra_hint")} htmlFor="nj-extra">
               <input id="nj-extra" className={clsx(inputCls, "font-mono")} value={extra} onChange={(e) => setExtra(e.target.value)} />
             </Field>
+            {kind === "train" && (
+              <div role="group" aria-label={t("pv.before")} className="flex flex-wrap items-center gap-2 text-[13px]">
+                <span className="text-muted">{t("pv.before")}</span>
+                <Button title={t("pv.hint")} disabled={!canSubmit} onClick={() => preview.mutate()}>{t(preview.isPending ? "pv.running" : "pv.run")}</Button>
+                <Button title={t("ex.what")} disabled={!canSubmit} onClick={() => setExploring(true)}>{t("ex.open")}</Button>
+                <Button title={t("trial.hint")} disabled={!canSubmit} onClick={() => attempt.mutate()}>{t(attempt.isPending ? "trial.running" : "trial.run")}</Button>
+                <Button title={t("pf.hint")} disabled={!canSubmit} onClick={() => measure.mutate()}>{t("pf.open")}</Button>
+              </div>)}
+            {seen === tryKey && preview.data && <PreviewResult preview={preview.data} />}
+            {seen === tryKey && preview.error && <ErrorBox error={preview.error} />}
+            {measure.error && <ErrorBox error={measure.error} />}
             {isTried && attempt.data && <TrialResult trial={attempt.data} />}
             {isTried && attempt.error && <ErrorBox error={attempt.error} />}
             {submit.error && <ErrorBox error={submit.error} />}
@@ -164,12 +190,12 @@ export function NewJobDialog({ open, onOpenChange, initialRecipe }: { open: bool
               </>
             )}
             <div className="flex flex-wrap justify-end gap-3">
-              {kind === "train" && <Button className="mr-auto" title={t("trial.hint")} disabled={!canSubmit} onClick={() => attempt.mutate()}>{t(attempt.isPending ? "trial.running" : "trial.run")}</Button>}
               <Dialog.Close asChild><Button variant="ghost">{t("common.cancel")}</Button></Dialog.Close>
               <Button type="submit" variant="primary" disabled={!canSubmit}>{t(submit.isPending ? "exp.submitting" : hasOwn && isTried && !attempt.data?.ok ? "trial.anyway" : "exp.submit")}</Button>
             </div>
             </>}
           </form>
+          {exploring && <ExploreDialog source={{ recipe, set: tryOverrides }} name={chosen?.name ?? recipe} onClose={() => setExploring(false)} />}
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>

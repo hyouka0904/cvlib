@@ -114,6 +114,7 @@ export interface Trial {
   ok: boolean; steps: { name: string; ok: boolean; detail: string; seconds: number }[]; problems: OwnProblem[]; notes: string[];
   losses: Record<string, number | null>; metrics: Record<string, number | null>;
 }
+export interface InputPreview { batch: string; notes: string[]; tiles: { image: string | null; text: string }[] }
 export type FileKind = "folder" | "image" | "video" | "media" | "python" | "weights" | "onnx" | "results" | "data" | "shape" | "any";
 export interface FolderList { path: string; parent: string | null; separator: string; folders: string[]; files: string[]; more: boolean; places: { name: string; path: string }[] }
 export interface SchemaProp { type?: string; default?: unknown; anyOf?: SchemaProp[]; enum?: unknown[]; items?: SchemaProp; title?: string; description?: string }
@@ -371,6 +372,7 @@ export const api = {
   removeModule: (name: string) => request<void>(`/modules/${encodeURIComponent(name)}`, { method: "DELETE" }),
   experimentRecipe: (experiment: string, name: string, overwrite = false) => post<Recipe>("/modules/recipes", { experiment, name, overwrite }),
   tryRecipe: (recipe: string, overrides: string[]) => post<Trial>("/try", { recipe, overrides }),
+  previewRecipe: (recipe: string, overrides: string[]) => post<InputPreview>("/preview", { recipe, overrides }),
   saveGraph: (name: string, yaml: string, overwrite = false) =>
     post<{ id: string; valid: boolean; issues: Issue[] }>("/graphs", { name, yaml, overwrite }),
   deriveRecipe: (base: string, graph: string, name: string, overwrite = false) => post<Recipe>("/recipes", { base, graph, name, overwrite }),
