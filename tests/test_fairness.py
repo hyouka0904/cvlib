@@ -144,6 +144,12 @@ def test_input_training_and_hardware(sch, tmp_path, ann):
     assert c["training"]["level"] == "note"
     assert [g["value"] for g in c["training"]["groups"]] == ["epochs: 2", "epochs: 3"]
     assert "hardware" not in c
+    teacher = "distill: {teacher: {recipe: big.yaml, path: runs/big/best.pt}}"
+    for k, more in enumerate((f"lora: {{rank: 0}}\n{teacher}\n", "lora: {rank: 4}\n")):
+        w = Path(sch.get(runs[k]).work_dir) / "recipe.yaml"
+        w.write_text(f"schedule: {{epochs: {k + 2}}}\n{more}")
+    groups = [g["value"] for g in checks(report(Results(sch), evals[:2]))["training"]["groups"]]
+    assert groups == ["epochs: 2", "epochs: 3", "LoRA: rank=4", f"teacher: big {Path('big') / 'best.pt'}"]
     c = checks(report(Results(sch), evals))
     assert {g["value"] for g in c["input"]["groups"]} == {"128", "192x256"}
     assert c["hardware"]["level"] == "bad" and len(c["hardware"]["groups"]) == 2
