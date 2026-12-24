@@ -314,6 +314,8 @@ export function ExperimentDetail() {
       </PageHeader>
       {p != null && <Bar value={p} />}
       {j.error && <ErrorBox error={j.error} />}
+      {j.stop_reason && <p role="status" className="m-0 text-sm text-gold">{t("study.stopped", { why: j.stop_reason })}</p>}
+      {j.sweep_id != null && j.kind !== "pipeline" && <p className="m-0 text-sm"><Link to={`/studies/${j.sweep_id}`}>{t("study.part_of")}</Link></p>}
       <MetricsView job={j} />
       <ClassificationView job={j} />
       <SegmentationView job={j} />

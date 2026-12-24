@@ -16,6 +16,7 @@ import { Live as LivePage } from "./pages/Live";
 import { ModelDetail, Models } from "./pages/Models";
 import { Overview } from "./pages/Overview";
 import { Pipelines } from "./pages/Pipelines";
+import { Study } from "./pages/Study";
 import { Settings } from "./pages/Settings";
 import { Tracking } from "./pages/Tracking";
 
@@ -40,6 +41,7 @@ export function AppRoutes() {
         <Route path="components" element={<Components />} />
         <Route path="experiments" element={<Experiments />} />
         <Route path="experiments/:id" element={<ExperimentDetail />} />
+        <Route path="studies/:id" element={<Study />} />
         <Route path="compare" element={<Compare />} />
         <Route path="inference" element={<Inference />} />
         <Route path="live" element={<LivePage />} />

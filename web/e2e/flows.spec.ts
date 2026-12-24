@@ -243,3 +243,30 @@ test("train an experiment of one's own, and an action model with a loss of one's
   for (const name of ["losses", "curves"]) await page.getByRole("button", { name: `Remove ${name}` }).click();
   await expect(page.getByText("Add a .py file with your nn.Module classes.")).toBeVisible();
 });
+
+test("queue an ablation with several seeds and read its table", async ({ page }) => {
+  await page.goto("/experiments");
+  await page.getByRole("button", { name: "New experiment" }).first().click();
+  const dialog = page.getByRole("dialog");
+  await dialog.locator("#nj-recipe").selectOption({ label: await dialog.locator("#nj-recipe option", { hasText: "pose_tcn_action_synthetic_smoke" }).innerText() });
+  await dialog.getByRole("radio", { name: "Seeds and ablation" }).click();
+  await dialog.locator("#st-name").fill("e2e ablation");
+  await dialog.locator("#st-seeds").fill("3");
+  await dialog.locator("#st-set").fill("schedule.epochs=1");
+  await dialog.locator("#st-more").fill("low lr: optim.lr=0.00001");
+  await dialog.getByRole("button", { name: "Check" }).click();
+  await expect(dialog.getByTestId("study-plan")).toContainText("2 variants × 3 seeds = 6 trainings");
+  await dialog.getByRole("button", { name: "Queue 6 trainings" }).click();
+  await page.waitForURL(/\/studies\/\d+/);
+  const id = Number(page.url().match(/studies\/(\d+)/)![1]);
+  await expect.poll(async () => (await json(page, `/api/studies/${id}`)).finished, { timeout: 200_000, intervals: [1000] }).toBe(true);
+  const rows = page.getByTestId("study-table").locator("tbody tr");
+  await expect(rows).toHaveCount(2);
+  await expect(rows.first()).toContainText("3/3");
+  await expect(rows.first()).toContainText("±");
+  await expect(page.getByRole("figure")).toBeVisible();
+  const tex = await page.request.get(`/api/studies/${id}/export?format=tex`);
+  expect(await tex.text()).toContain("\\begin{tabular}");
+  await page.goto("/experiments");
+  await expect(page.getByTestId("studies")).toContainText("e2e ablation");
+});

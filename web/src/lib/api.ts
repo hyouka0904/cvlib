@@ -21,6 +21,9 @@ export interface Job {
   extra_args: string[];
   work_dir: string;
   sweep_id: number | null;
+  variant?: string | null; // its row in the table of a study
+  seed?: number | null;
+  stop_reason?: string; // why the scheduler ended it early
   created_at: number;
   started_at: number | null;
   finished_at: number | null;
@@ -319,6 +322,36 @@ export interface CompareRow {
 export interface CompareCheck { key: string; title: string; level: "bad" | "note" | "ok"; text: string; groups: { value: string; models: string }[] }
 export interface Comparison { rows: CompareRow[]; checks: CompareCheck[] }
 
+/** Studies: cvlib/study.py and cvlib/study_report.py. */
+export interface StudySummary { id: number; name: string; recipe: string; created_at: number; study: boolean; jobs: Partial<Record<JobStatus, number>> }
+export interface StudyParts {
+  nodes: { id: string; type: string; group: string | null; out: string[]; without: string; problem: string }[];
+  losses: { name: string; weight: number; without: string }[];
+  augment: { name: string; value: unknown; without: string }[];
+  settings: { key: string; value: unknown; without: string | null }[];
+}
+export interface NodeChange { type?: string; args?: Record<string, unknown> }
+export interface VariantSpec { without?: string[]; set?: string[]; nodes?: Record<string, NodeChange>; recipe?: string }
+export interface StopRule { after: number; margin: number; others: number }
+export interface StudySpec { recipe: string; name?: string | null; seeds: number | number[]; baseline?: string; set?: string[]; variants: Record<string, VariantSpec>; stop?: StopRule | null }
+export interface StudyPlan {
+  jobs: number; errors: string[]; seeds: number[];
+  variants: { name: string; params: number | null; changes: { part: string; value: unknown }[]; errors: string[]; warnings: string[] }[];
+}
+export interface StudyTest { mean: number; low: number | null; high: number | null; p: number | null; verdict: string; text: string }
+export interface StudyJob { id: number; name: string; seed: number | null; status: JobStatus; value: number | null; progress: number | null; used: boolean; stop_reason: string; error: string }
+export interface StudyMetric { name: string; better: "higher" | "lower"; percent: boolean; digits: number }
+export interface StudyRow {
+  name: string; baseline: boolean; params: number | null; jobs: StudyJob[]; total: number; used: number; stopped: number;
+  metrics: Record<string, { n: number; mean: number; std: number | null; low: number | null; high: number | null }>;
+  values: Record<string, number[]>; text: Record<string, string>; rank: Record<string, number>; seeds_test: StudyTest | null; samples_test: StudyTest | null;
+}
+export interface StudyTable {
+  id: number; name: string; recipe: string; task: string | null; metric: string; better: "higher" | "lower"; baseline: string | null; study: boolean; finished: boolean;
+  stop: StopRule | null; seeds: number[]; metrics: StudyMetric[]; parts: { part: string; cells: unknown[] }[]; rows: StudyRow[];
+  samples: { name: string; better: "higher" | "lower"; n: number } | null; notes: string[];
+}
+
 const compareQuery = (jobs: number[], papers: string[], lang: string) => new URLSearchParams({ jobs: jobs.join(","), papers: papers.join(","), lang }).toString();
 
 export const api = {
@@ -365,6 +398,21 @@ export const api = {
   job: (id: number) => request<Job>(`/jobs/${id}`),
   addJob: (job: NewJob) => post<Job & { warnings?: string[] }>("/jobs", job),
   addSweep: (job: NewJob & { grid: Record<string, unknown[]> }) => post<{ sweep: { id: number }; jobs: Job[]; warnings?: string[] }>("/sweeps", job),
+  studies: () => request<StudySummary[]>("/studies"),
+  studyParts: (recipe: string, set: string[]) => {
+    const q = new URLSearchParams({ recipe });
+    set.forEach((s) => q.append("set", s));
+    return request<StudyParts>(`/studies/parts?${q}`);
+  },
+  checkStudy: (study: StudySpec) => post<StudyPlan>("/studies/check", { study }),
+  addStudy: (body: { study: StudySpec; gpus: number | null; priority: number | null; try_first: boolean }) => post<{ id: number; jobs: number }>("/studies", body),
+  study: (id: number, lang: string) => request<StudyTable>(`/studies/${id}?lang=${lang}`),
+  cancelStudy: (id: number) => post<{ cancelled: number }>(`/studies/${id}/cancel`, {}),
+  studyExportUrl: (id: number, format: "tex" | "md" | "csv", lang: string, metrics: string[]) => {
+    const q = new URLSearchParams({ format, lang });
+    metrics.forEach((m) => q.append("metrics", m));
+    return `/api/studies/${id}/export?${q}`;
+  },
   action: (id: number, action: "pause" | "resume" | "cancel") => post<Job>(`/jobs/${id}/${action}`, {}),
   metrics: (id: number, after = 0) =>
     request<{ names: string[]; last: number; points: MetricPoint[] }>(`/jobs/${id}/metrics?after=${after}`),

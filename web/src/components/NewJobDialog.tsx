@@ -8,6 +8,7 @@ import { useNavigate } from "react-router-dom";
 import { api, parseGrid, splitArgs, type JobKind } from "../lib/api";
 import { OwnTerms, readTerms, writeTerms, type Section, type Term } from "./OwnTerms";
 import { RecipeOptions } from "./RecipeOptions";
+import { StudyForm } from "./StudyForm";
 import { TrialResult } from "./TrialResult";
 import { IconX } from "./icons";
 import { Button, ErrorBox, Field, WarningList, inputCls, textareaCls } from "./ui";
@@ -20,7 +21,7 @@ export function NewJobDialog({ open, onOpenChange, initialRecipe }: { open: bool
   const navigate = useNavigate();
   const recipes = useQuery({ queryKey: ["recipes"], queryFn: api.recipes, enabled: open });
   const system = useQuery({ queryKey: ["system"], queryFn: api.system, enabled: open });
-  const [mode, setMode] = useState<"single" | "sweep">("single");
+  const [mode, setMode] = useState<"single" | "sweep" | "study">("single");
   const [recipe, setRecipe] = useState(initialRecipe ?? "");
   const [kind, setKind] = useState<JobKind>("train");
   const [name, setName] = useState("");
@@ -87,7 +88,7 @@ export function NewJobDialog({ open, onOpenChange, initialRecipe }: { open: bool
 
   const maxGpus = system.data?.scheduler.gpus.length ?? 0;
   const busy = submit.isPending || attempt.isPending;
-  const canSubmit = recipe && !busy && (mode === "single" || (gridParsed?.count ?? 0) > 0);
+  const canSubmit = recipe && !busy && mode !== "study" && (mode === "single" || (gridParsed?.count ?? 0) > 0);
 
   const go = async () => {
     if (hasOwn && !isTried) {
@@ -108,10 +109,10 @@ export function NewJobDialog({ open, onOpenChange, initialRecipe }: { open: bool
           </div>
           <form className="flex flex-col gap-4" onSubmit={(e) => { e.preventDefault(); if (canSubmit) void go(); }}>
             <div role="radiogroup" className="flex gap-1 rounded-[10px] bg-inner p-1">
-              {(["single", "sweep"] as const).map((m) => (
+              {(["single", "sweep", "study"] as const).map((m) => (
                 <button key={m} type="button" role="radio" aria-checked={mode === m} onClick={() => setMode(m)}
                   className={clsx("h-9 flex-1 rounded-lg text-sm", mode === m ? "bg-panel text-text shadow" : "text-muted")}>
-                  {t(m === "single" ? "exp.single" : "exp.sweep")}
+                  {t(`exp.${m}`)}
                 </button>
               ))}
             </div>
@@ -120,12 +121,12 @@ export function NewJobDialog({ open, onOpenChange, initialRecipe }: { open: bool
                 <RecipeOptions recipes={recipes.data ?? []} label={(r) => `${r.name} (${r.id.split("/")[0]})`} />
               </select>
             </Field>
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-              <Field label={t("exp.kind")} htmlFor="nj-kind">
+            <div className={clsx("grid grid-cols-1 gap-4", mode === "study" ? "sm:grid-cols-2" : "sm:grid-cols-3")}>
+              {mode !== "study" && <Field label={t("exp.kind")} htmlFor="nj-kind">
                 <select id="nj-kind" className={inputCls} value={kind} onChange={(e) => setKind(e.target.value as JobKind)}>
                   {KINDS.map((k) => <option key={k} value={k}>{t(`kind.${k}`)}</option>)}
                 </select>
-              </Field>
+              </Field>}
               <Field label={t("exp.gpus")} htmlFor="nj-gpus">
                 <select id="nj-gpus" className={inputCls} value={gpus} onChange={(e) => setGpus(e.target.value)}>
                   <option value="">{t("exp.gpus_auto")}</option>
@@ -137,6 +138,7 @@ export function NewJobDialog({ open, onOpenChange, initialRecipe }: { open: bool
               </Field>
             </div>
             <p className="-mt-2 mb-0 text-xs text-muted">{t("exp.priority_hint")}</p>
+            {mode === "study" ? recipe && <StudyForm recipe={recipe} gpus={gpus === "" ? null : Number(gpus)} priority={priority === "" ? null : Number(priority)} onClose={() => onOpenChange(false)} /> : <>
             <Field label={t("exp.name")} htmlFor="nj-name">
               <input id="nj-name" className={inputCls} value={name} onChange={(e) => setName(e.target.value)} placeholder={t("exp.name_ph")} />
             </Field>
@@ -166,6 +168,7 @@ export function NewJobDialog({ open, onOpenChange, initialRecipe }: { open: bool
               <Dialog.Close asChild><Button variant="ghost">{t("common.cancel")}</Button></Dialog.Close>
               <Button type="submit" variant="primary" disabled={!canSubmit}>{t(submit.isPending ? "exp.submitting" : hasOwn && isTried && !attempt.data?.ok ? "trial.anyway" : "exp.submit")}</Button>
             </div>
+            </>}
           </form>
         </Dialog.Content>
       </Dialog.Portal>

@@ -1,4 +1,4 @@
-import { useInfiniteQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import clsx from "clsx";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -30,6 +30,33 @@ export function JobActions({ job, compact = false }: { job: Job; compact?: boole
   );
 }
 
+/** Trainings that belong together (several seeds, ablations, sweeps), each group a row. */
+function Studies() {
+  const { t, i18n } = useTranslation();
+  const q = useQuery({ queryKey: ["jobs", "studies"], queryFn: api.studies });
+  const [all, setAll] = useState(false);
+  const rows = q.data ?? [];
+  if (!rows.length) return null;
+  return (
+    <Card title={t("study.title")} extra={rows.length > 5 && <Button variant="ghost" className="h-9" onClick={() => setAll(!all)}>{t(all ? "study.fewer" : "study.all", { n: rows.length })}</Button>}>
+      <ul className="m-0 flex list-none flex-col p-0 text-sm" data-testid="studies">
+        {(all ? rows : rows.slice(0, 5)).map((s) => {
+          const total = Object.values(s.jobs).reduce((a, b) => a + b, 0);
+          const ended = (s.jobs.done ?? 0) + (s.jobs.failed ?? 0) + (s.jobs.cancelled ?? 0);
+          return (
+            <li key={s.id} className="flex flex-wrap items-center gap-3 border-b border-line px-2 py-2 last:border-b-0">
+              <Link to={`/studies/${s.id}`} className="min-w-0 flex-1 truncate">{s.name}</Link>
+              <span className="w-32"><Bar value={total ? ended / total : 0} height={4} /></span>
+              <span className="num text-muted">{t("study.progress", { done: ended, total })}</span>
+              <span className="whitespace-nowrap text-muted">{fmtTime(s.created_at, i18n.language)}</span>
+            </li>
+          );
+        })}
+      </ul>
+    </Card>
+  );
+}
+
 export function Experiments() {
   const { t, i18n } = useTranslation();
   const navigate = useNavigate();
@@ -56,6 +83,7 @@ export function Experiments() {
         {selected.length > 0 && <Button onClick={() => navigate(`/compare?jobs=${selected.join(",")}`)}>{t("exp.compare", { n: selected.length })}</Button>}
         <Button variant="primary" onClick={() => setOpen(true)}>{t("exp.new")}</Button>
       </PageHeader>
+      <Studies />
       <Card
         title={
           <div role="tablist" className="flex gap-1 rounded-[10px] bg-inner p-1 text-sm font-normal">
