@@ -220,6 +220,7 @@ class TextDetector:
 class OCRKit(Kit):
     task = "ocr"
     best = "word_acc"
+    sample_score = ("word_acc", "higher")
     metric_info = {"word_acc": Metric(), "CER": Metric("lower")}
     default_size = (32, 100)
     has_classes = False
@@ -297,10 +298,10 @@ class OCRKit(Kit):
                 right, errors, length, n = right + (d == 0), errors + d, length + len(b), n + 1
                 worst.add(Sample(Path(meta["file"]).name, d, d / len(b),
                                  lambda f=meta["file"], t=read: self.caption(load_image(f), t),
-                                 f"'{read}' instead of '{meta['text']}'" if d else read))
+                                 f"'{read}' instead of '{meta['text']}'" if d else read, float(d == 0)))
         if not n:
             raise ValueError("no text to evaluate")
-        return self.report({"word_acc": right / n, "CER": errors / length}, worst.items, n, out)
+        return self.report({"word_acc": right / n, "CER": errors / length}, worst, n, out)
 
     @staticmethod
     def caption(image: np.ndarray, text: str) -> np.ndarray:

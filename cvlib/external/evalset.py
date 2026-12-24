@@ -164,7 +164,8 @@ class EvalSet:
         return class_order(names, self.classes)
 
     # ------------------------------------------------------------------------ scores
-    def score_detections(self, results: list[dict[str, Any]]) -> tuple[dict[str, float], str, dict[str, Any]]:
+    def score_detections(self, results: list[dict[str, Any]]) -> tuple[
+            dict[str, float], str, dict[str, Any], dict[str, Any] | None]:
         from cvlib.engine.evaluator import COCOEvaluator
 
         types = ("bbox", "segm") if self.spec.task == "instance_seg" else ("bbox",)
@@ -172,7 +173,7 @@ class EvalSet:
         ids = sorted(self.used) if len(self.used) < len(self.data["images"]) else None
         metrics: dict[str, Any] = ev.score(results, ids)
         ev.last_results, ev.image_ids = results, ids
-        return metrics, str(metrics.pop("_summary", "")), ev.errors()
+        return metrics, str(metrics.pop("_summary", "")), ev.errors(), ev.sample_scores
 
     def score_classes(self, probs: np.ndarray, ranked: bool = True) -> dict[str, Any]:
         """``probs`` ``[N, C]`` in the order of ``images``. ``ranked``: they order all classes, so top-5 counts."""

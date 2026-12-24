@@ -227,6 +227,7 @@ def quality(stats: np.ndarray) -> np.ndarray:
 class PanopticKit(Kit):
     task = "panoptic"
     best = "PQ"
+    sample_score = ("PQ of the image", "higher")
     metric_info = {"PQ": Metric(), "PQ_things": Metric(), "PQ_stuff": Metric(), "SQ": Metric(), "RQ": Metric()}
     default_size = 640
 
@@ -277,7 +278,7 @@ class PanopticKit(Kit):
                    "RQ": mean(every, 2)}
         rows = [[c["name"], "thing" if c["isthing"] else "stuff", *(None if np.isnan(v) else float(v) for v in q[i]),
                  *(int(v) for v in stats[i, 1:])] for i, c in enumerate(self.classes or [])]
-        return self.report(metrics, worst.items, count, out, [
+        return self.report(metrics, worst, count, out, [
             {"title": "per_class", "columns": ["class", "kind", "PQ", "SQ", "RQ", "TP", "FP", "FN"], "rows": rows}])
 
     def draw(self, image: np.ndarray, ids: np.ndarray, segments: list[dict[str, Any]]) -> np.ndarray:

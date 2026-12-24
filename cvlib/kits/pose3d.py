@@ -218,6 +218,7 @@ def draw_pose(pose: np.ndarray, skeleton: Skeleton, side: int, truth: np.ndarray
 class Pose3DKit(Kit):
     task = "pose3d"
     best = "MPJPE"
+    sample_score = ("MPJPE of the pose", "lower")
     metric_info = {"MPJPE": Metric("lower", False), "P_MPJPE": Metric("lower", False)}
     has_classes = False
 
@@ -296,12 +297,12 @@ class Pose3DKit(Kit):
         rows = [[d.actions[a], int((action == a).sum()), float(e1[action == a].mean()), float(e2[action == a].mean())]
                 for a in np.unique(action).tolist()]
         worst = BestSoFar()
-        for i in np.argsort(-e1)[:24].tolist():
+        for i in range(len(e1)):
             worst.add(Sample(f"{d.actions[action[i]]} {idx[i]}", float(e1[i]), float(e1[i]),
                              lambda i=i: draw_pose(pred[i], self.skeleton, 300, gt[i]), f"{e1[i]:.0f} mm"))
         joints = np.linalg.norm(pred - gt, axis=-1).mean(0)
         metrics = {"MPJPE": float(np.mean([r[2] for r in rows])), "P_MPJPE": float(np.mean([r[3] for r in rows]))}
-        return self.report(metrics, worst.items, len(idx), out, [
+        return self.report(metrics, worst, len(idx), out, [
             {"title": "per_action", "columns": ["action", "images", "MPJPE", "P_MPJPE"], "rows": rows},
             {"title": "per_joint", "columns": ["joint", "MPJPE"],
              "rows": [[n, float(v)] for n, v in zip(self.skeleton.keypoints, joints)]}])

@@ -183,6 +183,7 @@ def draw_pair(x: np.ndarray, edges: list[list[int]], side: int = 220, n: int = 4
 class InteractionKit(Kit):
     task = "interaction"
     best = "top1"
+    sample_score = ("top1", "higher")
     metric_info = {"top1": Metric(), "top5": Metric(), "mean_class": Metric()}
     inputs = "poses"
 
@@ -255,9 +256,9 @@ class InteractionKit(Kit):
                                  f"{meta['start_frame']}-{meta['end_frame']}", float(p[y]),
                                  (c != y) + float(p[c] - p[y]),
                                  lambda i=meta["index"]: draw_pair(data.rows[i][0].x, data.skeleton.edges),
-                                 f"{names[y]} -> {names[c]} {p[c]:.2f}"))
+                                 f"{names[y]} -> {names[c]} {p[c]:.2f}", float(c == y)))
         metrics, tables = class_report(np.stack(probs), np.asarray(labels), names)
-        return self.report(metrics, worst.items, len(labels), out, tables, pairs=data.pairs,
+        return self.report(metrics, worst, len(labels), out, tables, pairs=data.pairs,
                            segments_without_partner=data.alone, pairs_with_too_little_data=data.too_little)
 
     def predict(self, model, image, device) -> Prediction:  # noqa: ANN001

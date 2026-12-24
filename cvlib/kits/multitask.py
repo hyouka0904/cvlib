@@ -93,6 +93,7 @@ class MultiTaskDataset:
 class MultiTaskKit(Kit):
     task = "multitask"
     best = "mIoU"
+    sample_score = ("wrong pixels", "lower")
     metric_info = {"mIoU": Metric(), "pixel_acc": Metric(), "abs_rel": Metric("lower", False),
                    "rmse": Metric("lower", False), "delta1": Metric()}
     default_size = 512
@@ -135,7 +136,7 @@ class MultiTaskKit(Kit):
         metrics = {"mIoU": m["mIoU"], "pixel_acc": m["pixel_acc"],
                    **({k: float(np.mean([d[k] for d in depths])) for k in depths[0]} if depths else {})}
         rows = [[c["name"], m["gt_pixels"][i], m["iou"][i], m["acc"][i]] for i, c in enumerate(self.classes or [])]
-        return self.report(metrics, worst.items, count, out,
+        return self.report(metrics, worst, count, out,
                            [{"title": "per_class", "columns": ["class", "pixels", "IoU", "recall"], "rows": rows}])
 
     def draw(self, image: np.ndarray, seg: np.ndarray, depth: np.ndarray) -> np.ndarray:

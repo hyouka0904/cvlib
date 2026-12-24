@@ -42,10 +42,14 @@ def write_json_atomic(path: str | Path, obj: Any, **dumps_kw: Any) -> None:
 ACC_COLS = [("AP", "AP"), ("AP50", "AP50"), ("AP75", "AP75"), ("APs", "APs"), ("APm", "APm"), ("APl", "APl")]
 
 
-def save_record(path: str | Path, record: dict[str, Any]) -> Path:
+def save_record(path: str | Path, record: dict[str, Any], scores: dict[str, Any] | None = None) -> Path:
+    """``scores``: of every sample (:mod:`cvlib.engine.scores`), saved beside the record."""
+    from cvlib.engine.scores import save
+
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     write_json_atomic(path, record, indent=2)  # a queued job saves result.json, which the GUI may be reading
+    save(scores, path.parent)
     return path
 
 

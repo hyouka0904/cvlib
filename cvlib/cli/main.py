@@ -186,7 +186,7 @@ def cmd_eval(args: argparse.Namespace) -> int:
             "provenance": provenance(recipe, args.recipe), **own.record(),
             **({"errors": errors} if errors else {}),
         }
-        print(f"saved {save_record(args.save, record)}", file=sys.stderr)
+        print(f"saved {save_record(args.save, record, evaluator.sample_scores)}", file=sys.stderr)
     return 0
 
 
@@ -314,6 +314,7 @@ def _eval_classifier(args: argparse.Namespace, recipe: dict) -> int:
         from cvlib.engine.bench import count_flops, count_params
         from cvlib.engine.provenance import provenance
         from cvlib.engine.report import save_record
+        from cvlib.engine.scores import of_report
 
         size = recipe["data"].get("img_size", 224)
         record = {"kind": "eval", "task": "classify", "name": args.name or Path(args.recipe).stem,
@@ -323,7 +324,7 @@ def _eval_classifier(args: argparse.Namespace, recipe: dict) -> int:
                   "size": {"params": count_params(det.model), "gflops": round(count_flops(det, size) / 1e9, 2),
                            "input": size},
                   "provenance": provenance(recipe, args.recipe), **own.record(), "classification": report}
-        saved = save_record(args.save, record)
+        saved = save_record(args.save, record, of_report(report))
         Path(saved).with_name(REPORT_NAME).write_text(json.dumps(report), encoding="utf-8")
         print(f"saved {saved}", file=sys.stderr)
     return 0
@@ -383,6 +384,7 @@ def _eval_segmenter(args: argparse.Namespace, recipe: dict) -> int:
         from cvlib.engine.bench import count_params
         from cvlib.engine.provenance import provenance
         from cvlib.engine.report import save_record
+        from cvlib.engine.scores import of_report
 
         record = {"kind": "eval", "task": "semantic_seg", "name": args.name or Path(args.recipe).stem,
                   "recipe": str(args.recipe), "weights": args.weights,
@@ -390,7 +392,7 @@ def _eval_segmenter(args: argparse.Namespace, recipe: dict) -> int:
                   "metrics": metrics,
                   "size": {"params": count_params(det.model), "input": recipe["data"].get("img_size", 256)},
                   "provenance": provenance(recipe, args.recipe), **own.record()}
-        saved = save_record(args.save, record)
+        saved = save_record(args.save, record, of_report(report))
         Path(saved).with_name(REPORT_NAME).write_text(json.dumps(report), encoding="utf-8")
         print(f"saved {saved}", file=sys.stderr)
     return 0
@@ -608,6 +610,7 @@ def _eval_keypoints(args: argparse.Namespace, recipe: dict) -> int:
         from cvlib.engine.bench import count_params
         from cvlib.engine.provenance import provenance
         from cvlib.engine.report import save_record
+        from cvlib.engine.scores import of_report
 
         record = {"kind": "eval", "task": "keypoint", "name": args.name or Path(args.recipe).stem,
                   "recipe": str(args.recipe), "weights": args.weights, "box_source": box_source,
@@ -616,7 +619,7 @@ def _eval_keypoints(args: argparse.Namespace, recipe: dict) -> int:
                   "size": {"params": count_params(pred.det.model), "input": list(pred.cfg.input_size)},
                   "skeleton": pred.skeleton.to_dict(), "provenance": provenance(pred.recipe, args.recipe),
                   **own.record()}
-        saved = save_record(args.save, record)
+        saved = save_record(args.save, record, of_report(report))
         Path(saved).with_name(REPORT_NAME).write_text(json.dumps(report), encoding="utf-8")
         print(f"saved {saved}", file=sys.stderr)
     return 0
@@ -658,13 +661,14 @@ def _eval_actions(args: argparse.Namespace, recipe: dict) -> int:
         from cvlib.engine.bench import count_params
         from cvlib.engine.provenance import provenance
         from cvlib.engine.report import save_record
+        from cvlib.engine.scores import of_report
 
         record = {"kind": "eval", "task": "action", "name": args.name or Path(args.recipe).stem,
                   "recipe": str(args.recipe), "weights": args.weights, "dataset": Path(str(val)).stem,
                   "images": n_images,
                   "metrics": report["metrics"], "size": {"params": count_params(pred.det.model)},
                   "provenance": provenance(recipe, args.recipe), **own.record(), "classification": report}
-        saved = save_record(args.save, record)
+        saved = save_record(args.save, record, of_report(report))
         Path(saved).with_name(REPORT_NAME).write_text(json.dumps(report), encoding="utf-8")
         print(f"saved {saved}", file=sys.stderr)
     return 0

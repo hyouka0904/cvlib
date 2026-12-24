@@ -97,6 +97,7 @@ def crop_input(image: np.ndarray, size: tuple[int, int], resize: int, interp: in
 class AnomalyKit(Kit):
     task = "anomaly"
     best = "image_AUROC"
+    sample_score = ("right side of the threshold", "higher")
     metric_info = {"image_AUROC": Metric(), "pixel_AUROC": Metric(), "image_F1": Metric(),
                    "threshold": Metric(percent=False)}
     has_classes = False
@@ -188,8 +189,8 @@ class AnomalyKit(Kit):
             wrong = (s >= self.threshold) != y
             worst.add(Sample(f"{kind}/{Path(f).name}", s, (1e6 if wrong else 0) + (-s if y else s),
                              lambda f=f, m=m, s=s: self.draw(load_image(f), m.astype(np.float32), s),
-                             ("missed" if y else "false alarm") if wrong else ""))
-        return self.report(metrics, worst.items, len(sc), out,
+                             ("missed" if y else "false alarm") if wrong else "", float(not wrong)))
+        return self.report(metrics, worst, len(sc), out,
                            [{"title": "per_defect", "columns": ["class", "images", "AUROC", "accuracy"], "rows": rows}])
 
     def draw(self, image: np.ndarray, heat: np.ndarray, score: float) -> np.ndarray:

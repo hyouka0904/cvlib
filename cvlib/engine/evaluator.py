@@ -8,7 +8,7 @@ from typing import Any
 
 import torch
 
-from cvlib.engine import dist
+from cvlib.engine import dist, scores
 from cvlib.engine.precision import autocast
 
 COCO_STAT_NAMES = ["AP", "AP50", "AP75", "APs", "APm", "APl", "AR1", "AR10", "AR100", "ARs", "ARm", "ARl"]
@@ -62,6 +62,7 @@ class COCOEvaluator:
             raise ValueError(f"unknown COCO IoU type(s) {sorted(unknown)}; expected 'bbox' or 'segm'")
         self.image_ids: list[int] | None = None
         self.last_results: list[dict[str, Any]] = []  # detections of the last evaluate(), for errors()
+        self.sample_scores: dict[str, Any] | None = None  # of the last score(): cvlib.engine.scores
 
     @torch.no_grad()
     def predict(self, detector: Any, loader: Any, device: torch.device,
@@ -116,7 +117,9 @@ class COCOEvaluator:
         from pycocotools.coco import COCO
         from pycocotools.cocoeval import COCOeval
 
+        self.sample_scores = None
         if not results:
+            self.sample_scores = self._nothing_found(image_ids)
             return {k: 0.0 for k in stat_names(self.iou_types)}
         data = json.loads(Path(self.ann_file).read_text(encoding="utf-8"))
         stats: dict[str, Any] = {}
@@ -144,11 +147,29 @@ class COCOEvaluator:
                 ev.summarize()
             prefix = IOU_PREFIX[iou_type]
             stats.update({prefix + name: float(v) for name, v in zip(COCO_STAT_NAMES, ev.stats)})
+            if iou_type == self.iou_types[-1]:  # masks, when there are any
+                what = f"{prefix}AP"
+                self.sample_scores = scores.make(f"{what} of the image", "higher", *scores.image_ap(ev), what,
+                                                 stats[what])
             title = {"bbox": "Box", "segm": "Mask"}[iou_type]
             note = f" ({converted} box-only instances ignored as crowd regions)" if converted else ""
             summary.append(f"{title} AP{note}:\n{buf.getvalue()}" if len(self.iou_types) > 1 else buf.getvalue())
         stats["_summary"] = "".join(summary)
         return stats
+
+    def _nothing_found(self, image_ids: list[int] | None) -> dict[str, Any] | None:
+        """The scores of a model without a single detection: 0 for every image with a box to find."""
+        import json
+        from pathlib import Path
+
+        data = json.loads(Path(self.ann_file).read_text(encoding="utf-8"))
+        cats = {c["id"] for c in data["categories"]}
+        used = {a["image_id"] for a in data["annotations"] if not a.get("iscrowd") and a["category_id"] in cats}
+        ids = [i for i in (image_ids or sorted(im["id"] for im in data["images"])) if i in used]
+        names = {im["id"]: im.get("file_name") for im in data["images"]}
+        what = f"{IOU_PREFIX[self.iou_types[-1]]}AP"
+        return scores.make(f"{what} of the image", "higher", [scores.key(i, names.get(i)) for i in ids],
+                           [0.0] * len(ids), what, 0.0)
 
     def evaluate(self, detector: Any, loader: Any, device: torch.device,
                  amp_dtype: torch.dtype | None = None, image_ids: list[int] | None = None) -> dict[str, float]:

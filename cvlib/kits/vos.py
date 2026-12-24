@@ -304,6 +304,7 @@ def outline_agreement(pred: np.ndarray, gt: np.ndarray, tolerance: float = 0.008
 class VOSKit(Kit):
     task = "vos"
     best = "JF"
+    sample_score = ("JF of the video", "higher")
     metric_info = {"JF": Metric(), "J": Metric(), "F": Metric()}
     inputs = "video_mask"
     own_metrics = False  # the evaluation follows whole videos through parts of the model
@@ -352,11 +353,12 @@ class VOSKit(Kit):
                     j, b = (float(np.mean([x[k] for x in s])) for k in (0, 1))
                     rows.append([meta["file"], v, (j + b) / 2, j, b])
                 worst.add(Sample(f"{meta['file']}/{bad[1].name}", bad[0], 1 - bad[0],
-                                 lambda f=bad[1], p=bad[2]: self.draw(load_image(f), p), f"JF {bad[0]:.3f}"))
+                                 lambda f=bad[1], p=bad[2]: self.draw(load_image(f), p), f"JF {bad[0]:.3f}",
+                                 float(np.mean([r[2] for r in rows[-len(scores):]])), str(meta["file"])))
         if not rows:
             raise ValueError("no video has masks between its first and its last frame")
         metrics = {k: float(np.mean([r[i] for r in rows])) for i, k in ((2, "JF"), (3, "J"), (4, "F"))}
-        return self.report(metrics, worst.items, videos, out, [
+        return self.report(metrics, worst, videos, out, [
             {"title": "per_object", "columns": ["video", "object", "JF", "J", "F"],
              "rows": sorted(rows, key=lambda r: r[2])[:200]}])
 

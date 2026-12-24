@@ -339,6 +339,7 @@ def rotated_ap(results: list[dict[str, np.ndarray]], images: list[dict[str, Any]
 class RotatedKit(Kit):
     task = "rotated"
     best = "AP50"
+    sample_score = ("missed and extra boxes", "lower")
     metric_info = {"AP50": Metric(), "AP75": Metric()}
     default_size = 1024
 
@@ -405,7 +406,7 @@ class RotatedKit(Kit):
                              f"missed {missed}, extra {extra}"))
         rows = [[n, int(sum(((i["labels"] == c) & ~i["hard"]).sum() for i in images)), ap[0.5][c], ap[0.75][c]]
                 for c, n in enumerate(names)]
-        return self.report(metrics, worst.items, len(images), out,
+        return self.report(metrics, worst, len(images), out,
                            [{"title": "per_class", "columns": ["class", "boxes", "AP50", "AP75"], "rows": rows}])
 
     def draw(self, image: np.ndarray, r: dict[str, np.ndarray], truth: np.ndarray | None = None) -> np.ndarray:

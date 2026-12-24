@@ -15,7 +15,7 @@ from torch import nn
 
 from cvlib.api import detector_from_recipe, load_pretrained
 from cvlib.data.loader import build_loader
-from cvlib.engine import dist
+from cvlib.engine import dist, scores
 from cvlib.engine.base import BaseTrainer
 from cvlib.engine.ema import ModelEMA
 from cvlib.engine.logger import MetricLogger
@@ -114,6 +114,7 @@ class KitTrainer(BaseTrainer):
 
     def _validate(self) -> dict[str, float]:
         report = self.evaluate()
+        samples = scores.take(report)
         metrics = dict(report["metrics"])
         if self.logger:
             self.logger.log(self.step, metrics, "val")
@@ -122,6 +123,7 @@ class KitTrainer(BaseTrainer):
         if self.best is None or self.sign * value > self.sign * self.best:
             self.best, self.best_epoch = value, self.epoch
             self._save_best()
+            scores.save(samples, self.work_dir)
         report.update({"epoch": self.epoch, "best_epoch": self.best_epoch, "split": "val"})
         write_json_atomic(self.work_dir / REPORT_NAME, report)
         return metrics
@@ -224,6 +226,7 @@ def evaluate_command(args: argparse.Namespace, recipe: dict[str, Any]) -> int:
                                                   out))
     print(format_report(report))
     print(json.dumps(report["metrics"], indent=2))
+    samples = scores.take(report)
     if args.save:
         from cvlib.engine.bench import count_params
         from cvlib.engine.provenance import provenance
@@ -235,7 +238,7 @@ def evaluate_command(args: argparse.Namespace, recipe: dict[str, Any]) -> int:
                   "weights": args.weights, "dataset": Path(source).stem, "images": n, "task": m.kit.task,
                   "metrics": report["metrics"], "size": {"params": count_params(m.det.model)},
                   "provenance": provenance(recipe, args.recipe), **own.record()}
-        print(f"saved {save_record(args.save, record)}", file=sys.stderr)
+        print(f"saved {save_record(args.save, record, samples)}", file=sys.stderr)
     return 0
 
 

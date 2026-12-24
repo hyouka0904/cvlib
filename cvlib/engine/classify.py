@@ -35,7 +35,7 @@ from cvlib.data.classification import (
     describe,
 )
 from cvlib.data.loader import build_loader
-from cvlib.engine import dist
+from cvlib.engine import dist, scores
 from cvlib.engine.base import BaseTrainer
 from cvlib.engine.ema import ModelEMA
 from cvlib.engine.logger import MetricLogger
@@ -311,6 +311,8 @@ class ClassificationTrainer(BaseTrainer):
                     report.update({"epoch": self.epoch, "best_epoch": self.best_epoch, "split": "val",
                                    "val_counts": self.val_set.counts(), "train_counts": self.train_set.counts()})
                     self._write_report(report)
+                    if self.best_epoch == self.epoch:
+                        scores.save(scores.of_report(report), self.work_dir)
         if self.val_set is None and dist.is_main():  # nothing to choose by: the last epoch is the best
             self.save_checkpoint("best.pt")
         if self.logger:

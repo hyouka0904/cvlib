@@ -217,6 +217,7 @@ class VideoDataset:
 class VideoKit(Kit):
     task = "video"
     best = "top1"
+    sample_score = ("top1", "higher")
     metric_info = {"top1": Metric(), "top5": Metric(), "mean_class": Metric()}
     inputs = "video"
     default_size = 112
@@ -279,9 +280,9 @@ class VideoKit(Kit):
                 track = f" (track {meta['track']})" if meta.get("track") is not None else ""
                 worst.add(Sample(Path(meta["file"]).name + track, float(p[y]), (c != y) + float(p[c] - p[y]),
                                  lambda i=meta["index"]: filmstrip(data.load(data.rows[i])[0]),
-                                 f"{names[y]} -> {names[c]} {p[c]:.2f}"))
+                                 f"{names[y]} -> {names[c]} {p[c]:.2f}", float(c == y)))
         metrics, tables = class_report(np.stack(probs), np.asarray(labels), names)
-        return self.report(metrics, worst.items, len(labels), out, tables, segments_without_boxes=data.skipped)
+        return self.report(metrics, worst, len(labels), out, tables, segments_without_boxes=data.skipped)
 
     def predict_clip(self, model: nn.Module, frames: list[np.ndarray], device: torch.device, whole: bool = False
                      ) -> np.ndarray:

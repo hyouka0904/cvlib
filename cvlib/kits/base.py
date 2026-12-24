@@ -30,6 +30,7 @@ from torch import nn
 
 from cvlib.core import files
 from cvlib.data.classification import check_class_map, describe
+from cvlib.engine import scores
 from cvlib.engine.precision import autocast
 
 REPORT_NAME = "report.json"
@@ -63,6 +64,8 @@ class Sample:
     bad: float
     draw: Callable[[], np.ndarray]
     note: str = ""
+    value: float | None = None  # of the kit's ``sample_score``, when it is not ``score``
+    key: str = ""  # names the sample whatever the model does, when ``name`` does not
 
 
 class Kit:
@@ -77,6 +80,7 @@ class Kit:
     has_classes: ClassVar[bool] = True
     frames: ClassVar[bool] = True  # a video can be predicted frame by frame
     trains: ClassVar[bool] = True
+    sample_score: ClassVar[tuple[str, str]] = ("", "")  # what the number of one sample is, and which way is better
     own_metrics: ClassVar[bool] = True  # whether an evaluation runs the model on the samples' tensors
 
     def __init__(self, recipe: dict[str, Any]) -> None:
@@ -200,11 +204,14 @@ class Kit:
     def names(self) -> list[str]:
         return [c["name"] for c in self.classes or []]
 
-    def report(self, metrics: dict[str, float], samples: list[Sample], n: int, out: Path | None,
+    def report(self, metrics: dict[str, float], samples: BestSoFar, n: int, out: Path | None,
                tables: list[dict[str, Any]] | None = None, **extra: Any) -> dict[str, Any]:
+        name, better = self.sample_score
+        if name and samples.values:
+            extra[scores.KEY] = scores.make(name, better, *zip(*samples.values), self.best, metrics.get(self.best))
         return {"task": self.task, "best_metric": self.best, "metrics": metrics,
                 "metric_info": {k: vars(v) for k, v in self.metric_info.items() if k in metrics},
-                "tables": tables or [], "samples": write_samples(samples, out), "num_samples": n, **extra}
+                "tables": tables or [], "samples": write_samples(samples.items, out), "num_samples": n, **extra}
 
 
 def write_samples(samples: list[Sample], out: Path | None) -> list[dict[str, Any]]:
@@ -227,12 +234,15 @@ def write_samples(samples: list[Sample], out: Path | None) -> list[dict[str, Any
 
 
 class BestSoFar:
-    """Keeps the worst ``MAX_SAMPLES`` samples of an evaluation, so that not every image stays in memory."""
+    """Keeps the worst ``MAX_SAMPLES`` samples of an evaluation, so that not every image stays in memory, and the
+    number of every one."""
 
     def __init__(self) -> None:
         self.items: list[Sample] = []
+        self.values: list[tuple[str, float]] = []
 
     def add(self, sample: Sample) -> None:
+        self.values.append((sample.key or sample.name, float(sample.score if sample.value is None else sample.value)))
         self.items.append(sample)
         if len(self.items) > 4 * MAX_SAMPLES:
             self.items = sorted(self.items, key=lambda s: -s.bad)[:MAX_SAMPLES]

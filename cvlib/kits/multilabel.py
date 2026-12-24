@@ -101,6 +101,7 @@ class MultiLabelDataset:
 class MultiLabelKit(Kit):
     task = "multilabel"
     best = "mAP"
+    sample_score = ("wrong labels", "lower")
     metric_info = {"mAP": Metric(), "CF1": Metric(), "OF1": Metric()}
 
     def dataset(self, cfg: dict[str, Any], train: bool) -> MultiLabelDataset:
@@ -126,11 +127,12 @@ class MultiLabelKit(Kit):
                 extra = [names[c] for c in np.flatnonzero(~yi & (pi >= 0.5))]
                 note = "; ".join(f"{k}: {', '.join(v)}" for k, v in (("missed", missed), ("extra", extra)) if v)
                 worst.add(Sample(Path(meta["file"]).name, wrong, wrong + len(missed) + len(extra),
-                                 lambda f=meta["file"], q=pi: self.draw(load_image(f), q), note))
+                                 lambda f=meta["file"], q=pi: self.draw(load_image(f), q), note,
+                                 len(missed) + len(extra)))
         pr, tr = np.concatenate(probs), np.concatenate(truth)
         metrics, ap = multilabel_metrics(pr, tr)
         rows = [[n, int(tr[:, c].sum()), ap[c]] for c, n in enumerate(names)]
-        return self.report(metrics, worst.items, len(pr), out,
+        return self.report(metrics, worst, len(pr), out,
                            [{"title": "per_class", "columns": ["class", "images", "AP"], "rows": rows}])
 
     def draw(self, image: np.ndarray, probs: np.ndarray, thr: float = 0.5) -> np.ndarray:

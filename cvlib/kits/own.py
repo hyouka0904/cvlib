@@ -27,14 +27,14 @@ from cvlib.custom.loader import own_object
 from cvlib.custom.snapshot import keep_for_run
 from cvlib.data.loader import _seed_worker, build_loader
 from cvlib.detectors.losses import total_of
-from cvlib.engine import dist
+from cvlib.engine import dist, scores
 from cvlib.engine.base import BaseTrainer, build_lr_schedule, build_optimizer, rng_state, set_rng_state
 from cvlib.engine.ema import ModelEMA
 from cvlib.engine.logger import MetricLogger
 from cvlib.engine.precision import autocast, resolve_amp
 from cvlib.engine.report import save_record, write_json_atomic
 from cvlib.experiment import Experiment, Run
-from cvlib.kits.base import REPORT_NAME, Kit, Metric, Prediction, Sample, write_samples
+from cvlib.kits.base import REPORT_NAME, BestSoFar, Kit, Metric, Prediction, Sample, write_samples
 
 TASK = "own"
 FILES = "files"  # folder of the files an evaluation makes
@@ -176,6 +176,7 @@ class OwnKit(Kit):
         if not isinstance(result, dict):
             raise CustomError(f"{self.kind}: evaluate returned {type(result).__name__}, not a dictionary of metrics")
         result = dict(result)
+        given = result.pop("scores", None)
         images, tables, files = (result.pop(k, None) or [] for k in ("images", "tables", "files"))
         metrics = {str(k): self._number(k, v) for k, v in result.items()}
         unknown = [k for k in metrics if k not in self.metric_info]
@@ -186,7 +187,9 @@ class OwnKit(Kit):
             raise CustomError(f"{self.kind}: the evaluation gave no '{self.best}', which chooses the best checkpoint "
                               f"(it gave {', '.join(metrics) or 'nothing'})")
         samples = [self._sample(i, s) for i, s in enumerate(images)]
-        report = self.report(metrics, [], seen.samples, out, [self._table(t) for t in tables])
+        report = self.report(metrics, BestSoFar(), seen.samples, out, [self._table(t) for t in tables])
+        if given is not None:
+            report[scores.KEY] = self._scores(given, metrics[self.best])
         # in the order they came: the user chose them
         report["samples"] = write_samples([Sample(s.name, s.score, -i, s.draw, s.note) for i, s in enumerate(samples)],
                                           out)
@@ -201,8 +204,21 @@ class OwnKit(Kit):
             report["files"] = self._files(files, out)
         return report
 
-    def _by_steps(self, exp: Experiment, loader: Any) -> dict[str, float]:
+    def _scores(self, given: Any, value: float) -> dict[str, Any] | None:
+        """The number of every sample that an evaluation gave: ``{name: number}`` or one number after the other."""
+        if isinstance(given, (torch.Tensor, np.ndarray)):
+            given = given.tolist()
+        if not isinstance(given, dict):
+            if not isinstance(given, (list, tuple)):
+                raise CustomError(f"{self.kind}: scores is a dictionary or a list with one number per sample, not "
+                                  f"{type(given).__name__}")
+            given = dict(enumerate(given))
+        return scores.make(self.best, self.metric_info[self.best].better, given,
+                           [self._number("scores", v) for v in given.values()], self.best, value)
+
+    def _by_steps(self, exp: Experiment, loader: Any) -> dict[str, Any]:
         sums: dict[str, list[float]] = {}
+        each: list[float] | None = []
         for batch in loader:
             result = self.call(lambda b=batch: exp.validation_step(b), batch)
             if not isinstance(result, dict):
@@ -210,12 +226,19 @@ class OwnKit(Kit):
                                   "metrics")
             n = batch_size(batch)
             for k, v in result.items():
+                if n > 1 and np.ndim(v) == 1 and len(v) == n:  # one number per sample
+                    one = [self._number(k, x) for x in v]
+                    v = sum(one) / n
+                else:
+                    one = [self._number(k, v)] if n == 1 else None
+                if str(k) == self.best:
+                    each = None if one is None or each is None else each + one
                 total = sums.setdefault(str(k), [0.0, 0.0])
                 total[0] += self._number(k, v) * n
                 total[1] += n
         if not sums:
             raise CustomError("the validation set gives no batch")
-        return {k: a / n for k, (a, n) in sums.items()}
+        return {**{k: a / n for k, (a, n) in sums.items()}, **({"scores": each} if each else {})}
 
     def _number(self, name: Any, v: Any) -> float:
         try:
@@ -611,6 +634,7 @@ class OwnTrainer(BaseTrainer):
 
     def _validate(self) -> dict[str, float]:
         report = self.evaluate()
+        samples = scores.take(report)
         metrics = dict(report["metrics"])
         if self.logger:
             self.logger.log(self.step, metrics, "val")
@@ -619,6 +643,7 @@ class OwnTrainer(BaseTrainer):
         if math.isfinite(value) and (self.best is None or self.sign * value > self.sign * self.best):
             self.best, self.best_epoch = value, self.epoch
             self._save_best()
+            scores.save(samples, self.work_dir)
         report.update({"epoch": self.epoch, "best_epoch": self.best_epoch, "split": "val"})
         write_json_atomic(self.work_dir / REPORT_NAME, report)
         return metrics
@@ -714,6 +739,7 @@ def evaluate_command(args: argparse.Namespace, recipe: dict[str, Any]) -> int:
     amp = "fp32" if args.amp == "auto" else args.amp  # as in the training, which does not mix precision unasked
     report = m.kit.measure(m.det, loader, m.device, resolve_amp(amp, m.device), out)
     print(json.dumps(report["metrics"], indent=2))
+    samples = scores.take(report)
     if args.save:
         write_json_atomic(Path(args.save).with_name(REPORT_NAME), {**report, "split": "val"})
         val = (recipe.get("data") or {}).get("val")
@@ -725,5 +751,5 @@ def evaluate_command(args: argparse.Namespace, recipe: dict[str, Any]) -> int:
                   "data_code": report["data_code"],
                   "own_metrics": {k: {"type": m.kit.kind, **v} for k, v in report["metric_info"].items()},
                   "provenance": provenance(recipe, args.recipe)}
-        print(f"saved {save_record(args.save, record)}", file=sys.stderr)
+        print(f"saved {save_record(args.save, record, samples)}", file=sys.stderr)
     return 0

@@ -26,6 +26,7 @@ class Outcome:
     text: str = ""
     report: dict[str, Any] | None = None
     report_name: str | None = None
+    scores: dict[str, Any] | None = None  # of every sample
     errors: dict[str, Any] | None = None
     empty: int = 0
     protocol: str | None = None
@@ -288,8 +289,8 @@ def evaluate(spec: ExternalSpec, limit: int | None = None, device: str | None = 
 
 
 def _detections(ev: EvalSet, results: list[dict[str, Any]], empty: int) -> Outcome:
-    metrics, text, errors = ev.score_detections(results)
-    return Outcome(metrics, len(ev.images), text=text, errors=errors, empty=empty)
+    metrics, text, errors, scores = ev.score_detections(results)
+    return Outcome(metrics, len(ev.images), text=text, errors=errors, empty=empty, scores=scores)
 
 
 def _with_report(ev: EvalSet, report: dict[str, Any]) -> Outcome:
@@ -414,8 +415,10 @@ def make_record(spec: ExternalSpec, res: Outcome, spec_file: str | None = None, 
 
 def save(path: Path, record: dict[str, Any], res: Outcome) -> Path:
     from cvlib.engine.report import save_record, write_json_atomic
+    from cvlib.engine.scores import of_report
 
     if res.report is not None and res.report_name:
         path.parent.mkdir(parents=True, exist_ok=True)
         write_json_atomic(path.with_name(res.report_name), res.report)
-    return save_record(path, json.loads(json.dumps(record, default=str)))
+    return save_record(path, json.loads(json.dumps(record, default=str)), res.scores or (
+        of_report(res.report) if res.report else None))

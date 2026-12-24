@@ -31,7 +31,7 @@ from cvlib.data.transforms import (
     ValTransform,
 )
 from cvlib.detectors.base import InputSpec
-from cvlib.engine import dist
+from cvlib.engine import dist, scores
 from cvlib.engine.base import BaseTrainer, rng_state, seed_everything, set_rng_state
 from cvlib.engine.ema import ModelEMA
 from cvlib.engine.evaluator import COCOEvaluator
@@ -256,6 +256,7 @@ class Trainer(BaseTrainer):
                     if primary > self.best_ap:  # best.pt by the task's primary metric (mask_AP for segmentation)
                         self.best_ap = primary
                         self._save_best()
+                        scores.save(self.evaluator.sample_scores, self.work_dir)
                     if self.epoch == self.epochs or stop:
                         self._save_errors()
         if self.logger:

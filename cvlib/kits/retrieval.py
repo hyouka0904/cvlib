@@ -85,6 +85,7 @@ class _Items:
 class RetrievalKit(Kit):
     task = "retrieval"
     best = "R@1"
+    sample_score = ("R@1", "higher")
     metric_info = {**{f"R@{k}": Metric() for k in RECALL_AT}, "mAP": Metric()}
     has_classes = False  # validation classes may differ from the training classes
 
@@ -153,13 +154,13 @@ class RetrievalKit(Kit):
                 gallery.classes[labels[keep[k]]]["name"] for k in top)
             path = str(items.paths[i])
             worst.add(Sample(Path(path).name, ap, 1 - ap + (not hit[0]),
-                             lambda q=path, f=files, ok=same[top]: self.montage(load_image(q), f, ok), note))
+                             lambda q=path, f=files, ok=same[top]: self.montage(load_image(q), f, ok), note, hit[0]))
         if not hits:
             raise ValueError("no query has another image of its class to find")
         r = np.mean(hits, 0)
         metrics = {**{f"R@{k}": float(v) for k, v in zip(RECALL_AT, r)}, "mAP": float(np.mean(aps))}
         rows = [[items.classes[c]["name"], len(v), float(np.mean(v))] for c, v in sorted(per_class.items())]
-        return self.report(metrics, worst.items, len(hits), out,
+        return self.report(metrics, worst, len(hits), out,
                            [{"title": "per_class", "columns": ["class", "images", "R@1"], "rows": rows}],
                            left_out=left_out)
 
