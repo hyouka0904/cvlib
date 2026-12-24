@@ -27,8 +27,8 @@ def until(what):
         try:
             if what():
                 return
-        except webview.errors.JavascriptException:  # between two pages
-            pass
+        except (webview.errors.JavascriptException, webview.errors.WebViewException):
+            pass  # between two pages; or the window needs longer than pywebview waits, on a computer's first start
         time.sleep(0.2)
     raise SystemExit("waited too long")
 
