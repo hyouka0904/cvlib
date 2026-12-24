@@ -469,3 +469,17 @@ Add a new record at the end when a choice is made or changed; keep superseded re
 - **Trade-offs**: a method that needs another loop must fit into `training_step` and `after_step`. Filling arguments by name means
   that a wrong name is only noticed when the function is called; the trial does that. The key is `node`, not `on`: YAML reads `on` as
   "true".
+
+## D41. A study is judged twice, and says when it cannot tell
+
+- **Background**: ablation tables usually show one training per row. The difference between two seeds is often as large as the
+  difference that is claimed.
+- **Decision**: the scheduler's sweep carries a study: variants by seeds. A difference is tested over the seeds (Welch, from 3 on)
+  and, as a separate question, over the test samples (paired, from 20 on), each corrected with Holm's method. Below those numbers no
+  verdict is given. Trainings that ended early are never averaged, and their variant gets no verdict and no place. Early stopping is
+  off by default and uses one published rule: worse than the median at the same progress.
+- **Alternatives**: bootstrap intervals (too narrow with 3 to 5 seeds, and random themselves); one mixed model for seeds and samples
+  (hard to explain, needs every per-sample score); Optuna or Ray Tune for stopping (made for finding the best setting, not for a fair
+  table; another scheduler beside ours); Hyperband (stops most of the runs a table needs).
+- **Trade-offs**: t-tests assume roughly normal means; with 3 seeds only large differences are found. The baseline cannot be stopped and
+  costs full time. mAP and mIoU have no value per image, so the sample test uses the closest thing under its own name.

@@ -31,7 +31,11 @@ After each milestone: a round of debugging, repeated until it finds nothing new.
   [own-training.md](docs/features/own-training.md). Every task recipe was trained and evaluated with an own loss and metric; an own
   experiment that was paused and resumed ends with the same weights as one that ran through. Left: the NeRF example, which needs
   the data of M9.
-- Now: M11 (experiment design) → M12 (model analysis) → M9 (3-D foundations) → M13 (general
+- **M11 done** (seeds, ablations, early stopping, significance, tables): decision D41,
+  [experiment-design.md](docs/features/experiment-design.md). Real studies on a CPU: classification, detection, video object
+  segmentation and an own experiment (there early stopping ended 2 of 9 trainings). Every node that is offered for removal was removed from
+  every smoke recipe and trained one batch.
+- Now: M12 (model analysis) → M9 (3-D foundations) → M13 (general
   backbones, looking into data), in this order, approved by the user. Each tool must work on at least three tasks, one of
   them brought by the user. M7 waits for the user's GPU. The 3-D subject (object, scene or body) is not decided; M9 can move
   forward when it is.

@@ -32,6 +32,7 @@ A FastAPI server with the REST API under `/api`, live updates on `/api/ws`, and 
 | System | `GET /health`, `GET /system` |
 | Catalog | `GET /recipes`, `GET /recipes/{ref}`, `POST /recipes` (derive), `GET /graphs`, `GET /graphs/{ref}`, `POST /graphs` (save), `POST /graph/validate`, `GET /components`, `GET /weights`, `GET /benchmarks`, `GET /leaderboard`, `POST /leaderboard/run` (queue evaluations of several models) |
 | Comparison | `GET /compare`, `GET /compare/export` ([Comparison report](comparison-report.md)) |
+| Studies | `GET /studies`, `POST /studies`, `GET /studies/parts`, `POST /studies/check`, `GET /studies/{id}`, `GET /studies/{id}/export`, `POST /studies/{id}/cancel` ([Experiment design](experiment-design.md)) |
 | External models | `GET /external`, `POST /external`, `POST /external/check`, `GET /external/data`, `GET /external/template` ([External models](external-models.md)) |
 | Jobs | `GET /jobs`, `POST /jobs`, `POST /sweeps`, `GET /jobs/{id}` (with `command`, the recipe's model `task` and `artifacts`, the report files the job has written), `POST /jobs/{id}/{action}` (cancel / pause / resume), `GET /jobs/{id}/log`, `/metrics`, `/result`, `/files/{name}` |
 | Classification reports | `GET /jobs/{id}/classification` (confusion matrix, per-class counts, every validation image's prediction; `include_predictions=false` leaves those out), `GET /jobs/{id}/classification/samples/{index}` (the image of one prediction) |

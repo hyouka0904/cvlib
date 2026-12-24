@@ -125,6 +125,10 @@ CPU jobs get `--device cpu`. Extra arguments and `--set` overrides are appended.
 `{"optim.lr": [0.01, 0.02], "train.batch": [16]}` into `--set` lists. All jobs are checked first and queued in one
 transaction: when one combination could not run, nothing is queued.
 
+`add_study(plan)` queues a checked study: every variant with every seed ([Experiment design](experiment-design.md)). A sweep and a study
+are the same row (`sweeps`); a study also has its `plan`, and its jobs a `variant` and a `seed`. If the study asks for it, a tick
+that reads a new evaluation may end the job (`stop_reason`; state `cancelled`). A resumed job is exempt (`stop_exempt`).
+
 ## Usage
 
 Verified on CPU (`CVLIB_GPUS=` empty):

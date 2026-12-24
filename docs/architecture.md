@@ -73,6 +73,7 @@ lower layer never loads FastAPI.
 | `tui` | Terminal interface on the scheduler database; no port | [Terminal interface](features/terminal-interface.md) |
 | `catalog.py` | Recipes, graphs, weights and published results; used by `server` and `tui` | [Evaluation](features/evaluation-and-benchmarks.md) |
 | `compare.py`, `fairness.py` | Several jobs and published models side by side, with what differs between them; used by `server` and `tui` | [Comparison report](features/comparison-report.md) |
+| `study.py`, `study_report.py`, `stats.py` | Several seeds and variants of a recipe as one table with intervals and tests; used by `server`, `cli` and `tui` | [Experiment design](features/experiment-design.md) |
 | `app` | Desktop window around the GUI; starts the server here or through `ssh` on another machine | [Desktop app](features/desktop-app.md) |
 | `custom` | The user's own `nn.Module` files as components, own functions called by argument names, the copy of their code per run | [Own modules](features/own-modules.md) |
 | `experiment`, `kits/own` | Experiments outside the built-in tasks: a class of the user's in cvlib's training loop | [Own training](features/own-training.md) |

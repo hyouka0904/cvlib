@@ -153,6 +153,17 @@ cvlib queue ls          # also: show / log / pause / resume / cancel <id>, prior
 - A GPU on which other people's programs hold more than 1000 MB gets no job (`--others-mb`, `--ignore-others`).
   `--reserve 0` keeps GPU 0 free.
 
+## Seeds and ablations
+
+```bash
+cvlib study parts configs/recipes/yolox_s_voc.yaml       # what can be taken out
+cvlib study add configs/recipes/yolox_s_voc.yaml --seeds 3 --without aug:mosaic_prob train.ema --vary optim.lr=0.005,0.02
+cvlib study show 1                                       # mean ± std, difference to the baseline, verdict
+cvlib study table 1 ablation.tex                         # or .md, .csv
+```
+
+`--stop` ends clearly worse trainings early. Study files, the tests used and their limits: [experiment design](features/experiment-design.md).
+
 ## Desktop app
 
 ```bash

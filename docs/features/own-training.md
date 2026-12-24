@@ -208,6 +208,20 @@ def after_step(self, optimizers):
 
 The optimizer's memory moves along. Checkpoints hold parameters with the size they have; loading adapts the first dimension.
 
+### Scores of the samples
+
+With one number per sample cvlib can say whether two models differ by more than the choice of test samples
+([experiment design](experiment-design.md#the-table)). `validation_step` may return a tensor with one value per sample instead of a mean:
+
+```python
+def validation_step(self, batch):
+    x, y = batch
+    return {"mse": ((self.net(x) - y) ** 2).mean(1)}      # [B]
+```
+
+`evaluate` may add `"scores"`: a dictionary from the name of a sample to its value of the first metric, or a list in the order of the
+validation set.
+
 ### Resuming
 
 A paused or failed run goes on from its last checkpoint and gives the same numbers as an uninterrupted one: weights, optimizers and
@@ -268,5 +282,5 @@ of many kinds, resuming against an uninterrupted run, changing numbers of parame
 
 ## Related
 
-[Own modules](own-modules.md) · [Data and training](data-and-training.md) · [Comparison report](comparison-report.md) ·
+[Experiment design](experiment-design.md) · [Own modules](own-modules.md) · [Data and training](data-and-training.md) · [Comparison report](comparison-report.md) ·
 [Decision D40](../design/decisions.md)

@@ -63,6 +63,7 @@ From 120 columns on, all panels are visible; below that one at a time. The word 
 | `/train RECIPE`, `/eval`, `/predict`, `/bench`, `/export` | queue a job; the options are those of the one-line command, plus `--name`, `--gpus`, `--priority` |
 | `/external FILE …` | evaluate a model from outside cvlib ([external models](external-models.md)) |
 | `/sweep RECIPE optim.lr=0.01,0.02 train.batch=8,16` | one training per combination |
+| `/study [ls\|parts\|check\|add\|show\|table] …` | several seeds, ablations and their table ([experiment design](experiment-design.md)) |
 | `/queue [all\|active\|done\|failed]` | what the queue panel shows |
 | `/pause`, `/resume`, `/cancel [JOB …]`, `/priority JOB N` | without a number: the selected job |
 | `/watch [JOB]`, `/log [JOB]` | full-screen curves, log |
