@@ -12,6 +12,7 @@ if TYPE_CHECKING:
     from cvlib.analysis.jobs import Spec
     from cvlib.scheduler import Scheduler
 
+QUEUED = ("robust", "features", "pictures", "explore", "profile")  # what can go to the scheduler
 MODEL = "the folder of a training, recipe.yaml=weights.pt, or the number of a job"
 
 
@@ -26,14 +27,8 @@ def add_arguments(p: argparse.ArgumentParser) -> None:
         a.add_argument("--limit", type=int, help="evaluate this many samples, spread evenly")
         a.add_argument("--batch", type=int)
         a.add_argument("--workers", type=int)
-        a.add_argument("--name")
         a.add_argument("--set", nargs="+", default=[], metavar="key=value", help="for all models")
-        where = a.add_mutually_exclusive_group()
-        where.add_argument("--out", help="folder for the results (default: analysis/<name>)")
-        where.add_argument("--queue", action="store_true", help="send it to the scheduler instead of running it here")
-        a.add_argument("--gpus", type=int, help="with --queue")
-        a.add_argument("--priority", type=int, help="with --queue")
-        a.add_argument("--device")
+        _common(a)
         if name == "robust":
             a.add_argument("--corruptions", nargs="+", default=[], metavar="NAME",
                            help="default: all built-in ones (cvlib analyze corruptions); your own: <file>.<function>")
@@ -46,6 +41,28 @@ def add_arguments(p: argparse.ArgumentParser) -> None:
                            help="names of samples (default: those that tell the models apart)")
             a.add_argument("--count", type=int, default=12)
             a.add_argument("--conf", type=float, default=0.3, help="detections below this score are not drawn")
+    a = sub.add_parser("explore", help="what is in the data: duplicates, odd pictures, what to label next")
+    a.add_argument("source", nargs="+", metavar="SOURCE",
+                   help="a recipe (its training and validation data), folders of pictures, or dataset:<number> of the "
+                   "annotation pages")
+    a.add_argument("--pool", metavar="FOLDER", help="pictures without labels, to choose the next ones from")
+    a.add_argument("--features", default="pixels", metavar="pixels|dinov2|MODEL",
+                   help=f"what tells pictures apart (default pixels; duplicates always use the pixels); {MODEL}")
+    a.add_argument("--node", help="with a model: the part whose features count (default: the one before the output)")
+    a.add_argument("--like", metavar="IMAGE", help="list the pictures most like this one")
+    a.add_argument("--suggest", type=int, default=20, metavar="N", help="how many to label next (default 20)")
+    a.add_argument("--outliers", type=int, default=20, metavar="N", help="at most this many odd ones (default 20)")
+    a.add_argument("--same", type=float, default=0.98, metavar="0.5-1", help="correlation of two pictures that count "
+                   "as one (default 0.98)")
+    a.add_argument("--limit", type=int, help="look at this many pictures, spread evenly")
+    a.add_argument("--workers", type=int)
+    a.add_argument("--set", nargs="+", default=[], metavar="key=value", help="for the recipe")
+    _common(a)
+    a = sub.add_parser("profile", help="what a training spends its time and memory on")
+    a.add_argument("recipe")
+    a.add_argument("--steps", type=int, default=20, help="optimizer steps to measure (default 20)")
+    a.add_argument("--set", nargs="+", default=[], metavar="key=value")
+    _common(a)
     a = sub.add_parser("run", help="run an analysis from its description")
     a.add_argument("spec")
     a.add_argument("--out", required=True)
@@ -85,6 +102,39 @@ def add_arguments(p: argparse.ArgumentParser) -> None:
     a.add_argument("--names", nargs="+", metavar="NAME")
 
 
+def _common(a: argparse.ArgumentParser) -> None:
+    a.add_argument("--name")
+    where = a.add_mutually_exclusive_group()
+    where.add_argument("--out", help="folder for the results (default: analysis/<name>)")
+    where.add_argument("--queue", action="store_true", help="send it to the scheduler instead of running it here")
+    a.add_argument("--gpus", type=int, help="with --queue")
+    a.add_argument("--priority", type=int, help="with --queue")
+    a.add_argument("--device")
+
+
+def explore_spec(args: argparse.Namespace, sch: Scheduler | None = None) -> Any:
+    from cvlib.analysis.jobs import model_in, models_of, parse
+
+    data: dict[str, Any] = {k: getattr(args, k) for k in ("node", "suggest", "outliers", "same", "limit", "workers",
+                                                          "set")}
+    data.update({"analysis": "explore", "name": args.name or ""})
+    first = args.source[0]
+    if len(args.source) == 1 and first.startswith("dataset:") and first[8:].isdigit():
+        data["dataset"] = int(first[8:])
+    elif len(args.source) == 1 and Path(first).suffix in (".yaml", ".yml"):
+        data["recipe"] = str(Path(first).resolve())
+    else:
+        data["folders"] = [str(Path(f).resolve()) for f in args.source]
+    for k in ("pool", "like"):
+        if getattr(args, k):
+            data[k] = str(Path(getattr(args, k)).resolve())
+    if args.features in ("pixels", "dinov2"):
+        data["features"] = args.features
+    else:
+        data["model"] = model_in(models_of([args.features], sch)[0]).model_dump()
+    return parse(data)
+
+
 def spec_of(args: argparse.Namespace, sch: Scheduler | None = None) -> Spec:
     from cvlib.analysis.jobs import model_in, models_of, parse
 
@@ -109,10 +159,12 @@ def run(args: argparse.Namespace, sch: Scheduler | None = None, say: Callable[[s
         from cvlib.scheduler import Scheduler as Made
 
         sch = Made(args.db)
-    if action in ("robust", "features", "pictures"):
+    if action in QUEUED:
         from cvlib.analysis import jobs
 
-        spec = spec_of(args, sch)
+        spec = explore_spec(args, sch) if action == "explore" else jobs.parse(
+            {"analysis": "profile", "recipe": str(Path(args.recipe).resolve()), "set": args.set, "steps": args.steps,
+             "name": args.name or ""}) if action == "profile" else spec_of(args, sch)
         notes = [f"note: {w}" for w in jobs.check(spec)]
         if args.queue:
             if args.device:
@@ -135,12 +187,14 @@ def run(args: argparse.Namespace, sch: Scheduler | None = None, say: Callable[[s
 
 
 def _run(spec: Spec, out: Path, device: str | None, say: Callable[[str], None] | None) -> list[str]:
-    from cvlib.analysis import jobs, robust
+    from cvlib.analysis import explore, jobs, profile, robust
 
     data = jobs.run(spec, out, device, (lambda share, text: say(f"{share:4.0%}  {text}")) if say else None)
     where = f"{out / jobs.FILES[spec.analysis]}"
     if spec.analysis == "robust":
         return [*robust.table(data), where]
+    if spec.analysis in ("explore", "profile"):
+        return [*(explore if spec.analysis == "explore" else profile).lines(data), where]
     if spec.analysis == "features":
         lines = []
         for m in data["models"]:

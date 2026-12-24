@@ -12,20 +12,15 @@ from typing import Any, Literal
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from cvlib.analysis import AnalysisError, corruptions, features, pictures, robust
+from cvlib.analysis import AnalysisError, corruptions, explore, features, pictures, profile, robust
 from cvlib.analysis.evaluating import Model, Settings, model_of
+from cvlib.analysis.explore import ExploreSpec, ModelIn
+from cvlib.analysis.profile import ProfileSpec
 
-KINDS = ("robust", "features", "pictures")
-FILES = {"robust": robust.FILE, "features": features.FILE, "pictures": pictures.FILE}
+KINDS = ("robust", "features", "pictures")  # of models; the others are about data and trainings
+FILES = {"robust": robust.FILE, "features": features.FILE, "pictures": pictures.FILE, "explore": explore.FILE,
+         "profile": profile.FILE}
 MAX_MODELS = 6  # as many as a chart can tell apart
-
-
-class ModelIn(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    recipe: str
-    weights: str
-    set: list[str] = Field(default_factory=list)
-    name: str = ""
 
 
 class Spec(BaseModel):
@@ -53,12 +48,19 @@ class Spec(BaseModel):
         return self.name or f"{first}{more}-{self.analysis}"
 
 
-def parse(data: Any) -> Spec:
+AnySpec = Spec | ExploreSpec | ProfileSpec
+OTHER = {"explore": ExploreSpec, "profile": ProfileSpec}
+
+
+def parse(data: Any) -> Any:
+    kind = data.get("analysis") if isinstance(data, dict) else None
     try:
-        spec = Spec.model_validate(data)
+        spec = OTHER.get(kind if isinstance(kind, str) else "", Spec).model_validate(data)
     except ValidationError as e:
         first = e.errors()[0]
         raise AnalysisError(f"{'.'.join(map(str, first['loc'])) or 'the description'}: {first['msg']}") from None
+    if not isinstance(spec, Spec):
+        return spec
     if not 1 <= len(spec.models) <= MAX_MODELS:
         raise AnalysisError(f"an analysis takes 1 to {MAX_MODELS} models")
     names: set[str] = set()
@@ -72,7 +74,7 @@ def parse(data: Any) -> Spec:
     return spec
 
 
-def load(path: str | Path) -> Spec:
+def load(path: str | Path) -> Any:
     try:
         return parse(yaml.safe_load(Path(path).read_text(encoding="utf-8")))
     except (OSError, UnicodeDecodeError) as e:
@@ -121,24 +123,35 @@ def model_of_job(job: Any) -> Model:
     return Model(job.recipe, str(path.resolve()) if path.exists() else weights, list(job.overrides or []), job.name)
 
 
-def check(spec: Spec) -> list[str]:
-    """Warnings; :class:`AnalysisError` for what would fail after a long wait."""
+def check_model(m: ModelIn) -> tuple[list[str], str]:
+    """``(warnings, task)`` of a model."""
     from cvlib.core.config import load_recipe
     from cvlib.tasks import check_recipe_file, recipe_task
 
+    name = m.name or Path(m.recipe).stem
+    if not Path(m.recipe).is_file():
+        raise AnalysisError(f"{name}: there is no recipe {m.recipe}")
+    errors, found = check_recipe_file(m.recipe, m.set, "eval", m.weights)
+    if errors:
+        raise AnalysisError(f"{name}: {'; '.join(errors)}")
+    try:
+        return [f"{name}: {w}" for w in found], recipe_task(load_recipe(m.recipe, m.set, m.weights)).name
+    except (KeyError, TypeError, ValueError, OSError) as e:
+        raise AnalysisError(f"{name}: {e}") from None
+
+
+def check(spec: AnySpec) -> list[str]:
+    """Warnings; :class:`AnalysisError` for what would fail after a long wait."""
+    if isinstance(spec, ExploreSpec):
+        return explore.check(spec)
+    if isinstance(spec, ProfileSpec):
+        return profile.check(spec)
     warnings: list[str] = []
     tasks = []
     for m in spec.models:
-        if not Path(m.recipe).is_file():
-            raise AnalysisError(f"{m.name}: there is no recipe {m.recipe}")
-        errors, found = check_recipe_file(m.recipe, m.set, "eval", m.weights)
-        if errors:
-            raise AnalysisError(f"{m.name}: {'; '.join(errors)}")
-        warnings += [f"{m.name}: {w}" for w in found]
-        try:
-            tasks.append(recipe_task(load_recipe(m.recipe, m.set, m.weights)).name)
-        except (KeyError, TypeError, ValueError, OSError) as e:
-            raise AnalysisError(f"{m.name}: {e}") from None
+        found, task = check_model(m)
+        warnings += found
+        tasks.append(task)
     if spec.analysis == "robust":
         for n in spec.corruptions:
             corruptions.function(n)
@@ -151,7 +164,7 @@ def check(spec: Spec) -> list[str]:
     return warnings
 
 
-def queue(sch: Any, spec: Spec, gpus: int | None = None, priority: int | None = None) -> Any:
+def queue(sch: Any, spec: AnySpec, gpus: int | None = None, priority: int | None = None) -> Any:
     """Keep the description under ``$CVLIB_HOME/analysis`` and queue it."""
     from cvlib.home import cvlib_home
 
@@ -175,12 +188,16 @@ def queue(sch: Any, spec: Spec, gpus: int | None = None, priority: int | None = 
         raise
 
 
-def run(spec: Spec, out: Path, device: str | None = None, progress: Callable[[float, str], None] | None = None
+def run(spec: AnySpec, out: Path, device: str | None = None, progress: Callable[[float, str], None] | None = None
         ) -> dict[str, Any]:
-    models = [Model(m.recipe, m.weights, m.set, m.name) for m in spec.models]
-    settings = Settings(spec.limit, spec.batch, spec.workers, device)
     out.mkdir(parents=True, exist_ok=True)
     say = _writer(out, progress)
+    if isinstance(spec, ExploreSpec):
+        return explore.run(spec, out, device, say)
+    if isinstance(spec, ProfileSpec):
+        return profile.run(spec, out, device, say)
+    models = [Model(m.recipe, m.weights, m.set, m.name) for m in spec.models]
+    settings = Settings(spec.limit, spec.batch, spec.workers, device)
     if spec.analysis == "robust":
         return robust.run(models, out, settings, spec.corruptions or None, spec.strengths or None, spec.seed, say)
     if spec.analysis == "features":
