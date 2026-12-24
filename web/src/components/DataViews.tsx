@@ -24,8 +24,8 @@ export function ExploreView({ jobId, data }: { jobId: number; data: Explored }) 
   const copies = data.groups.reduce((n, g) => n + g.items.length - 1, 0);
   // every pair once: how much of the later part (validation) is in the earlier one (training)
   const pool = (s: string) => data.splits.some((x) => x.name === s && x.pool);
-  const pairs = data.splits.flatMap((a, i) => data.splits.slice(i + 1).map((b) => ({ a: b.name, b: a.name, n: data.leaked[b.name]?.[a.name] ?? 0 }))).filter((x) => x.n);
-  const leaks = pairs.filter((x) => !pool(x.a) && !pool(x.b)), known = pairs.filter((x) => pool(x.a) || pool(x.b));
+  const pairs = data.splits.flatMap((a, i) => data.splits.slice(i + 1).map((b) => (a.pool ? [a, b] : [b, a]))).map(([a, b]) => ({ a: a.name, b: b.name, n: data.leaked[a.name]?.[b.name] ?? 0 })).filter((x) => x.n);
+  const leaks = pairs.filter((x) => !pool(x.a)), known = pairs.filter((x) => pool(x.a));
   const split = (s: string) => t(`ex.split_${s}`, { defaultValue: s });
   const hits = useMemo(() => {
     const q = find.trim().toLowerCase();
@@ -56,7 +56,7 @@ export function ExploreView({ jobId, data }: { jobId: number; data: Explored }) 
           <ul role="alert" className="mt-3 mb-0 list-none rounded-lg border border-red p-3 text-sm">
             {leaks.map(({ a, b, n }) => <li key={`${a}/${b}`}>⚠ {t("ex.leaked", { n, a: split(a), b: split(b) })}</li>)}
           </ul>)}
-        {known.map(({ a, b, n }) => <p key={`${a}/${b}`} className="mb-0 mt-2 text-sm">{t("ex.known", { n, b: split(pool(a) ? b : a) })}</p>)}
+        {known.map(({ a, b, n }) => <p key={`${a}/${b}`} className="mb-0 mt-2 text-sm">{t("ex.known", { n, b: split(b) })}</p>)}
         {data.notes.map((n) => <p key={n} className="mb-0 mt-2 text-xs text-gold">{n}</p>)}
         <p className="mb-0 mt-2 text-xs text-muted">{t("ex.only_a_list")}</p>
         {find.trim() && <div className="mt-3">{hits.length ? grid(hits) : <p className="m-0 text-sm text-muted">{t("ex.not_found")}</p>}</div>}

@@ -30,8 +30,9 @@ it("warns of validation pictures in the training data, once", () => {
 });
 
 it("does not warn of unlabelled copies, and shows what is most like a picture", () => {
-  show(<ExploreView jobId={1} data={explored("labelled", "unlabelled", true)} />);
+  show(<ExploreView jobId={1} data={{ ...explored("labelled", "unlabelled", true), splits: [{ name: "unlabelled", count: 1, pool: true }, { name: "labelled", count: 2, pool: false }], leaked: { labelled: { unlabelled: 2 }, unlabelled: { labelled: 1 } } }} />);
   expect(screen.queryByRole("alert")).toBeNull();
+  expect(screen.queryByText(/2 pictures without labels/)).toBeNull();
   expect(screen.getByText(/1 pictures without labels are copies of ones in labelled/)).toBeTruthy();
   fireEvent.click(screen.getByTitle("one.png"));
   expect(screen.getByTestId("neighbours").querySelectorAll("button")).toHaveLength(2);
