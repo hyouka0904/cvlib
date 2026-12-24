@@ -146,3 +146,12 @@ def test_apart(synthetic_cls):
         P.preview_apart(CLS_SMOKE, ["data.train.root=/nowhere"], 2)
     with pytest.raises(ValueError, match="longer than 0 s"):
         P.preview_apart(CLS_SMOKE, sets, 2, timeout=0.01)
+
+
+def test_a_file_that_is_no_recipe(tmp_path):
+    (tmp_path / "notes.txt").write_text("just some words")
+    with pytest.raises(ValueError, match="notes.txt is no recipe"):
+        load_recipe(tmp_path / "notes.txt")
+    (tmp_path / "best.pt").write_bytes(bytes(range(256)))
+    with pytest.raises(ValueError, match="best.pt is no recipe"):
+        load_recipe(tmp_path / "best.pt")

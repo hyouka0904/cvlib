@@ -113,7 +113,12 @@ def load_recipe(path: str | Path, overrides: list[str] | None = None, weights: s
     (:mod:`cvlib.custom.snapshot`) instead of today's files."""
     path = Path(path).resolve()
     with path.open("r", encoding="utf-8") as f:
-        cfg = load_yaml(f) or {}
+        try:
+            cfg = load_yaml(f) or {}
+        except UnicodeDecodeError:
+            cfg = None
+    if not isinstance(cfg, dict):
+        raise ValueError(f"{path.name} is no recipe: a recipe is a YAML file with sections such as model and data")
     for k, v in parse_overrides(overrides):
         set_by_path(cfg, k, v)
     cfg = _resolve_paths(cfg, path.parent)
