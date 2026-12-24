@@ -48,6 +48,7 @@ Details: [architecture.md](architecture.md).
 | Experiment scheduler | `cvlib/scheduler` | [features/scheduler.md](features/scheduler.md) |
 | Seeds, ablations, early stopping, significance, tables | `cvlib/study.py`, `cvlib/study_report.py`, `cvlib/stats.py`, `cvlib/scheduler/stopping.py` | [features/experiment-design.md](features/experiment-design.md) |
 | Sample-by-sample comparison, robustness, feature maps, heat maps, figures | `cvlib/analysis/`, `cvlib/engine/probe.py`, `cvlib/server/analysis_api.py` | [features/model-analysis.md](features/model-analysis.md) |
+| 3-D scenes: cameras, new views, surfaces, viewer | `cvlib/scene/`, `cvlib/server/scenes_api.py`, `web/src/lib/viewer3d.ts` | [features/scenes.md](features/scenes.md) |
 | Desktop app, other machines over SSH | `cvlib/app` | [features/desktop-app.md](features/desktop-app.md) |
 | Installation, updates, added packages | `cvlib/selfinstall.py`, `install.sh`, `install.ps1`, `packaging/` | [guides/install.md](guides/install.md) |
 | Terminal interface | `cvlib/tui` | [features/terminal-interface.md](features/terminal-interface.md) |

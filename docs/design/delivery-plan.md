@@ -1,6 +1,6 @@
 # 交付計畫
 
-> 狀態：**M1 已完成**（GPU 面板待真機確認，說明見 [Terminal interface](../features/terminal-interface.md)）、**M2 已完成**（[Own modules](../features/own-modules.md)）、**M3 已完成**（外觀與手感待使用者電腦確認，說明見 [Desktop app](../features/desktop-app.md)）、**M4 已完成**（[Annotation](../features/annotation.md)、決策 [D35](decisions.md)）、**M5 已完成**（[External models](../features/external-models.md)、決策 [D36](decisions.md)）、**M6 已完成**（[Comparison report](../features/comparison-report.md)、決策 [D37](decisions.md)）、**M8 已完成**（[Installing cvlib](../guides/install.md)、決策 [D38](decisions.md)；第一次正式發布、使用者試用與 Windows 簽章待使用者決定）；**M10 已完成**（[Own training](../features/own-training.md)、決策 [D40](decisions.md)；NeRF 範例等 M9 的資料）、**M11 已完成**（[Experiment design](../features/experiment-design.md)、決策 [D41](decisions.md)）、**M12 已完成**（[Model analysis](../features/model-analysis.md)、決策 [D42](decisions.md)）；M7 等 GPU；**M9、M13 尚未實作**，依此順序開發。進度記在 [HANDOFF.md](../../HANDOFF.md)；定位與排序理由見 [PLAN.md](../PLAN.md)。
+> 狀態：**M1 已完成**（GPU 面板待真機確認，說明見 [Terminal interface](../features/terminal-interface.md)）、**M2 已完成**（[Own modules](../features/own-modules.md)）、**M3 已完成**（外觀與手感待使用者電腦確認，說明見 [Desktop app](../features/desktop-app.md)）、**M4 已完成**（[Annotation](../features/annotation.md)、決策 [D35](decisions.md)）、**M5 已完成**（[External models](../features/external-models.md)、決策 [D36](decisions.md)）、**M6 已完成**（[Comparison report](../features/comparison-report.md)、決策 [D37](decisions.md)）、**M8 已完成**（[Installing cvlib](../guides/install.md)、決策 [D38](decisions.md)；第一次正式發布、使用者試用與 Windows 簽章待使用者決定）；**M10 已完成**（[Own training](../features/own-training.md)、決策 [D40](decisions.md)）、**M11 已完成**（[Experiment design](../features/experiment-design.md)、決策 [D41](decisions.md)）、**M12 已完成**（[Model analysis](../features/model-analysis.md)、決策 [D42](decisions.md)）、**M9 已完成**（[3-D scenes](../features/scenes.md)、決策 [D43](decisions.md)；大型檔案的流暢度待真機確認）；M7 等 GPU；**M13 尚未實作**，依此順序開發。進度記在 [HANDOFF.md](../../HANDOFF.md)；定位與排序理由見 [PLAN.md](../PLAN.md)。
 
 每個里程碑（M）都能單獨交付。共同的完成定義：功能可用、測試與 CI（Linux、Windows）通過、文件同步、除錯到完整一輪找不到新問題。
 
@@ -174,7 +174,7 @@ flowchart LR
 
 ## M10 自訂 loss 與訓練流程
 
-**狀態：已完成**，NeRF 範例除外（使用 M9 的資料，M9 完成後補上）。用法見 [Own training](../features/own-training.md)。NeRF、Gaussian Splatting 與擴散模型都需要自己的訓練步驟；2D 任務的研究也常要改 loss。
+**狀態：已完成。**用法見 [Own training](../features/own-training.md)。NeRF、Gaussian Splatting 與擴散模型都需要自己的訓練步驟；2D 任務的研究也常要改 loss。
 
 | 編號 | 交付物 | 驗收條件 |
 |---|---|---|
@@ -184,7 +184,7 @@ flowchart LR
 | M10.4 進階控制 | 自己建立優化器（可多個）、訓練中增減參數、固定步數而非 epoch | 兩個優化器交替更新，以及訓練中參數數量改變，都能存檔並續跑 |
 | M10.5 自己的指標與圖片 | 評估回傳數值、圖片、3D 檔案，實驗頁與比較報告直接顯示 | 指標要寫明越高或越低越好；同名但程式碼不同的指標不會放在一起排名 |
 | M10.6 可追溯與安全 | 每次實驗保存當時的程式碼；規則和自己的模組相同 | 舊實驗用舊程式碼評估；開放給其他機器的服務預設不載入 |
-| M10.7 範例 | 改一個 loss；一個不屬於內建任務的小題目；在很小的合成場景上訓練 NeRF（使用 M9 的資料，等 M9 完成後補上） | CPU 上能走完「排程 → 曲線 → 評估 → 檢視」；只確認能執行，不宣稱品質 |
+| M10.7 範例 | 改一個 loss；一個不屬於內建任務的小題目；在很小的合成場景上訓練 NeRF（使用 M9 的練習場景） | CPU 上能走完「排程 → 曲線 → 評估 → 檢視」；只確認能執行，不宣稱品質 |
 
 不必改寫成 cvlib 的格式也能用的部分維持不變：現有任務、recipe 與自己的模組。
 
@@ -214,7 +214,7 @@ flowchart LR
 
 ## M9 3D 基礎
 
-**狀態：尚未實作。** 為 3D 重建與 3D 生成的研究做準備。研究對象（單一物件、整個場景或人體）還沒決定，所以這裡只做三者都用得到的部分；人體模型（如 SMPL）與各公開資料集的專用格式，等題目確定再加。
+**狀態：已完成。** 用法見 [3-D scenes](../features/scenes.md)。為 3D 重建與 3D 生成的研究做準備。研究對象（單一物件、整個場景或人體）還沒決定，所以這裡只做三者都用得到的部分；人體模型（如 SMPL）與各公開資料集的專用格式，等題目確定再加。
 
 | 編號 | 交付物 | 驗收條件 |
 |---|---|---|

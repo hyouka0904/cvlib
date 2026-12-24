@@ -498,3 +498,18 @@ Add a new record at the end when a choice is made or changed; keep superseded re
   installation); `pytorch-grad-cam` (needs a wrapper for each kind of output); drawing in the browser (not on a machine without one).
 - **Trade-offs**: robustness costs a full evaluation for each strength. Our disturbances give no number to compare with papers. Exact t-SNE is
   quadratic, so a map takes at most 2000 samples. A user's data set has to call `as_input` itself.
+
+## D43. One camera convention, own readers, and pictures made by the server's rules
+
+- **Background**: research on 3-D reconstruction needs photos with cameras, a look at the result, and scores. Axes, resolutions and variants
+  of the metrics differ between programs, and a mistake gives believable but wrong numbers.
+- **Decision**: cameras are kept in COLMAP's convention only and converted at import and export; a check compares them with the photos.
+  Readers for COLMAP, `transforms.json`, PLY, OBJ and glTF are our own. COLMAP itself is an optional program that runs as a job. Training
+  and scoring always use a snapshot, and own models are measured by cvlib, not by themselves. The variant of a metric is part of its
+  identity. The server thins large files out and sends plain arrays; the browser draws them with three.js and shaders of our own.
+- **Alternatives**: `pycolmap` as a requirement (large, compiled, not on every platform); `trimesh` or Open3D for files (another
+  dependency for what a few hundred lines read); the renderer of the Gaussian-splatting paper (its licence forbids commercial use);
+  existing splat viewers (sort in a worker with WebAssembly, little control over limits and side-by-side views); drawing on the server
+  (slow without a graphics card).
+- **Trade-offs**: rare features of the file formats are refused or left out with a note. Splats lose colour that depends on the direction.
+  Results are not drawn on machines without WebGL 2; scores still work.

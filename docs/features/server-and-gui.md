@@ -23,6 +23,7 @@ A FastAPI server with the REST API under `/api`, live updates on `/api/ws`, and 
 | [`cvlib/catalog.py`](../../cvlib/catalog.py) | Recipes, graphs, components, benchmark records, weights, leaderboard |
 | [`cvlib/server/inference.py`](../../cvlib/server/inference.py) | `InferenceService` ([Inference](inference-export-weights.md)) |
 | [`cvlib/server/system.py`](../../cvlib/server/system.py) | GPU (nvidia-smi or torch), CPU and disk status |
+| [`cvlib/server/scenes_api.py`](../../cvlib/server/scenes_api.py) | `/api/scenes...`, `/api/shape` ([3-D scenes](scenes.md)) |
 | [`web/`](../../web/) | The GUI (Vite, React, TypeScript) |
 
 ## API
@@ -35,6 +36,7 @@ A FastAPI server with the REST API under `/api`, live updates on `/api/ws`, and 
 | Studies | `GET /studies`, `POST /studies`, `GET /studies/parts`, `POST /studies/check`, `GET /studies/{id}`, `GET /studies/{id}/export`, `POST /studies/{id}/cancel` ([Experiment design](experiment-design.md)) |
 | Analyses | `GET /analysis/options`, `POST /analysis`, `GET /analysis/{id}`, `POST /analysis/{id}/figure`, `GET /compare/samples`, `POST /explain`, `POST /explain/parts` ([Model analysis](model-analysis.md)) |
 | External models | `GET /external`, `POST /external`, `POST /external/check`, `GET /external/data`, `GET /external/template` ([External models](external-models.md)) |
+| 3-D scenes and files | `/scenes…`, `/colmap`, `/shape` ([3-D scenes](scenes.md#api)) |
 | Jobs | `GET /jobs`, `POST /jobs`, `POST /sweeps`, `GET /jobs/{id}` (with `command`, the recipe's model `task` and `artifacts`, the report files the job has written), `POST /jobs/{id}/{action}` (cancel / pause / resume), `GET /jobs/{id}/log`, `/metrics`, `/result`, `/files/{name}` |
 | Classification reports | `GET /jobs/{id}/classification` (confusion matrix, per-class counts, every validation image's prediction; `include_predictions=false` leaves those out), `GET /jobs/{id}/classification/samples/{index}` (the image of one prediction) |
 | Segmentation reports | `GET /jobs/{id}/segmentation` (metrics, per-class IoU, the mIoU rule, every validation image's scores; `include_samples=false` leaves those out), `GET /jobs/{id}/segmentation/samples/{index}/{kind}` (PNG: `image`, `gt`, `pred`, `error`, `overlay`) |

@@ -667,6 +667,22 @@ cvlib external run results.json --task detect --ann val.json --images val/ --nam
 In the GUI: *Compare* → *Evaluate an external model*. Formats and settings:
 [docs/features/external-models.md](features/external-models.md).
 
+## 3-D scenes
+
+```bash
+cvlib scene practice                                   # a small made-up scene
+cvlib scene import path/to/colmap/output --name yard   # or a transforms.json
+cvlib scene estimate photos/ --name yard --queue       # find the cameras with COLMAP
+cvlib scene check yard
+cvlib scene snapshot yard
+cvlib modules add examples/scenes/nerf.py              # an own model on the practice scene
+cvlib train examples/scenes/nerf.yaml --device cpu
+cvlib external run renders/ --task novel_view --scene yard
+cvlib external run mesh.ply --task shape --shape reference.ply
+```
+
+Formats, metrics and the viewer: [3-D scenes](features/scenes.md).
+
 ## Compare models
 
 Mark experiments in the GUI and press *Compare selected*, or type `/compare 12 13 yolox_s_coco --export report.md` in the

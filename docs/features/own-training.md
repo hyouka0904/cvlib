@@ -144,7 +144,8 @@ cvlib queue add <that file>
 curves, report, comparison.
 
 [`examples/own_training/curves.py`](../../examples/own_training/curves.py) has two: a network that learns a picture, and a picture
-made of blobs whose number changes, with two optimizers.
+made of blobs whose number changes, with two optimizers. [`examples/scenes/nerf.py`](../../examples/scenes/nerf.py) learns a scene from
+photos ([3-D scenes](scenes.md#own-models)).
 
 ## Experiments
 
@@ -187,7 +188,7 @@ data:
   num_workers: 4                  # default 0
 train: {batch: 32, seed: 0}       # accumulate, amp (default off), clip_grad, ema, save_interval, log_interval
 schedule: {epochs: 20}            # with type (cosine, ...) it scales the learning rates, without it they stay
-optim: {type: AdamW, lr: 0.001}   # when the class has no optimizers()
+optim: {type: AdamW, lr: 0.001}   # when the class has no optimizers(); no weight_decay unless you write one
 ```
 
 `train: {steps: 30000, eval_steps: 1000}` counts in steps instead of epochs: the training is cut into pieces, each followed by a

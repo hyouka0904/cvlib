@@ -5,7 +5,8 @@ from the same evaluation code as cvlib's own models.
 
 ## Purpose and scope
 
-- Tasks: detection, instance segmentation, image classification, semantic segmentation, keypoints.
+- Tasks: detection, instance segmentation, image classification, semantic segmentation, keypoints; new views of a scene and
+  surfaces ([3-D scenes](scenes.md#results-from-elsewhere)), from result files only.
 - The evaluation data must be on this machine: a snapshot of your own data set, or a public one.
 - Results are marked as external everywhere and never count as a reproduced paper, whatever their name or data.
 - Not included: running foreign Python code or checkpoints; tasks of the task kits; action recognition.
@@ -41,6 +42,8 @@ Queued descriptions are kept in `$CVLIB_HOME/external`.
 | `classify` | CSV / TSV or JSON |
 | `semantic_seg` | folder with one PNG of class numbers per image, named like the image and as large |
 | `keypoint` | COCO keypoint results |
+| `novel_view` | folder with one picture per test photo ([details](scenes.md#results-from-elsewhere)) |
+| `shape` | PLY, OBJ or GLB, or a folder of them |
 
 **Detection.** Boxes are `[x, y, width, height]` in pixels of the original image. `file` may stand in place of `image_id`.
 

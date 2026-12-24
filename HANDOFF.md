@@ -29,18 +29,21 @@ After each milestone: a round of debugging, repeated until it finds nothing new.
   - 3–5 people trying the first steps; whether to buy a signature for the Windows installer.
 - **M10 done** (own losses, metrics and training loops, trying one batch): decision D40,
   [own-training.md](docs/features/own-training.md). Every task recipe was trained and evaluated with an own loss and metric; an own
-  experiment that was paused and resumed ends with the same weights as one that ran through. Left: the NeRF example, which needs
-  the data of M9.
+  experiment that was paused and resumed ends with the same weights as one that ran through. The NeRF
+  example came with M9.
 - **M11 done** (seeds, ablations, early stopping, significance, tables): decision D41,
   [experiment-design.md](docs/features/experiment-design.md). Real studies on a CPU: classification, detection, video object
   segmentation and an own experiment (there early stopping ended 2 of 9 trainings). Every node that is offered for removal was removed from
   every smoke recipe and trained one batch.
 - **M12 done** (sample by sample, robustness, feature maps, heat maps, figures): decision D42,
   [model-analysis.md](docs/features/model-analysis.md). Every tool was run over all 24 smoke models and an own experiment; each works or says why not.
-- Now: M9 (3-D foundations) → M13 (general
-  backbones, looking into data), in this order, approved by the user. Each tool must work on at least three tasks, one of
-  them brought by the user. M7 waits for the user's GPU. The 3-D subject (object, scene or body) is not decided; M9 can move
-  forward when it is.
+- **M9 done** (3-D scenes: import, COLMAP jobs, check, snapshots, viewer, metrics of new views and surfaces, `SceneExperiment` with the
+  NeRF example of M10): decision D43, [scenes.md](docs/features/scenes.md). Tried with the real COLMAP 3.9.1 through the GUI, and with
+  2000 rounds of damaged files and requests. Left for a real machine: speed of large files in the desktop window, LPIPS with the
+  published weights (their host is blocked here; the code was compared with the `lpips` package on made-up weights).
+- Now: M13 (general
+  backbones, looking into data), approved by the user. Each tool must work on at least three tasks, one of
+  them brought by the user. M7 waits for the user's GPU. The 3-D subject (object, scene or body) is not decided.
 
 ## Where things are
 Module map, architecture and one document per feature: [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).

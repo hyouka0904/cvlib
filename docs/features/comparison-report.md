@@ -49,6 +49,8 @@ Models get the same letter when their metric (for an [own metric](own-training.m
 | Annotation file (JSON) | the content is the same (SHA-256; above 200 MB name and size), wherever the file is |
 | List of files (text) | content and folder are the same |
 | Folder (classes, masks, videos) | it is the same folder with the same list or split; later changes inside it are not noticed |
+| [Scene](scenes.md) | it is the same snapshot (cameras, split and photos) |
+| Surfaces | the reference files have the same content |
 | Part of the images (`--limit`) | the number of images is the same too |
 | Paper's data | the run covered it completely with the paper's protocol, as for the leaderboard |
 
@@ -58,7 +60,7 @@ No letter, so no ranking: the data is not on this machine any more, or the annot
 
 | Check | Level when different | Source |
 |---|---|---|
-| Metric | not comparable | the task, the record |
+| Metric, and how it was measured (SSIM variant, LPIPS network; points, threshold, unit and alignment of surfaces) | not comparable | the task, the record |
 | Evaluation data | not comparable | see above |
 | Input size | different | the record, else the recipe |
 | Training | different | `recipe.yaml` and `run_info.json` in the folder of the run or of the evaluated checkpoint: epochs, batch size, optimizer, augmentation, start weights, training data. External models: what the user declared |
