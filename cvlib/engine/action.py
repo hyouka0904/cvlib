@@ -48,7 +48,8 @@ def segment_top1(predictions: list[dict[str, Any]], probs: np.ndarray) -> tuple[
 def evaluate_actions(model: nn.Module, loader: Any, device: torch.device, classes: list[dict[str, Any]],
                      amp_dtype: torch.dtype | None = None) -> dict[str, Any]:
     labels, probs, loss, samples = predict_dataset(model, loader, device, amp_dtype)
-    metas = loader.dataset.metas  # every window's source, by window index (``image_id``)
+    data = getattr(loader.dataset, "dataset", loader.dataset)  # --limit wraps the data set
+    metas = data.metas  # every window's source, by window index (``image_id``)
     report = classification_report(labels, probs, classes, loss, [metas[s["image_id"]] for s in samples])
     report["metrics"]["segment_top1"], report["num_segments"] = segment_top1(report["predictions"], probs)
     report.update(task="action", unit="window", best_metric=BEST_METRIC)
