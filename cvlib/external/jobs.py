@@ -11,7 +11,7 @@ from sqlalchemy.orm import sessionmaker
 
 from cvlib.external.spec import TASKS, ExternalSpec, load_spec, save_spec
 
-DATA_KEYS = ("ann_file", "img_dir", "mask_dir", "root")
+DATA_KEYS = ("ann_file", "img_dir", "mask_dir", "root", "scene", "shape")
 
 
 def queue(sch: Any, spec: ExternalSpec, limit: int | None = None, gpus: int | None = None,
@@ -19,6 +19,16 @@ def queue(sch: Any, spec: ExternalSpec, limit: int | None = None, gpus: int | No
     """Keep the description under ``$CVLIB_HOME/external`` and queue its evaluation."""
     from cvlib.home import cvlib_home
 
+    if spec.task == "novel_view":  # the job must score the photos and the split of today
+        from cvlib.scene import SceneError
+        from cvlib.scene.evaluate import frozen
+
+        try:
+            spec.data.scene = str(frozen(spec.data.scene or "").file)
+        except SceneError as e:
+            from cvlib.external import ExternalError
+
+            raise ExternalError(str(e)) from None
     path = save_spec(spec, cvlib_home() / "external")
     try:
         return sch.add(path, kind="external", name=spec.name, gpus=gpus, priority=priority,
@@ -74,6 +84,11 @@ def data_sets(session: sessionmaker) -> list[dict[str, Any]]:
             tasks = ("detect", "instance_seg") if task in ("detect", "instance_seg") else (task,)
             for t in tasks:
                 add(f"{name} / {snap.name}", t, data, "snapshot")
+    from cvlib.scene.scene import list_scenes
+
+    for scene in list_scenes():
+        for snap in reversed(scene["snapshots"]):
+            add(f"{scene['name']} / {snap['name']}", "novel_view", {"scene": snap["file"]}, "snapshot")
     for _, path in catalog._files("recipes"):
         try:
             recipe = load_recipe(path)

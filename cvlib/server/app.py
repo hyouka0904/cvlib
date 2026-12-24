@@ -47,6 +47,7 @@ from cvlib.server.files import list_folder
 from cvlib.server.inference import InferenceService
 from cvlib.server.install_api import install_router
 from cvlib.server.pipeline_api import pipeline_router
+from cvlib.server.scenes_api import scenes_router
 from cvlib.server.system import gpu_status, system_info
 from cvlib.stream import LiveStream, StreamManager, source_kind
 
@@ -227,7 +228,7 @@ def _load_modules() -> None:
     outside ``READY`` starts it, when the window already has its page."""
     for name in ("engine", "kits", "kits.run", "study_report", "fairness", "pipeline.nodes", "external.jobs",
                  "engine.predictor", "custom.listing", "server.inference", "analysis.jobs", "analysis.explain",
-                 "analysis.figure"):
+                 "analysis.figure", "scene.evaluate", "scene.estimate", "scene.viewer"):
         importlib.import_module(f"cvlib.{name}")
 
 
@@ -1000,6 +1001,7 @@ def create_app(cfg: ServerConfig | None = None) -> FastAPI:
     app.state.annotations = store
     api.include_router(annotate_router(store, sch, _recipe_path, _job, assistant))
     api.include_router(analysis_router(sch, infer, _recipe_path, _job))
+    api.include_router(scenes_router(sch, _job, _job_path))
     api.include_router(pipeline_router(sch, _job, store))
     api.include_router(install_router())
     app.include_router(api)

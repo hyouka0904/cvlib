@@ -32,6 +32,7 @@ TEXT: dict[str, tuple[str, str]] = {
     "metric_differs": ("different metrics: these scores cannot be compared", "指標不同，分數不能互相比較"),
     "metric_code": ("the same name for different code: these scores cannot be compared",
                     "名稱相同，但計算的程式不同，分數不能互相比較"),
+    "measured_differs": ("measured differently: these scores cannot be compared", "量測方式不同，分數不能互相比較"),
     "own_data": ("data of {name}", "{name} 的資料"),
     "data_differs": ("different data: scores compare only within one group", "資料不同，只有同一組內的分數能比較"),
     "data_unknown": ("no telling whether this is the same data, so these scores are not ranked",
@@ -95,6 +96,7 @@ class Row:
     task: str | None = None
     metric: str | None = None
     metric_code: str | None = None  # of an own metric: differs when its code does
+    measured: str | None = None  # how, where a number means nothing without it
     percent: bool | None = None  # None: known by the name of the metric
     better: str = "higher"
     value: float | None = None
@@ -209,12 +211,18 @@ class Reporter:
         by = self.res.measured_by(job, metric)
         if row.task == "own" and job.kind != "external":
             row.percent, row.metric_code = False, by.get("code") or "unknown"
+        if metric != "PSNR":  # which does not depend on it
+            row.measured = record.get("measured")
         d = data_id(info.get("val"))
         n = record.get("images") if isinstance(record.get("images"), int) else None
         full = d.images if d else None
         limited = record.get("trial") or any(str(a).split("=")[0] == "--limit" for a in job.extra_args or [])
         row.trial = bool(limited and n is not None and (full is None or n < full))
-        if d:
+        if by.get("code") == "cvlib" and by.get("data"):  # an own model that cvlib measured on data it knows
+            row.metric_code = None
+            row.data, row.data_key = d.label if d else self.t("unknown"), by["data"]
+            row.images = d.images if d else None
+        elif d:
             row.data, row.data_key, row.images = d.label, d.key, n if n is not None and row.trial else full or n
             recorded = record.get("data_sha256")
             changed = d.key is not None and ((recorded and recorded != d.key.split()[0]) or (
@@ -315,10 +323,13 @@ def _checks(rows: list[Row], lang: str) -> list[dict[str, Any]]:
     every = list(range(len(rows)))
     names = [r.metric for r in rows]
     mixed = {m for m in names if m and len({r.metric_code for r in rows if r.metric == m}) > 1}
+    ways = len({r.measured for r in rows if r.metric}) > 1 and len(set(names)) == 1
     metrics = [f"{r.metric} [{(r.metric_code or 'cvlib')[:8]}]" if r.metric in mixed else r.metric for r in rows]
+    if ways:
+        metrics = [f"{r.metric} ({r.measured or t('unknown')})" for r in rows]
     same = len(set(metrics)) == 1 and metrics[0] is not None
     add("metric", "ok" if same else "bad", t("same") if same else t("metric_code") if len(set(names)) == 1 and mixed
-        else t("metric_differs"), named(metrics, every))
+        else t("measured_differs") if ways else t("metric_differs"), named(metrics, every))
     shown = []
     for r in rows:
         text = r.data or None
@@ -369,10 +380,10 @@ def report(results: Results, ids: list[int], papers: list[str] | None = None, la
     ids = list(dict.fromkeys(ids))
     rows = [rep.job(base, results.sch.get(base["id"])) for base in results.rows(ids)]
     rows += [rep.paper(n) for n in dict.fromkeys(papers or [])]
-    letters: dict[tuple[str, str | None, str], str] = {}
+    letters: dict[tuple[str | None, ...], str] = {}
     for r in rows:
         if r.metric and r.data_key and r.value is not None:
-            key = (r.metric, r.metric_code, r.data_key)
+            key = (r.metric, r.metric_code, r.measured, r.data_key)
             if key not in letters:
                 n = len(letters)
                 letters[key] = (chr(64 + n // 26) if n >= 26 else "") + chr(65 + n % 26)
@@ -401,7 +412,7 @@ def report(results: Results, ids: list[int], papers: list[str] | None = None, la
 # ---------------------------------------------------------------------------- files
 def percent(metric: str | None) -> bool:
     """Whether a metric is a share, which papers print times 100."""
-    return metric not in ("EPE", "MPJPE", "abs_rel", None)
+    return metric not in ("EPE", "MPJPE", "abs_rel", "PSNR", "SSIM", "LPIPS", "chamfer", None)
 
 
 def score(r: dict[str, Any], key: str = "value") -> str:

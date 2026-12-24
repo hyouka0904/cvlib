@@ -13,7 +13,7 @@ from typing import Any
 import numpy as np
 
 from cvlib.external.evalset import EvalSet, listing
-from cvlib.external.spec import ExternalError, ExternalSpec, Input, Output
+from cvlib.external.spec import SPACE, ExternalError, ExternalSpec, Input, Output
 
 BIG_FILE = 100 << 20  # larger result files are read by the job, not while it is queued
 
@@ -34,6 +34,7 @@ class Outcome:
     size: dict[str, Any] = field(default_factory=dict)
     speed: dict[str, Any] | None = None
     warnings: list[str] = field(default_factory=list)
+    measured: str | None = None  # how, where a number means nothing without it
 
 
 def _read(ev: EvalSet) -> Any:
@@ -57,6 +58,8 @@ def check(spec: ExternalSpec, full: bool | None = None) -> dict[str, Any]:
     file = spec.file
     if not file.exists():
         raise ExternalError(f"{spec.source}: {file} does not exist")
+    if spec.task in SPACE:
+        return _check_space(spec)
     ev = EvalSet(spec)
     out: dict[str, Any] = {"task": spec.task, "images": len(ev.images), "classes": [c["name"] for c in ev.classes],
                            "dataset": spec.dataset_name, "metric": spec.metric, "empty": 0}
@@ -69,6 +72,41 @@ def check(spec: ExternalSpec, full: bool | None = None) -> dict[str, Any]:
         if spec.task in ("detect", "instance_seg", "keypoint"):
             out["empty"] = data[-1]
     return out
+
+
+def _check_space(spec: ExternalSpec) -> dict[str, Any]:
+    from cvlib.scene import SceneError
+    from cvlib.scene import evaluate as E
+
+    out = {"task": spec.task, "classes": [], "dataset": spec.dataset_name, "metric": spec.metric, "empty": 0}
+    try:
+        if spec.task == "novel_view":
+            return {**out, **E.check_views(spec)}
+        items = E.find_shapes(spec.file, Path(spec.data.shape or ""))
+        E.load_shape(items[0][1])
+        return {**out, "images": len(items)}
+    except SceneError as e:
+        raise ExternalError(str(e)) from None
+
+
+def _space(spec: ExternalSpec, out: Path | None, device: str | None) -> Outcome:
+    """A 3-D task."""
+    from cvlib.kits.base import REPORT_NAME
+    from cvlib.scene import SceneError
+    from cvlib.scene import evaluate as E
+
+    try:
+        if spec.task == "novel_view":
+            report, scene = E.evaluate_views(spec, out, device)
+            spec.data.scene = str(scene.file)
+        else:
+            items = _progress(E.find_shapes(spec.file, Path(spec.data.shape or "")), "shapes")
+            report = E.score_shapes(items, E.shape_protocol(spec), out)
+    except SceneError as e:
+        raise ExternalError(str(e)) from None
+    text = "\n".join(f"{k:14s}{v:10.4f}" for k, v in report["metrics"].items())
+    return Outcome(report["metrics"], report["num_samples"], text=f"{text}\n({report['protocol']})", report=report,
+                   report_name=REPORT_NAME, warnings=report["warnings"], measured=report["protocol"])
 
 
 # ---------------------------------------------------------------------------- ONNX
@@ -267,6 +305,8 @@ def evaluate(spec: ExternalSpec, limit: int | None = None, device: str | None = 
     """``limit`` (ONNX only): a trial on this many images. ``out``: folder for the report's pictures."""
     if limit is not None and not spec.onnx:
         raise ExternalError("a limit works for an ONNX model; predictions are always scored on the whole set")
+    if spec.task in SPACE:
+        return _space(spec, out, device)
     ev = EvalSet(spec)
     if spec.onnx:
         ev.limit(limit)
@@ -405,6 +445,8 @@ def make_record(spec: ExternalSpec, res: Outcome, spec_file: str | None = None, 
         "data": data.model_dump(exclude_none=True), "metrics": res.metrics, "size": res.size,
         "provenance": {"env": environment_info()},
     }
+    if res.measured:
+        record["measured"] = res.measured
     if data.ann_file:
         record["data_sha256"] = sha256sum(Path(data.ann_file))
     for key in ("instances", "speed", "errors", "protocol", "box_source"):

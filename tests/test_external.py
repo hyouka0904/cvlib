@@ -513,7 +513,7 @@ def test_foreign_keypoint_formats(tmp_path):
 # ---------------------------------------------------------------------------- description, records, jobs
 def test_descriptions(tmp_path, capsys):
     for task in TASKS:
-        for onnx in (False, True):
+        for onnx in (False, True)[: 1 if task in ("novel_view", "shape") else 2]:
             path = tmp_path / "d.yaml"
             path.write_text(template(task, onnx), encoding="utf-8")
             spec = load_spec(path)

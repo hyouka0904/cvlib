@@ -429,6 +429,34 @@ SOURCES: dict[str, WeightSource] = {
         "hgnetv2_imagenet",
         "Apache-2.0",
     ),
+    "lpips_alex_backbone": WeightSource(  # for the metric LPIPS (cvlib.scene.image_metrics), not a graph model
+        "lpips_alex_backbone",
+        "https://download.pytorch.org/models/alexnet-owt-7be5be79.pth",
+        "7be5be79",
+        "cvlib",
+        "BSD-3-Clause",
+    ),
+    "lpips_vgg_backbone": WeightSource(  # for the metric LPIPS (cvlib.scene.image_metrics), not a graph model
+        "lpips_vgg_backbone",
+        "https://download.pytorch.org/models/vgg16-397923af.pth",
+        "397923af",
+        "cvlib",
+        "BSD-3-Clause",
+    ),
+    "lpips_alex_linear": WeightSource(
+        "lpips_alex_linear",
+        "https://raw.githubusercontent.com/richzhang/PerceptualSimilarity/master/lpips/weights/v0.1/alex.pth",
+        "df73285e35b22355a2df87cdb6b70b343713b667eddbda73e1977e0c860835c0",
+        "cvlib",
+        "BSD-2-Clause",
+    ),
+    "lpips_vgg_linear": WeightSource(
+        "lpips_vgg_linear",
+        "https://raw.githubusercontent.com/richzhang/PerceptualSimilarity/master/lpips/weights/v0.1/vgg.pth",
+        "a78928a0af1e5f0fcb1f3b9e8f8c3a2a5a3de244d830ad5c1feddc79b8432868",
+        "cvlib",
+        "BSD-2-Clause",
+    ),
 }
 
 

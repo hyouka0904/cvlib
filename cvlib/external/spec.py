@@ -9,8 +9,10 @@ from typing import Any, Literal
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
 
-TASKS = ("detect", "instance_seg", "classify", "semantic_seg", "keypoint")
-METRICS = {"detect": "AP", "instance_seg": "mask_AP", "classify": "top1", "semantic_seg": "mIoU", "keypoint": "PCK"}
+TASKS = ("detect", "instance_seg", "classify", "semantic_seg", "keypoint", "novel_view", "shape")
+METRICS = {"detect": "AP", "instance_seg": "mask_AP", "classify": "top1", "semantic_seg": "mIoU", "keypoint": "PCK",
+           "novel_view": "PSNR", "shape": "F-score"}
+SPACE = {"novel_view": "scene", "shape": "shape"}  # 3-D tasks, and what names their data
 BOX_FORMATS = ("yolo", "yolo_obj", "boxes_scores", "detr", "boxes_scores_labels", "detections")
 KEYPOINT_FORMATS = ("heatmap", "points", "simcc")
 Labels = Literal["index", "id"]
@@ -33,11 +35,35 @@ class Data(_Part):
     root: str | None = None
     boxes: str | None = Field(None, description="keypoint ONNX models: COCO detections to crop at")
 
+    scene: str | None = Field(None, description="novel_view: a scene of cvlib by name, or the scene.json of a snapshot")
+    shape: str | None = Field(None, description="shape: the real surface (PLY, OBJ, GLB), or a folder of them")
+
     @model_validator(mode="after")
     def _one(self) -> Data:
-        if bool(self.ann_file) == bool(self.root):
-            raise ValueError("data needs ann_file (with img_dir) or root")
+        if sum(map(bool, (self.ann_file, self.root, self.scene, self.shape))) != 1:
+            raise ValueError("data needs ann_file (with img_dir) or root; for the 3-D tasks: scene or shape")
         return self
+
+
+class Views(_Part):
+    """How rendered pictures are found and measured (``novel_view``)."""
+
+    order: bool = Field(False, description="the pictures are numbered in the order of the test photos, whatever their "
+                                           "name")
+    ssim: Literal["valid", "padded"] = Field("valid", description="padded: as the code of 3-D Gaussian Splatting does "
+                                                                  "it")
+    lpips: Literal["vgg", "alex", "none"] = "vgg"
+
+
+class Surface(_Part):
+    """How surfaces are measured (``shape``)."""
+
+    points: int = Field(100_000, ge=100, le=5_000_000)
+    threshold: float | None = Field(None, gt=0, description="of the F-score, in the unit of the reference")
+    relative: float = Field(0.01, gt=0, description="else: this share of the reference's diagonal")
+    align: Literal["none", "rigid", "similarity"] = "none"
+    seed: int = 0
+    unit: str = Field("", max_length=20)
 
 
 class Input(_Part):
@@ -105,7 +131,7 @@ class Info(_Part):
 
 
 class ExternalSpec(_Part):
-    task: Literal["detect", "instance_seg", "classify", "semantic_seg", "keypoint"]
+    task: Literal["detect", "instance_seg", "classify", "semantic_seg", "keypoint", "novel_view", "shape"]
     name: str = Field(min_length=1, max_length=120)
     data: Data
     predictions: str | None = None
@@ -118,12 +144,19 @@ class ExternalSpec(_Part):
     pck_thr: float = Field(0.1, gt=0)
     input: Input | None = None
     output: Output | None = None
+    views: Views = Views()
+    shape: Surface = Surface()
     info: Info = Info()
 
     @model_validator(mode="after")
     def _source(self) -> ExternalSpec:
         if bool(self.predictions) == bool(self.onnx):
             raise ValueError("give either predictions (a result file) or onnx (a model file)")
+        want = SPACE.get(self.task)
+        if want and (not getattr(self.data, want) or self.onnx):
+            raise ValueError(f"{self.task} needs data.{want} and predictions")
+        if not want and (self.data.scene or self.data.shape):
+            raise ValueError(f"data.scene and data.shape are for {' and '.join(SPACE)}")
         if self.predictions and (self.input or self.output or self.data.boxes):
             raise ValueError("input, output and data.boxes describe an ONNX model; they do nothing for predictions")
         if self.classes is not None:
@@ -156,7 +189,22 @@ class ExternalSpec(_Part):
 
     @property
     def dataset_name(self) -> str:
-        return Path(str(self.data.ann_file or self.data.root)).stem
+        if self.data.scene:
+            p = Path(self.data.scene)
+            names = [x for x in p.parts if x not in ("scene.json", "snapshots")]
+            return "/".join(names[-2:] if "snapshots" in p.parts else names[-1:])
+        return Path(str(self.data.ann_file or self.data.root or self.data.shape)).stem
+
+
+def _scene(v: Any, path: Any) -> Any:
+    """A scene by its name, else by its file."""
+    if isinstance(v, str) and re.fullmatch(r"[\w.-]+", v):
+        from cvlib.home import cvlib_home
+
+        file = cvlib_home() / "scenes" / v / "scene.json"
+        if file.is_file():
+            return str(file.resolve())
+    return path(v)
 
 
 def parse_spec(data: Any, base: Path, what: str = "the description") -> ExternalSpec:
@@ -179,7 +227,8 @@ def parse_spec(data: Any, base: Path, what: str = "the description") -> External
         if k in data:
             data[k] = path(data[k])
     if isinstance(data.get("data"), dict):
-        data["data"] = {k: path(v) for k, v in data["data"].items() if v is not None}
+        data["data"] = {k: _scene(v, path) if k == "scene" else path(v) for k,
+                        v in data["data"].items() if v is not None}
     try:
         return ExternalSpec.model_validate(data)
     except ValidationError as e:
@@ -237,6 +286,8 @@ _DATA = {
     "classify": "  root: val/                     # one folder per class; or ann_file + img_dir of a cvlib snapshot\n",
     "semantic_seg": "  root: val/                   # images/, masks/, classes.json; or ann_file, img_dir, mask_dir\n",
     "keypoint": "  ann_file: person_keypoints_val.json\n  img_dir: val/\n",
+    "novel_view": "  scene: my-scene                # its name, or the scene.json of a snapshot\n",
+    "shape": "  shape: reference.ply           # or a folder, with files of the same names as the predictions\n",
 }
 _PREDICTIONS = {
     "detect": ("results.json", 'COCO results: [{"image_id": 1, "category_id": 3, "bbox": [x,y,w,h], "score": 0.9}]'),
@@ -244,6 +295,8 @@ _PREDICTIONS = {
     "classify": ("results.csv", "columns file,label or file,<class>,<class>,... (scores); JSON also works"),
     "semantic_seg": ("masks/", "a folder with one PNG of class numbers for each image, same name and size"),
     "keypoint": ("results.json", "COCO keypoint results; with ann_id each one belongs to that ground truth"),
+    "novel_view": ("renders/", "a folder with one picture for each test photo, same name and size"),
+    "shape": ("mesh.ply", "PLY, OBJ or GLB; or a folder of them"),
 }
 _ONNX = {
     "detect": ("  size: 640\n  resize: letterbox_center  # letterbox, letterbox_center, stretch\n",
@@ -262,6 +315,18 @@ def template(task: str, onnx: bool = False) -> str:
     if task not in TASKS:
         raise ExternalError(f"no task '{task}'; it is one of {', '.join(TASKS)}")
     text = f"task: {task}\nname: my-model\ndata:\n{_DATA[task]}"
+    info = "info:                          # shown as declared, optional\n  source: paper or repository\n"
+    if task in SPACE:
+        if onnx:
+            raise ExternalError(f"{task} takes results, not an ONNX file")
+        name, note = _PREDICTIONS[task]
+        text += f"predictions: {name}   # {note}\n" + (
+            "# views: {order: true}          # the pictures are numbered 0, 1, 2, ... in the order of the test photos\n"
+            if task == "novel_view" else
+            "shape:\n  points: 100000\n  relative: 0.01               # threshold of the F-score: share of the size\n"
+            "  # threshold: 0.05            # or a length, with its unit\n  # unit: m\n"
+            "  align: none                  # rigid, similarity\n")
+        return text + info
     if onnx:
         inp, out = _ONNX[task]
         text += ("onnx: model.onnx\n# A file written by 'cvlib export' needs nothing below.\n"
@@ -272,4 +337,4 @@ def template(task: str, onnx: bool = False) -> str:
         if task != "keypoint":
             text += "labels: id                     # or index: the classes are counted 0, 1, 2, ...\n"
     return text + ("# classes: [cat, dog]          # the model's class order, where it differs from the data's\n"
-                   "info:                          # shown as declared, optional\n  source: paper or repository\n")
+                   f"{info}")

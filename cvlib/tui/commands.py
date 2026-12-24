@@ -30,7 +30,8 @@ OPTIONS = {
     "predict": ("--weights", "--conf", "--name", "--gpus", "--priority", "--set"),
     "bench": ("--size", "--iters", "--half", "--name", "--gpus", "--priority", "--set"),
     "export": (*EXPORT_CHOICES, "--name", "--priority", "--set"),
-    "external": ("--task", "--ann", "--images", "--masks", "--root", "--name", "--limit", "--gpus", "--priority",
+    "external": ("--task", "--ann", "--images", "--masks", "--root", "--scene", "--shape", "--name", "--limit",
+                 "--gpus", "--priority",
                  "--set"),
     "sweep": ("--name", "--gpus", "--priority", "--weights", "--set"),
     "study": ("--seeds", "--without", "--vary", "--set", "--stop", "--try", "--name", "--gpus", "--priority"),
@@ -585,6 +586,38 @@ def _analyze_words(ctx: Context, args: list[str]) -> list[tuple[str, str]]:
     return []
 
 
+def _scene_words(ctx: Context, args: list[str]) -> list[tuple[str, str]]:
+    actions = ("ls", "import", "estimate", "practice", "show", "check", "split", "snapshot", "export", "colmap", "rm")
+    if not args:
+        return [(w, "") for w in actions]
+    if args[0] in ("show", "check", "split", "snapshot", "export", "rm") and len(args) == 1:
+        from cvlib.scene.scene import list_scenes
+
+        return [(s["name"], f"{s['views']}") for s in list_scenes()]
+    return []
+
+
+@command("scene", "[ls | import FOLDER | estimate FOLDER_OR_VIDEO | practice | show|check|snapshot|rm SCENE | "
+                  "split SCENE --every 8 | export SCENE FOLDER | colmap]", _scene_words, slow=True)
+def _scene(ctx: Context, args: list[str]) -> list[str]:
+    from cvlib.cli.main import build_parser
+    from cvlib.cli.scene import run
+
+    with _argparse_errors():
+        parsed = build_parser().parse_args(["scene", *(args or ["ls"])])
+    if parsed.action == "run-estimate":
+        raise usage(ctx, "scene")
+    if parsed.action == "estimate":  # it takes long, and this screen has to go on
+        if parsed.out:
+            raise CommandError("the results are kept in the folder of the job: leave out --out")
+        parsed.queue = True
+    lines = run(parsed, ctx.backend.sch)
+    if len(lines) > 3:
+        ctx.ui.show_text("/scene", lines)
+        return []
+    return lines
+
+
 ANALYSES = ("robust", "features", "pictures")
 
 
@@ -716,6 +749,7 @@ def _exit(ctx: Context, args: list[str]) -> list[str]:
 
 # the order in which they are listed
 _ORDER = ("new", "try", "train", "eval", "predict", "export", "bench", "external", "sweep", "study", "analyze",
-          "queue", "pause", "resume", "cancel", "priority", "watch", "log", "compare", "data", "models", "modules",
+          "scene", "queue", "pause", "resume", "cancel", "priority", "watch", "log", "compare", "data", "models",
+          "modules",
           "weights", "gpu", "service", "theme", "lang", "guide", "help", "exit")
 COMMANDS = {n: COMMANDS[n] for n in _ORDER}

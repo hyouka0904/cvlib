@@ -94,6 +94,14 @@ class OwnKit(Kit):
         """Whether the user's class has this method."""
         return getattr(self.cls, name) is not getattr(Experiment, name)
 
+    @property
+    def measured_by_cvlib(self) -> bool:
+        """Whether the class left the evaluation to a base class of cvlib, whose scores compare with other models'."""
+        for base in self.cls.__mro__:
+            if "evaluate" in vars(base) or "metrics" in vars(base):
+                return bool(vars(base).get("measured_by_cvlib"))
+        return False
+
     def check_metrics(self) -> None:
         if (self.own("evaluate") or self.own("validation_step")) and not self.metric_info:
             raise CustomError(f"{self.kind} measures something, but does not say which way is better; add for example  "
@@ -148,7 +156,9 @@ class OwnKit(Kit):
         return {**out, **(self.recipe.get("args") or {})}
 
     def identity(self) -> str | None:
-        """Hash of the code that measures (:mod:`cvlib.custom.identity`)."""
+        """Hash of the code that measures (:mod:`cvlib.custom.identity`); ``cvlib``: ours does."""
+        if self.measured_by_cvlib:
+            return "cvlib"
         return code_hash(self.kind, self.recipe.get("_code"), self.arguments(),
                          method="evaluate" if self.own("evaluate") else "validation_step")
 
@@ -199,7 +209,8 @@ class OwnKit(Kit):
         code = self.identity()
         for info in report["metric_info"].values():
             info["code"] = code
-        report["experiment"], report["data_code"] = self.kind, self.data_identity(split)
+        report["experiment"] = self.kind
+        report["data_code"] = exp.data_key if self.measured_by_cvlib else self.data_identity(split)
         if files:
             report["files"] = self._files(files, out)
         return report
@@ -481,7 +492,9 @@ class OwnTrainer(BaseTrainer):
         cfg = dict(recipe.get("optim") or {"type": "AdamW", "lr": 1e-3})
         if cfg.pop("group_lr_mult", None):
             raise ValueError("optim.group_lr_mult is for model graphs; an experiment makes its groups in optimizers()")
-        return build_optimizer(self.exp, {"base_batch": self.effective_batch, **cfg}, self.effective_batch)
+        # only what the recipe says: weight decay ruins, for example, a grid of features
+        return build_optimizer(self.exp, {"base_batch": self.effective_batch, "weight_decay": 0.0, **cfg},
+                               self.effective_batch)
 
     # ------------------------------------------------------------------ checkpoints
     def _run_info(self) -> dict[str, Any]:

@@ -1,0 +1,9 @@
+# A small NeRF on the practice scene (cvlib scene practice). Another scene: change the names, near, far and radius.
+experiment: nerf.Nerf
+args: {near: 1.0, far: 7.0, radius: 2.5}
+data:
+  train: {scene: practice}
+  val: {scene: practice, lpips: none} # vgg or alex: downloads its weights at the first use
+train: {steps: 1200, eval_steps: 300, seed: 0}
+optim: {type: Adam, lr: 0.01}
+schedule: {type: cosine}

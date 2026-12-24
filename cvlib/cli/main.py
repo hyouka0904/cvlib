@@ -188,6 +188,9 @@ def cmd_eval(args: argparse.Namespace) -> int:
 
 
 # ---------------------------------------------------------------------- external models
+EXTERNAL_TASKS = ("detect", "instance_seg", "classify", "semantic_seg", "keypoint", "novel_view", "shape")
+
+
 def external_spec(args: argparse.Namespace) -> Any:
     """The description from a YAML file, or from the options when a result or model file is given."""
     from cvlib.core.config import parse_overrides, set_by_path
@@ -196,7 +199,7 @@ def external_spec(args: argparse.Namespace) -> Any:
 
     file = Path(args.file)
     if file.suffix.lower() in (".yaml", ".yml"):
-        given = [f"--{k}" for k in ("task", "ann", "images", "masks", "root") if getattr(args, k)]
+        given = [f"--{k}" for k in ("task", "ann", "images", "masks", "root", "scene", "shape") if getattr(args, k)]
         if given:
             raise ExternalError(f"{', '.join(given)}: the description {file.name} says that already; change it with "
                                 "--set")
@@ -207,7 +210,8 @@ def external_spec(args: argparse.Namespace) -> Any:
     data: dict[str, Any] = {
         "task": args.task, "name": args.name or file.stem,
         ("onnx" if file.suffix.lower() == ".onnx" else "predictions"): str(file),
-        "data": {"ann_file": args.ann, "img_dir": args.images, "mask_dir": args.masks, "root": args.root}}
+        "data": {"ann_file": args.ann, "img_dir": args.images, "mask_dir": args.masks, "root": args.root,
+                 "scene": args.scene, "shape": args.shape}}
     for k, v in parse_overrides(args.set):
         set_by_path(data, k, v)
     return parse_spec(data, Path.cwd(), file.name)
@@ -244,6 +248,8 @@ def cmd_external(args: argparse.Namespace) -> int:
     print(json.dumps(res.metrics, indent=2))
     if res.empty:
         print(f"{res.empty} images have no prediction", file=sys.stderr)
+    for w in res.warnings:
+        print(f"warning: {w}", file=sys.stderr)
     if save:
         yaml_file = str(Path(args.file).resolve()) if Path(args.file).suffix.lower() in (".yaml", ".yml") else None
         record = run.make_record(spec, res, yaml_file, trial=args.limit is not None)
@@ -1175,6 +1181,13 @@ def cmd_analyze(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_scene(args: argparse.Namespace) -> int:
+    from cvlib.cli.scene import run
+
+    print("\n".join(run(args, say=lambda text: print(text, flush=True))))
+    return 0
+
+
 def _fmt_time(t: float | None) -> str:
     return time.strftime("%m-%d %H:%M", time.localtime(t)) if t else "-"
 
@@ -1815,7 +1828,9 @@ def build_parser() -> argparse.ArgumentParser:
     for action, what in (("run", "evaluate"), ("check", "only check the files, without a score")):
         a = exs.add_parser(action, help=what)
         a.add_argument("file", help="a description (.yaml), a result file or an .onnx file")
-        a.add_argument("--task", choices=["detect", "instance_seg", "classify", "semantic_seg", "keypoint"])
+        a.add_argument("--task", choices=EXTERNAL_TASKS)
+        a.add_argument("--scene", help="novel_view: the scene by name, or the scene.json of a snapshot")
+        a.add_argument("--shape", help="shape: the real surface, or a folder of them")
         a.add_argument("--ann", help="annotation file of the evaluation data")
         a.add_argument("--images", help="its image folder")
         a.add_argument("--masks", help="its mask folder (semantic segmentation)")
@@ -1828,7 +1843,7 @@ def build_parser() -> argparse.ArgumentParser:
             a.add_argument("--limit", type=int, metavar="N", help="ONNX: a trial on N images")
             a.add_argument("--device", help="ONNX: cpu or cuda (default: the GPU if onnxruntime can use it)")
     a = exs.add_parser("template", help="print an example description")
-    a.add_argument("task", choices=["detect", "instance_seg", "classify", "semantic_seg", "keypoint"])
+    a.add_argument("task", choices=EXTERNAL_TASKS)
     a.add_argument("--onnx", action="store_true", help="for an ONNX file instead of predictions")
     ex.set_defaults(func=cmd_external)
 
@@ -1998,6 +2013,14 @@ def build_parser() -> argparse.ArgumentParser:
     an = sub.add_parser("analyze", help="how models behave: robust / features / pictures / compare / explain / figure")
     analyze_arguments(an)
     an.set_defaults(func=cmd_analyze)
+
+    from cvlib.cli.scene import add_arguments as scene_arguments
+
+    sn = sub.add_parser("scene", help="photos with cameras (NeRF, Gaussian Splatting): import / estimate / check / "
+                                      "split "
+                                      "/ snapshot / export")
+    scene_arguments(sn)
+    sn.set_defaults(func=cmd_scene)
 
     def others(a: argparse.ArgumentParser) -> None:
         a.add_argument("--others-mb", type=float, default=1000.0, metavar="MB",

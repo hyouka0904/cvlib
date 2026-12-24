@@ -22,7 +22,8 @@ HASH_LIMIT = 200 << 20  # larger annotation files are told apart by name and siz
 IMAGE_ENDS = (".jpg", ".jpeg", ".png", ".bmp", ".webp", ".tif", ".tiff")
 
 
-DATA_KEYS = ("ann_file", "root", "ann_dir", "mask_dir", "depth_dir", "img_dir")  # what names the data, best first
+DATA_KEYS = ("ann_file", "root", "ann_dir", "mask_dir", "depth_dir", "img_dir", "scene",
+             "shape")  # what names the data, best first
 
 
 @dataclass
@@ -34,6 +35,24 @@ class DataId:
     changed: float | None = None  # when the file was last written
 
 
+def _scene_id(which: str, split: str) -> DataId:
+    """A snapshot is known by its hash, wherever it lies; a scene that may still change is known by nothing."""
+    from cvlib.home import cvlib_home
+
+    p = Path(which)
+    if p.suffix != ".json":
+        p = (p if p.is_dir() else cvlib_home() / "scenes" / which) / "scene.json"
+    file, label = p, p.parent.name
+    if "snapshots" in file.parts:
+        label = f"{file.parts[-4]}/{label}" if len(file.parts) > 3 else label
+    try:
+        d = json.loads(file.read_text(encoding="utf-8"))
+        n = sum(v["split"] == split for v in d["views"])
+        return DataId(file.parent.name, label, f"scene {d['hash']} {split}" if d.get("hash") else None, n)
+    except (OSError, ValueError, KeyError, TypeError):
+        return DataId(file.parent.name, label, None)
+
+
 _ids: dict[tuple[str, str, int, int], DataId] = {}
 
 
@@ -42,6 +61,8 @@ def data_id(data: Any) -> DataId | None:
     of the file or folder with everything that selects a part of it."""
     if not isinstance(data, dict) or not (which := next((k for k in DATA_KEYS if data.get(k)), None)):
         return None
+    if which == "scene":
+        return _scene_id(str(data[which]), str(data.get("split") or "test"))
     p = Path(str(data[which]))
     own = which == "ann_file" and p.suffix.lower() == ".json"  # names its images and holds their labels
     skip = {which, "classes", *(("img_dir", "root") if own else ())}
@@ -105,7 +126,7 @@ def clean_record(data: Any) -> dict[str, Any]:
     parts = ("metrics", "size", "speed", "external", "errors", "own_metrics")
     keep(out, parts, lambda v: isinstance(v, dict))
     out.update({k: dict(out[k]) for k in parts if out.get(k)})
-    keep(out, ("weights", "protocol", "dataset", "data_sha256", "metric", "data_code"),
+    keep(out, ("weights", "protocol", "dataset", "data_sha256", "metric", "data_code", "measured"),
          lambda v: isinstance(v, str))
     keep(out.get("own_metrics") or {}, tuple(out.get("own_metrics") or ()), lambda v: isinstance(v, dict))
     keep(out, ("images",), lambda v: isinstance(v, int) and not isinstance(v, bool) and v >= 0)

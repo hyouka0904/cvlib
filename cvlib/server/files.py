@@ -18,7 +18,8 @@ KINDS: dict[str, tuple[str, ...] | None] = {
     "image": IMAGES, "video": VIDEOS, "media": IMAGES + VIDEOS, "python": (".py",),
     "weights": (".pt", ".pth", ".safetensors", ".onnx"),
     "onnx": (".onnx",), "results": (".json", ".csv", ".tsv", ".txt"),
-    "data": (".json", ".jsonl", ".zip", ".txt", ".xml", ".yaml", ".yml"), "any": None,
+    "data": (".json", ".jsonl", ".zip", ".txt", ".xml", ".yaml", ".yml"),
+    "shape": (".ply", ".obj", ".glb", ".gltf"), "any": None,
 }
 MAX_ENTRIES = 2000
 
