@@ -24,6 +24,7 @@ class Sweep(Base):
     name: Mapped[str] = mapped_column(String(200))
     recipe: Mapped[str] = mapped_column(Text)
     grid: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    plan: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)  # of a study: cvlib.study.Plan
     created_at: Mapped[float] = mapped_column(Float, default=time.time)
 
 
@@ -53,6 +54,10 @@ class Job(Base):
     error: Mapped[str] = mapped_column(Text, default="")
     resume: Mapped[bool] = mapped_column(Boolean, default=False)  # continue from last.pt when started again
     restarts: Mapped[int] = mapped_column(Integer, default=0)  # automatic resumes after an interruption
+    variant: Mapped[str | None] = mapped_column(String(100), nullable=True)  # its row in the table of a study
+    seed: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    stop_reason: Mapped[str] = mapped_column(Text, default="")  # why the scheduler ended it early
+    stop_exempt: Mapped[bool] = mapped_column(Boolean, default=False)  # the user let it go on after that
     metrics_offset: Mapped[int] = mapped_column(Integer, default=0)  # bytes of metrics.jsonl already read
 
     def to_dict(self) -> dict[str, Any]:

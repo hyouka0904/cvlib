@@ -1159,6 +1159,18 @@ def cmd_modules(args: argparse.Namespace) -> int:
     return code
 
 
+def cmd_study(args: argparse.Namespace) -> int:
+    from cvlib.cli.study import run
+
+    try:
+        lines, code = run(args)
+    except (KeyError, ValueError, OSError) as e:
+        print(f"error: {e.args[0] if isinstance(e, KeyError) and e.args else e}", file=sys.stderr)
+        return 2
+    print("\n".join(lines))
+    return code
+
+
 def _fmt_time(t: float | None) -> str:
     return time.strftime("%m-%d %H:%M", time.localtime(t)) if t else "-"
 
@@ -1969,6 +1981,13 @@ def build_parser() -> argparse.ArgumentParser:
     own = sub.add_parser("modules", help="your own nn.Module classes as components: ls / add / rm / check / trust")
     add_arguments(own)
     own.set_defaults(func=cmd_modules)
+
+    from cvlib.cli.study import add_arguments as study_arguments
+
+    st = sub.add_parser("study", help="several seeds, ablations and their tables: ls / parts / check / add / show / "
+                                      "table")
+    study_arguments(st)
+    st.set_defaults(func=cmd_study)
 
     def others(a: argparse.ArgumentParser) -> None:
         a.add_argument("--others-mb", type=float, default=1000.0, metavar="MB",

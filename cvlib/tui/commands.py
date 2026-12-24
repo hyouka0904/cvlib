@@ -33,6 +33,7 @@ OPTIONS = {
     "external": ("--task", "--ann", "--images", "--masks", "--root", "--name", "--limit", "--gpus", "--priority",
                  "--set"),
     "sweep": ("--name", "--gpus", "--priority", "--weights", "--set"),
+    "study": ("--seeds", "--without", "--vary", "--set", "--stop", "--try", "--name", "--gpus", "--priority"),
 }
 
 
@@ -544,6 +545,33 @@ def _modules(ctx: Context, args: list[str]) -> list[str]:
     return lines
 
 
+def _study_words(ctx: Context, args: list[str]) -> list[tuple[str, str]]:
+    if not args:
+        return [(w, "") for w in ("ls", "add", "check", "parts", "show", "table")]
+    if args[0] in ("show", "table") and len(args) == 1:
+        return [(str(s.id), s.name) for s, _ in ctx.backend.sch.sweeps()]
+    if args[0] in ("add", "check", "parts") and len(args) == 1:
+        return [(r, "") for r in ctx.backend.recipes()]
+    if args[0] in ("add", "check"):
+        return [(o, "") for o in OPTIONS["study"] if o not in args]
+    return []
+
+
+@command("study", "[ls | add RECIPE_OR_FILE [--seeds 3] [--without PART …] [--vary key=v1,v2 …] [--stop] | "
+                  "check … | parts RECIPE | show ID | table ID FILE.tex|.md|.csv]", _study_words, slow=True)
+def _study(ctx: Context, args: list[str]) -> list[str]:
+    from cvlib.cli.main import build_parser
+    from cvlib.cli.study import run
+
+    with _argparse_errors():
+        parsed = build_parser().parse_args(["study", *args])
+    lines, _ = run(parsed, ctx.backend.sch)
+    if len(lines) > 3 and parsed.action != "add":
+        ctx.ui.show_text("/study", lines)
+        return []
+    return lines[-1:] if parsed.action == "add" else lines
+
+
 @command("gpu", slow=True)
 def _gpu(ctx: Context, args: list[str]) -> list[str]:
     from cvlib.scheduler.gpu import process_info, query_gpus
@@ -650,7 +678,7 @@ def _exit(ctx: Context, args: list[str]) -> list[str]:
 
 
 # the order in which they are listed
-_ORDER = ("new", "try", "train", "eval", "predict", "export", "bench", "external", "sweep", "queue", "pause",
+_ORDER = ("new", "try", "train", "eval", "predict", "export", "bench", "external", "sweep", "study", "queue", "pause",
           "resume", "cancel", "priority", "watch", "log", "compare", "data", "models", "modules", "weights",
           "gpu", "service", "theme", "lang", "guide", "help", "exit")
 COMMANDS = {n: COMMANDS[n] for n in _ORDER}

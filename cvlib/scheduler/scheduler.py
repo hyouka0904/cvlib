@@ -256,6 +256,45 @@ class Scheduler:
                 self._insert(s, job)
         return sweep, jobs
 
+    @_locked
+    def add_study(self, plan: Any, gpus: int | None = None, priority: int | None = None) -> tuple[Sweep, list[Job]]:
+        """Queue the trainings of a checked :class:`cvlib.study.Plan`: one seed of every variant, then the next."""
+        firsts, copies = [], []
+        for v in plan.variants:
+            job = self._checked_job(v.recipe, name=f"{plan.name} {v.name}"[:200], gpus=gpus, priority=priority,
+                                    overrides=v.overrides)
+            firsts.append(job)
+        for seed in plan.seeds:
+            for v, one in zip(plan.variants, firsts, strict=True):  # the seed changes nothing that was checked
+                copies.append(Job(name=f"{plan.name} {v.name} s{seed}"[:200], kind=one.kind, gpus=one.gpus,
+                                  priority=one.priority, recipe=one.recipe, extra_args=[],
+                                  overrides=[*v.overrides, f"train.seed={seed}"], variant=v.name, seed=seed))
+        with self.Session.begin() as s:
+            sweep = Sweep(name=plan.name, recipe=plan.recipe, grid={}, plan=plan.to_dict())
+            s.add(sweep)
+            s.flush()
+            for job in copies:
+                job.sweep_id = sweep.id
+                self._insert(s, job)
+        return sweep, copies
+
+    def sweep(self, sweep_id: int) -> Sweep:
+        with self.Session() as s:
+            row = s.get(Sweep, sweep_id)
+            if row is None:
+                raise KeyError(f"no study {sweep_id}")
+            return row
+
+    def sweeps(self, limit: int = 200) -> list[tuple[Sweep, dict[str, int]]]:
+        """Newest first, each with the number of its jobs per status."""
+        with self.Session() as s:
+            rows = list(s.scalars(select(Sweep).order_by(Sweep.id.desc()).limit(limit)))
+            counts: dict[int, dict[str, int]] = {}
+            for i, status, n in s.execute(select(Job.sweep_id, Job.status, func.count()).where(
+                    Job.sweep_id.in_([r.id for r in rows])).group_by(Job.sweep_id, Job.status)):
+                counts.setdefault(i, {})[status] = n
+            return [(r, counts.get(r.id, {})) for r in rows]
+
     def get(self, job_id: int) -> Job:
         with self.Session() as s:
             job = s.get(Job, job_id)
@@ -323,6 +362,8 @@ class Scheduler:
                 raise ValueError(f"job {job_id} is {job.status}; only paused, failed or cancelled jobs resume")
             job.status, job.error, job.exit_code, job.finished_at = "queued", "", None, None
             job.resume, job.restarts = job.kind == "train", 0  # a fresh allowance of automatic restarts
+            if job.stop_reason:
+                job.stop_reason, job.stop_exempt = "", True
             return job
 
     @_locked
@@ -376,7 +417,9 @@ class Scheduler:
         with self._writing() as s:
             for job in s.scalars(select(Job).where(Job.status.in_(ACTIVE))):
                 self._reap(job)
-                self._ingest(s, job)  # after the reap: a job that just ended has written its last lines by now
+                # after the reap: a job that just ended has written its last lines by now
+                if self._ingest(s, job) and job.status == "running" and job.variant and not job.stop_exempt:
+                    self._stop_if_worse(s, job)
             self._start_jobs(s, others)
 
     def run_forever(self, interval: float = 5.0, stop: Callable[[], bool] | None = None) -> None:
@@ -419,7 +462,7 @@ class Scheduler:
         self._stopped.discard(job.pid or 0)
         job.pid, job.gpu_ids = None, []
         if code == 0:  # also when it finished while it was being stopped
-            job.status, job.exit_code, job.finished_at = "done", 0, time.time()
+            job.status, job.exit_code, job.finished_at, job.stop_reason = "done", 0, time.time(), ""
             return
         if job.status == "pausing":
             job.status, job.resume = "paused", job.kind == "train"
@@ -549,26 +592,39 @@ class Scheduler:
             log.close()
 
     # ------------------------------------------------------------------ metrics
-    def _ingest(self, s: Session, job: Job) -> None:
-        """Read new complete lines of ``metrics.jsonl`` into the metrics table. Damaged lines and values that
+    def _stop_if_worse(self, s: Session, job: Job) -> None:
+        """Ends a training of a study that is clearly worse than the others at the same progress."""
+        from cvlib.scheduler.stopping import verdict
+
+        s.flush()  # what was just read counts
+        reason = verdict(s, job)
+        if reason:
+            job.stop_reason = reason
+            job.status, job.stop_requested_at = "cancelling", time.time()  # ended by the next round's _reap
+
+    def _ingest(self, s: Session, job: Job) -> bool:
+        """Read new complete lines of ``metrics.jsonl`` into the metrics table; whether an evaluation was among them.
+        Damaged lines and values that
         are not finite (a diverged loss) are left out: one job's file must not stop the others' round."""
         try:
             with (Path(job.work_dir) / "metrics.jsonl").open("rb") as f:
                 f.seek(job.metrics_offset or 0)
                 data = f.read()
         except OSError:  # not written yet, or not readable right now
-            return
-        end = data.rfind(b"\n") + 1
+            return False
+        end, evaluated = data.rfind(b"\n") + 1, False
         for line in data[:end].splitlines():
             try:
                 rec = json.loads(line)
                 step, phase, t = int(rec.pop("step", 0)), str(rec.pop("phase", "train")), float(rec.pop("time", 0.0))
             except (ValueError, TypeError, AttributeError, OverflowError):
                 continue
+            evaluated = evaluated or phase == "val"
             for k, v in rec.items():
                 if isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v):
                     s.add(Metric(job_id=job.id, step=step, phase=phase, name=k, value=float(v), time=t))
         job.metrics_offset = (job.metrics_offset or 0) + end
+        return evaluated
 
     @_locked
     def ingest_all(self) -> None:

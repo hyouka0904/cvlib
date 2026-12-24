@@ -112,6 +112,13 @@ class SweepIn(JobIn):
     grid: dict[str, list[Any]]
 
 
+class StudyIn(BaseModel):
+    study: dict[str, Any]  # as in a study file: cvlib.study.StudySpec
+    gpus: int | None = None
+    priority: int | None = None
+    try_first: bool = False
+
+
 class GraphSaveIn(BaseModel):
     name: str
     yaml: str
@@ -577,6 +584,87 @@ def create_app(cfg: ServerConfig | None = None) -> FastAPI:
             raise HTTPException(422, str(e)) from None
         return {"sweep": {"id": sweep.id, "name": sweep.name, "grid": sweep.grid}, "jobs": [_job(j) for j in rows],
                 "warnings": sorted({w for j in rows for w in getattr(j, "warnings", [])})}
+
+    # ------------------------------------------------------------------ studies (cvlib.study)
+    @api.get("/studies")
+    def studies(limit: Annotated[int, Query(ge=1, le=500)] = 100) -> list[dict[str, Any]]:
+        return [{"id": s.id, "name": s.name, "recipe": Path(s.recipe).stem, "created_at": s.created_at,
+                 "study": s.plan is not None, "jobs": n} for s, n in sch.sweeps(limit)]
+
+    @api.get("/studies/parts")
+    def study_parts(recipe: str, overrides: Annotated[list[str] | None, Query(alias="set")] = None) -> dict[str, Any]:
+        """What a variant of a recipe can do without."""
+        from cvlib.study import parts
+
+        try:
+            return parts(str(_recipe_path(recipe)), overrides)
+        except (ValueError, KeyError, OSError) as e:
+            raise HTTPException(422, str(e.args[0] if e.args else e)) from None
+
+    @api.post("/studies/check")
+    def check_study(body: StudyIn) -> dict[str, Any]:
+        from cvlib.study import parse, plan, try_variants
+
+        try:
+            p = plan(parse(body.study))
+            if body.try_first and not p.errors:
+                try_variants(p)
+        except ValueError as e:
+            raise HTTPException(422, str(e)) from None
+        out = p.to_dict()
+        for v in out["variants"]:
+            v.pop("graph")
+        return out
+
+    @api.post("/studies", status_code=201)
+    def add_study(body: StudyIn) -> dict[str, Any]:
+        from cvlib.study import parse, queue
+
+        try:
+            sweep, rows, _ = queue(sch, parse(body.study), body.gpus, body.priority, body.try_first)
+        except ValueError as e:
+            raise HTTPException(422, str(e)) from None
+        return {"id": sweep.id, "jobs": len(rows)}
+
+    def _study(study_id: int, lang: str) -> dict[str, Any]:
+        from cvlib.compare import Results
+        from cvlib.study_report import table
+
+        try:
+            return table(Results(sch, paper_file, results_dir), study_id, lang)
+        except (KeyError, OverflowError):
+            raise HTTPException(404, f"no study {study_id}") from None
+
+    @api.get("/studies/{study_id}")
+    def study(study_id: int, lang: Literal["en", "zh-TW"] = "en") -> dict[str, Any]:
+        from cvlib.study_report import plain
+
+        return plain(_study(study_id, lang))
+
+    @api.get("/studies/{study_id}/export")
+    def study_export(study_id: int, format: Literal["tex", "md", "csv"] = "tex", lang: Literal["en", "zh-TW"] = "en",
+                     metrics: Annotated[list[str] | None, Query()] = None) -> Response:
+        from cvlib.study_report import FORMATS
+
+        try:
+            text = FORMATS[format](_study(study_id, lang), metrics)
+        except ValueError as e:
+            raise HTTPException(422, str(e)) from None
+        kind = {"tex": "application/x-tex", "md": "text/markdown", "csv": "text/csv"}[format]
+        return Response(text.encode("utf-8-sig" if format == "csv" else "utf-8"), media_type=kind, headers={
+            "Content-Disposition": f'attachment; filename="study-{study_id}.{format}"'})
+
+    @api.post("/studies/{study_id}/cancel")
+    def cancel_study(study_id: int) -> dict[str, int]:
+        """Cancel what is not finished yet."""
+        try:
+            sch.sweep(study_id)
+        except KeyError as e:
+            raise HTTPException(404, str(e.args[0])) from None
+        rows = sch.list(("queued", "running", "paused", "pausing"), limit=10_000, sweep_id=study_id)
+        for j in rows:
+            sch.cancel(j.id)
+        return {"cancelled": len(rows)}
 
     def _get_job(job_id: int) -> Any:
         try:
