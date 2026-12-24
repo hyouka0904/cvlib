@@ -337,8 +337,8 @@ def test_the_helper_follows_the_home(tmp_path, monkeypatch):
         monkeypatch.setenv("CVLIB_HOME", str(tmp_path / name))
         f = tmp_path / f"{name}.py"
         f.write_text("from torch import nn\n\n\nclass Block(nn.Module):\n    def forward(self, x):\n        return x\n")
-        add_source(f)
-        assert [s["name"] for s in own_components()["sources"]] == [name]
+        sources.add_source(f)
+        assert [s["name"] for s in helper.own_components()["sources"]] == [name]
 
 
 def test_only_known_code_runs(tmp_path):
