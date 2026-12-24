@@ -62,6 +62,9 @@ class RefineDepthHead(nn.Module):
         if any(b.stride != 2 * a.stride for a, b in zip(in_shapes, in_shapes[1:])):
             raise ValueError("RefineDepthHead needs maps ordered from fine to coarse, each at half the size of the one "
                              "before")
+        if in_shapes[0].stride != 4:
+            raise ValueError("RefineDepthHead enlarges its first map four times to the size of the image: that map "
+                             f"must have stride 4, not {in_shapes[0].stride}")
         return [Shape(1, in_shapes[0].stride * Fraction(1, 4), kind="head_output")]
 
     def __init__(self, in_shapes: list[Shape], args: RefineDepthHeadArgs):
