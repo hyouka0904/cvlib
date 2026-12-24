@@ -21,6 +21,8 @@ from typing import Any
 import torch
 from torch import nn
 
+from cvlib.weights.lora import merged
+
 Converter = Callable[[dict[str, torch.Tensor]], dict[str, torch.Tensor]]
 CONVERTERS: dict[str, Converter] = {}
 
@@ -173,8 +175,6 @@ def torchvision_resnet_cls(sd: dict[str, torch.Tensor]) -> dict[str, torch.Tenso
     return out
 
 
-_TV_FPN = re.compile(r"backbone\.fpn\.(inner|layer)_blocks\.(\d)\.(?:0\.)?(weight|bias)")
-
 @register("dino_vit")
 def dino_vit(sd: dict[str, torch.Tensor]) -> dict[str, torch.Tensor]:
     """The backbone of DINO and DINOv2 (``vision_transformer.py`` of both; Apache-2.0), spread over ``blocks1`` to
@@ -199,6 +199,8 @@ def dino_vit(sd: dict[str, torch.Tensor]) -> dict[str, torch.Tensor]:
             out["__unmapped__." + k] = v
     return out
 
+
+_TV_FPN = re.compile(r"backbone\.fpn\.(inner|layer)_blocks\.(\d)\.(?:0\.)?(weight|bias)")
 
 
 @register("fcos_torchvision")
@@ -403,7 +405,7 @@ def read_state_dict(path: str | Path) -> dict[str, torch.Tensor]:
                 break
         else:
             break
-    return ckpt
+    return merged(ckpt)
 
 
 def convert_state_dict(path: str | Path, converter: str) -> dict[str, torch.Tensor]:

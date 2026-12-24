@@ -37,6 +37,7 @@ from cvlib.engine.schedule import (
     WarmupMultiStep,
     WarmupPoly,
 )
+from cvlib.weights import lora
 
 
 def seed_everything(seed: int) -> None:
@@ -217,11 +218,17 @@ class BaseTrainer:
         self.detector = detector_from_recipe(recipe).to(self.device)
         if recipe.get("pretrained") and resume is None:
             self._print(f"pretrained: {load_pretrained(self.detector, recipe['pretrained']).summary()}")
+        self._add_lora()
         self.frozen_nodes = freeze_nodes(self.detector, tcfg.get("freeze_nodes") or [])
         self.model = self.detector
         if self.world > 1:
             self.model = DDP(self.detector, device_ids=[self.device.index] if self.device.type == "cuda" else None,
                              find_unused_parameters=find_unused)
+
+    def _add_lora(self) -> None:
+        """What the recipe's ``lora`` section asks for, after the pretrained weights are in."""
+        if cfg := lora.settings(self.recipe):
+            self._print(lora.apply(self.detector, cfg))
 
     def _build_training(self, n_train: int, schedule: dict[str, Any], epochs: int, no_aug_epochs: int,
                         ema: ModelEMA | None, eval_interval: int, save_interval: int) -> None:
@@ -313,6 +320,7 @@ class BaseTrainer:
 
     def _restore(self, ckpt: dict[str, Any], name: str) -> None:
         """Take over the state (:meth:`checkpoint_state`) of the checkpoint file ``name``."""
+        self._check_lora(ckpt, name)
         self.detector.load_state_dict(ckpt["model"])
         if self.ema and ckpt.get("ema") is not None:
             self.ema.ema.load_state_dict(ckpt["ema"])
@@ -320,6 +328,12 @@ class BaseTrainer:
         self.optimizer.load_state_dict(ckpt["optimizer"])
         self.scaler.load_state_dict(ckpt["scaler"])
         self.epoch, self.step = int(ckpt["epoch"]), int(ckpt["step"])
+
+    def _check_lora(self, ckpt: dict[str, Any], name: str) -> None:
+        with_lora = lora.has_lora(ckpt["model"])
+        if with_lora != lora.has_lora(self.detector.state_dict()):
+            raise ValueError(f"cannot resume: {name} was trained {'with' if with_lora else 'without'} LoRA, the recipe "
+                             f"has {'no' if with_lora else 'a'} lora section")
 
     # ------------------------------------------------------------------ loop
     def _set_lr(self) -> float:

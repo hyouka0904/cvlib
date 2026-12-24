@@ -35,6 +35,7 @@ from cvlib.engine.precision import autocast, resolve_amp
 from cvlib.engine.report import save_record, write_json_atomic
 from cvlib.experiment import Experiment, Run
 from cvlib.kits.base import REPORT_NAME, BestSoFar, Kit, Metric, Prediction, Sample, write_samples
+from cvlib.weights.lora import merged
 
 TASK = "own"
 FILES = "files"  # folder of the files an evaluation makes
@@ -412,6 +413,10 @@ class OwnTrainer(BaseTrainer):
         self.kit.call(self.exp.setup)
         self.exp.to(self.device)  # what setup made
 
+        if recipe.get("pretrained") and resume is None:
+            self._print(f"starting from {self._start_from(recipe['pretrained'])}")
+        self._add_lora()
+
         # optimisation
         given = self.kit.call(self.exp.optimizers)
         if given is None:
@@ -442,16 +447,13 @@ class OwnTrainer(BaseTrainer):
         self.best_epoch: int | None = None
         info = self.kit.metric_info.get(self.kit.best)
         self.sign = -1.0 if info and info.better == "lower" else 1.0
-        if recipe.get("pretrained") and resume is None:
-            self._print(f"starting from {self._start_from(recipe['pretrained'])}")
         self._start(resume, logger)
 
     def _start_from(self, cfg: Any) -> str:
         """The weights of an earlier run; its optimizer and step are not taken over."""
         path = str(cfg.get("path") if isinstance(cfg, dict) else cfg)
         state, summary = read_weights(path, self.kit.kind)
-        for module in [self.exp, *([self.ema.ema] if self.ema else [])]:
-            load(module, state)
+        load(self.exp, state)
         return f"{path} ({summary})"
 
     def _length(self, tcfg: dict[str, Any], scfg: dict[str, Any]) -> None:
@@ -515,6 +517,7 @@ class OwnTrainer(BaseTrainer):
         if set(ckpt["optimizer"]) != set(self.optims):
             raise ValueError(f"cannot resume: {name} has the optimizers {sorted(ckpt['optimizer'])}, the experiment "
                              f"{sorted(self.optims)}")
+        self._check_lora(ckpt, name)
         load(self.exp, ckpt["model"])
         if self.ema and ckpt.get("ema") is not None:
             load(self.ema.ema, ckpt["ema"])
@@ -712,7 +715,7 @@ def read_weights(path: str, kind: str) -> tuple[dict[str, Any], str]:
     ckpt = checkpoint_dict(path)
     if ckpt.get("task") != TASK or ckpt.get("experiment") != kind:
         raise ValueError(f"{path} is no checkpoint of {kind}")
-    return ckpt.get("ema") or ckpt["model"], f"epoch {ckpt['epoch']}, step {ckpt['step']}"
+    return merged(ckpt.get("ema") or ckpt["model"]), f"epoch {ckpt['epoch']}, step {ckpt['step']}"
 
 
 # ---------------------------------------------------------------------------- a trained experiment
