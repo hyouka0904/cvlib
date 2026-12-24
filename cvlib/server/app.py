@@ -246,6 +246,7 @@ def create_app(cfg: ServerConfig | None = None) -> FastAPI:
                                            "max_cpu_jobs": sch.cfg.max_cpu_jobs})
 
     loaded = threading.Event()
+    loaded.set()  # until the server starts: an app that is only called loads what it needs itself
 
     def load() -> None:
         try:
@@ -265,6 +266,7 @@ def create_app(cfg: ServerConfig | None = None) -> FastAPI:
 
     @contextlib.asynccontextmanager
     async def lifespan(app: FastAPI):
+        loaded.clear()
         threading.Thread(target=load, name="cvlib-imports", daemon=True).start()
         thread = None
         if cfg.run_scheduler:
