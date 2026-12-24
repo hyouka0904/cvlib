@@ -45,8 +45,8 @@ After each milestone: a round of debugging, repeated until it finds nothing new.
   [fine-tuning.md](docs/features/fine-tuning.md), [data-exploration.md](docs/features/data-exploration.md). All 7 published weights
   load and give the numbers of the official code (difference 0 for DINOv2, at most 1e-4 for DINO). Explore and profile ran on all smoke
   recipes and own experiments; planted copies are found, no false ones. Left for a GPU: G28 in the GPU list, and any accuracy.
-- All milestones that need no GPU are done. M7 waits for the user's GPU. The user has not decided on the 3-D subject (object, scene or
-  body), nor on merging `claude` into `main` and the first release.
+- All milestones that need no GPU are done. M7 waits for the user's GPU. M1 to M6 and M8 to M13 were merged into `main` on
+  2026-12-24. The user has not decided on the 3-D subject (object, scene or body), nor on the first release.
 
 ## Where things are
 Module map, architecture and one document per feature: [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
