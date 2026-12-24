@@ -261,3 +261,26 @@ def write_pose_run(work: Path, seqs: list, videos: Path) -> Path:
          "nodes": {"json": {"file": "poses.jsonl", "keypoints": "tracks", "meta": "poses.meta.json"}},
          "provenance": {"nodes": {}}}))
     return out / "poses.jsonl"
+
+
+# An experiment with pictures; one of its validation set is in its training set too.
+NOISE = '''
+import torch
+from torch import nn
+from cvlib.experiment import Experiment
+
+
+class Noise(Experiment):
+    def __init__(self):
+        super().__init__()
+        self.net = nn.Linear(1, 1)
+
+    def dataset(self, split, data):
+        x = torch.rand(12, 3, 16, 16, generator=torch.Generator().manual_seed(0 if split == "train" else 1))
+        if split == "val":
+            x[4] = torch.rand(12, 3, 16, 16, generator=torch.Generator().manual_seed(0))[7]
+        return torch.utils.data.TensorDataset(x, torch.arange(12) % 3)
+
+    def training_step(self, batch):
+        return self.net(batch[0].mean((1, 2, 3))[:, None]).mean()
+'''

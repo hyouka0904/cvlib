@@ -119,8 +119,21 @@ def describe(e: BaseException) -> dict[str, Any]:
 
 def trial_apart(recipe: str | Path, overrides: list[str], timeout: float = 300.0,
                 started: Callable[[subprocess.Popen[str]], None] | None = None) -> dict[str, Any]:
-    """:func:`trial` in a process of its own, for the interfaces: the user's code may crash or never end."""
-    cmd = [sys.executable, "-m", "cvlib", "try", str(recipe), "--json", *(["--set", *overrides] if overrides else [])]
+    """:func:`trial` in a process of its own, for the interfaces."""
+    try:
+        return apart(["try", str(recipe), *(["--set", *overrides] if overrides else [])], timeout, started)
+    except TimeoutError:
+        why = f"one batch took longer than {timeout:.0f} s; try it with a smaller input, or queue the training anyway"
+    except ChildProcessError as e:
+        why = f"the process that tried the training ended unexpectedly ({e})"
+    return Trial(problems=[Problem(why).to_dict()]).to_dict()
+
+
+def apart(args: list[str], timeout: float, started: Callable[[subprocess.Popen[str]], None] | None = None
+          ) -> dict[str, Any]:
+    """What ``cvlib <args> --json`` prints, from a process of its own and without a GPU: the user's code may crash or
+    never end. ``TimeoutError``, or ``ChildProcessError`` when it printed no result."""
+    cmd = [sys.executable, "-m", "cvlib", args[0], args[1], "--json", *args[2:]]
     proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                             text=True, encoding="utf-8", errors="replace",
                             env={**os.environ, "CUDA_VISIBLE_DEVICES": "", "PYTHONIOENCODING": "utf-8",
@@ -132,14 +145,13 @@ def trial_apart(recipe: str | Path, overrides: list[str], timeout: float = 300.0
         lines = proc.communicate(timeout=timeout)[0].strip().splitlines()
         return dict(json.loads(lines[-1]))
     except subprocess.TimeoutExpired:
-        why = f"one batch took longer than {timeout:.0f} s; try it with a smaller input, or queue the training anyway"
+        raise TimeoutError(f"no answer after {timeout:.0f} s") from None
     except (IndexError, ValueError):
-        why = f"the process that tried the training ended unexpectedly (exit code {proc.returncode})"
+        raise ChildProcessError(f"exit code {proc.returncode}") from None
     finally:
         if proc.poll() is None:
             terminate_tree(proc.pid, force=True)
             proc.communicate()
-    return Trial(problems=[Problem(why).to_dict()]).to_dict()
 
 
 def trial(recipe: dict[str, Any], device: str = "cpu", batch: int | None = None) -> Trial:

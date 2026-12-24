@@ -79,6 +79,46 @@ def cmd_try(args: argparse.Namespace) -> int:
     return 0 if result.ok else 1
 
 
+def cmd_preview(args: argparse.Namespace) -> int:
+    """What the training sends into the model (:mod:`cvlib.engine.preview`)."""
+    from cvlib.core.config import load_recipe
+    from cvlib.custom.errors import Problem
+    from cvlib.engine.preview import preview
+    from cvlib.engine.trial import describe
+    from cvlib.imageio import imwrite
+
+    out, sys.stdout = sys.stdout, sys.stderr
+    try:
+        recipe = load_recipe(args.recipe, args.set)
+        if not recipe.get("experiment") and not recipe.get("model"):
+            raise ValueError(f"{args.recipe} is no recipe: it names neither a model nor an experiment")
+        result = preview(recipe, args.count)
+    except Exception as e:  # noqa: BLE001
+        p = describe(e)
+        print(json.dumps({"problem": p}) if args.json else f"error: {Problem(p['message'], p['file'], p['line'])}",
+              file=out if args.json else sys.stderr)
+        return 1
+    finally:
+        sys.stdout = out
+    if args.json:
+        print(json.dumps(result.to_dict()))
+        return 0
+    print(f"a batch: {result.batch}")
+    for i, t in enumerate(result.tiles, 1):
+        print(f"  {i:>2}  {t.text}")
+    for n in result.notes:
+        print(f"note: {n}")
+    sheet = result.sheet()
+    if sheet is not None:
+        path = Path(args.output)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        if not imwrite(path, sheet):
+            print(f"error: cannot write {path}", file=sys.stderr)
+            return 1
+        print(path)
+    return 0
+
+
 def _is_wrong_input(e: Exception) -> bool:
     """Whether cvlib raised the error on purpose, or a file cannot be used. Anything else is a defect and keeps its
     traceback."""
@@ -1796,6 +1836,14 @@ def build_parser() -> argparse.ArgumentParser:
     ty.add_argument("--batch", type=int, help="samples (default 2; of an own experiment: as in the recipe)")
     ty.add_argument("--json", action="store_true", help="the result as JSON")
     ty.set_defaults(func=cmd_try)
+
+    pv = sub.add_parser("preview", help="the pictures and labels that a training sends into the model")
+    pv.add_argument("recipe")
+    pv.add_argument("--set", nargs="+", default=[], metavar="key.path=value")
+    pv.add_argument("--count", type=int, default=8, help="how many samples (default 8)")
+    pv.add_argument("--output", default="preview.png", help="one picture with all samples (default preview.png)")
+    pv.add_argument("--json", action="store_true", help="the result as JSON, with the pictures in base64")
+    pv.set_defaults(func=cmd_preview)
 
     e = sub.add_parser("eval", help="evaluate weights on the recipe's validation set")
     e.add_argument("recipe")
