@@ -6,6 +6,7 @@ import clsx from "clsx";
 
 import { Browse } from "../components/Browse";
 import { DetectionView } from "../components/DetectionView";
+import { HeatCard } from "../components/HeatCard";
 import { KeypointOverlay } from "../components/KeypointOverlay";
 import { RecipeOptions } from "../components/RecipeOptions";
 import { TableCard } from "../components/TaskReport";
@@ -122,7 +123,7 @@ export function Inference() {
           {!weights && <p className="m-0 text-xs text-gold">{t("inf.random")}</p>}
           {run.data && (
             <div className="text-xs text-muted">
-              <div>{run.data.output ? t("report.output") : run.data.segmentation ? t("inf.seg_done") : run.data.keypoints ? t("inf.kpt_done", { n: run.data.keypoints.length }) : t("inf.detections", { n: dets.length })} · {t("inf.time", { ms: run.data.time_ms, device: run.data.device })}</div>
+              <div>{run.data.output ? t("report.output") : run.data.classification ? t("inf.classification") : run.data.segmentation ? t("inf.seg_done") : run.data.keypoints ? t("inf.kpt_done", { n: run.data.keypoints.length }) : t("inf.detections", { n: dets.length })} · {t("inf.time", { ms: run.data.time_ms, device: run.data.device })}</div>
               {run.data.task === "instance_seg" && <div className="mt-1">{t("inf.masks")}</div>}
               <div className="mt-1 break-all">{run.data.weights}</div>
             </div>
@@ -155,6 +156,7 @@ export function Inference() {
               </button>
             )}
           </Card>
+          {mode === "image" && file && run.data && <HeatCard ask={{ file, second: reads === "pair" && second ? second : undefined, recipe, weights, overrides: overrides.trim() || undefined }} />}
           {run.data?.output && (
             <>
               {run.data.output.tables.map((x) => <TableCard key={x.title} table={x} />)}

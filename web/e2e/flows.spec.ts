@@ -227,6 +227,20 @@ test("train an experiment of one's own, and an action model with a loss of one's
   await picture.scrollIntoViewIfNeeded(); // loaded when it is seen
   await expect.poll(() => picture.evaluate((x: HTMLImageElement) => x.naturalWidth)).toBeGreaterThan(0);
 
+  // the same pictures, laid out for a paper
+  await page.getByRole("button", { name: "Analyse…" }).click();
+  await dialog.getByRole("radio", { name: /Pictures side by side/ }).click();
+  await dialog.locator("#an-count").fill("2");
+  await dialog.getByRole("button", { name: "Queue", exact: true }).click();
+  await expect(page.getByRole("heading", { name: /-pictures/ })).toBeVisible();
+  await jobDone(page, Number(page.url().match(/experiments\/(\d+)/)![1]));
+  await page.reload();
+  await page.getByRole("button", { name: /^Make a figure/ }).click();
+  await dialog.getByLabel("Label of blobs").or(dialog.getByLabel(/^Label of blobs-/)).first().fill("Ours");
+  await expect(dialog.getByTestId("figure-preview")).toBeVisible();
+  const [figure] = await Promise.all([page.waitForEvent("download"), dialog.getByRole("button", { name: "Save PDF" }).click()]);
+  expect(readFileSync(await figure.path()).subarray(0, 4).toString()).toBe("%PDF");
+
   await page.goto("/experiments?new=builtin%2Frecipes%2Fpose_tcn_action_synthetic_smoke.yaml");
   await dialog.getByRole("button", { name: "+ Add a loss of my own" }).click();
   await dialog.getByLabel("Function 2").selectOption("losses.focal");
@@ -267,6 +281,8 @@ test("queue an ablation with several seeds and read its table", async ({ page })
   await expect(page.getByRole("figure")).toBeVisible();
   const tex = await page.request.get(`/api/studies/${id}/export?format=tex`);
   expect(await tex.text()).toContain("\\begin{tabular}");
+  await page.getByRole("link", { name: "Training curves" }).click(); // the same clips, one by one
+  await expect(page.getByTestId("samples").getByRole("row").nth(1)).toContainText(/[01]\.0000/);
   await page.goto("/experiments");
   await expect(page.getByTestId("studies")).toContainText("e2e ablation");
 });

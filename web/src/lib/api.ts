@@ -4,7 +4,7 @@ import type { NodeCatalog, PIssue, PSpec } from "./pipeline";
 import type { Skeleton } from "./keypoints";
 
 export type JobStatus = "queued" | "running" | "pausing" | "cancelling" | "paused" | "done" | "failed" | "cancelled";
-export type JobKind = "train" | "eval" | "bench" | "predict" | "export" | "prelabel" | "pipeline" | "track_eval" | "external";
+export type JobKind = "train" | "eval" | "bench" | "predict" | "export" | "prelabel" | "pipeline" | "track_eval" | "external" | "analyze";
 export const ACTIVE: JobStatus[] = ["running", "pausing", "cancelling"];
 export const UNFINISHED: JobStatus[] = ["queued", "running", "pausing", "cancelling", "paused"];
 
@@ -205,7 +205,7 @@ export class ApiError extends Error {
   }
 }
 
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
+export async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`/api${path}`, init);
   if (!res.ok) {
     let msg = res.statusText;
@@ -222,7 +222,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   return (type.includes("json") ? res.json() : res.text()) as Promise<T>;
 }
 
-const post = <T>(path: string, body: unknown) =>
+export const post = <T>(path: string, body: unknown) =>
   request<T>(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
 
 export interface PipelineFile { name: string; modified: number; path: string; description?: string; nodes?: Record<string, string>; error?: string }

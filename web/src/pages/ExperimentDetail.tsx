@@ -3,6 +3,8 @@ import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "
 import { useTranslation } from "react-i18next";
 import { Link, useParams } from "react-router-dom";
 
+import { AnalysisView } from "../components/AnalysisViews";
+import { AnalyzeButton } from "../components/AnalyzeDialog";
 import { LineChartView } from "../components/Chart";
 import { ClassificationReportView } from "../components/ClassificationReport";
 import { KeypointReportView } from "../components/KeypointReport";
@@ -15,6 +17,8 @@ import { HIDDEN_METRICS, seriesOf, useJobMetrics } from "../lib/useJobMetrics";
 import { JobActions } from "./Experiments";
 
 const REPORTS = ["train", "eval", "external"]; // job kinds that write the reports of an evaluation
+
+const ANALYSED = ["train", "eval"]; // job kinds whose model an analysis can take
 
 const LOG_LIMIT = 400_000; // characters kept in the browser
 
@@ -104,7 +108,7 @@ function MetricsView({ job }: { job: Job }) {
   const hidden = names.filter((n) => SECONDARY.test(n)).length;
   if (loading) return <Loading />;
   if (error) return <ErrorBox error={error} />;
-  if (!charts.length) return job.kind === "predict" || job.kind === "external" ? null : <Card title={t("exp.metrics")}><Empty>{t("exp.no_metrics")}</Empty></Card>;
+  if (!charts.length) return job.kind === "predict" || job.kind === "external" || job.kind === "analyze" ? null : <Card title={t("exp.metrics")}><Empty>{t("exp.no_metrics")}</Empty></Card>;
   return (
     <>
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
@@ -310,13 +314,14 @@ export function ExperimentDetail() {
         {j.kind === "external" && <Tag tone="blue">{t("ext.tag")}</Tag>}
         <StatusBadge status={j.status} />
         {j.kind === "pipeline" && <Link to={`/tracking/${j.id}`} className="text-sm">{t("exp.open_tracking")}</Link>}
+        {ANALYSED.includes(j.kind) && j.status === "done" && <AnalyzeButton jobs={[j]} />}
         <JobActions job={j} />
       </PageHeader>
       {p != null && <Bar value={p} />}
       {j.error && <ErrorBox error={j.error} />}
       {j.stop_reason && <p role="status" className="m-0 text-sm text-gold">{t("study.stopped", { why: j.stop_reason })}</p>}
       {j.sweep_id != null && j.kind !== "pipeline" && <p className="m-0 text-sm"><Link to={`/studies/${j.sweep_id}`}>{t("study.part_of")}</Link></p>}
-      <MetricsView job={j} />
+      {j.kind === "analyze" ? <AnalysisView job={j} /> : <MetricsView job={j} />}
       <ClassificationView job={j} />
       <SegmentationView job={j} />
       <KeypointView job={j} />

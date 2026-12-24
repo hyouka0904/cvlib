@@ -3,11 +3,13 @@ import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useSearchParams } from "react-router-dom";
 
+import { AnalyzeButton } from "../components/AnalyzeDialog";
 import { BenchmarkBoard } from "../components/Benchmark";
 import { LineChartView, type Series } from "../components/Chart";
 import { CompareReport } from "../components/CompareReport";
 import { markCompared } from "../components/FirstSteps";
 import { ExternalCard } from "../components/ExternalModels";
+import { SampleChanges } from "../components/SampleChanges";
 import { Card, Empty, Loading, PageHeader, compactCls } from "../components/ui";
 import { api, UNFINISHED } from "../lib/api";
 import { HIDDEN_METRICS, loadAll, seriesOf } from "../lib/useJobMetrics";
@@ -53,6 +55,10 @@ export function Compare() {
   const ids = (params.get("jobs") ?? "").split(",").map(Number).filter((n) => Number.isInteger(n) && n > 0);
   const papers = (params.get("papers") ?? "").split(",").filter(Boolean);
   useEffect(() => { if (ids.length) markCompared(); }, [ids.length]);
+  const jobs = useQueries({ queries: ids.map((id) => ({ queryKey: ["job", id], queryFn: () => api.job(id) })) }).flatMap((q) => (q.data ? [q.data] : []));
+  const done = jobs.filter((j) => j.status === "done");
+  const measured = done.filter((j) => ["train", "eval", "external"].includes(j.kind));
+  const models = done.filter((j) => ["train", "eval"].includes(j.kind));
   const setPapers = (names: string[]) => setParams((p) => {
     if (names.length) p.set("papers", names.join(","));
     else p.delete("papers");
@@ -60,8 +66,9 @@ export function Compare() {
   }, { replace: true });
   return (
     <>
-      <PageHeader title={t("cmp.title")} subtitle={t("cmp.hint")} />
+      <PageHeader title={t("cmp.title")} subtitle={t("cmp.hint")}>{models.length > 0 && <AnalyzeButton jobs={models} />}</PageHeader>
       {(ids.length > 0 || papers.length > 0) && <CompareReport jobs={ids} papers={papers} onPapers={setPapers} />}
+      {measured.length > 1 && <SampleChanges key={measured.map((j) => j.id).join()} jobs={measured} />}
       {ids.length > 0 ? <RunCompare ids={ids} /> : <Card title={t("cmp.runs")}><Empty><Link to="/experiments">{t("cmp.none_selected")}</Link></Empty></Card>}
       <Card title={t("cmp.board")} extra={<span className="text-xs text-muted">{t("overview.bench_hint")}</span>}><BenchmarkBoard /></Card>
       <ExternalCard />
