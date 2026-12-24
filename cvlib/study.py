@@ -320,7 +320,7 @@ def _new_keys(recipe: dict[str, Any], given: list[str]) -> list[str]:
         try:
             value_at(recipe, key)
         except StudyError:
-            if key not in TOP:
+            if key not in TOP and key.split(".")[0] not in ("lora", "distill"):  # those check their names
                 out.append(f"the recipe does not mention {key}: if the name is wrong, setting it changes nothing")
     return out
 

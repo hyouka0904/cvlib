@@ -149,6 +149,12 @@ def test_a_misspelled_setting_is_pointed_out():
     assert not p.variants[2].warnings
 
 
+
+def test_lora_in_a_study_is_checked_not_only_noted():
+    p = plan(variants={"x": {"set": ["lora.rank=4"]}, "y": {"set": ["lora.rnak=4"]}})
+    assert not p.variants[1].warnings and not p.variants[1].errors
+    assert "lora has no setting 'rnak'" in p.variants[2].errors[0]
+
 def test_parts_that_do_not_fit_together_any_more():
     p = study.plan(study.parse({"recipe": YOLOX, "seeds": 1, "variants": {
         "a": {"without": "node:dark4_down"}, "b": {"without": "node:cat_p4"}, "c": {"without": "node:cat_p4=up0"},
