@@ -13,6 +13,7 @@ and show the warnings.
 
 from __future__ import annotations
 
+import dataclasses
 import json
 from dataclasses import dataclass
 from pathlib import Path
@@ -494,6 +495,8 @@ def check_recipe(recipe: dict[str, Any], kind: str = "train", scan_limit: int | 
     """``(errors, warnings)`` for running ``kind`` (train / eval / predict / ...) with ``recipe``."""
     from cvlib.graph.spec import load_graph_spec
 
+    if wrong := _check_sections(recipe):
+        return wrong, []
     if recipe.get("experiment"):
         return _check_experiment(recipe, kind)
     try:
@@ -637,6 +640,21 @@ NUMBERS = {"train": ("batch", "steps", "eval_steps", "eval_interval", "save_inte
                      "max_steps", "clip_grad", "ema_decay"),
            "optim": ("lr", "weight_decay", "momentum", "base_batch"),
            "schedule": ("epochs", "warmup_epochs", "no_aug_epochs", "warmup_steps", "min_lr_ratio")}
+
+
+SECTIONS = ("data", "input", "augment", "train", "optim", "schedule", "eval")
+
+
+def _check_sections(recipe: dict[str, Any]) -> list[str]:
+    from cvlib.detectors.base import InputSpec
+
+    errors = [f"{k} is a section with settings of its own ({k}.<name>: ...), not {recipe[k]!r}" for k in SECTIONS
+              if recipe.get(k) is not None and not isinstance(recipe[k], dict)]
+    known = [f.name for f in dataclasses.fields(InputSpec)]
+    if not errors and not recipe.get("experiment"):
+        errors += [f"input has no setting '{k}' (it has {', '.join(known)})" for k in recipe.get("input") or {}
+                   if k not in known]
+    return errors
 
 
 def _check_training(recipe: dict[str, Any]) -> list[str]:

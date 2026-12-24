@@ -248,7 +248,11 @@ def graph_info(source: str | Path | dict[str, Any], scale: str | None = None, pa
         n["in_shapes"] = [_shape(s) for s in rn.in_shapes]
         n["out_shapes"] = [_shape(s) for s in rn.out_shapes]
     if params:
-        model = build_graph_model(spec)
+        try:
+            model = build_graph_model(spec)
+        except (RuntimeError, ValueError, TypeError) as e:  # sizes that no layer can have
+            info["valid"], info["issues"] = False, [{"node": None, "message": f"the model cannot be built: {e}"}]
+            return info
         for nid, n in by_id.items():
             n["params"] = sum(p.numel() for p in model.nodes[nid].parameters())
         info["total_params"] = sum(p.numel() for p in model.parameters())
