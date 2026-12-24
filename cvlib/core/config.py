@@ -48,7 +48,9 @@ def _resolve_paths(node: Any, base: Path) -> Any:
     if isinstance(node, dict):
         out = {}
         for k, v in node.items():
-            if k in PATH_KEYS and isinstance(v, str):
+            if k == "args":  # of the user's own code: a `model: vit` there is no path
+                out[k] = v
+            elif k in PATH_KEYS and isinstance(v, str):
                 p = Path(expand_vars(v))
                 out[k] = str(p if p.is_absolute() else (base / p).resolve())
             else:
@@ -60,13 +62,39 @@ def _resolve_paths(node: Any, base: Path) -> Any:
 
 
 def set_by_path(cfg: dict[str, Any], dotted: str, value: Any) -> None:
+    """An entry of a list is addressed by its number (from 0) or by its name (``losses.dice.weight``)."""
     keys = dotted.split(".")
-    cur = cfg
-    for k in keys[:-1]:
-        cur = cur.setdefault(k, {})
-        if not isinstance(cur, dict):
+    cur: Any = cfg
+    for i, k in enumerate(keys):
+        last = i == len(keys) - 1
+        if isinstance(cur, list):
+            at = _entry(cur, k)
+            if at is None:
+                raise KeyError(f"cannot set '{dotted}': '{keys[i - 1]}' has no entry '{k}'")
+            if last:
+                cur[at] = value
+                return
+            if isinstance(cur[at], str):  # short for {type: ...}
+                cur[at] = {"type": cur[at]}
+            cur = cur[at]
+        elif isinstance(cur, dict):
+            if last:
+                cur[k] = value
+                return
+            cur = cur.setdefault(k, {})
+        if not isinstance(cur, (dict, list)):
             raise KeyError(f"cannot set '{dotted}': '{k}' is not a mapping")
-    cur[keys[-1]] = value
+
+
+def _entry(items: list[Any], key: str) -> int | None:
+    if key.isdigit():
+        return int(key) if int(key) < len(items) else None
+    for i, e in enumerate(items):
+        name = (e.get("name") or str(e.get("type") or "").rsplit(".", 1)[-1]) if isinstance(e, dict) else \
+            e.rsplit(".", 1)[-1] if isinstance(e, str) else None
+        if name == key:
+            return i
+    return None
 
 
 def parse_overrides(items: list[str] | None) -> list[tuple[str, Any]]:

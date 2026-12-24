@@ -37,6 +37,7 @@ Details: [architecture.md](architecture.md).
 | Module | Code | Document |
 |---|---|---|
 | Registry, model graphs, components, tasks, recipes | `cvlib/core`, `cvlib/graph`, `cvlib/modules`, `cvlib/tasks.py` | [features/model-graph.md](features/model-graph.md) |
+| Own losses, metrics and experiments; trying one batch | `cvlib/detectors/losses.py`, `cvlib/engine/own_metrics.py`, `cvlib/experiment.py`, `cvlib/kits/own.py`, `cvlib/engine/trial.py`, `examples/own_training` | [features/own-training.md](features/own-training.md) |
 | Own modules as components | `cvlib/custom`, `examples/own_modules` | [features/own-modules.md](features/own-modules.md) |
 | Detector families (YOLOX, RT-DETR, D-FINE, FCOS, RTMDet, YOLOX-Seg) | `cvlib/detectors`, `cvlib/ops` | [features/detectors.md](features/detectors.md) |
 | Datasets, augmentation, trainer | `cvlib/data`, `cvlib/engine` | [features/data-and-training.md](features/data-and-training.md) |

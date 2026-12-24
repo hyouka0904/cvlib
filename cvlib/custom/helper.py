@@ -115,6 +115,8 @@ def helper() -> Helper:
 def own_components() -> dict[str, Any]:
     """``{"sources": [{"name", "path", "stamp", "components", "problems"}, ...]}``, read again where changed. A file
     that never ends or takes the process down does not keep the others from being listed."""
+    from cvlib.custom.listing import own_functions
+
     check_enabled()
     out = []
     for s in sources():
@@ -122,7 +124,8 @@ def own_components() -> dict[str, Any]:
             out.append(helper().ask("list", name=s.name))
         except CustomError as e:
             problem = {**e.problem.to_dict(), "file": e.problem.file or str(s.path)}
-            out.append({"name": s.name, "path": str(s.path), "stamp": "", "components": [], "problems": [problem]})
+            out.append({"name": s.name, "path": str(s.path), "stamp": "", "components": [], "problems": [problem],
+                        "experiments": [], "functions": own_functions(s)})
     return {"sources": out}
 
 
@@ -138,16 +141,18 @@ def ask_about(kinds: list[str], what: str, **args: Any) -> Any:
 
 # ---------------------------------------------------------------------------- inside the process
 def _describe(source: Source) -> dict[str, Any]:
+    from cvlib.custom.listing import describe_experiment, own_functions
     from cvlib.custom.loader import load_source
 
     try:
         loaded = load_source(source)
     except CustomError as e:
         return {"name": source.name, "path": str(source.path), "stamp": "", "components": [],
-                "problems": [e.problem.to_dict()]}
+                "problems": [e.problem.to_dict()], "experiments": [], "functions": own_functions(source)}
     return {"name": source.name, "path": str(source.path), "stamp": f"{zlib.crc32(repr(loaded.stamp).encode()):08x}",
             "components": [c.describe() for c in loaded.components.values()],
-            "problems": [p.to_dict() for p in loaded.problems]}
+            "problems": [p.to_dict() for p in loaded.problems], "functions": own_functions(source),
+            "experiments": [describe_experiment(k, c, line) for k, (c, line) in loaded.experiments.items()]}
 
 
 def answer(q: dict[str, Any]) -> Any:

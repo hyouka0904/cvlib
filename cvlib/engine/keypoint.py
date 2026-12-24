@@ -269,7 +269,7 @@ def evaluate_keypoints(model: nn.Module, loader: Any, device: torch.device, skel
     for images, targets, metas in loader:
         heat, pts, conf = predict_crops(det, images, device, amp_dtype)
         if crit is not None:
-            loss_sum += float(crit(heat, targets)["loss"]) * len(targets)
+            loss_sum += float(det.loss(heat, targets, images.to(device))["loss"]) * len(targets)
             loss_n += len(targets)
         for i, meta in enumerate(metas):
             h, w = meta["orig_size"]

@@ -128,6 +128,8 @@ A recipe holds data, augmentation, criterion, postprocess, optimizer, schedule a
   path keys `model`, `ann_file`, `img_dir`, `path` against the recipe's folder, expands `${VAR}`
   (`${CVLIB_HOME}` defaults to `~/.cvlib`) and stores `_recipe_path`.
 - The same override syntax is used by the CLI (`--set`), the scheduler, sweeps and the GUI.
+- An entry of a list is addressed by its position or name: `losses.focal.weight=0`
+  ([own losses](own-training.md)). Values below `args` are never taken for paths.
 
 ## Example
 

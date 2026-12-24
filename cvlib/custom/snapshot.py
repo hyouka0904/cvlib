@@ -28,6 +28,21 @@ def own_types(spec: Any) -> list[str]:
     return sorted({n.type for n in spec.nodes if is_own(n.type)})
 
 
+def recipe_kinds(recipe: dict[str, Any]) -> list[str]:
+    """Everything of the user's own that a recipe names: components of its graph, losses, metrics, an experiment."""
+    from cvlib.graph.spec import load_graph_spec
+
+    kinds = set(own_types(load_graph_spec(recipe["model"]))) if recipe.get("model") else set()
+    if isinstance(recipe.get("experiment"), str):
+        kinds.add(recipe["experiment"])
+    for section in ("losses", "metrics"):
+        for e in recipe.get(section) or []:
+            kind = e.get("type") if isinstance(e, dict) else e
+            if isinstance(kind, str) and is_own(kind):
+                kinds.add(kind)
+    return sorted(kinds)
+
+
 def _digest(folder: Path) -> str:
     h = hashlib.sha256()
     files = sorted((p.relative_to(folder).as_posix(), p) for p in folder.rglob("*")
@@ -131,8 +146,23 @@ def code_identity(kinds: list[str], code: str | None = None) -> str | None:
     return h.hexdigest()
 
 
-def check_kinds(kinds: list[str], code: str | None = None) -> list[str]:
-    """What is wrong with the own components of a graph as far as their files tell, without running them."""
+def _defined(tree: ast.Module, functions: bool) -> set[str]:
+    """Names of the classes of a file; with ``functions`` also what is defined, assigned or imported there."""
+    names = {n.name for n in tree.body if isinstance(n, ast.ClassDef)}
+    if functions:
+        for n in tree.body:
+            if isinstance(n, ast.FunctionDef):
+                names.add(n.name)
+            elif isinstance(n, ast.Assign):
+                names |= {t.id for t in n.targets if isinstance(t, ast.Name)}
+            elif isinstance(n, ast.ImportFrom):
+                names |= {a.asname or a.name for a in n.names}
+    return names
+
+
+def check_kinds(kinds: list[str], code: str | None = None, functions: bool = False) -> list[str]:
+    """What is wrong with the own components of a graph (``functions``: with own losses, metrics or experiments) as far
+    as their files tell, without running them."""
     if not kinds:
         return []
     errors = []
@@ -148,8 +178,9 @@ def check_kinds(kinds: list[str], code: str | None = None) -> list[str]:
             path = known[name].file_of(kind)
             if not path.is_file():
                 errors.append(f"unknown component '{kind}': {path} is gone")
-            elif not any(isinstance(n, ast.ClassDef) and n.name == cls for n in parse(path).body):
-                errors.append(f"unknown component '{kind}': {path} has no class {cls}")
+            elif cls not in _defined(parse(path), functions):
+                errors.append(f"unknown component '{kind}': {path} has no class {'or function ' if functions else ''}"
+                              f"{cls}")
     except CustomError as e:
         errors.append(str(e))
     return errors
@@ -158,9 +189,7 @@ def check_kinds(kinds: list[str], code: str | None = None) -> list[str]:
 def keep_for_run(recipe: dict[str, Any], work_dir: Path, resume: str | Path | None = None, write: bool = True) -> None:
     """At the start of a training: choose the code (that of the run it continues, else the one kept when the job was
     queued, else today's files) and leave a copy in the run's folder."""
-    from cvlib.graph.spec import load_graph_spec
-
-    kinds = own_types(load_graph_spec(recipe["model"]))
+    kinds = recipe_kinds(recipe)
     if not kinds:
         return
     code = recipe.get("_code") or code_beside(resume)

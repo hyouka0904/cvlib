@@ -1,0 +1,3 @@
+# The picture as coloured blobs whose number changes during the training, with two optimizers (curves.py).
+experiment: curves.Blobs
+train: {steps: 400, eval_steps: 100, seed: 0}

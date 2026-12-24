@@ -19,6 +19,7 @@ from cvlib.engine import dist
 from cvlib.engine.base import BaseTrainer
 from cvlib.engine.ema import ModelEMA
 from cvlib.engine.logger import MetricLogger
+from cvlib.engine.own_metrics import OwnMetrics
 from cvlib.engine.precision import resolve_amp
 from cvlib.engine.report import save_record, write_json_atomic
 from cvlib.kits import kit_class
@@ -97,12 +98,19 @@ class KitTrainer(BaseTrainer):
         super()._restore(ckpt, name)
         self.best, self.best_epoch = ckpt.get("best_value"), ckpt.get("best_epoch")
 
+    def _train_loader(self) -> Any:
+        return build_loader(self.train_set, self.device_batch, shuffle=self.kit.trains, num_workers=self.num_workers,
+                            distributed=self.world > 1, drop_last=self.drop_last and self.kit.trains,
+                            seed=self.seed + self.epoch, collate_fn=self.kit.collate)
+
     def evaluate(self) -> dict[str, Any]:
         loader = build_loader(self.val_set, self.device_batch, shuffle=False, num_workers=self.num_workers,
                               collate_fn=self.kit.collate)
         model = self.eval_model().eval()
+        own = OwnMetrics(self.recipe, model)
         with torch.no_grad():
-            return self.kit.evaluate(model, loader, self.device, self.amp_dtype, self.work_dir)
+            return own.add_to_report(self.kit.evaluate(model, own.watch(loader), self.device, self.amp_dtype,
+                                                       self.work_dir))
 
     def _validate(self) -> dict[str, float]:
         report = self.evaluate()
@@ -126,10 +134,7 @@ class KitTrainer(BaseTrainer):
             self.epochs = max(self.epoch, 1)
         while self.epoch < self.epochs and not stop:
             t0 = time.time()
-            loader = build_loader(self.train_set, self.device_batch, shuffle=self.kit.trains,
-                                  num_workers=self.num_workers, distributed=self.world > 1,
-                                  drop_last=self.drop_last and self.kit.trains, seed=self.seed + self.epoch,
-                                  collate_fn=self.kit.collate)
+            loader = self._train_loader()
             if self.kit.trains:
                 stop = self._run_epoch(loader)
             else:
@@ -185,7 +190,20 @@ class KitModel:
         return self.kit.predict(self.det, source, self.device)
 
 
+def kit_model(recipe: dict[str, Any], weights: str | None, device: str | None = None, conf: float = 0.3) -> Any:
+    """The :class:`KitModel` of a recipe; an own experiment has one of its own."""
+    if recipe.get("experiment"):
+        from cvlib.kits.own import OwnModel
+
+        return OwnModel(recipe, weights, device, conf)
+    return KitModel(recipe, weights, device, conf)
+
+
 def evaluate_command(args: argparse.Namespace, recipe: dict[str, Any]) -> int:
+    if recipe.get("experiment"):
+        from cvlib.kits import own
+
+        return own.evaluate_command(args, recipe)
     from torch.utils.data import Subset
 
     m = KitModel(recipe, args.weights, args.device)
@@ -200,8 +218,10 @@ def evaluate_command(args: argparse.Namespace, recipe: dict[str, Any]) -> int:
         dataset, n = Subset(dataset, [i * n // args.limit for i in range(args.limit)]), args.limit
     loader = build_loader(dataset, args.batch, shuffle=False, num_workers=args.workers, collate_fn=m.kit.collate)
     out = Path(args.save).parent if args.save else None
+    own = OwnMetrics(recipe, m.det)
     with torch.no_grad():
-        report = m.kit.evaluate(m.det, loader, m.device, resolve_amp(args.amp, m.device), out)
+        report = own.add_to_report(m.kit.evaluate(m.det, own.watch(loader), m.device, resolve_amp(args.amp, m.device),
+                                                  out))
     print(format_report(report))
     print(json.dumps(report["metrics"], indent=2))
     if args.save:
@@ -214,7 +234,7 @@ def evaluate_command(args: argparse.Namespace, recipe: dict[str, Any]) -> int:
         record = {"kind": "eval", "name": args.name or Path(args.recipe).stem, "recipe": str(args.recipe),
                   "weights": args.weights, "dataset": Path(source).stem, "images": n, "task": m.kit.task,
                   "metrics": report["metrics"], "size": {"params": count_params(m.det.model)},
-                  "provenance": provenance(recipe, args.recipe)}
+                  "provenance": provenance(recipe, args.recipe), **own.record()}
         print(f"saved {save_record(args.save, record)}", file=sys.stderr)
     return 0
 
@@ -230,7 +250,7 @@ def predict_command(args: argparse.Namespace, recipe: dict[str, Any]) -> int:
         raise ValueError(f"no file {src}")
     if not args.weights:
         print("warning: no --weights given, the model is randomly initialised", file=sys.stderr)
-    m = KitModel(recipe, args.weights, args.device, args.conf)
+    m = kit_model(recipe, args.weights, args.device, args.conf)
     print(f"weights: {m.summary}", file=sys.stderr)
     out = Path(args.output) if args.output else None
     if m.kit.inputs == "poses":

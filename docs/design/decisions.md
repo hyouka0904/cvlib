@@ -455,3 +455,17 @@ Add a new record at the end when a choice is made or changed; keep superseded re
   PyTorch (a splatting renderer without CUDA is too slow for research).
 - **Trade-offs**: some reference implementations cannot be used directly. Users who add such a package themselves have to
   follow its terms.
+
+## D40. Own training code is called by cvlib's loop, not the other way round
+
+- **Background**: research changes the loss, the training step, the optimizers, even the number of parameters. It still needs a
+  queue, checkpoints, resuming, curves and fair comparisons.
+- **Decision**: three levels, each as small as possible. A loss or metric is a plain function whose arguments are filled by name; no
+  interface of cvlib appears in it. An experiment is an `nn.Module` with a `training_step`; everything else is optional. cvlib owns
+  the loop. A metric carries a hash of the code it comes from, and one batch is tried before a job is queued.
+- **Alternatives**: running any training script and reading its log (no resuming, no evaluation of an old checkpoint, nothing known
+  about the metric); depending on PyTorch Lightning (its loop and checkpoints beside ours, a large dependency; a class written for it is
+  close to an `Experiment`); registering losses with a decorator (the user's file would depend on cvlib).
+- **Trade-offs**: a method that needs another loop must fit into `training_step` and `after_step`. Filling arguments by name means
+  that a wrong name is only noticed when the function is called; the trial does that. The key is `node`, not `on`: YAML reads `on` as
+  "true".

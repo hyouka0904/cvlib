@@ -13,7 +13,6 @@ import time
 from pathlib import Path
 from typing import Any
 
-import numpy as np
 import torch
 import torch.nn.functional as F
 
@@ -33,10 +32,11 @@ from cvlib.data.transforms import (
 )
 from cvlib.detectors.base import InputSpec
 from cvlib.engine import dist
-from cvlib.engine.base import BaseTrainer, seed_everything
+from cvlib.engine.base import BaseTrainer, rng_state, seed_everything, set_rng_state
 from cvlib.engine.ema import ModelEMA
 from cvlib.engine.evaluator import COCOEvaluator
 from cvlib.engine.logger import MetricLogger
+from cvlib.engine.own_metrics import OwnMetrics
 from cvlib.tasks import MaskStats, check_recipe, mask_messages, recipe_task
 
 
@@ -166,17 +166,11 @@ class Trainer(BaseTrainer):
 
     # ------------------------------------------------------------------ checkpoint
     def checkpoint_state(self) -> dict[str, Any]:
-        _, keys, pos, has_gauss, gauss = np.random.get_state()
         return {
             **super().checkpoint_state(),
             "ema_decay": self.ema.decay if self.ema else None,
             "best_ap": self.best_ap,
-            "rng": {
-                "torch": torch.get_rng_state(),
-                "numpy": [int(x) for x in keys],
-                "numpy_pos": [int(pos), int(has_gauss), float(gauss)],
-                "python": random.getstate()[1],
-            },
+            "rng": rng_state(),
         }
 
     def _restore(self, ckpt: dict[str, Any], name: str) -> None:
@@ -188,13 +182,7 @@ class Trainer(BaseTrainer):
         if self.rank > 0:  # the state is rank 0's: the other processes must not repeat its augmentations
             seed_everything(self.seed + self.rank + self.world * self.epoch)
             return
-        if "torch" in rng:
-            torch.set_rng_state(rng["torch"])
-        if "numpy" in rng:  # checkpoints written before numpy_pos existed: start of the state's next block
-            pos, has_gauss, gauss = rng.get("numpy_pos", (624, 0, 0.0))
-            np.random.set_state(("MT19937", np.asarray(rng["numpy"], dtype=np.uint32), pos, has_gauss, gauss))
-        if "python" in rng:
-            random.setstate((3, tuple(rng["python"]), None))
+        set_rng_state(rng)
 
     # ------------------------------------------------------------------ loop
     def evaluate(self) -> dict[str, float]:
@@ -203,7 +191,8 @@ class Trainer(BaseTrainer):
         loader = build_loader(self.val_set, self.device_batch, shuffle=False, num_workers=self.num_workers,
                               distributed=self.world > 1)
         self.evaluator = COCOEvaluator(self.val_set.ann_file.as_posix(), self.val_set.cat_ids, self.task.iou_types)
-        return self.evaluator.evaluate(self.eval_model(), loader, self.device, self.amp_dtype)
+        own = OwnMetrics(self.recipe, self.eval_model(), gather=True)
+        return own.add_to(self.evaluator.evaluate(self.eval_model(), own.watch(loader), self.device, self.amp_dtype))
 
     def _save_errors(self) -> None:
         """Error breakdown of the final evaluation, as errors.json (shown on the experiment page)."""

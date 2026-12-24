@@ -68,6 +68,7 @@ From 120 columns on, all panels are visible; below that one at a time. The word 
 | `/watch [JOB]`, `/log [JOB]` | full-screen curves, log |
 | `/compare [JOB … PUBLISHED_MODEL …] [--export FILE.md\|FILE.csv]` | [side by side](comparison-report.md), with what makes them hard to compare |
 | `/data …` | `cvlib annotate …`: `ls`, `practice`, `new`, `add-images`, `import`, `train`, `export`, `snapshot` |
+| `/try RECIPE [--set key=value …]` | one batch through a training ([own training](own-training.md#try-one-batch)) |
 | `/modules [ls\|add FILE\|rm NAME\|check COMPONENT]` | [own modules](own-modules.md) |
 | `/models [TASK or NAME]`, `/weights [list\|fetch NAME]` | recipes with published results, official weights |
 | `/gpu`, `/service [status\|start\|stop]` | processes on the GPUs, the background service |

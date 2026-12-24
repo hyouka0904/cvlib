@@ -28,9 +28,14 @@ def listing(entry: dict[str, Any]) -> list[str]:
     lines = [f"{entry['name']}  {entry['path']}"]
     for c in entry["components"]:
         lines.append(f"  {signature(c)}" + (f"  - not usable: {c['unusable']}" if c["unusable"] else ""))
+    lines += [f"  experiment {e['name']}({', '.join(k if v is None else f'{k}={v}' for k, v in e['args'].items())})"
+              for e in entry["experiments"]]
+    shown = {c["name"] for c in entry["components"]}
+    lines += [f"  loss or metric {f['name']}({', '.join(f['args'])})" for f in entry["functions"]
+              if f["likely"] and f["name"] not in shown]
     lines += [f"  error: {Problem(**p)}" for p in entry["problems"]]
-    if not entry["components"] and not entry["problems"]:
-        lines.append("  no nn.Module class")
+    if len(lines) == 1:
+        lines.append("  no nn.Module class and no function for a loss or a metric")
     return lines
 
 
@@ -47,6 +52,10 @@ def add_arguments(p: argparse.ArgumentParser) -> None:
     c.add_argument("--in", dest="inputs", nargs="+", default=["64/8"], metavar="CHANNELS/STRIDE",
                    help="its inputs (default 64/8: 64 channels at an eighth of the image size)")
     c.add_argument("--set", nargs="+", default=[], metavar="key=value", help="its arguments")
+    m = sub.add_parser("recipe", help="write a recipe for an experiment of yours (user/recipes)")
+    m.add_argument("experiment", help="for example my_file.MyExperiment")
+    m.add_argument("--name", help="name of the recipe (default: that of the class)")
+    m.add_argument("--overwrite", action="store_true")
     t = sub.add_parser("trust", help="let the code that is kept with a run from elsewhere run on this machine")
     t.add_argument("folder")
 
@@ -57,7 +66,7 @@ def run(args: argparse.Namespace) -> tuple[list[str], int]:
     if action == "add":
         source = add_source(args.path, args.name)
         entry = next(s for s in own_components()["sources"] if s["name"] == source.name)
-        return listing(entry), 1 if entry["problems"] and not entry["components"] else 0
+        return listing(entry), 1 if entry["problems"] and not entry["components"] and not entry["experiments"] else 0
     if action == "rm":
         remove_source(args.name)
         return [f"{args.name} is no longer used; its files are untouched"], 0
@@ -73,6 +82,11 @@ def run(args: argparse.Namespace) -> tuple[list[str], int]:
         shapes = ask_about([args.component], "check", kind=args.component, inputs=inputs,
                            args=dict(parse_overrides(args.set)))
         return [f"output {i}: {s['text']}" for i, s in enumerate(shapes)], 0
+    if action == "recipe":
+        from cvlib.catalog import experiment_recipe
+
+        r = experiment_recipe(args.experiment, args.name, args.overwrite)
+        return [f"{r['id']}  (try it: cvlib try {r['path']})"], 0
     if action == "trust":
         from cvlib.custom.snapshot import trust
 

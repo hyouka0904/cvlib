@@ -124,6 +124,16 @@ cvlib modules check attention.ChannelGate --in 256/16
 They are then components of the model editor (*My modules*) and of graph files (`type: attention.ChannelGate`). Every
 training keeps a copy of the code. Tutorial and rules: [own modules](features/own-modules.md).
 
+Losses, metrics and whole training loops of your own work the same way
+([own losses and training loops](features/own-training.md)):
+
+```bash
+cvlib modules add my_losses.py          # functions: loss(output, targets) -> a number
+cvlib try recipe.yaml --set "losses=[criterion, {type: my_losses.focal, weight: 0.5}]"   # one batch, nothing is kept
+cvlib modules recipe my_scene.Scene     # a recipe for a class with training_step(batch)
+cvlib queue add my_scene.yaml --try     # queued only if one batch goes through
+```
+
 ## Experiment queue
 
 Jobs (train, eval, bench, predict, export, prelabel) wait in a database and start

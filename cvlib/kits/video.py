@@ -34,6 +34,8 @@ from cvlib.engine.precision import autocast
 from cvlib.kits.base import VIDEO_SUFFIXES, BestSoFar, Kit, Metric, Prediction, Sample, read_json
 from cvlib.kits.clips import caption, class_report, filmstrip, read_frames, score_table, video_info, windows
 
+CLIPS_AT_ONCE = 8  # of a video, in evaluation and prediction
+
 
 @CRITERIA.register("ClipCrossEntropy")
 class ClipCrossEntropy(nn.Module):
@@ -248,8 +250,22 @@ class VideoKit(Kit):
               ) -> np.ndarray:
         """Class probabilities of every clip ``[N, 3, T, H, W]``."""
         with autocast(device, amp):
-            out = [model(part.to(device)).float().softmax(1).cpu() for part in clips.split(8)]
+            out = [model(part.to(device)).float().softmax(1).cpu() for part in clips.split(CLIPS_AT_ONCE)]
         return torch.cat(out).numpy()
+
+    @classmethod
+    def merge_runs(cls, inputs, outputs, nodes):  # noqa: ANN001
+        """The clips of a video count together, as in :meth:`evaluate`: the logarithm of their mean probabilities,
+        whose softmax is that mean again."""
+        merged, kept, at = [], [], 0
+        for clips in inputs:
+            n = -(-len(clips) // CLIPS_AT_ONCE)
+            probs = torch.cat([o.float().softmax(1) for o in outputs[at:at + n]])
+            merged.append(probs.mean(0, keepdim=True).clamp_min(1e-12).log())
+            kept.append({k: torch.cat([one[k] for one in nodes[at:at + n]]).float().mean(0, keepdim=True)
+                         for k in nodes[at]})
+            at += n
+        return merged, kept
 
     def evaluate(self, model, loader, device, amp, out):  # noqa: ANN001
         data = loader.dataset.dataset if hasattr(loader.dataset, "indices") else loader.dataset

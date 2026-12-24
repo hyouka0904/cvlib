@@ -77,6 +77,7 @@ class Kit:
     has_classes: ClassVar[bool] = True
     frames: ClassVar[bool] = True  # a video can be predicted frame by frame
     trains: ClassVar[bool] = True
+    own_metrics: ClassVar[bool] = True  # whether an evaluation runs the model on the samples' tensors
 
     def __init__(self, recipe: dict[str, Any]) -> None:
         self.recipe = recipe
@@ -101,6 +102,13 @@ class Kit:
         xs = [b[0] for b in batch]
         same = all(x.shape == xs[0].shape for x in xs)
         return torch.stack(xs) if same else xs, [b[1] for b in batch], [b[2] for b in batch]
+
+    @classmethod
+    def merge_runs(cls, inputs: Any, outputs: list[Any], nodes: list[dict[str, Any]]
+                   ) -> tuple[list[Any], list[dict[str, Any]]] | None:
+        """For own metrics: one output (and kept node outputs) per sample, each with a batch dimension of 1, when the
+        evaluation runs the model several times per sample. ``None``: it does not."""
+        return None
 
     def loader_options(self, dataset: Any) -> dict[str, Any]:
         """Extra arguments of the training loader."""

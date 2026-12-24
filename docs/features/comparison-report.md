@@ -42,7 +42,7 @@ write(rep, "report.csv")
 
 ### Groups
 
-Models get the same letter when their metric and their data are the same; ★ marks the best of a letter.
+Models get the same letter when their metric (for an [own metric](own-training.md#comparing): with the same code) and their data are the same; ★ marks the best of a letter.
 
 | Data | Counts as the same when |
 |---|---|

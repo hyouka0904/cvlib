@@ -27,8 +27,9 @@ def write_json_atomic(path: str | Path, obj: Any, **dumps_kw: Any) -> None:
     """Write JSON so a reader never sees half a file: a temporary file in the same folder, then ``os.replace``.
     The GUI polls training reports while they are rewritten after each evaluation. On Windows the replace fails
     while a reader has the file open; it is retried briefly, then the file is written in place."""
-    path = Path(path)
     text = json.dumps(obj, **dumps_kw)
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
     tmp.write_text(text, encoding="utf-8")
     try:

@@ -88,6 +88,8 @@ TASKS: dict[str, Task] = {
                      heads=("PanopticDeepLabHead",), kit="panoptic:PanopticKit"),
     "multitask": Task("multitask", "Segmentation and depth", (), "mIoU", criteria=("UncertaintyWeightedLoss",),
                       heads=("FCNSegHead", "DeepLabV3Head", "SegHead"), kit="multitask:MultiTaskKit"),
+    # a class of the user's (``experiment:`` in the recipe instead of ``model:``), see cvlib.experiment
+    "own": Task("own", "Own experiment", (), "", kit="own:OwnKit"),
 }
 
 _CLAIMED_CRITERIA = {c for t in TASKS.values() for c in t.criteria}
@@ -108,6 +110,8 @@ def recipe_task(recipe: dict[str, Any]) -> Task:
     """Task of the recipe's model graph."""
     from cvlib.graph.spec import load_graph_spec
 
+    if recipe.get("experiment"):
+        return TASKS["own"]
     return get_task(load_graph_spec(recipe["model"]).task)
 
 
@@ -136,6 +140,9 @@ def check_compatibility(task: Task, recipe: dict[str, Any]) -> list[str]:
     """Model / criterion / postprocess / augmentation mismatches, as readable errors."""
     errors = []
     crit = (recipe.get("criterion") or {}).get("type")
+    if crit and is_own(str(crit)):
+        return [f"the recipe's criterion is {crit}; an own loss belongs in the losses section:  "
+                f"losses: [{{type: {crit}}}]"]
     if task.kit:
         errors += [f"the model graph is a {task.label.lower()} model ({task.name}) but the recipe's {what} is {got}; "
                    f"use {' or '.join(own)}" for what, got, own in (
@@ -487,20 +494,21 @@ def check_recipe(recipe: dict[str, Any], kind: str = "train", scan_limit: int | 
     """``(errors, warnings)`` for running ``kind`` (train / eval / predict / ...) with ``recipe``."""
     from cvlib.graph.spec import load_graph_spec
 
+    if recipe.get("experiment"):
+        return _check_experiment(recipe, kind)
     try:
         spec = load_graph_spec(recipe["model"])
         task = get_task(spec.task)
+        if task.name == "own":
+            raise ValueError("an own experiment is no model graph: name its class in the recipe with experiment:")
     except ValueError as exc:
         return [str(exc)], []
     from cvlib.custom.snapshot import check_kinds, own_types
 
     errors = [msg for _, msg in check_graph(spec)] + check_compatibility(task, recipe)
     errors += check_kinds(own_types(spec), recipe.get("_code"))
-    if kind == "train":
-        for section, known in (("optim", OPTIMIZERS), ("schedule", SCHEDULES)):
-            value = (recipe.get(section) or {}).get("type", known[0])
-            if value not in known:
-                errors.append(f"unknown {section}.type '{value}' (expected {', '.join(known)})")
+    errors += _check_own_sections(recipe, {n.id for n in spec.nodes}, task, kind)
+    errors += _check_training(recipe) if kind == "train" else []
     if task.kit:
         return _check_kit(task, recipe, kind, errors)
     errors += [] if errors else check_head(spec, recipe)
@@ -570,6 +578,80 @@ def check_recipe(recipe: dict[str, Any], kind: str = "train", scan_limit: int | 
     return errors, warnings
 
 
+def _check_own_sections(recipe: dict[str, Any], nodes: set[str], task: Task, kind: str) -> list[str]:
+    """What is wrong with ``losses`` (for a training) and ``metrics``."""
+    from cvlib.custom.snapshot import check_kinds
+    from cvlib.detectors.losses import LossError, terms
+    from cvlib.engine.own_metrics import metric_entries
+
+    if kind not in ("train", "eval"):
+        return []
+    errors, kinds, on = [], [], []
+    try:
+        if kind == "train" and recipe.get("losses") is not None:
+            used = terms(recipe)
+            on += [(t.name, t.node) for t in used if t.node]
+            kinds += [t.type for t in used if is_own(t.type)]
+            if task.kit and not _kit(task).trains:
+                errors.append(f"{task.label.lower()} models are not trained by a loss; remove the losses section")
+        measured = metric_entries(recipe)
+        if measured and task.kit and not _kit(task).own_metrics:
+            errors.append(f"{task.label.lower()} is measured on whole videos, not on outputs of the model: it takes no "
+                          "metrics of your own; remove the metrics section")
+        ev = recipe.get("eval") or {}
+        if measured and task.name == "semantic_seg" and (ev.get("flip") or list(ev.get("scales") or [1]) != [1]):
+            errors.append("metrics of your own are measured on one run of the model per image: remove eval.flip and "
+                          "eval.scales, or the metrics section")
+        for e in measured:
+            kinds.append(e["type"])
+            on += [(e["name"], e["node"])] if e.get("node") else []
+    except LossError as e:
+        return [str(e)]
+    errors += [f"{name}: the model has no node '{node}' (its nodes: {', '.join(sorted(nodes))})"
+               for name, node in on if node not in nodes]
+    return errors + check_kinds(kinds, recipe.get("_code"), functions=True)
+
+
+def _kit(task: Task) -> Any:
+    from cvlib.kits import kit_class
+
+    return kit_class(task.kit)
+
+
+def _check_experiment(recipe: dict[str, Any], kind: str) -> tuple[list[str], list[str]]:
+    from cvlib.custom.snapshot import check_kinds
+
+    name = recipe["experiment"]
+    if not isinstance(name, str) or not is_own(name):
+        return [f"experiment names a class of yours, for example my_file.MyExperiment, not {name!r}"], []
+    if kind not in ("train", "eval", "predict"):
+        return [f"an own experiment can be trained, evaluated and tried on pictures; there is no '{kind}' for it"], []
+    extra = [k for k in ("model", "losses", "metrics", "criterion") if recipe.get(k)]
+    if extra:
+        return [f"the recipe names an experiment, which brings its own {extra[0]}; remove the section {extra[0]}"], []
+    return check_kinds([name], recipe.get("_code")) + (_check_training(recipe) if kind == "train" else []), []
+
+
+# settings of a training that are numbers
+NUMBERS = {"train": ("batch", "steps", "eval_steps", "eval_interval", "save_interval", "log_interval", "seed",
+                     "max_steps", "clip_grad", "ema_decay"),
+           "optim": ("lr", "weight_decay", "momentum", "base_batch"),
+           "schedule": ("epochs", "warmup_epochs", "no_aug_epochs", "warmup_steps", "min_lr_ratio")}
+
+
+def _check_training(recipe: dict[str, Any]) -> list[str]:
+    errors = []
+    for section, known in (("optim", OPTIMIZERS), ("schedule", SCHEDULES)):
+        value = (recipe.get(section) or {}).get("type", known[0])
+        if value not in known:
+            errors.append(f"unknown {section}.type '{value}' (expected {', '.join(known)})")
+    for section, keys in NUMBERS.items():
+        cfg = recipe.get(section) or {}
+        errors += [f"{section}.{k} must be a number, not {cfg[k]!r}" for k in keys
+                   if cfg.get(k) is not None and (isinstance(cfg[k], bool) or not isinstance(cfg[k], (int, float)))]
+    return errors
+
+
 def _check_kit(task: Task, recipe: dict[str, Any], kind: str, errors: list[str]) -> tuple[list[str], list[str]]:
     from cvlib.annotate.prelabel_kits import KIT_TASKS
     from cvlib.kits import kit_class
@@ -590,7 +672,8 @@ def check_recipe_file(path: str | Path, overrides: list[str] | None = None,
 
     try:
         recipe = load_recipe(path, overrides, weights)
-        recipe["model"]  # noqa: B018
+        if not recipe.get("experiment"):
+            recipe["model"]  # noqa: B018
     except Exception:  # noqa: BLE001
         return [], []
     if kind not in ("train", "eval", "predict", "prelabel", "bench", "export"):

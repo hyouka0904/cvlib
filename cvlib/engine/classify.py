@@ -39,6 +39,7 @@ from cvlib.engine import dist
 from cvlib.engine.base import BaseTrainer
 from cvlib.engine.ema import ModelEMA
 from cvlib.engine.logger import MetricLogger
+from cvlib.engine.own_metrics import OwnMetrics
 from cvlib.engine.precision import autocast
 from cvlib.engine.report import write_json_atomic
 from cvlib.tasks import check_recipe
@@ -181,6 +182,7 @@ class ClassificationTrainer(BaseTrainer):
     REPORT = REPORT_NAME
     BEST_METRIC = "top1"
     COLLATE = staticmethod(collate)
+    own_metrics: OwnMetrics
 
     def __init__(self, recipe: dict[str, Any], work_dir: str | Path, device: str | None = None,
                  resume: str | Path | None = None, logger: MetricLogger | None = None) -> None:
@@ -263,8 +265,15 @@ class ClassificationTrainer(BaseTrainer):
 
     # ------------------------------------------------------------------ loop
     def _val_loader(self) -> Any:
-        return build_loader(self.val_set, self.device_batch, shuffle=False, num_workers=self.num_workers,
-                            distributed=self.world > 1, collate_fn=self.COLLATE)
+        self.own_metrics = OwnMetrics(self.recipe, self.eval_model(), gather=True)
+        return self.own_metrics.watch(build_loader(
+            self.val_set, self.device_batch, shuffle=False, num_workers=self.num_workers,
+            distributed=self.world > 1, collate_fn=self.COLLATE))
+
+    def _train_loader(self) -> Any:
+        return build_loader(self.train_set, self.device_batch, shuffle=True, num_workers=self.num_workers,
+                            distributed=self.world > 1, drop_last=self.drop_last, seed=self.seed + self.epoch,
+                            collate_fn=self.COLLATE)
 
     def evaluate(self) -> dict[str, Any]:
         return evaluate_classifier(self.eval_model(), self._val_loader(), self.device, self.classes, self.amp_dtype)
@@ -281,16 +290,14 @@ class ClassificationTrainer(BaseTrainer):
         stop = False
         while self.epoch < self.epochs and not stop:
             t0 = time.time()
-            stop = self._run_epoch(build_loader(
-                self.train_set, self.device_batch, shuffle=True, num_workers=self.num_workers,
-                distributed=self.world > 1, drop_last=self.drop_last, seed=self.seed + self.epoch,
-                collate_fn=self.COLLATE))
+            stop = self._run_epoch(self._train_loader())
             self.epoch += 1
             self._print(f"epoch {self.epoch} done in {time.time() - t0:.1f}s")
             self._save_epoch()
             final = self.epoch == self.epochs or stop
             if self.val_set is not None and (self.epoch % self.eval_interval == 0 or final):
-                report = self.evaluate()
+                report = self.evaluate()  # makes own_metrics
+                self.own_metrics.add_to_report(report)
                 if dist.is_main():
                     last = dict(report["metrics"])
                     if self.logger:

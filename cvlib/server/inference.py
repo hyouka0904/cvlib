@@ -71,9 +71,9 @@ class InferenceService:
         recipe = load_recipe(recipe_path, overrides, weights)
         task, device = recipe_task(recipe).name, P.pick_device(self.device)
         if recipe_task(recipe).kit:
-            from cvlib.kits.run import KitModel
+            from cvlib.kits.run import kit_model
 
-            pred = KitModel(recipe, weights, str(device))
+            pred = kit_model(recipe, weights, str(device))
             loaded = _Loaded(pred.det, pred.kit.size, pred.kit.names() or None, pred.device, pred.summary)
             loaded.kit = pred
         elif task in ("keypoint", "semantic_seg", "classify"):  # their classes or skeleton are in the checkpoint

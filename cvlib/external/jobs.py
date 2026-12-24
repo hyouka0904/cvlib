@@ -82,5 +82,5 @@ def data_sets(session: sessionmaker) -> list[dict[str, Any]]:
             continue
         if isinstance(val, dict) and val:
             where = Path(str(val.get("ann_file") or val.get("root") or ""))
-            add(f"{where.parent.name}/{where.name}", catalog._graph_task(path, recipe.get("model")), val, "recipe")
+            add(f"{where.parent.name}/{where.name}", catalog.recipe_task_name(path, recipe), val, "recipe")
     return out

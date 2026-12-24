@@ -59,7 +59,7 @@ def home(tmp_path_factory):
 
 
 def test_every_kit_task_has_a_smoke_run():
-    assert set(SMOKE) | {"multilabel"} == {t.name for t in TASKS.values() if t.kit}
+    assert set(SMOKE) | {"multilabel", "own"} == {t.name for t in TASKS.values() if t.kit}
 
 
 @pytest.mark.parametrize("task", sorted(SMOKE))

@@ -97,6 +97,7 @@ the annotation editor, fix them and export a MOTChallenge dataset.
 | **Tracking** | SORT, ByteTrack (default); detections cached per video so trackers are compared without re-running the model; detector, tracker and visualization timed separately |
 | **Terminal interface** | `cvlib` over SSH: GPUs, queue, curves and commands in colour; training goes on after the connection ends |
 | **Desktop app** | `cvlib app` opens the GUI in its own window, for this computer or a lab machine over SSH ([guide](docs/features/desktop-app.md)) |
+| **Your own training** | own losses and metrics in the built-in tasks; whole experiments with your data, training step, optimizers and evaluation; one batch is tried before it is queued ([guide](docs/features/own-training.md)) |
 | **Your own modules** | plain `nn.Module` classes from your files as components of the model editor; every run keeps a copy of the code ([guide](docs/features/own-modules.md)) |
 | **Experiment queue** | jobs start by priority on free GPUs, survive restarts and resume; pause, cancel, sweeps (e.g. SORT vs ByteTrack); live curves and logs |
 | **External models** | score a prediction file or an ONNX file from elsewhere with the same evaluation, next to your own models ([guide](docs/features/external-models.md)) |

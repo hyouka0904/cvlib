@@ -102,10 +102,12 @@ def clean_record(data: Any) -> dict[str, Any]:
     def is_number(v: Any) -> bool:
         return number(v) is not None
 
-    parts = ("metrics", "size", "speed", "external", "errors")
+    parts = ("metrics", "size", "speed", "external", "errors", "own_metrics")
     keep(out, parts, lambda v: isinstance(v, dict))
     out.update({k: dict(out[k]) for k in parts if out.get(k)})
-    keep(out, ("weights", "protocol", "dataset", "data_sha256", "metric"), lambda v: isinstance(v, str))
+    keep(out, ("weights", "protocol", "dataset", "data_sha256", "metric", "data_code"),
+         lambda v: isinstance(v, str))
+    keep(out.get("own_metrics") or {}, tuple(out.get("own_metrics") or ()), lambda v: isinstance(v, dict))
     keep(out, ("images",), lambda v: isinstance(v, int) and not isinstance(v, bool) and v >= 0)
     size, speed, ext = (out.get(k) or {} for k in ("size", "speed", "external"))
     keep(ext, ("from",), lambda v: isinstance(v, str))
@@ -120,6 +122,14 @@ def clean_record(data: Any) -> dict[str, Any]:
     if out.get("errors") is not None:
         out["errors"]["dap"] = {k: v for k, v in dap.items() if is_number(v)} if isinstance(dap, dict) else None
     return out
+
+
+def _read(path: Path) -> dict[str, Any]:
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
 
 
 class Results:
@@ -160,20 +170,49 @@ class Results:
             info: dict[str, Any] = {}
             try:
                 r = load_recipe(job.recipe, list(used))
-                task = catalog._graph_task(Path(job.recipe), r.get("model"))
+                task = catalog.recipe_task_name(Path(job.recipe), r)
                 t = self.tasks.get(task or "", {})
                 epochs = (r.get("schedule") or {}).get("epochs")
                 data = r.get("data") or {}
                 val = data.get("val")
                 val = val if isinstance(val, dict) else {}
-                info = {"task": task, "metric": t.get("metric", ""), "better": t.get("better", "higher"),
+                info = {"task": task, "experiment": r.get("experiment"), "metric": t.get("metric", ""),
+                        "better": t.get("better", "higher"),
                         "epochs": epochs if isinstance(epochs, int) else None,
                         "dataset": next((str(val[k]) for k in DATA_KEYS if val.get(k)), None), "val": val,
                         "input": data.get("img_size") or data.get("input_size")}
             except Exception:  # noqa: BLE001  (a moved or broken recipe must not stop a display)
                 info = {}
             self._recipes[key] = info
-        return self._recipes[key]
+        info = self._recipes[key]
+        return {**info, **self._own(job)} if info.get("task") == "own" else info
+
+    def _own(self, job: Job) -> dict[str, Any]:
+        """Main metric of an own experiment, which its class names: known once the job has begun."""
+        if job.kind == "eval":
+            rec = self.result(job)
+            info = (rec.get("own_metrics") or {}).get(rec.get("metric")) or {}
+            return {"metric": rec.get("metric") or "", "better": info.get("better", "higher")}
+        said = _read(Path(job.work_dir) / "run_info.json").get("metrics")
+        metric = next(iter(said), "") if isinstance(said, dict) else ""
+        return {"metric": metric, "better": "lower" if metric and said[metric] == "lower" else "higher"}
+
+    def measured_by(self, job: Job, metric: str | None) -> dict[str, str | None]:
+        """``{"code", "data"}``: what identifies the user's own code behind ``metric`` and behind the data of an own
+        experiment; empty for a metric of cvlib."""
+        if job.kind == "train":
+            report = _read(Path(job.work_dir) / "report.json")
+            infos = report.get("metric_info")
+        else:
+            report = self.result(job)
+            infos = report.get("own_metrics")
+        info = infos.get(metric) if isinstance(infos, dict) and metric else None
+        out: dict[str, str | None] = {}
+        if isinstance(info, dict) and "code" in info:
+            out["code"] = str(info["code"]) if info["code"] else None
+        if isinstance(report.get("data_code"), str):
+            out["data"] = report["data_code"]
+        return out
 
     def _external(self, job: Job) -> dict[str, Any]:
         """The same of an external model, whose recipe is a description (:mod:`cvlib.external`)."""

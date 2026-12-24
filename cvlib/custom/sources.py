@@ -17,7 +17,8 @@ from cvlib.home import cvlib_home
 
 SKIP_DIRS = {"__pycache__", "node_modules", "site-packages", "venv", "env", "build", "dist"}
 MAX_FILES, MAX_BYTES = 2000, 30_000_000
-_enabled = True
+OFF = "CVLIB_OWN_MODULES_OFF"  # tells a process started by a server without own modules
+_enabled = not os.environ.get(OFF)
 
 
 def enabled() -> bool:

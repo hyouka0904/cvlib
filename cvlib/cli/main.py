@@ -43,11 +43,9 @@ def cmd_graph(args: argparse.Namespace) -> int:
 
 
 def cmd_train(args: argparse.Namespace) -> int:
-    from importlib import import_module
-
     from cvlib.core.config import load_recipe
     from cvlib.engine.predictor import weights_spec
-    from cvlib.tasks import recipe_task
+    from cvlib.engine.trial import trainer_class
 
     recipe = load_recipe(args.recipe, args.set, args.resume)
     if not args.resume and os.environ.get("CVLIB_CODE"):  # own modules as they were when the job was queued
@@ -55,18 +53,30 @@ def cmd_train(args: argparse.Namespace) -> int:
     if args.weights:  # fine-tune from these instead of the recipe's pretrained weights
         recipe["pretrained"] = weights_spec(args.weights)
     work_dir = Path(args.work_dir or Path("runs") / Path(args.recipe).stem)
-    task = recipe_task(recipe)
-    module, cls = {"classify": ("engine.classify", "ClassificationTrainer"),
-                   "semantic_seg": ("engine.segment", "SegmentationTrainer"),
-                   "keypoint": ("engine.keypoint", "KeypointTrainer"),
-                   "action": ("engine.action", "ActionTrainer")}.get(
-                       task.name, ("kits.run", "KitTrainer") if task.kit else ("engine.trainer", "Trainer"))
-    trainer_cls = getattr(import_module(f"cvlib.{module}"), cls)
-    trainer = trainer_cls(recipe, work_dir, device=args.device, resume=args.resume)
+    trainer = trainer_class(recipe)(recipe, work_dir, device=args.device, resume=args.resume)
     metrics = trainer.train()
     if metrics:
         print(json.dumps(metrics, indent=2))
     return 0
+
+
+def cmd_try(args: argparse.Namespace) -> int:
+    """One batch through a training (:mod:`cvlib.engine.trial`)."""
+    from cvlib.core.config import load_recipe
+    from cvlib.engine.trial import Trial, describe, trial
+
+    out, sys.stdout = sys.stdout, sys.stderr if args.json else sys.stdout  # what the user's code prints is no JSON
+    try:
+        recipe = load_recipe(args.recipe, args.set)
+        if not recipe.get("experiment") and not recipe.get("model"):
+            raise ValueError(f"{args.recipe} is no recipe: it names neither a model nor an experiment")
+        result = trial(recipe, args.device or "cpu", args.batch)
+    except Exception as e:  # noqa: BLE001
+        result = Trial(problems=[describe(e)])
+    finally:
+        sys.stdout = out
+    print(json.dumps(result.to_dict()) if args.json else result.text())
+    return 0 if result.ok else 1
 
 
 def _is_wrong_input(e: Exception) -> bool:
@@ -107,6 +117,7 @@ def cmd_eval(args: argparse.Namespace) -> int:
     from cvlib.data import COCODetection, ValTransform, build_loader
     from cvlib.detectors.base import InputSpec
     from cvlib.engine.evaluator import COCOEvaluator
+    from cvlib.engine.own_metrics import OwnMetrics
     from cvlib.engine.precision import resolve_amp
     from cvlib.engine.predictor import weights_spec
     from cvlib.tasks import check_recipe, recipe_task
@@ -118,7 +129,7 @@ def cmd_eval(args: argparse.Namespace) -> int:
     if errs:
         print("error: " + "; ".join(errs), file=sys.stderr)
         return 2
-    if not (recipe.get("data") or {}).get("val"):
+    if not recipe.get("experiment") and not (recipe.get("data") or {}).get("val"):
         print("error: the recipe has no data.val to evaluate on", file=sys.stderr)
         return 2
     task = recipe_task(recipe)
@@ -147,7 +158,8 @@ def cmd_eval(args: argparse.Namespace) -> int:
     amp = resolve_amp(args.amp, device)
     evaluator = COCOEvaluator(str(val["ann_file"]), dataset.cat_ids, task.iou_types)
     ids = None if n_images == len(dataset) else [dataset.images[i]["id"] for i in subset.indices]
-    metrics = evaluator.evaluate(det, loader, device, amp, ids)
+    own = OwnMetrics(recipe, det)
+    metrics = own.add_to(evaluator.evaluate(det, own.watch(loader), device, amp, ids))
     print(metrics.pop("_summary", ""))
     print(json.dumps(metrics, indent=2))
     if args.predictions:
@@ -171,7 +183,7 @@ def cmd_eval(args: argparse.Namespace) -> int:
             "metrics": metrics,
             "size": {"params": count_params(det.model), "gflops": round(count_flops(det, size) / 1e9, 2),
                      "input": size},
-            "provenance": provenance(recipe, args.recipe),
+            "provenance": provenance(recipe, args.recipe), **own.record(),
             **({"errors": errors} if errors else {}),
         }
         print(f"saved {save_record(args.save, record)}", file=sys.stderr)
@@ -256,6 +268,7 @@ def _eval_classifier(args: argparse.Namespace, recipe: dict) -> int:
     )
     from cvlib.data.classification import check_class_map as check_map
     from cvlib.engine.classify import REPORT_NAME, evaluate_classifier, format_report
+    from cvlib.engine.own_metrics import OwnMetrics
     from cvlib.engine.precision import resolve_amp
     from cvlib.engine.predictor import check_whole_load, resolve_classes, weights_spec
 
@@ -286,7 +299,9 @@ def _eval_classifier(args: argparse.Namespace, recipe: dict) -> int:
     subset, n_images = _limited(dataset, args.limit)
     loader = build_loader(subset, args.batch, shuffle=False, num_workers=args.workers)
     scores: list[Any] = []
-    report = evaluate_classifier(det, loader, device, classes, resolve_amp(args.amp, device), scores)
+    own = OwnMetrics(recipe, det)
+    report = own.add_to_report(evaluate_classifier(det, own.watch(loader), device, classes,
+                                                   resolve_amp(args.amp, device), scores))
     if args.predictions:
         _write_predictions(args.predictions, classes=[c["name"] for c in classes], predictions=[
             {"image_id": p["image_id"], "scores": s} for p, s in zip(report["predictions"], scores)])
@@ -307,7 +322,7 @@ def _eval_classifier(args: argparse.Namespace, recipe: dict) -> int:
                   "metrics": metrics,
                   "size": {"params": count_params(det.model), "gflops": round(count_flops(det, size) / 1e9, 2),
                            "input": size},
-                  "provenance": provenance(recipe, args.recipe), "classification": report}
+                  "provenance": provenance(recipe, args.recipe), **own.record(), "classification": report}
         saved = save_record(args.save, record)
         Path(saved).with_name(REPORT_NAME).write_text(json.dumps(report), encoding="utf-8")
         print(f"saved {saved}", file=sys.stderr)
@@ -320,6 +335,7 @@ def _eval_segmenter(args: argparse.Namespace, recipe: dict) -> int:
     from cvlib.api import detector_from_recipe, load_pretrained
     from cvlib.data.classification import ClassMapError
     from cvlib.data.segmentation import SegValTransform, build_dataset, build_loader, check_class_map, seg_resize
+    from cvlib.engine.own_metrics import OwnMetrics
     from cvlib.engine.precision import resolve_amp
     from cvlib.engine.predictor import check_whole_load, resolve_classes, weights_spec
     from cvlib.engine.segment import REPORT_NAME, evaluate_segmenter, format_report, test_time_settings
@@ -355,8 +371,10 @@ def _eval_segmenter(args: argparse.Namespace, recipe: dict) -> int:
     loader = build_loader(subset, args.batch, shuffle=False, num_workers=args.workers)
     pred_dir = Path(args.save).parent / "seg_preds" if args.save else None
     masks = (Path(args.predictions), {it["id"]: it["file_name"] for it in dataset.items}) if args.predictions else None
-    report = evaluate_segmenter(det, loader, device, classes, resolve_amp(args.amp, device), pred_dir,
-                                save_all=masks, **test_time_settings(recipe))
+    own = OwnMetrics(recipe, det)
+    report = own.add_to_report(evaluate_segmenter(det, own.watch(loader), device, classes,
+                                                  resolve_amp(args.amp, device), pred_dir, save_all=masks,
+                                                  **test_time_settings(recipe)))
     report["val_scan"] = dataset.scan.to_dict()
     print(format_report(report))
     metrics = report["metrics"]
@@ -371,7 +389,7 @@ def _eval_segmenter(args: argparse.Namespace, recipe: dict) -> int:
                   "dataset": Path(str(val.get("ann_file") or val.get("root"))).stem, "images": n_images,
                   "metrics": metrics,
                   "size": {"params": count_params(det.model), "input": recipe["data"].get("img_size", 256)},
-                  "provenance": provenance(recipe, args.recipe)}
+                  "provenance": provenance(recipe, args.recipe), **own.record()}
         saved = save_record(args.save, record)
         Path(saved).with_name(REPORT_NAME).write_text(json.dumps(report), encoding="utf-8")
         print(f"saved {saved}", file=sys.stderr)
@@ -519,6 +537,8 @@ def _eval_coco_topdown(args: argparse.Namespace, recipe: dict) -> int:
                 if lab == person:
                     dets.append({"image_id": im["id"], "category_id": cat, "score": s,
                                  "bbox": [b[0], b[1], b[2] - b[0], b[3] - b[1]]})
+    if recipe.get("metrics"):
+        print("WARNING: own metrics are not measured with the coco protocol", file=sys.stderr)
     metrics, people = evaluate_coco_topdown(pred, val["ann_file"], val["img_dir"], dets, [im["id"] for im in images])
     print(json.dumps(metrics, indent=2))
     if args.predictions:
@@ -536,6 +556,7 @@ def _eval_coco_topdown(args: argparse.Namespace, recipe: dict) -> int:
 def _eval_keypoints(args: argparse.Namespace, recipe: dict) -> int:
     from cvlib.data.keypoints import KptConfig, KptTransform, SkeletonError, build_dataset, build_loader
     from cvlib.engine.keypoint import REPORT_NAME, evaluate_keypoints, format_report, match_detections
+    from cvlib.engine.own_metrics import OwnMetrics
     from cvlib.engine.precision import resolve_amp
     from cvlib.engine.predictor import KeypointPredictor
 
@@ -567,8 +588,10 @@ def _eval_keypoints(args: argparse.Namespace, recipe: dict) -> int:
     subset, n_images = _limited(dataset, args.limit)
     loader = build_loader(subset, args.batch, shuffle=False, num_workers=args.workers)
     thr = float((pred.recipe.get("eval") or {}).get("pck_thr", 0.1))
-    report = evaluate_keypoints(pred.det, loader, pred.device, dataset.skeleton, thr, pred.cfg.use_occluded,
-                                resolve_amp(args.amp, pred.device), box_source)
+    own = OwnMetrics(recipe, pred.det)
+    report = own.add_to_report(evaluate_keypoints(pred.det, own.watch(loader), pred.device, dataset.skeleton, thr,
+                                                  pred.cfg.use_occluded, resolve_amp(args.amp, pred.device),
+                                                  box_source))
     report["val_scan"] = dataset.scan.to_dict()
     report["keypoint_config"] = pred.cfg.to_dict()
     if boxes is not None:
@@ -591,7 +614,8 @@ def _eval_keypoints(args: argparse.Namespace, recipe: dict) -> int:
                   "dataset": Path(str(val.get("ann_file"))).stem, "images": report["num_samples"],
                   "instances": n_images, "metrics": metrics,
                   "size": {"params": count_params(pred.det.model), "input": list(pred.cfg.input_size)},
-                  "skeleton": pred.skeleton.to_dict(), "provenance": provenance(pred.recipe, args.recipe)}
+                  "skeleton": pred.skeleton.to_dict(), "provenance": provenance(pred.recipe, args.recipe),
+                  **own.record()}
         saved = save_record(args.save, record)
         Path(saved).with_name(REPORT_NAME).write_text(json.dumps(report), encoding="utf-8")
         print(f"saved {saved}", file=sys.stderr)
@@ -605,6 +629,7 @@ def _eval_actions(args: argparse.Namespace, recipe: dict) -> int:
     from cvlib.data.loader import build_loader
     from cvlib.engine.action import add_data_counts, evaluate_actions, format_report, skipped_text
     from cvlib.engine.classify import REPORT_NAME
+    from cvlib.engine.own_metrics import OwnMetrics
     from cvlib.engine.precision import resolve_amp
     from cvlib.engine.predictor import ActionPredictor
 
@@ -624,8 +649,9 @@ def _eval_actions(args: argparse.Namespace, recipe: dict) -> int:
     print(f"weights: {pred.report.summary()}")
     subset, n_images = _limited(dataset, args.limit)
     loader = build_loader(subset, args.batch, shuffle=False, num_workers=args.workers, collate_fn=collate)
-    report = add_data_counts(evaluate_actions(pred.det, loader, pred.device, pred.classes,
-                                              resolve_amp(args.amp, pred.device)), dataset)
+    own = OwnMetrics(recipe, pred.det)
+    report = add_data_counts(own.add_to_report(evaluate_actions(
+        pred.det, own.watch(loader), pred.device, pred.classes, resolve_amp(args.amp, pred.device))), dataset)
     print(format_report(report))
     print(json.dumps(report["metrics"], indent=2))
     if args.save:
@@ -637,7 +663,7 @@ def _eval_actions(args: argparse.Namespace, recipe: dict) -> int:
                   "recipe": str(args.recipe), "weights": args.weights, "dataset": Path(str(val)).stem,
                   "images": n_images,
                   "metrics": report["metrics"], "size": {"params": count_params(pred.det.model)},
-                  "provenance": provenance(recipe, args.recipe), "classification": report}
+                  "provenance": provenance(recipe, args.recipe), **own.record(), "classification": report}
         saved = save_record(args.save, record)
         Path(saved).with_name(REPORT_NAME).write_text(json.dumps(report), encoding="utf-8")
         print(f"saved {saved}", file=sys.stderr)
@@ -775,6 +801,9 @@ def cmd_bench(args: argparse.Namespace) -> int:
     recipe = load_recipe(args.recipe, args.set, getattr(args, "weights", None))
     recipe.pop("pretrained", None)
     task = recipe_task(recipe)
+    if task.name == "own":
+        print("error: the speed of an own experiment cannot be measured", file=sys.stderr)
+        return 2
     if not task.kit:
         fill_num_classes(recipe)
     device = torch.device(args.device or ("cuda" if torch.cuda.is_available() else "cpu"))
@@ -1155,6 +1184,16 @@ def cmd_queue(args: argparse.Namespace) -> int:
 def _queue_action(args: argparse.Namespace, sch: Scheduler, cfg: SchedulerConfig) -> int:
     act = args.action
     if act == "add":
+        if args.try_first:
+            from cvlib.engine.trial import trial_apart
+
+            if args.kind != "train":
+                raise ValueError("--try goes with a training")
+            result = trial_apart(args.recipe, args.set)
+            for n in result["notes"]:
+                print(f"note: {n}", file=sys.stderr)
+            if not result["ok"]:
+                raise ValueError(f"not queued, one batch did not go through: {result['problems'][0]['message']}")
         job = sch.add(args.recipe, kind=args.kind, name=args.name, gpus=args.gpus, priority=args.priority,
                       overrides=args.set, extra_args=args.extra, work_dir=args.work_dir)
         print(f"queued job {job.id} ({job.kind}, {job.gpus} GPU) -> {job.work_dir}")
@@ -1717,6 +1756,14 @@ def build_parser() -> argparse.ArgumentParser:
     t.add_argument("--set", nargs="*", help="override recipe values, e.g. train.batch=16")
     t.set_defaults(func=cmd_train)
 
+    ty = sub.add_parser("try", help="send one batch through a training: wrong shapes, NaN and missing gradients")
+    ty.add_argument("recipe")
+    ty.add_argument("--set", nargs="+", default=[], metavar="key.path=value")
+    ty.add_argument("--device", help="default: the CPU, so that no GPU is taken")
+    ty.add_argument("--batch", type=int, help="samples (default 2; of an own experiment: as in the recipe)")
+    ty.add_argument("--json", action="store_true", help="the result as JSON")
+    ty.set_defaults(func=cmd_try)
+
     e = sub.add_parser("eval", help="evaluate weights on the recipe's validation set")
     e.add_argument("recipe")
     e.add_argument("--weights", required=True, help="source name (e.g. yolox_s), cvlib checkpoint, or path:converter")
@@ -1942,6 +1989,8 @@ def build_parser() -> argparse.ArgumentParser:
         a.add_argument("--priority", type=int, help="higher runs first (default: train 0, others 10)")
         a.add_argument("--set", nargs="*", help="recipe overrides, e.g. train.batch=16")
         if name == "add":
+            a.add_argument("--try", dest="try_first", action="store_true",
+                           help="send one batch through the training before it is queued")
             a.add_argument("--work-dir")
         else:
             a.add_argument("--grid", nargs="+", required=True, help="key=v1,v2 ... (cartesian product)")

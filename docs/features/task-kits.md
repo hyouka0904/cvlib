@@ -55,6 +55,9 @@ flowchart LR
 4. `cvlib eval --save x/result.json` writes the record and `x/report.json`; `cvlib predict` writes the picture or video and
    the JSON.
 
+Own metrics ([own training](own-training.md)) watch the model while `Kit.evaluate` runs it. A kit that runs it several times
+per sample implements `Kit.merge_runs`; one whose evaluation does not call the model on the batch sets `own_metrics = False`.
+
 `report.json` holds `metrics`, `metric_info`, `tables` and the 24 worst validation samples as pictures in `samples/`. The
 GUI draws it without knowing the task.
 

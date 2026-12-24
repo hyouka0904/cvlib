@@ -17,6 +17,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Protocol
 
+from cvlib.custom.errors import Problem
 from cvlib.scheduler import Job, service
 from cvlib.tui.data import FILTERS, Backend
 from cvlib.tui.i18n import LANGS, Translator
@@ -284,6 +285,32 @@ for _kind, _args in (("train", "RECIPE [--name N] [--gpus N] [--weights W] [--se
                      ("bench", "RECIPE|JOB [--size N] [--iters N]"),
                      ("export", "RECIPE|JOB [--weights W] [--dynamic batch]")):
     command(_kind, _args, _recipes(_kind), slow=True)(_queue_job(_kind))
+
+
+@command("try", "RECIPE [--set key=value …]", _recipes("train"), slow=True)
+def _try(ctx: Context, args: list[str]) -> list[str]:
+    from cvlib.engine.trial import trial_apart
+
+    if not args or args[0].startswith("-"):
+        raise usage(ctx, "try")
+    recipe, overrides, _, _ = _model_of(ctx, args[0])
+    rest, sets = _split_set(args[1:])
+    if rest:
+        raise usage(ctx, "try")
+    procs: list[Any] = []
+
+    def started(p: Any) -> None:
+        procs.append(p)
+        ctx.children.append(p)  # ends with the interface
+
+    try:
+        r = trial_apart(recipe, overrides + [_absolute(s) for s in sets], started=started)
+    finally:
+        for p in procs:
+            ctx.children.remove(p)
+    if not r["ok"]:
+        raise CommandError(ctx.t("try_bad", text=str(Problem(**r["problems"][0]))))
+    return [ctx.t("try_ok"), *(ctx.t("warning", text=n) for n in r["notes"])]
 
 
 @command("external", "FILE.yaml | FILE --task T --ann A.json [--images FOLDER] [--set key=value …]",
@@ -623,7 +650,7 @@ def _exit(ctx: Context, args: list[str]) -> list[str]:
 
 
 # the order in which they are listed
-_ORDER = ("new", "train", "eval", "predict", "export", "bench", "external", "sweep", "queue", "pause",
+_ORDER = ("new", "try", "train", "eval", "predict", "export", "bench", "external", "sweep", "queue", "pause",
           "resume", "cancel", "priority", "watch", "log", "compare", "data", "models", "modules", "weights",
           "gpu", "service", "theme", "lang", "guide", "help", "exit")
 COMMANDS = {n: COMMANDS[n] for n in _ORDER}

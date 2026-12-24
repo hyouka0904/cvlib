@@ -8,7 +8,8 @@ from typing import Any
 import torch
 from torch import nn
 
-from cvlib.core.registry import CRITERIA, POSTPROCESS
+from cvlib.core.registry import POSTPROCESS
+from cvlib.detectors.losses import CombinedLoss, build_criterion
 from cvlib.graph.model import GraphModel, build_graph_model
 from cvlib.graph.spec import GraphSpec
 from cvlib.kits import kit_class
@@ -149,9 +150,19 @@ class Detector(nn.Module):
         out = self.model(self.normalize(images), targets=targets if self.training else None)
         if targets is None:
             return out
+        return self.loss(out, targets, images, **criterion_kwargs)
+
+    def loss(self, out: Any, targets: list[dict[str, torch.Tensor]], images: torch.Tensor | None = None,
+             **criterion_kwargs: Any) -> dict[str, torch.Tensor]:
+        """The criterion on the output ``out`` that the model has just given for ``images``."""
         if self.criterion is None:
             raise RuntimeError("detector was built without a criterion")
-        return self.criterion(out, targets, **criterion_kwargs)
+        if isinstance(self.criterion, CombinedLoss):  # own losses may look at more than the output
+            criterion_kwargs.update(images=images, nodes=self.model.kept, model=self.model)
+        try:
+            return self.criterion(out, targets, **criterion_kwargs)
+        finally:
+            self.model.kept = {}  # they hold the whole backward graph
 
     @torch.no_grad()
     def predict(self, images: torch.Tensor) -> list[Detections]:
@@ -164,8 +175,10 @@ def build_detector(graph_spec: GraphSpec, recipe: dict[str, Any], with_criterion
     graph = build_graph_model(graph_spec)
     if kit:
         kit_class(kit)  # registers the task's criterion
-    criterion = CRITERIA.build(recipe["criterion"]) if with_criterion and recipe.get("criterion") else None
+    criterion = build_criterion(recipe) if with_criterion else None
     post = POSTPROCESS.build(recipe.get("postprocess") or {"type": "YOLOXPostprocess"}) if not kit else None
+    if isinstance(criterion, CombinedLoss):
+        graph.keep = criterion.nodes
     spec = InputSpec.from_cfg(recipe.get("input"))
     if graph_spec.task == "classify" and "resize" not in (recipe.get("input") or {}):
         spec.resize = "center_crop"  # the classification default, as in training and evaluation (cls_resize)

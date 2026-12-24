@@ -115,6 +115,9 @@ TEXTS: dict[str, tuple[str, str]] = {
     "more": ("{n} more", "還有 {n} 個"),
     # commands
     "c_new": ("queue an experiment step by step", "逐步建立並排入一個實驗"),
+    "c_try": ("send one batch through a training first", "先用一批資料試跑訓練"),
+    "try_ok": ("one batch went through: ready to train", "一批資料順利跑完，可以開始訓練"),
+    "try_bad": ("this will not train: {text}", "這樣無法訓練：{text}"),
     "c_train": ("queue a training", "排入訓練"), "c_eval": ("queue an evaluation", "排入評估"),
     "c_predict": ("queue inference on an image or video", "對圖片或影片推論"),
     "c_bench": ("queue a size and speed measurement", "量測大小與速度"),

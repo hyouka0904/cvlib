@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Any
 
 from cvlib import __version__
-from cvlib.compare import Results, clean_record, data_id
+from cvlib.compare import Results, _read, clean_record, data_id
 from cvlib.scheduler import Job
 from cvlib.scheduler.scheduler import _weights
 
@@ -30,6 +30,9 @@ TEXT: dict[str, tuple[str, str]] = {
     "training": ("Training", "訓練設定"),
     "hardware": ("Speed measurement", "速度量測"),
     "metric_differs": ("different metrics: these scores cannot be compared", "指標不同，分數不能互相比較"),
+    "metric_code": ("the same name for different code: these scores cannot be compared",
+                    "名稱相同，但計算的程式不同，分數不能互相比較"),
+    "own_data": ("data of {name}", "{name} 的資料"),
     "data_differs": ("different data: scores compare only within one group", "資料不同，只有同一組內的分數能比較"),
     "data_unknown": ("no telling whether this is the same data, so these scores are not ranked",
                      "無法確定資料是否相同，所以不排名"),
@@ -51,6 +54,7 @@ TEXT: dict[str, tuple[str, str]] = {
     "part": ("{data}, only {n} of the images", "{data}，只用其中 {n} 張"),
     "images": ("{n} images", "{n} 張圖"),
     "epochs": ("epochs", "訓練輪數"), "batch": ("batch size", "批次大小"), "optimizer": ("optimizer", "最佳化器"),
+    "losses": ("losses", "損失函數"), "args": ("arguments", "參數"),
     "augment": ("augmentation", "資料增強"), "start": ("start weights", "起始權重"), "scratch": ("none", "無"),
     "train_data": ("training data", "訓練資料"), "from": ("trained as", "訓練來源"),
     "title": ("Comparison", "比較報告"),
@@ -90,6 +94,8 @@ class Row:
     recipe: str | None = None
     task: str | None = None
     metric: str | None = None
+    metric_code: str | None = None  # of an own metric: differs when its code does
+    percent: bool | None = None  # None: known by the name of the metric
     better: str = "higher"
     value: float | None = None
     paper: float | None = None
@@ -118,14 +124,6 @@ def _size(v: Any) -> str | None:
     if isinstance(v, list | tuple):
         return str(v[0]) if len(v) == 2 and v[0] == v[1] else "x".join(str(x) for x in v)
     return str(v) if v else None
-
-
-def _read(path: Path) -> dict[str, Any]:
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return {}
-    return data if isinstance(data, dict) else {}
 
 
 class Reporter:
@@ -161,6 +159,15 @@ class Reporter:
             out["batch"] = str(batch)
         if optim:
             out["optimizer"] = " ".join(str(x) for x in (optim.get("type"), "lr", optim.get("lr")) if x is not None)
+        if r.get("losses"):
+            from cvlib.detectors.losses import terms
+
+            out["losses"] = " + ".join((f"{t.weight:g} " if t.weight != 1 else "") + t.type + (
+                f" {json.dumps(t.args)}" if t.args else "") for t in terms(r))
+        if r.get("args"):  # of an own experiment
+            out["args"] = ", ".join(f"{k}={v}" for k, v in sorted(r["args"].items()))
+        if (steps := (r.get("train") or {}).get("steps")) is not None:
+            out["epochs"] = f"{steps} steps"
         if aug := r.get("augment"):
             pairs = sorted(aug.items()) if isinstance(aug, dict) else []
             out["augment"] = ", ".join(f"{k}={v}" for k, v in pairs) or str(aug)
@@ -199,6 +206,9 @@ class Reporter:
         row = Row(label=job.name, kind=job.kind, id=job.id, recipe=base["recipe"], task=base["task"], metric=metric,
                   better=base["better"], value=value, epoch=base["epoch"], params=base["params"], gflops=base["gflops"],
                   latency_ms=base["latency_ms"], status=job.status, external=job.kind == "external")
+        by = self.res.measured_by(job, metric)
+        if row.task == "own" and job.kind != "external":
+            row.percent, row.metric_code = False, by.get("code") or "unknown"
         d = data_id(info.get("val"))
         n = record.get("images") if isinstance(record.get("images"), int) else None
         full = d.images if d else None
@@ -219,6 +229,8 @@ class Reporter:
                 row.data = self.t("gone", name=d.label)
             elif row.trial and row.data_key:
                 row.data_key = f"{row.data_key} {n}"
+        elif by.get("data"):
+            row.data, row.data_key = self.t("own_data", name=info.get("experiment") or base["recipe"]), by["data"]
         row.input = _size((record.get("size") or {}).get("input")) or _size(info.get("input"))
         speed = record.get("speed") if job.kind == "external" else None
         if row.latency_ms is not None:
@@ -301,9 +313,12 @@ def _checks(rows: list[Row], lang: str) -> list[dict[str, Any]]:
         out.append({"key": key, "title": t(key), "level": level, "text": text, "groups": groups})
 
     every = list(range(len(rows)))
-    metrics = [r.metric for r in rows]
+    names = [r.metric for r in rows]
+    mixed = {m for m in names if m and len({r.metric_code for r in rows if r.metric == m}) > 1}
+    metrics = [f"{r.metric} [{(r.metric_code or 'cvlib')[:8]}]" if r.metric in mixed else r.metric for r in rows]
     same = len(set(metrics)) == 1 and metrics[0] is not None
-    add("metric", "ok" if same else "bad", t("same") if same else t("metric_differs"), named(metrics, every))
+    add("metric", "ok" if same else "bad", t("same") if same else t("metric_code") if len(set(names)) == 1 and mixed
+        else t("metric_differs"), named(metrics, every))
     shown = []
     for r in rows:
         text = r.data or None
@@ -325,7 +340,7 @@ def _checks(rows: list[Row], lang: str) -> list[dict[str, Any]]:
     same = len(set(sizes)) == 1 and sizes[0] is not None
     add("input", "ok" if same else "note", t("same") if same else t("input_differs") if len(
         {s for s in sizes if s}) > 1 else t("unknown"), named(sizes, every))
-    fields = [k for k in ("from", "epochs", "batch", "optimizer", "augment", "start", "train_data")
+    fields = [k for k in ("from", "args", "losses", "epochs", "batch", "optimizer", "augment", "start", "train_data")
               if len({r.training.get(k) for r in rows}) > 1]
     unknown = [i for i, r in enumerate(rows) if not r.training]
     groups = []
@@ -354,10 +369,10 @@ def report(results: Results, ids: list[int], papers: list[str] | None = None, la
     ids = list(dict.fromkeys(ids))
     rows = [rep.job(base, results.sch.get(base["id"])) for base in results.rows(ids)]
     rows += [rep.paper(n) for n in dict.fromkeys(papers or [])]
-    letters: dict[tuple[str, str], str] = {}
+    letters: dict[tuple[str, str | None, str], str] = {}
     for r in rows:
         if r.metric and r.data_key and r.value is not None:
-            key = (r.metric, r.data_key)
+            key = (r.metric, r.metric_code, r.data_key)
             if key not in letters:
                 n = len(letters)
                 letters[key] = (chr(64 + n // 26) if n >= 26 else "") + chr(65 + n % 26)
@@ -393,7 +408,8 @@ def score(r: dict[str, Any], key: str = "value") -> str:
     v = r[key]
     if v is None:
         return ""
-    return f"{v * 100:.1f}" if percent(r["metric"]) else f"{v:.4g}"
+    share = r["percent"] if r.get("percent") is not None else percent(r["metric"])
+    return f"{v * 100:.1f}" if share else f"{v:.4g}"
 
 
 def _count(v: float | None) -> str:

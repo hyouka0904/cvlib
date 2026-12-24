@@ -1,0 +1,6 @@
+# A small network learns a picture (curves.py): an experiment outside the built-in tasks. A minute on a CPU.
+experiment: curves.FitPicture
+args: {width: 64}
+train: {batch: 256, seed: 0}
+optim: {type: Adam, lr: 0.01}
+schedule: {type: cosine, epochs: 30}

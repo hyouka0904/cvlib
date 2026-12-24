@@ -98,7 +98,9 @@ def recipe_summary(rid: str, path: Path) -> dict[str, Any]:
     model = r.get("model")
     model_id = config_id((path.parent / expand_vars(model)).resolve()) if isinstance(model, str) else None
     return {
-        "id": rid, "name": path.stem, "model": model_id or model, "task": _graph_task(path, model),
+        "id": rid, "name": path.stem, "model": model_id or model, "task": recipe_task_name(path, r),
+        "experiment": r.get("experiment"), "own": own_parts(path, r),
+        "losses": r.get("losses"), "metrics": r.get("metrics"),
         "scale": r.get("scale"),
         "num_classes": r.get("num_classes"), "img_size": _get(r, "data", "img_size"),
         "train_set": _get(r, "data", "train", "ann_file"), "val_set": _get(r, "data", "val", "ann_file"),
@@ -109,15 +111,39 @@ def recipe_summary(rid: str, path: Path) -> dict[str, Any]:
     }
 
 
+def recipe_task_name(recipe_path: Path, recipe: dict[str, Any]) -> str | None:
+    """Task of a recipe: ``own`` for an own experiment, else the one of its model graph."""
+    return "own" if recipe.get("experiment") else _graph_task(recipe_path, recipe.get("model"))
+
+
+def own_parts(recipe_path: Path, recipe: dict[str, Any]) -> list[str]:
+    """The own losses, metrics, experiment and model components that a recipe names. Read loosely: what is wrong with a
+    recipe is said when it is used."""
+    from cvlib.custom.sources import is_own
+
+    nodes = (_graph(recipe_path, recipe.get("model")) or {}).get("nodes")
+    if isinstance(nodes, dict):
+        nodes = list(nodes.values())
+    entries = [e for part in (nodes, recipe.get("losses"), recipe.get("metrics")) if isinstance(part, list)
+               for e in part]
+    names = [recipe.get("experiment"), *(e.get("type") if isinstance(e, dict) else e for e in entries)]
+    return sorted({n for n in names if isinstance(n, str) and is_own(n)})
+
+
 def _graph_task(recipe_path: Path, model: Any) -> str | None:
     """Task declared by a recipe's model graph (None when the graph cannot be read)."""
+    g = _graph(recipe_path, model)
+    return None if g is None else str(g.get("task", "detect"))
+
+
+def _graph(recipe_path: Path, model: Any) -> dict[str, Any] | None:
     if not isinstance(model, str):
         return None
     try:
-        g = yaml.safe_load((recipe_path.parent / expand_vars(model)).resolve().read_text(encoding="utf-8"))
-        return str((g or {}).get("task", "detect"))
-    except (OSError, yaml.YAMLError, AttributeError):
+        g = yaml.safe_load((recipe_path.parent / expand_vars(model)).resolve().read_text(encoding="utf-8")) or {}
+    except (OSError, yaml.YAMLError):
         return None
+    return g if isinstance(g, dict) else None
 
 
 def task_list() -> list[dict[str, Any]]:
@@ -127,8 +153,9 @@ def task_list() -> list[dict[str, Any]]:
     out = []
     for t in TASKS.values():
         kit = kit_class(t.kit) if t.kit else None
+        better = kit.metric_info[kit.best].better if kit and kit.best else "higher"
         out.append({"name": t.name, "label": t.label, "metric": kit.best if kit else t.primary_metric,
-                    "better": kit.metric_info[kit.best].better if kit else "higher", "kit": kit is not None,
+                    "better": better, "kit": kit is not None,
                     "inputs": kit.inputs if kit else "poses" if t.sequence else "image",
                     "frames": kit.frames if kit else True})
     return out
@@ -267,8 +294,8 @@ def derive_recipe(base_ref: str, graph_ref: str, name: str, overwrite: bool = Fa
     def fix(node: Any) -> Any:
         if isinstance(node, dict):
             return {k: (str((base.parent / v).resolve()) if k in PATH_KEYS and isinstance(v, str) and v
-                        and "${" not in v and not Path(v).expanduser().is_absolute() else fix(v))
-                    for k, v in node.items()}
+                        and "${" not in v and not Path(v).expanduser().is_absolute() else v if k == "args"
+                        else fix(v)) for k, v in node.items()}
         if isinstance(node, list):
             return [fix(v) for v in node]
         return node
@@ -285,6 +312,32 @@ def derive_recipe(base_ref: str, graph_ref: str, name: str, overwrite: bool = Fa
     path.write_text(header + yaml.safe_dump(data, sort_keys=False, allow_unicode=True), encoding="utf-8")
     rid = config_id(path)
     return recipe_summary(rid, path)
+
+
+def experiment_recipe(kind: str, name: str | None = None, overwrite: bool = False) -> dict[str, Any]:
+    """Write ``user/recipes/<name>.yaml`` that trains the user's experiment ``kind``."""
+    from cvlib.custom.helper import own_components
+
+    found = next((e for s in own_components()["sources"] for e in s["experiments"] if e["name"] == kind), None)
+    if found is None:
+        raise ValueError(f"no experiment {kind} among your modules (a class with a training_step)")
+    path = _user_file("recipes", name or kind.rsplit(".", 1)[-1], overwrite)
+    needed = [k for k, v in found["args"].items() if v is None]
+    text = f"# Trains {kind} (docs/features/own-training.md).\nexperiment: {kind}\n"
+    args = {k: v for k, v in found["args"].items() if v is not None}
+    text += yaml.safe_dump({"args": args}, sort_keys=False, allow_unicode=True) if args or not needed else "args:\n"
+    text += "".join(f"  # {k}: ...\n" for k in needed)
+    text += "# data:                     # what the class's dataset() gets for each split\n#   train: {root: /path}\n"
+    if found["data"]:
+        text += "train: {batch: 16, seed: 0}\nschedule: {epochs: 10}      # {type: cosine, warmup_epochs: 1} scales " \
+                "the learning rate\n"
+    else:
+        text += "train: {steps: 1000, eval_steps: 100, seed: 0}\n"
+    if not found["optimizers"]:
+        text += "optim: {type: AdamW, lr: 0.001}\n"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+    return {**recipe_summary(config_id(path), path), "path": str(path)}
 
 
 def _check_task(recipe: dict[str, Any], graph: Path, base_ref: str) -> None:

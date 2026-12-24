@@ -36,6 +36,8 @@ class GraphModel(nn.Module):
             self._plan.append((node.spec.id, list(node.spec.inputs), bool(getattr(node.cls, "uses_targets", False))))
         self.input_ids = [i.id for i in graph.spec.inputs]
         self.output_ids = list(graph.spec.outputs)
+        self.keep: tuple[str, ...] = ()  # nodes whose outputs of the last run are left in ``kept``
+        self.kept: dict[str, Any] = {}
 
     def forward(self, *inputs: torch.Tensor, targets: list[dict[str, torch.Tensor]] | None = None) -> Any:
         if len(inputs) != len(self.input_ids):
@@ -60,6 +62,7 @@ class GraphModel(nn.Module):
                 values[node_id] = self.nodes[node_id](*args, targets=targets, image_size=image_size)
             else:
                 values[node_id] = self.nodes[node_id](*args)
+        self.kept = {n: values[n] for n in self.keep}
         outs = [values[o] for o in self.output_ids]
         return outs[0] if len(outs) == 1 else tuple(outs)
 

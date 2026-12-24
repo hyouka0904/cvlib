@@ -136,6 +136,19 @@ class StreamIn(BaseModel):
     loop: bool = Field(False, description="start a video file over when it ends")
 
 
+class ExperimentRecipeIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    experiment: str = Field(min_length=1, max_length=300)
+    name: str = Field(min_length=1, max_length=80)
+    overwrite: bool = False
+
+
+class TryIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    recipe: str
+    overrides: list[str] = []
+
+
 class ModuleIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     path: str = Field(min_length=1, max_length=2000, description="a .py file or a folder on the server's machine")
@@ -361,6 +374,31 @@ def create_app(cfg: ServerConfig | None = None) -> FastAPI:
     @api.delete("/modules/{name}", status_code=204)
     def remove_module(name: str) -> None:
         _own(lambda: remove_source(name))
+
+    @api.post("/modules/recipes", status_code=201)
+    def experiment_recipe(body: ExperimentRecipeIn) -> dict[str, Any]:
+        """A recipe that trains an own experiment, saved under user/recipes."""
+        try:
+            return _own(lambda: catalog.experiment_recipe(body.experiment, body.name, body.overwrite))
+        except FileExistsError as e:
+            raise HTTPException(409, str(e)) from None
+        except ValueError as e:
+            raise HTTPException(422, str(e)) from None
+
+    trying = threading.Lock()
+
+    @api.post("/try")
+    def try_recipe(body: TryIn) -> dict[str, Any]:
+        """One batch through a training, on the CPU (:mod:`cvlib.engine.trial`)."""
+        from cvlib.engine.trial import trial_apart
+
+        path = _recipe_path(body.recipe)
+        if not trying.acquire(timeout=60):
+            raise HTTPException(409, "another training is being tried out; try again when it is done")
+        try:
+            return trial_apart(path, body.overrides)
+        finally:
+            trying.release()
 
     # ------------------------------------------------------------------ choosing a file of this machine
     @api.get("/files")

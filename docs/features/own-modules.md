@@ -10,7 +10,8 @@ training, evaluation, export and the queue.
 - Plain PyTorch classes work as they are; nothing of cvlib has to be imported or inherited.
 - A file stays where it is. It is read again when it changes, so you can keep editing it in your own editor.
 - Every training keeps a copy of the code it used; old checkpoints are evaluated with that copy.
-- Not included: own losses. An own head must give the output of the built-in one ([below](#heads)).
+- Own losses, metrics and whole experiments have a page of their own: [Own training](own-training.md). With the built-in
+  loss, an own head must give the output of the built-in one ([below](#heads)).
 
 ## Tutorial
 
@@ -157,4 +158,4 @@ the helper process, the server, and the whole way (train, change the file, evalu
 
 ## Related
 
-[Model graph](model-graph.md) · [Terminal interface](terminal-interface.md) · [Decision D33](../design/decisions.md)
+[Model graph](model-graph.md) · [Own training](own-training.md) · [Terminal interface](terminal-interface.md) · [Decision D33](../design/decisions.md)

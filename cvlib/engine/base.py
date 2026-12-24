@@ -45,6 +45,28 @@ def seed_everything(seed: int) -> None:
     torch.manual_seed(seed)
 
 
+def rng_state() -> dict[str, Any]:
+    """The state of every random number generator, in types that a checkpoint may hold."""
+    _, keys, pos, has_gauss, gauss = np.random.get_state()
+    out = {"torch": torch.get_rng_state(), "numpy": [int(x) for x in keys],
+           "numpy_pos": [int(pos), int(has_gauss), float(gauss)], "python": random.getstate()[1]}
+    if torch.cuda.is_available() and torch.cuda.is_initialized():
+        out["cuda"] = torch.cuda.get_rng_state()
+    return out
+
+
+def set_rng_state(rng: dict[str, Any]) -> None:
+    if "torch" in rng:
+        torch.set_rng_state(rng["torch"].cpu())
+    if "numpy" in rng:  # checkpoints written before numpy_pos existed: start of the state's next block
+        pos, has_gauss, gauss = rng.get("numpy_pos", (624, 0, 0.0))
+        np.random.set_state(("MT19937", np.asarray(rng["numpy"], dtype=np.uint32), pos, has_gauss, gauss))
+    if "python" in rng:
+        random.setstate((3, tuple(rng["python"]), None))
+    if "cuda" in rng and torch.cuda.is_available():
+        torch.cuda.set_rng_state(rng["cuda"].cpu())
+
+
 def build_param_groups(model: nn.Module, weight_decay: float,
                        lr_mult: dict[int, float] | None = None) -> list[dict[str, Any]]:
     """No weight decay on normalisation layers and biases.
@@ -358,6 +380,10 @@ class BaseTrainer:
             targets = [{k: v.to(self.device) for k, v in t.items()} for t in targets]
             images, targets = self._prepare(images, targets)
             lr = self._set_lr()
+            if hasattr(self.detector.criterion, "clock"):  # own losses may ask how far the training is
+                total = max(self.epochs * self.steps_per_epoch, 1)
+                self.detector.criterion.clock = {"epoch": self.epoch, "step": self.step,
+                                                 "progress": min(self.step / total, 1.0)}
             with autocast(self.device, self.amp_dtype):
                 losses = self._losses(images, targets)
             self.scaler.scale(losses["loss"] / self.accumulate).backward()

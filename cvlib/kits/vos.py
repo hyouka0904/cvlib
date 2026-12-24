@@ -306,6 +306,7 @@ class VOSKit(Kit):
     best = "JF"
     metric_info = {"JF": Metric(), "J": Metric(), "F": Metric()}
     inputs = "video_mask"
+    own_metrics = False  # the evaluation follows whole videos through parts of the model
     default_size = 384
     has_classes = False
 

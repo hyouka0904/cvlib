@@ -124,7 +124,8 @@ def _keep_code(job: Job) -> None:
 
     try:
         recipe = load_recipe(job.recipe, job.overrides)
-        recipe["model"]  # noqa: B018
+        if not recipe.get("experiment"):
+            recipe["model"]  # noqa: B018
     except Exception:  # noqa: BLE001  (the job reports its own error)
         return
     keep_for_run(recipe, Path(job.work_dir))
