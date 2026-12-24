@@ -332,6 +332,15 @@ def test_the_helper_survives_the_users_code(tmp_path):
     assert helper.helper().ask("check", kind="loop.M", inputs=[[8, "4"]])[0]["text"] == "(C=8, stride=4)"
 
 
+def test_the_helper_follows_the_home(tmp_path, monkeypatch):
+    for name in ("one", "two"):
+        monkeypatch.setenv("CVLIB_HOME", str(tmp_path / name))
+        f = tmp_path / f"{name}.py"
+        f.write_text("from torch import nn\n\n\nclass Block(nn.Module):\n    def forward(self, x):\n        return x\n")
+        add_source(f)
+        assert [s["name"] for s in own_components()["sources"]] == [name]
+
+
 def test_only_known_code_runs(tmp_path):
     s = add(tmp_path / "k.py", "class M(nn.Identity): pass\n")
     code = tmp_path / "run" / "code"

@@ -21,6 +21,7 @@ from typing import Any
 
 from cvlib.custom.errors import CustomError
 from cvlib.custom.sources import Source, check_enabled, files_stamp, sources
+from cvlib.home import cvlib_home
 from cvlib.scheduler.proc import popen_kwargs, terminate_tree
 
 ENV = "CVLIB_CUSTOM_HELPER"
@@ -38,6 +39,7 @@ class Helper:
         self._hopeless: dict[str, tuple[Any, float, str]] = {}
         self._proc: subprocess.Popen[str] | None = None
         self._lines: queue.Queue[str | None] = queue.Queue()
+        self._home = ""
         self._lock = threading.Lock()
 
     def ask(self, what: str, timeout: float | None = None, **args: Any) -> Any:
@@ -74,8 +76,11 @@ class Helper:
         return answer["result"]
 
     def _start(self) -> subprocess.Popen[str]:
+        home = str(cvlib_home())
         if self._proc is not None and self._proc.poll() is None:
-            return self._proc
+            if home == self._home:
+                return self._proc
+            self._stop()  # it knows the modules of the other home
         env = {**os.environ, ENV: "1", "CUDA_VISIBLE_DEVICES": "", "PYTHONIOENCODING": "utf-8"}
         proc = subprocess.Popen([sys.executable, "-m", "cvlib.custom.helper"], stdin=subprocess.PIPE,
                                 stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, encoding="utf-8",
@@ -89,7 +94,7 @@ class Helper:
             lines.put(None)
 
         threading.Thread(target=read, daemon=True, name="own-modules").start()
-        self._proc, self._lines = proc, lines
+        self._proc, self._lines, self._home = proc, lines, home
         return proc
 
     def _stop(self) -> None:
@@ -121,7 +126,8 @@ def own_components() -> dict[str, Any]:
     out = []
     for s in sources():
         try:
-            out.append(helper().ask("list", name=s.name))
+            if entry := helper().ask("list", name=s.name):  # none: just removed by another program
+                out.append(entry)
         except CustomError as e:
             problem = {**e.problem.to_dict(), "file": e.problem.file or str(s.path)}
             out.append({"name": s.name, "path": str(s.path), "stamp": "", "components": [], "problems": [problem],

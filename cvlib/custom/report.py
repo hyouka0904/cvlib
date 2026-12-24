@@ -65,7 +65,9 @@ def run(args: argparse.Namespace) -> tuple[list[str], int]:
     action = args.action or "ls"
     if action == "add":
         source = add_source(args.path, args.name)
-        entry = next(s for s in own_components()["sources"] if s["name"] == source.name)
+        entry = next((s for s in own_components()["sources"] if s["name"] == source.name), None)
+        if entry is None:
+            raise CustomError(f"{source.name} was removed again by another program")
         return listing(entry), 1 if entry["problems"] and not entry["components"] and not entry["experiments"] else 0
     if action == "rm":
         remove_source(args.name)
