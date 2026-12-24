@@ -385,7 +385,7 @@ def test_completion(ctx):
     def words(line: str) -> list[str]:
         return [w for _, w, _ in suggestions(ctx, line)]
 
-    assert words("/pr") == ["/predict", "/priority"] and words("/") == [f"/{c}" for c in commands.COMMANDS]
+    assert words("/pr") == ["/preview", "/predict", "/priority"] and words("/") == [f"/{c}" for c in commands.COMMANDS]
     assert words("train") == [] and words("/wat x") == []
     assert "yolox_synthetic_smoke" in words("/train yolox_syn") and "yolox_synthetic_smoke" in words("/train smoke")
     assert "--weights" in words("/train yolox_s_coco --w") and "yolox_s" in words("/eval yolox_s_coco --weights yolox")

@@ -83,11 +83,12 @@ class Preview:
 
 
 def preview_apart(recipe: str | Path, overrides: list[str], count: int = 8, timeout: float = 300.0,
-                  started: Any = None) -> dict[str, Any]:
-    """:func:`preview` in a process of its own, for the interfaces; ``ValueError`` says what is wrong."""
+                  started: Any = None, output: str | Path | None = None) -> dict[str, Any]:
+    """:func:`preview` in a process of its own, for the interfaces; ``ValueError`` says what is wrong. ``output``: a
+    file for all pictures in one."""
     try:
-        out = apart(["preview", str(recipe), "--count", str(count), *(["--set", *overrides] if overrides else [])],
-                    timeout, started)
+        out = apart(["preview", str(recipe), "--count", str(count), *(["--output", str(output)] if output else []),
+                     *(["--set", *overrides] if overrides else [])], timeout, started)
     except TimeoutError:
         raise ValueError(f"the first batches took longer than {timeout:.0f} s") from None
     except ChildProcessError as e:

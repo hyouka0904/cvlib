@@ -43,7 +43,7 @@ READING = re.compile(r"^(?:im)?(?:read|open|decode)(?:$|_|into|bytes)|^(?:load|l
 
 class ProfileSpec(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    analysis: Literal["profile"] = "profile"
+    analysis: Literal["profile"]
     recipe: str
     set: list[str] = Field(default_factory=list)
     steps: int = Field(20, ge=2, le=1000)
@@ -500,7 +500,7 @@ def lines(d: dict[str, Any], show: int = 8) -> list[str]:
     c = d["data"]
     if c["samples"]:
         out.append(f"one sample in one process: {c['read'] * 1000:.2f} ms to read, {c['prepare'] * 1000:.2f} ms to "
-                   f"prepare; the model would need about {d['workers_needed']} workers to never wait")
+                   f"prepare; workers needed so that the model never waits: about {d['workers_needed']}")
         out += [f"  {ms(s['seconds'])}  {s['name']}  {s['where']}" for s in c["slow"][:show]]
     out.append(f"checkpoint: {d['checkpoint']['seconds'] * 1000:.0f} ms, {size(d['checkpoint']['bytes'])}")
     m = d["memory"]

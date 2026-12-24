@@ -217,7 +217,10 @@ class Scheduler:
 
             if overrides or extra_args:
                 raise ValueError("an analysis is described by its file alone")
-            errors, warnings = [], check(load(recipe))
+            spec = load(recipe)
+            errors, warnings = [], check(spec)
+            if spec.analysis == "explore" and spec.model is None and spec.features == "pixels":
+                gpus = gpus or 0  # it only reads files
         elif kind == "cameras":
             from cvlib.scene.estimate import check as check_photos
             from cvlib.scene.estimate import load_spec

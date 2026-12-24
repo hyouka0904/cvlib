@@ -57,6 +57,7 @@ TEXT: dict[str, tuple[str, str]] = {
     "epochs": ("epochs", "訓練輪數"), "batch": ("batch size", "批次大小"), "optimizer": ("optimizer", "最佳化器"),
     "losses": ("losses", "損失函數"), "args": ("arguments", "參數"),
     "augment": ("augmentation", "資料增強"), "start": ("start weights", "起始權重"), "scratch": ("none", "無"),
+    "lora": ("LoRA", "LoRA"), "teacher": ("teacher", "老師模型"),
     "train_data": ("training data", "訓練資料"), "from": ("trained as", "訓練來源"),
     "title": ("Comparison", "比較報告"),
     "created": ("Created {when} with cvlib {version}.", "{when} 由 cvlib {version} 產生。"),
@@ -176,6 +177,13 @@ class Reporter:
         start = (_weights(list(job.extra_args or [])) if job else None) or r.get("pretrained")
         start = (start.get("source") or start.get("path")) if isinstance(start, dict) else start
         out["start"] = Path(str(start)).name if start else self.t("scratch")
+        if (low := r.get("lora")) and (not isinstance(low, dict) or low.get("rank", 8)):
+            pairs = {"rank": 8, **low} if isinstance(low, dict) else {}
+            out["lora"] = ", ".join(f"{k}={v}" for k, v in sorted(pairs.items())) or str(low)
+        if isinstance(teacher := (r.get("distill") or {}).get("teacher"), dict):
+            given = [Path(str(teacher[k])) for k in ("recipe", "source", "path") if teacher.get(k)]
+            out["teacher"] = " ".join(str(Path(p.parent.name) / p.name) if p.suffix in (".pt", ".pth") else p.stem
+                                      for p in given)  # every training calls its file best.pt
         if isinstance(data, dict) and (d := data_id(data)):
             mark = "" if not d.key or d.key.startswith(("folder ", "file ")) else d.key  # the hash of the file
             out["train_data"] = d.label + (f" ({mark[:8]})" if mark else "")
@@ -351,7 +359,8 @@ def _checks(rows: list[Row], lang: str) -> list[dict[str, Any]]:
     same = len(set(sizes)) == 1 and sizes[0] is not None
     add("input", "ok" if same else "note", t("same") if same else t("input_differs") if len(
         {s for s in sizes if s}) > 1 else t("unknown"), named(sizes, every))
-    fields = [k for k in ("from", "args", "losses", "epochs", "batch", "optimizer", "augment", "start", "train_data")
+    fields = [k for k in ("from", "args", "losses", "epochs", "batch", "optimizer", "augment", "start", "lora",
+                          "teacher", "train_data")
               if len({r.training.get(k) for r in rows}) > 1]
     unknown = [i for i, r in enumerate(rows) if not r.training]
     groups = []

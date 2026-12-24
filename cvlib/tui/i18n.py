@@ -115,6 +115,8 @@ TEXTS: dict[str, tuple[str, str]] = {
     "more": ("{n} more", "還有 {n} 個"),
     # commands
     "c_new": ("queue an experiment step by step", "逐步建立並排入一個實驗"),
+    "c_preview": ("the pictures and labels that go into the model", "先看實際送進模型的圖與標註"),
+    "preview_file": ("pictures: {path}", "圖片：{path}"),
     "c_try": ("send one batch through a training first", "先用一批資料試跑訓練"),
     "try_ok": ("one batch went through: ready to train", "一批資料順利跑完，可以開始訓練"),
     "try_bad": ("this will not train: {text}", "這樣無法訓練：{text}"),
@@ -122,7 +124,8 @@ TEXTS: dict[str, tuple[str, str]] = {
     "c_predict": ("queue inference on an image or video", "對圖片或影片推論"),
     "c_bench": ("queue a size and speed measurement", "量測大小與速度"),
     "c_export": ("queue an ONNX export", "匯出 ONNX"),
-    "c_analyze": ("how models behave: disturbances, features, pictures", "分析模型：抗干擾、特徵分布、並排對照"),
+    "c_analyze": ("models, data and speed: disturbances, features, pictures, explore, profile",
+                  "分析模型、資料與速度：抗干擾、特徵分布、並排對照、資料探索、效能"),
     "c_scene": ("photos with cameras for 3-D work: import, estimate, check, split", "3D 場景：照片與相機"),
     "c_study": ("several seeds, ablations and their tables", "多個隨機種子、消融實驗與表格"),
     "c_sweep": ("queue one training per combination of values", "多組參數一次排入"),

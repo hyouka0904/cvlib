@@ -48,6 +48,8 @@ FLAT = 1.5  # grey levels: below this spread a picture shows nothing
 ODD = 3.5  # robust standard deviations
 PIXELS, DINO = "pixels", "dinov2"
 DINO_WEIGHTS, DINO_RECIPE = "dinov2_vits14", "recipes/dinov2_vits14_cls.yaml"
+NOT_ONE_PICTURE = ("own", "action", "interaction", "pose3d", "flow", "video", "vos")
+NEEDS_PICTURES = "{name} does not take single pictures; use a model that does, or dinov2"
 LABELLED, UNLABELLED = "labelled", "unlabelled"
 SUFFIXES = {".jpg", ".jpeg", ".png", ".bmp", ".webp", ".tif", ".tiff"}
 Array = np.ndarray
@@ -66,7 +68,7 @@ class ExploreSpec(BaseModel):
     the annotation pages. ``pool``: a folder of pictures without labels to choose from."""
 
     model_config = ConfigDict(extra="forbid")
-    analysis: Literal["explore"] = "explore"
+    analysis: Literal["explore"]
     recipe: str | None = None
     set: list[str] = Field(default_factory=list)
     folders: list[str] = Field(default_factory=list)
@@ -144,7 +146,10 @@ def check(spec: ExploreSpec) -> list[str]:
     if spec.model:
         from cvlib.analysis.jobs import check_model
 
-        warnings += check_model(spec.model)[0]
+        found, task = check_model(spec.model)
+        warnings += found
+        if task in NOT_ONE_PICTURE:
+            raise AnalysisError(NEEDS_PICTURES.format(name=spec.model.name or Path(spec.model.recipe).stem))
     elif spec.node:
         raise AnalysisError("node is a part of a model, and none is named")
     return warnings
@@ -445,8 +450,8 @@ class ModelFeatures:
         from cvlib.tasks import recipe_task
 
         task = recipe_task(recipe)
-        if task.name == "own" or task.name in ("action", "interaction", "pose3d", "flow", "video", "vos"):
-            raise AnalysisError(f"{name} does not take single pictures; use a model that does, or dinov2")
+        if task.name in NOT_ONE_PICTURE:
+            raise AnalysisError(NEEDS_PICTURES.format(name=name))
         self.name, self.device, self.size = name, pick_device(device), input_size(recipe, 224)
         det, report = _load(recipe, weights, self.device)
         if not partly:
@@ -645,7 +650,10 @@ def run(spec: ExploreSpec, out: Path, device: str | None = None,
     twin = {i: g[0] for g in groups for i in g}
     k = min(NEAR, len(items) - 1)
     at, near = neighbours(x, k)
-    in_pool = [i for i, it in enumerate(items) if it.split == UNLABELLED and i not in set(blank)]
+    # of the copies of a picture one is enough, and none when it is labelled already
+    skip = set(blank) | {i for g in groups for i in g if items[i].split == UNLABELLED and (
+        any(items[j].split != UNLABELLED for j in g) or i != g[0])}
+    in_pool = [i for i, it in enumerate(items) if it.split == UNLABELLED and i not in skip]
     known = [i for i, it in enumerate(items) if it.split != UNLABELLED]
     data: dict[str, Any] = {
         "features": {"name": model.name if model else PIXELS, "node": model.node if model else None,

@@ -158,6 +158,10 @@ class TryIn(BaseModel):
     overrides: list[str] = []
 
 
+class PreviewIn(TryIn):
+    count: int = Field(8, ge=1, le=64)
+
+
 class ModuleIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     path: str = Field(min_length=1, max_length=2000, description="a .py file or a folder on the server's machine")
@@ -226,7 +230,8 @@ def _load_modules() -> None:
     same time wait for each other; Python then hands one of them a half-loaded module, and the request fails. This
     takes a minute on a slow disk, and Python answers nothing while it loads a large library. So the first request
     outside ``READY`` starts it, when the window already has its page."""
-    for name in ("engine", "kits", "kits.run", "study_report", "fairness", "pipeline.nodes", "external.jobs",
+    for name in ("engine", "kits", "kits.run", "engine.preview", "study_report", "fairness", "pipeline.nodes",
+                 "external.jobs",
                  "engine.predictor", "custom.listing", "server.inference", "analysis.jobs", "analysis.explain",
                  "analysis.figure", "scene.evaluate", "scene.estimate", "scene.viewer"):
         importlib.import_module(f"cvlib.{name}")
@@ -440,6 +445,22 @@ def create_app(cfg: ServerConfig | None = None) -> FastAPI:
             raise HTTPException(409, "another training is being tried out; try again when it is done")
         try:
             return trial_apart(path, body.overrides)
+        finally:
+            trying.release()
+
+    @api.post("/preview")
+    def preview_recipe(body: PreviewIn) -> dict[str, Any]:
+        """The first samples that a training would send into the model (:mod:`cvlib.engine.preview`): ``{"batch",
+        "notes", "tiles": [{"image": PNG in base64 or null, "text"}]}``."""
+        from cvlib.engine.preview import preview_apart
+
+        path = _recipe_path(body.recipe)
+        if not trying.acquire(timeout=60):
+            raise HTTPException(409, "another training is being tried out; try again when it is done")
+        try:
+            return preview_apart(path, body.overrides, body.count)
+        except ValueError as e:
+            raise HTTPException(422, str(e)) from None
         finally:
             trying.release()
 

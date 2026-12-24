@@ -100,22 +100,23 @@ def cmd_preview(args: argparse.Namespace) -> int:
         return 1
     finally:
         sys.stdout = out
-    if args.json:
-        print(json.dumps(result.to_dict()))
-        return 0
-    print(f"a batch: {result.batch}")
-    for i, t in enumerate(result.tiles, 1):
-        print(f"  {i:>2}  {t.text}")
-    for n in result.notes:
-        print(f"note: {n}")
+    if not args.json:
+        print(f"a batch: {result.batch}")
+        for i, t in enumerate(result.tiles, 1):
+            print(f"  {i:>2}  {t.text}")
+        for n in result.notes:
+            print(f"note: {n}")
     sheet = result.sheet()
-    if sheet is not None:
-        path = Path(args.output)
+    if sheet is not None and (args.output or not args.json):
+        path = Path(args.output or "preview.png")
         path.parent.mkdir(parents=True, exist_ok=True)
         if not imwrite(path, sheet):
             print(f"error: cannot write {path}", file=sys.stderr)
             return 1
-        print(path)
+        if not args.json:
+            print(path)
+    if args.json:
+        print(json.dumps(result.to_dict()))
     return 0
 
 
@@ -1182,15 +1183,49 @@ def cmd_stream(args: argparse.Namespace) -> int:
 def cmd_weights(args: argparse.Namespace) -> int:
     from cvlib.weights.download import SOURCES, fetch
 
+    if args.output and args.action != "merge":
+        print(f"error: `cvlib weights {args.action}` writes no file of your choice", file=sys.stderr)
+        return 2
     if args.action == "list":
         width = max(len(n) for n in SOURCES)
         for s in SOURCES.values():
             print(f"{s.name:<{width}} {s.license:<12} {s.url}")
         return 0
+    if args.action == "merge":
+        return _merge_weights(args)
     if args.name not in SOURCES:
         print(f"error: unknown weights '{args.name or ''}'; `cvlib weights list` shows the names", file=sys.stderr)
         return 2
     print(fetch(args.name))
+    return 0
+
+
+def _merge_weights(args: argparse.Namespace) -> int:
+    """A checkpoint of a LoRA training as one with ordinary weights, for use outside cvlib."""
+    import torch
+
+    from cvlib.weights.convert import read_state_dict
+    from cvlib.weights.legacy import read_checkpoint
+    from cvlib.weights.lora import has_lora
+
+    if not args.name or not args.output:
+        print("error: cvlib weights merge RUN/best.pt MERGED.pt", file=sys.stderr)
+        return 2
+    path, out = Path(args.name), Path(args.output)
+    if not path.is_file():
+        print(f"error: there is no file {path}", file=sys.stderr)
+        return 2
+    if out.exists():
+        print(f"error: {out} exists already", file=sys.stderr)
+        return 2
+    ckpt = read_checkpoint(path)
+    if not isinstance(ckpt, dict) or not any(has_lora(s) for s in (ckpt, ckpt.get("model") or {})):
+        print(f"error: {path} holds no LoRA layers: there is nothing to merge", file=sys.stderr)
+        return 1
+    state = read_state_dict(path)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    torch.save({"model": state}, out)
+    print(f"{out}: {len(state)} tensors, LoRA added to the weights")
     return 0
 
 
@@ -1841,7 +1876,7 @@ def build_parser() -> argparse.ArgumentParser:
     pv.add_argument("recipe")
     pv.add_argument("--set", nargs="+", default=[], metavar="key.path=value")
     pv.add_argument("--count", type=int, default=8, help="how many samples (default 8)")
-    pv.add_argument("--output", default="preview.png", help="one picture with all samples (default preview.png)")
+    pv.add_argument("--output", help="one picture with all samples (default preview.png)")
     pv.add_argument("--json", action="store_true", help="the result as JSON, with the pictures in base64")
     pv.set_defaults(func=cmd_preview)
 
@@ -2038,9 +2073,10 @@ def build_parser() -> argparse.ArgumentParser:
     a.add_argument("--set", nargs="*", help="override recipe values, e.g. schedule.epochs=20")
     an.set_defaults(func=cmd_annotate)
 
-    w = sub.add_parser("weights", help="list or download official weights")
-    w.add_argument("action", choices=["list", "fetch"])
-    w.add_argument("name", nargs="?")
+    w = sub.add_parser("weights", help="list or download official weights; merge the LoRA layers of a checkpoint")
+    w.add_argument("action", choices=["list", "fetch", "merge"])
+    w.add_argument("name", nargs="?", help="fetch: a name of the list; merge: a checkpoint")
+    w.add_argument("output", nargs="?", help="merge: the file to write")
     w.set_defaults(func=cmd_weights)
 
     from cvlib.custom.report import add_arguments

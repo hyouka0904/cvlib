@@ -37,6 +37,10 @@ OPTIONS = {
     "study": ("--seeds", "--without", "--vary", "--set", "--stop", "--try", "--name", "--gpus", "--priority"),
     "analyze": ("--limit", "--corruptions", "--strengths", "--seed", "--node", "--samples", "--count", "--conf",
                 "--set", "--name", "--gpus", "--priority"),
+    "explore": ("--pool", "--features", "--like", "--suggest", "--outliers", "--same", "--limit", "--set", "--name",
+                "--gpus", "--priority"),
+    "profile": ("--steps", "--set", "--name", "--gpus", "--priority"),
+    "preview": ("--count", "--output", "--set"),
 }
 
 
@@ -291,6 +295,22 @@ for _kind, _args in (("train", "RECIPE [--name N] [--gpus N] [--weights W] [--se
     command(_kind, _args, _recipes(_kind), slow=True)(_queue_job(_kind))
 
 
+@contextlib.contextmanager
+def _child(ctx: Context) -> Iterator[Callable[[Any], None]]:
+    """Takes the processes that a command starts: they end with the interface."""
+    procs: list[Any] = []
+
+    def started(p: Any) -> None:
+        procs.append(p)
+        ctx.children.append(p)
+
+    try:
+        yield started
+    finally:
+        for p in procs:
+            ctx.children.remove(p)
+
+
 @command("try", "RECIPE [--set key=value …]", _recipes("train"), slow=True)
 def _try(ctx: Context, args: list[str]) -> list[str]:
     from cvlib.engine.trial import trial_apart
@@ -301,20 +321,40 @@ def _try(ctx: Context, args: list[str]) -> list[str]:
     rest, sets = _split_set(args[1:])
     if rest:
         raise usage(ctx, "try")
-    procs: list[Any] = []
-
-    def started(p: Any) -> None:
-        procs.append(p)
-        ctx.children.append(p)  # ends with the interface
-
-    try:
+    with _child(ctx) as started:
         r = trial_apart(recipe, overrides + [_absolute(s) for s in sets], started=started)
-    finally:
-        for p in procs:
-            ctx.children.remove(p)
     if not r["ok"]:
         raise CommandError(ctx.t("try_bad", text=str(Problem(**r["problems"][0]))))
     return [ctx.t("try_ok"), *(ctx.t("warning", text=n) for n in r["notes"])]
+
+
+@command("preview", "RECIPE [--count 8] [--output FILE.png] [--set key=value …]", _recipes("preview"), slow=True)
+def _preview(ctx: Context, args: list[str]) -> list[str]:
+    from cvlib.engine.preview import MAX_COUNT, preview_apart
+    from cvlib.home import cvlib_home
+
+    if not args or args[0].startswith("-"):
+        raise usage(ctx, "preview")
+    recipe, overrides, _, name = _model_of(ctx, args[0])
+    rest, sets = _split_set(args[1:])
+    count = _take(rest, "--count", ctx, True)
+    output = _take(rest, "--output", ctx)
+    if rest or (count is not None and not 1 <= count <= MAX_COUNT):
+        raise usage(ctx, "preview")
+    path = Path(output).expanduser().resolve() if output else \
+        cvlib_home() / "previews" / (re.sub(r"[^\w.-]+", "-", name) + ".png")
+    with _child(ctx) as started:
+        try:
+            r = preview_apart(recipe, overrides + [_absolute(s) for s in sets], count or 8, started=started,
+                              output=path)
+        except ValueError as e:
+            raise CommandError(str(e)) from None
+    lines = [r["batch"], *(f"{i:>3}  {t['text']}" for i, t in enumerate(r["tiles"], 1)),
+             *(ctx.t("warning", text=n) for n in r["notes"])]
+    if any(t["image"] for t in r["tiles"]):
+        lines.append(ctx.t("preview_file", path=path))
+    ctx.ui.show_text("/preview", [x for x in lines if x])
+    return []
 
 
 @command("external", "FILE.yaml | FILE --task T --ann A.json [--images FOLDER] [--set key=value …]",
@@ -577,9 +617,13 @@ def _study(ctx: Context, args: list[str]) -> list[str]:
 
 def _analyze_words(ctx: Context, args: list[str]) -> list[tuple[str, str]]:
     if not args:
-        return [(w, "") for w in ("robust", "features", "pictures", "compare", "explain", "figure", "corruptions")]
+        return [(w, "") for w in (*ANALYSES, "compare", "explain", "figure", "corruptions")]
+    if args[0] in ("explore", "profile"):
+        if len(args) == 1:
+            return [(r, "") for r in ctx.backend.recipes()]
+        return [(o, "") for o in OPTIONS[args[0]] if o not in args]
     if args[0] in ("robust", "features", "pictures", "compare", "explain"):
-        more = args[0] in ANALYSES and len(args) > 1
+        more = args[0] not in ("compare", "explain") and len(args) > 1
         options = [(o, "") for o in OPTIONS["analyze"] if more and o not in args]
         jobs = ctx.backend.sch.list(limit=200)
         return [*((str(j.id), j.name) for j in jobs if j.status == "done" and j.kind in ("train", "eval")), *options]
@@ -618,10 +662,11 @@ def _scene(ctx: Context, args: list[str]) -> list[str]:
     return lines
 
 
-ANALYSES = ("robust", "features", "pictures")
+ANALYSES = ("robust", "features", "pictures", "explore", "profile")  # jobs
 
 
-@command("analyze", "[robust|features|pictures JOB … [--limit N] | compare JOB JOB | explain JOB IMAGE | "
+@command("analyze", "[robust|features|pictures JOB … [--limit N] | explore RECIPE|FOLDER …|dataset:N [--pool FOLDER] | "
+                    "profile RECIPE [--steps N] | compare JOB JOB | explain JOB IMAGE | "
                     "figure FOLDER FILE.pdf|.svg|.png | corruptions]", _analyze_words, slow=True)
 def _analyze(ctx: Context, args: list[str]) -> list[str]:
     from cvlib.cli.analyze import run
@@ -635,6 +680,14 @@ def _analyze(ctx: Context, args: list[str]) -> list[str]:
         if parsed.out:
             raise CommandError("the results are kept in the folder of the job: leave out --out")
         parsed.queue = True
+        if parsed.action == "profile":
+            parsed.recipe, found, _, _ = _model_of(ctx, parsed.recipe)
+            parsed.set = [*found, *map(_absolute, parsed.set)]
+        elif parsed.action == "explore":
+            parsed.source = [str(Path(s).expanduser()) for s in parsed.source]
+            parsed.set = [_absolute(s) for s in parsed.set]
+            if len(parsed.source) == 1 and (path := ctx.backend.recipe_path(parsed.source[0])):
+                parsed.source = [str(path)]
     lines = run(parsed, ctx.backend.sch)
     if len(lines) > 3:
         ctx.ui.show_text("/analyze", lines)
@@ -748,8 +801,7 @@ def _exit(ctx: Context, args: list[str]) -> list[str]:
 
 
 # the order in which they are listed
-_ORDER = ("new", "try", "train", "eval", "predict", "export", "bench", "external", "sweep", "study", "analyze",
-          "scene", "queue", "pause", "resume", "cancel", "priority", "watch", "log", "compare", "data", "models",
-          "modules",
-          "weights", "gpu", "service", "theme", "lang", "guide", "help", "exit")
+_ORDER = ("new", "preview", "try", "train", "eval", "predict", "export", "bench", "external", "sweep", "study",
+          "analyze", "scene", "queue", "pause", "resume", "cancel", "priority", "watch", "log", "compare", "data",
+          "models", "modules", "weights", "gpu", "service", "theme", "lang", "guide", "help", "exit")
 COMMANDS = {n: COMMANDS[n] for n in _ORDER}

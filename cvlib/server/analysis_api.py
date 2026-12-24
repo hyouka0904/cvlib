@@ -23,10 +23,12 @@ class AnalysisModelIn(BaseModel):
 
 
 class AnalysisIn(BaseModel):
-    """What :class:`cvlib.analysis.jobs.Spec` holds; the models are finished jobs, or a recipe with its weights."""
+    """What :class:`cvlib.analysis.jobs.Spec` holds; the models are finished jobs, or a recipe with its weights.
+    ``explore`` (:class:`cvlib.analysis.explore.ExploreSpec`) and ``profile`` (``ProfileSpec``) have everything in
+    ``options``; the first model gives ``explore`` its features."""
 
     model_config = ConfigDict(extra="forbid")
-    analysis: Literal["robust", "features", "pictures"]
+    analysis: Literal["robust", "features", "pictures", "explore", "profile"]
     jobs: list[int] = Field(default_factory=list, max_length=6)
     models: list[AnalysisModelIn] = Field(default_factory=list, max_length=6)
     options: dict[str, Any] = Field(default_factory=dict, description="limit, corruptions, strengths, seed, node, …")
@@ -79,7 +81,17 @@ def analysis_router(sch: Any, infer: Any, recipe_path: Callable[[str], Path], jo
         try:
             models = [jobs.model_in(jobs.model_of_job(_get(i, None))).model_dump() for i in body.jobs]
             models += [{**m.model_dump(), "recipe": str(recipe_path(m.recipe))} for m in body.models]
-            spec = jobs.parse({**body.options, "analysis": body.analysis, "models": models})
+            data = {**body.options, "analysis": body.analysis}
+            if body.analysis in jobs.KINDS:
+                data["models"] = models
+            else:
+                if models and body.analysis == "explore":
+                    data["model"] = models[0]
+                if len(models) > (body.analysis == "explore"):
+                    raise ValueError(f"{body.analysis} takes no {'more ' if body.analysis == 'explore' else ''}models")
+                if isinstance(data.get("recipe"), str):
+                    data["recipe"] = str(recipe_path(data["recipe"]))
+            spec = jobs.parse(data)
             job = jobs.queue(sch, spec, body.gpus, body.priority)
         except ValueError as e:
             raise HTTPException(422, str(e)) from None

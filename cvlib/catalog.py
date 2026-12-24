@@ -100,7 +100,7 @@ def recipe_summary(rid: str, path: Path) -> dict[str, Any]:
     return {
         "id": rid, "name": path.stem, "model": model_id or model, "task": recipe_task_name(path, r),
         "experiment": r.get("experiment"), "own": own_parts(path, r),
-        "losses": r.get("losses"), "metrics": r.get("metrics"),
+        "losses": r.get("losses"), "metrics": r.get("metrics"), "lora": r.get("lora"), "distill": r.get("distill"),
         "scale": r.get("scale"),
         "num_classes": r.get("num_classes"), "img_size": _get(r, "data", "img_size"),
         "train_set": _get(r, "data", "train", "ann_file"), "val_set": _get(r, "data", "val", "ann_file"),

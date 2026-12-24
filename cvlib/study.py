@@ -49,7 +49,8 @@ NOT_ZERO = re.compile(r"(.*[._])?(lr|epochs|batch|base_batch|steps|interval|scal
                       r"(input|graph_overrides)\..*")
 # of the settings outside augment, those whose part in the result people ask about
 OFFERED = re.compile(r".*(weight|decay|smoothing|clip_grad|momentum|nesterov|ema|sigma|dropout|noise)[^.]*")
-TOP = ("losses", "metrics", "pretrained", "scale", "num_classes", "eval", "postprocess")  # may be missing
+TOP = ("losses", "metrics", "pretrained", "lora", "distill", "scale", "num_classes", "eval",
+       "postprocess")  # may be missing
 KINDS = ("node", "loss", "aug")  # what "without" names; anything else is a key of the recipe
 
 

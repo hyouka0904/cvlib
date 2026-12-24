@@ -103,6 +103,10 @@ def test_what_to_label_next_and_what_is_like_it(folders, tmp_path):
     assert d["items"][d["like"]["items"][0]["item"]]["key"] == "01.png"
     assert (tmp_path / "out" / "suggested.txt").read_text().splitlines()[0] == str(folders["new"] / "white.png")
     assert go(tmp_path / "o2", folders=[str(folders["a"])], pool=str(folders["new"]), suggest=99)["suggested"][-1]
+    imwrite(folders["new"] / "white too.png", white)
+    d = go(tmp_path / "o3", folders=[str(folders["a"])], pool=str(folders["new"]), suggest=99)
+    keys = [d["items"][s["item"]]["key"] for s in d["suggested"]]
+    assert sorted(keys) == [*(f"{i:02}.png" for i in range(6)), "white too.png"]  # one of the two, no blank, no copy
 
 
 def test_classification_with_another_label(synthetic_cls, tmp_path):
