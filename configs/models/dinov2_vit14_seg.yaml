@@ -1,0 +1,22 @@
+# ViT-S/14 segmenter: the backbone of DINOv2 (weights dinov2_vits14; scale b: dinov2_vitb14), its patches as one
+# feature map, enlarged twofold beside the map itself. The input size has to be a multiple of 14.
+name: dinov2_vit14_seg
+task: semantic_seg
+scale: {depth: 1.0, width: 1.0}
+scales:
+  ti: {depth: 1.0, width: 0.5}
+  s: {depth: 1.0, width: 1.0}
+  b: {depth: 1.0, width: 2.0}
+inputs:
+  - {id: image, channels: 3}
+nodes:
+  - {id: embed, type: ViTEmbed, in: [image], args: {dim: 384, patch: 14, grid: 37}, group: backbone}
+  - {id: blocks1, type: ViTBlocks, in: [embed], args: {n: 3, layer_scale: 1.0}, group: backbone}
+  - {id: blocks2, type: ViTBlocks, in: [blocks1], args: {n: 3, layer_scale: 1.0}, group: backbone}
+  - {id: blocks3, type: ViTBlocks, in: [blocks2], args: {n: 3, layer_scale: 1.0}, group: backbone}
+  - {id: blocks4, type: ViTBlocks, in: [blocks3], args: {n: 3, layer_scale: 1.0}, group: backbone}
+  - {id: norm, type: TokenNorm, in: [blocks4], group: backbone}
+  - {id: map, type: TokensToMap, in: [norm], group: neck}
+  - {id: fine, type: MapPyramid, in: [map], args: {out_ch: 256, zoom: 2}, group: neck}
+  - {id: head, type: SegHead, in: [fine, map], args: {num_classes: 21, width: 128, dropout: 0.1}, group: head}
+outputs: [head]

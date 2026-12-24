@@ -1,0 +1,27 @@
+# FCOS on a plain ViT-S/16: the simple feature pyramid of ViTDet (Li et al., 2022) makes strides 8 to 128 out of the
+# one map of the backbone (weights dino_vits16; scale b: dino_vitb16).
+# ViTDet itself has a two-stage head and window attention; this one keeps global attention in every block.
+name: dino_vit16_fcos
+task: detect
+scale: {depth: 1.0, width: 1.0}
+scales:
+  ti: {depth: 1.0, width: 0.5}
+  s: {depth: 1.0, width: 1.0}
+  b: {depth: 1.0, width: 2.0}
+inputs:
+  - {id: image, channels: 3}
+nodes:
+  - {id: embed, type: ViTEmbed, in: [image], args: {dim: 384, patch: 16, grid: 14}, group: backbone}
+  - {id: blocks1, type: ViTBlocks, in: [embed], args: {n: 3}, group: backbone}
+  - {id: blocks2, type: ViTBlocks, in: [blocks1], args: {n: 3}, group: backbone}
+  - {id: blocks3, type: ViTBlocks, in: [blocks2], args: {n: 3}, group: backbone}
+  - {id: blocks4, type: ViTBlocks, in: [blocks3], args: {n: 3}, group: backbone}
+  - {id: norm, type: TokenNorm, in: [blocks4], group: backbone}
+  - {id: map, type: TokensToMap, in: [norm], group: neck}
+  - {id: p3, type: MapPyramid, in: [map], args: {out_ch: 256, zoom: 2}, group: neck}
+  - {id: p4, type: MapPyramid, in: [map], args: {out_ch: 256, zoom: 1}, group: neck}
+  - {id: p5, type: MapPyramid, in: [map], args: {out_ch: 256, zoom: 0.5}, group: neck}
+  - {id: p6, type: MapPyramid, in: [p5], args: {out_ch: 256, zoom: 0.5}, group: neck}
+  - {id: p7, type: MapPyramid, in: [p6], args: {out_ch: 256, zoom: 0.5}, group: neck}
+  - {id: head, type: FCOSHead, in: [p3, p4, p5, p6, p7], args: {num_classes: 80, num_convs: 4}, group: head}
+outputs: [head]

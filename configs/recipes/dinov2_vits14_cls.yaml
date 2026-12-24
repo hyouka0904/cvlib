@@ -1,0 +1,19 @@
+# Classifier on the DINOv2 backbone (ViT-S/14, Oquab et al., 2023) for your own data. LoRA trains a small part beside the
+# frozen backbone. Without the lora section the whole model trains; for a linear classifier on frozen features
+# replace it by  train.freeze_nodes: [embed, blocks1, blocks2, blocks3, blocks4, norm].
+# Larger: scale: b with pretrained.source dinov2_vitb14.
+model: ../models/dinov2_vit14_cls.yaml
+input: {color: rgb, scale: 0.00392156862745098, mean: [0.485, 0.456, 0.406], std: [0.229, 0.224, 0.225], resize: center_crop, interpolation: bicubic}
+criterion: {type: ClassificationCriterion, label_smoothing: 0.1}
+postprocess: {type: ClassificationPostprocess}
+pretrained: {source: dinov2_vits14}
+lora: {rank: 8}
+data:
+  img_size: 224  # a multiple of 14
+  num_workers: 4
+  train: {ann_file: "${CVLIB_HOME}/datasets/classify/train.json", img_dir: /}
+  val: {ann_file: "${CVLIB_HOME}/datasets/classify/val.json", img_dir: /}
+augment: {pipeline: classify, scale: [0.35, 1.0], hflip: 0.5, hsv: true}
+optim: {type: AdamW, lr: 0.0005, base_batch: 64, weight_decay: 0.05}
+schedule: {type: cosine, epochs: 20, warmup_epochs: 1, min_lr_ratio: 0.01}
+train: {batch: 64, amp: auto, ema: false, eval_interval: 1, save_interval: 0, log_interval: 20}

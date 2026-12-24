@@ -18,7 +18,8 @@ from typing import Any
 import torch
 from torch import nn
 
-FIXED_SIZE_HEADS = {"FCOSHead", "RTDETRDecoder", "DFINEDecoder"}  # traced anchors depend on the input size
+FIXED_SIZE = {"FCOSHead": "anchors", "RTDETRDecoder": "anchors", "DFINEDecoder": "anchors",
+              "ViTEmbed": "positions"}  # what is traced for one input size
 DYNAMIC = ("none", "batch", "size")  # "size" means batch, height and width
 
 
@@ -109,9 +110,9 @@ def export_onnx(detector: nn.Module, path: str | Path, size: int | tuple[int, in
         if dynamic == "size":
             if _task(detector) == "action":
                 raise ValueError("an action model's window and keypoints are part of the model; use dynamic batch")
-            head = {n.type for n in detector.model.spec.nodes} & FIXED_SIZE_HEADS
-            if head:
-                raise ValueError(f"{head.pop()} builds its anchors for one input size; use dynamic batch")
+            fixed = next((n.type for n in detector.model.spec.nodes if n.type in FIXED_SIZE), None)
+            if fixed:
+                raise ValueError(f"{fixed} builds its {FIXED_SIZE[fixed]} for one input size; use dynamic batch")
             dims |= {2: "height", 3: "width"}
         kwargs["dynamic_shapes"] = ({k: torch.export.Dim.DYNAMIC for k in dims},)
     x = example_input(detector, size, batch)

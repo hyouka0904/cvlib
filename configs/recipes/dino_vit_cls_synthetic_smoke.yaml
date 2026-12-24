@@ -1,0 +1,17 @@
+# CPU smoke run of a small ViT classifier on the synthetic colour set from scripts/make_synthetic_cls.py, from random
+# weights. It checks that everything runs.
+model: ../models/dino_vit16_cls.yaml
+scale: ti
+graph_overrides: {embed: {patch: 8, grid: 8}, blocks1: {n: 1}, blocks2: {n: 1}, blocks3: {n: 1}, blocks4: {n: 1}}
+input: {color: rgb, scale: 0.00392156862745098, mean: [0.485, 0.456, 0.406], std: [0.229, 0.224, 0.225], resize: stretch}
+criterion: {type: ClassificationCriterion, label_smoothing: 0.0}
+postprocess: {type: ClassificationPostprocess}
+data:
+  img_size: 64
+  num_workers: 0
+  train: {ann_file: "${CVLIB_HOME}/datasets/synthetic_cls/train.json", img_dir: "${CVLIB_HOME}/datasets/synthetic_cls"}
+  val: {ann_file: "${CVLIB_HOME}/datasets/synthetic_cls/val.json", img_dir: "${CVLIB_HOME}/datasets/synthetic_cls"}
+augment: {pipeline: classify, scale: [0.6, 1.0], hflip: 0.5, hsv: false}
+optim: {type: AdamW, lr: 0.001, base_batch: 32, weight_decay: 0.05}
+schedule: {type: cosine, epochs: 6, warmup_epochs: 1, min_lr_ratio: 0.05}
+train: {batch: 32, amp: fp32, ema: false, eval_interval: 1, save_interval: 0, log_interval: 5, tensorboard: false}

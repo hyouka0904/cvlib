@@ -69,7 +69,7 @@ def set_rng_state(rng: dict[str, Any]) -> None:
 
 def build_param_groups(model: nn.Module, weight_decay: float,
                        lr_mult: dict[int, float] | None = None) -> list[dict[str, Any]]:
-    """No weight decay on normalisation layers and biases.
+    """No weight decay on normalisation layers, biases and what a module lists as ``no_decay``.
 
     ``lr_mult`` maps ``id(param)`` to a learning-rate multiplier; each group
     carries ``lr_mult`` (default 1.0), which the trainer applies on every step.
@@ -80,7 +80,8 @@ def build_param_groups(model: nn.Module, weight_decay: float,
         for name, p in module.named_parameters(recurse=False):
             if not p.requires_grad:
                 continue
-            no_decay = isinstance(module, (nn.BatchNorm2d, nn.GroupNorm, nn.LayerNorm)) or name == "bias"
+            no_decay = (isinstance(module, (nn.BatchNorm2d, nn.GroupNorm, nn.LayerNorm)) or name == "bias"
+                        or name in getattr(module, "no_decay", ()))  # e.g. the positions of a ViT
             groups.setdefault((no_decay, lr_mult.get(id(p), 1.0)), []).append(p)
     return [{"params": ps, "weight_decay": 0.0 if nd else weight_decay, "lr_mult": m}
             for (nd, m), ps in sorted(groups.items())]

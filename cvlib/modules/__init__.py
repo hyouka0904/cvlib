@@ -24,6 +24,7 @@ from cvlib.modules import (  # noqa: F401
     stgcn,
     temporal,
     video,
+    vit,
     yolox,
     yolox_seg,
 )

@@ -188,6 +188,9 @@ def resolve(spec: GraphSpec) -> ResolvedGraph:
             elif src in own and src_shapes[0].kind == "head_output":
                 issues.append(Issue(node.id, f"the output of '{src}' cannot be connected: it is not [B, C, H, W], "
                                              "[B, C, T, H, W] or [B, C]"))
+            elif src_shapes[0].kind == "tokens" and not getattr(cls, "takes_tokens", False):
+                issues.append(Issue(node.id, f"'{src}' gives the tokens of a transformer; put TokensToMap (a feature "
+                                             "map) or TokensToVector between them"))
             in_shapes.append(src_shapes[0])
         try:
             out_shapes = list(cls.infer_shape(in_shapes, args))

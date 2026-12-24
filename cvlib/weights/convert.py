@@ -175,6 +175,31 @@ def torchvision_resnet_cls(sd: dict[str, torch.Tensor]) -> dict[str, torch.Tenso
 
 _TV_FPN = re.compile(r"backbone\.fpn\.(inner|layer)_blocks\.(\d)\.(?:0\.)?(weight|bias)")
 
+@register("dino_vit")
+def dino_vit(sd: dict[str, torch.Tensor]) -> dict[str, torch.Tensor]:
+    """The backbone of DINO and DINOv2 (``vision_transformer.py`` of both; Apache-2.0), spread over ``blocks1`` to
+    ``blocks4``. The mask token serves their pretraining only."""
+    depth = 1 + max((int(m[1]) for k in sd if (m := re.match(r"blocks\.(\d+)\.", k))), default=-1)
+    if depth < 4 or depth % 4:
+        raise ValueError("this file holds no DINO backbone with blocks in four equal parts")
+    part = depth // 4
+    first = {"cls_token": "cls_token", "pos_embed": "pos_embed", "register_tokens": "registers",
+             "patch_embed.proj.weight": "proj.weight", "patch_embed.proj.bias": "proj.bias"}
+    out: dict[str, torch.Tensor] = {}
+    for k, v in sd.items():
+        if k in first:
+            out["nodes.embed." + first[k]] = v
+        elif k.startswith("norm."):
+            out["nodes." + k.replace("norm.", "norm.norm.", 1)] = v
+        elif k.startswith("blocks."):
+            i, rest = k[len("blocks."):].split(".", 1)
+            rest = rest.replace("ls1.gamma", "scale1").replace("ls2.gamma", "scale2")
+            out[f"nodes.blocks{int(i) // part + 1}.layers.{int(i) % part}.{rest}"] = v
+        elif k != "mask_token":
+            out["__unmapped__." + k] = v
+    return out
+
+
 
 @register("fcos_torchvision")
 def fcos_torchvision(sd: dict[str, torch.Tensor]) -> dict[str, torch.Tensor]:

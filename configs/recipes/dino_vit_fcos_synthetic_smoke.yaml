@@ -1,0 +1,17 @@
+# CPU smoke run of FCOS on a small ViT with a simple feature pyramid, on the synthetic dataset from
+# scripts/make_synthetic.py; numbers are meaningless.
+model: ../models/dino_vit16_fcos.yaml
+scale: ti
+graph_overrides: {blocks1: {n: 1}, blocks2: {n: 1}, blocks3: {n: 1}, blocks4: {n: 1}}
+input: {color: rgb, scale: 0.00392156862745098, mean: [0.485, 0.456, 0.406], std: [0.229, 0.224, 0.225], resize: keep_ratio}
+criterion: {type: FCOSCriterion}
+postprocess: {type: FCOSPostprocess, score_thr: 0.05}
+data:
+  img_size: [192, 256]
+  num_workers: 0
+  train: {ann_file: "${CVLIB_HOME}/datasets/synthetic/train.json", img_dir: "${CVLIB_HOME}/datasets/synthetic/train"}
+  val: {ann_file: "${CVLIB_HOME}/datasets/synthetic/val.json", img_dir: "${CVLIB_HOME}/datasets/synthetic/val"}
+augment: {pipeline: yolox, mosaic_prob: 0.0, mixup_prob: 0.0, hsv_prob: 0.0, flip_prob: 0.5, min_box_size: 0.0}
+optim: {type: AdamW, lr: 0.0005, base_batch: 16, weight_decay: 0.05}
+schedule: {type: multistep, epochs: 2, milestones: [1], warmup_steps: 3, no_aug_epochs: 0}
+train: {batch: 4, amp: fp32, ema: false, eval_interval: 2, save_interval: 0, log_interval: 5, tensorboard: false}

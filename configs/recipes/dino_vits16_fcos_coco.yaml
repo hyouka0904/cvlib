@@ -1,0 +1,17 @@
+# FCOS on the DINO backbone (ViT-S/16, Caron et al., 2021) with the simple feature pyramid of ViTDet. A starting point for
+# detection with a self-supervised ViT, not a published setting: there is no number of a paper to compare with.
+model: ../models/dino_vit16_fcos.yaml
+num_classes: 80
+pretrained: {source: dino_vits16}
+input: {color: rgb, scale: 0.00392156862745098, mean: [0.485, 0.456, 0.406], std: [0.229, 0.224, 0.225], resize: keep_ratio}
+criterion: {type: FCOSCriterion, center_radius: 1.5, focal_alpha: 0.25, focal_gamma: 2.0}
+postprocess: {type: FCOSPostprocess, score_thr: 0.05, nms_iou: 0.6, topk: 1000, max_det: 100}
+data:
+  img_size: [640, 1066]  # keep_ratio: (short side, max long side), padded to a multiple of 32
+  num_workers: 4
+  train: {ann_file: "${CVLIB_HOME}/datasets/coco/annotations/instances_train2017.json", img_dir: "${CVLIB_HOME}/datasets/coco/train2017"}
+  val: {ann_file: "${CVLIB_HOME}/datasets/coco/annotations/instances_val2017.json", img_dir: "${CVLIB_HOME}/datasets/coco/val2017"}
+augment: {pipeline: yolox, mosaic_prob: 0.0, mixup_prob: 0.0, hsv_prob: 0.0, flip_prob: 0.5, min_box_size: 0.0}
+optim: {type: AdamW, lr: 0.0001, base_batch: 16, weight_decay: 0.1, group_lr_mult: {backbone: 0.1}}
+schedule: {type: multistep, epochs: 24, milestones: [18, 22], gamma: 0.1, warmup_steps: 500, warmup_factor: 0.001, no_aug_epochs: 0}
+train: {batch: 16, amp: auto, clip_grad: 1.0, ema: false, eval_interval: 2, save_interval: 2}

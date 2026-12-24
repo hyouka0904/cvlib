@@ -1,0 +1,17 @@
+# Semantic segmentation on the DINOv2 backbone (ViT-S/14, Oquab et al., 2023) for your own data, with LoRA in the frozen
+# backbone; the neck and the head train as a whole. Larger: scale: b with pretrained.source dinov2_vitb14.
+model: ../models/dinov2_vit14_seg.yaml
+pretrained: {source: dinov2_vits14}
+lora: {rank: 8}
+input: {color: rgb, scale: 0.00392156862745098, mean: [0.485, 0.456, 0.406], std: [0.229, 0.224, 0.225], resize: letterbox}
+criterion: {type: SegmentationCriterion}
+postprocess: {type: SegmentationPostprocess}
+data:
+  img_size: 518  # a multiple of 14
+  num_workers: 4
+  train: {ann_file: "${CVLIB_HOME}/datasets/seg/train.json"}
+  val: {ann_file: "${CVLIB_HOME}/datasets/seg/val.json"}
+augment: {pipeline: semseg, scale: [0.5, 1.5], hflip: 0.5, hsv: true}
+optim: {type: AdamW, lr: 0.0005, base_batch: 16, weight_decay: 0.01}
+schedule: {type: cosine, epochs: 40, warmup_epochs: 2, min_lr_ratio: 0.01}
+train: {batch: 16, amp: auto, ema: false, eval_interval: 1, save_interval: 0, log_interval: 20}
