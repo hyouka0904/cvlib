@@ -11,12 +11,15 @@ scales:
 inputs:
   - {id: image, channels: 3}
 nodes:
+  # ---------------------------------------------------------------- backbone (ViT)
   - {id: embed, type: ViTEmbed, in: [image], args: {dim: 384, patch: 14, grid: 37}, group: backbone}
   - {id: blocks1, type: ViTBlocks, in: [embed], args: {n: 3, layer_scale: 1.0}, group: backbone}
   - {id: blocks2, type: ViTBlocks, in: [blocks1], args: {n: 3, layer_scale: 1.0}, group: backbone}
   - {id: blocks3, type: ViTBlocks, in: [blocks2], args: {n: 3, layer_scale: 1.0}, group: backbone}
   - {id: blocks4, type: ViTBlocks, in: [blocks3], args: {n: 3, layer_scale: 1.0}, group: backbone}
   - {id: norm, type: TokenNorm, in: [blocks4], group: backbone}
+  # ---------------------------------------------------------------- neck
   - {id: vector, type: TokensToVector, in: [norm], args: {use: cls_mean}, group: neck}
+  # ---------------------------------------------------------------- head
   - {id: head, type: ClassifierHead, in: [vector], args: {num_classes: 1000}, group: head}
 outputs: [head]

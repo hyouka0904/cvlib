@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import importlib.util
 import json
 from pathlib import Path
 
@@ -312,6 +313,33 @@ def test_lora_in_an_own_experiment(tmp_path):
     assert train(recipe, tmp_path / "second", tmp_path / "second" / "last.pt").epoch == 2
 
 
+def test_merged_weights_as_a_file(tmp_path, capsys):
+    from cvlib.cli.main import main
+
+    first, out = tmp_path / "run" / "last.pt", tmp_path / "out" / "merged.pt"
+    train(own_recipe(tmp_path, lora={"rank": 2, "layers": ["mix"], "train": ["head"]}), tmp_path / "run")
+    assert main(["weights", "merge", str(first), str(out)]) == 0
+    raw = torch.load(out, weights_only=True)["model"]
+    want = read_state_dict(first)
+    assert not lora.has_lora(raw) and raw.keys() == want.keys() and all(torch.equal(raw[k], want[k]) for k in raw)
+    assert main(["weights", "merge", str(first), str(out)]) == 2 and "exists already" in capsys.readouterr().err
+    assert main(["weights", "merge", str(out), str(tmp_path / "again.pt")]) == 1
+    assert "nothing to merge" in capsys.readouterr().err
+    assert main(["weights", "merge", str(first)]) == 2 and main(["weights", "list", "x", "y"]) == 2
+
+
+def test_comparisons_say_what_lora_and_the_teacher_were(tmp_path):
+    import yaml
+
+    from cvlib import catalog
+    from cvlib.study import TOP
+
+    f = tmp_path / "r.yaml"
+    f.write_text(yaml.safe_dump(own_recipe(tmp_path, lora={"rank": 4}, distill={"teacher": {"path": "a/best.pt"}})))
+    row = catalog.recipe_summary("r", f)
+    assert row["lora"] == {"rank": 4} and row["distill"]["teacher"] and {"lora", "distill"} <= set(TOP)
+
+
 # ---------------------------------------------------------------------------- distillation
 @pytest.fixture
 def teacher(case, tmp_path):
@@ -433,3 +461,25 @@ def test_teacher_in_an_own_experiment(synthetic_cls, tmp_path):
     t = train(own, tmp_path / "run")
     assert {"ce", "soft", "feature"} <= set(rows(tmp_path / "run")[0])
     assert not any("teacher" in k for k in t.exp.state_dict()) and t.ema.ema.teacher is t.exp.teacher
+
+
+# ---------------------------------------------------------------------------- the other tools on these models
+def test_export_and_heat_maps(case, tmp_path):
+    from cvlib.analysis.explain import explainer
+    from cvlib.export.onnx import check_onnx, export_onnx, load_for_export
+    from cvlib.imageio import imread
+
+    task, base, sets = case
+    train(load_recipe(base, sets), tmp_path / "run")
+    weights = str(tmp_path / "run" / "last.pt")
+    if importlib.util.find_spec("onnxruntime"):
+        det, _, size, _ = load_for_export(tmp_path / "run" / "recipe.yaml", weights, [])
+        diffs = check_onnx(det, export_onnx(det, tmp_path / "m.onnx", size), size)
+        assert diffs and max(diffs.values()) < 1e-2
+    source = Path(next(s.split("=", 1)[1] for s in sets if s.startswith("data.val.ann_file")))
+    image = imread(next(p for p in sorted(source.parent.rglob("*.jpg")) if "val" in str(p.relative_to(source.parent))))
+    e = explainer(str(tmp_path / "run" / "recipe.yaml"), weights, [], [image], "cpu")
+    h = e.heat()
+    if task == "classify":  # the class token alone answers: after the last blocks no patch has a say any more
+        assert h.node == "blocks3" and h.heat.max() == pytest.approx(1, abs=0.05) and not h.notes
+    assert e.heat(method="attention").node == "blocks4"

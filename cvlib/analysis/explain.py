@@ -410,25 +410,39 @@ class Explainer:
         if not usable:
             raise AnalysisError("no part of this model keeps places of the picture")
         call = self._call(None)
-        found = self._before_answer(call, {r["id"] for r in usable})
-        if len(found) > 1 and method == "gradcam":
-            size, modules = _size(call), {n: parts(call)[n] for n in found}
-            with torch.enable_grad(), _outputs(modules) as kept:
-                out = call.module(*_with_grad(call.args), **_copy(call.kwargs))
-                views = {n: v for n in found if (v := self._places(kept.get(n), size)) is not None}
-                value, target = score(self.det, out, self.names, wanted, self.keypoints)
-                wants = [n for n, (t, _) in views.items() if t.requires_grad]
-                if value.requires_grad and wants and SUREST in target:
-                    grads = torch.autograd.grad(value, [views[n][0] for n in wants], allow_unused=True)
-                    share = {n: float((g * views[n][0].detach()).abs().sum()) for n, g in zip(wants, grads)
-                             if g is not None}
-                    if share:
-                        return max(share, key=lambda n: share[n])
+        left = {r["id"] for r in usable}
+        found = self._before_answer(call, left)
+        if found and method == "gradcam":
+            share, target = self._share(call, found, wanted)
+            earlier = found
+            while share and not any(share.values()):  # the answer uses the class token alone: look before that
+                left -= set(earlier)
+                earlier = self._before_answer(call, left)
+                if not earlier:
+                    return found[-1]
+                share, target = self._share(call, earlier, wanted)
+            found = earlier
+            if len(found) > 1 and share and SUREST in target:
+                return max(share, key=lambda n: share[n])
         if found:
             return found[-1]
         answers = set(getattr(call.module, "output_ids", ())) | {c.name for c in self.calls}
         inner = [r for r in usable if r["id"] not in answers] or usable
         return inner[-1]["id"]
+
+    def _share(self, call: _Call, names: list[str], wanted: int | None) -> tuple[dict[str, float], str]:
+        """How much the answer depends on the places of each part; nothing where there is no gradient."""
+        size, modules = _size(call), {n: parts(call)[n] for n in names}
+        with torch.enable_grad(), _outputs(modules) as kept:
+            out = call.module(*_with_grad(call.args), **_copy(call.kwargs))
+            views = {n: v for n in names if (v := self._places(kept.get(n), size)) is not None}
+            value, target = score(self.det, out, self.names, wanted, self.keypoints)
+            wants = [n for n, (t, _) in views.items() if t.requires_grad]
+            if not value.requires_grad or not wants:
+                return {}, target
+            grads = torch.autograd.grad(value, [views[n][0] for n in wants], allow_unused=True)
+        return {n: float((views[n][1](g.float()) * views[n][1](views[n][0].detach().float())).abs().sum())
+                for n, g in zip(wants, grads) if g is not None}, target
 
     @staticmethod
     def _before_answer(call: _Call, usable: set[str]) -> list[str]:

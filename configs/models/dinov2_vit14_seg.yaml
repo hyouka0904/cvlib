@@ -10,13 +10,16 @@ scales:
 inputs:
   - {id: image, channels: 3}
 nodes:
+  # ---------------------------------------------------------------- backbone (ViT)
   - {id: embed, type: ViTEmbed, in: [image], args: {dim: 384, patch: 14, grid: 37}, group: backbone}
   - {id: blocks1, type: ViTBlocks, in: [embed], args: {n: 3, layer_scale: 1.0}, group: backbone}
   - {id: blocks2, type: ViTBlocks, in: [blocks1], args: {n: 3, layer_scale: 1.0}, group: backbone}
   - {id: blocks3, type: ViTBlocks, in: [blocks2], args: {n: 3, layer_scale: 1.0}, group: backbone}
   - {id: blocks4, type: ViTBlocks, in: [blocks3], args: {n: 3, layer_scale: 1.0}, group: backbone}
   - {id: norm, type: TokenNorm, in: [blocks4], group: backbone}
+  # ---------------------------------------------------------------- neck
   - {id: map, type: TokensToMap, in: [norm], group: neck}
   - {id: fine, type: MapPyramid, in: [map], args: {out_ch: 256, zoom: 2}, group: neck}
+  # ---------------------------------------------------------------- head
   - {id: head, type: SegHead, in: [fine, map], args: {num_classes: 21, width: 128, dropout: 0.1}, group: head}
 outputs: [head]
