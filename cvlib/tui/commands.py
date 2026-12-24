@@ -34,6 +34,8 @@ OPTIONS = {
                  "--set"),
     "sweep": ("--name", "--gpus", "--priority", "--weights", "--set"),
     "study": ("--seeds", "--without", "--vary", "--set", "--stop", "--try", "--name", "--gpus", "--priority"),
+    "analyze": ("--limit", "--corruptions", "--strengths", "--seed", "--node", "--samples", "--count", "--conf",
+                "--set", "--name", "--gpus", "--priority"),
 }
 
 
@@ -572,6 +574,41 @@ def _study(ctx: Context, args: list[str]) -> list[str]:
     return lines[-1:] if parsed.action == "add" else lines
 
 
+def _analyze_words(ctx: Context, args: list[str]) -> list[tuple[str, str]]:
+    if not args:
+        return [(w, "") for w in ("robust", "features", "pictures", "compare", "explain", "figure", "corruptions")]
+    if args[0] in ("robust", "features", "pictures", "compare", "explain"):
+        more = args[0] in ANALYSES and len(args) > 1
+        options = [(o, "") for o in OPTIONS["analyze"] if more and o not in args]
+        jobs = ctx.backend.sch.list(limit=200)
+        return [*((str(j.id), j.name) for j in jobs if j.status == "done" and j.kind in ("train", "eval")), *options]
+    return []
+
+
+ANALYSES = ("robust", "features", "pictures")
+
+
+@command("analyze", "[robust|features|pictures JOB … [--limit N] | compare JOB JOB | explain JOB IMAGE | "
+                    "figure FOLDER FILE.pdf|.svg|.png | corruptions]", _analyze_words, slow=True)
+def _analyze(ctx: Context, args: list[str]) -> list[str]:
+    from cvlib.cli.analyze import run
+    from cvlib.cli.main import build_parser
+
+    with _argparse_errors():
+        parsed = build_parser().parse_args(["analyze", *args])
+    if parsed.action == "run":
+        raise usage(ctx, "analyze")
+    if parsed.action in ANALYSES:  # it takes long, and this screen has to go on
+        if parsed.out:
+            raise CommandError("the results are kept in the folder of the job: leave out --out")
+        parsed.queue = True
+    lines = run(parsed, ctx.backend.sch)
+    if len(lines) > 3:
+        ctx.ui.show_text("/analyze", lines)
+        return []
+    return lines
+
+
 @command("gpu", slow=True)
 def _gpu(ctx: Context, args: list[str]) -> list[str]:
     from cvlib.scheduler.gpu import process_info, query_gpus
@@ -678,7 +715,7 @@ def _exit(ctx: Context, args: list[str]) -> list[str]:
 
 
 # the order in which they are listed
-_ORDER = ("new", "try", "train", "eval", "predict", "export", "bench", "external", "sweep", "study", "queue", "pause",
-          "resume", "cancel", "priority", "watch", "log", "compare", "data", "models", "modules", "weights",
-          "gpu", "service", "theme", "lang", "guide", "help", "exit")
+_ORDER = ("new", "try", "train", "eval", "predict", "export", "bench", "external", "sweep", "study", "analyze",
+          "queue", "pause", "resume", "cancel", "priority", "watch", "log", "compare", "data", "models", "modules",
+          "weights", "gpu", "service", "theme", "lang", "guide", "help", "exit")
 COMMANDS = {n: COMMANDS[n] for n in _ORDER}

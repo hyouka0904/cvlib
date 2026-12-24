@@ -8,6 +8,7 @@ functions open the file with Python and hand the bytes to OpenCV's codecs; resul
 
 from __future__ import annotations
 
+import os
 from collections.abc import Sequence
 from pathlib import Path
 
@@ -24,6 +25,17 @@ def imread(path: str | Path, flags: int = cv2.IMREAD_COLOR) -> np.ndarray | None
     if data.size == 0:
         return None
     return cv2.imdecode(data, flags)
+
+
+def as_input(image: np.ndarray, name: str | Path) -> np.ndarray:
+    """A picture on its way into a model. Every data set sends its pictures through here, and gets them back as they
+    are, except in a robustness test (:mod:`cvlib.analysis.corruptions`). ``name`` tells the pictures apart: the file's
+    name, or the number of a frame."""
+    if "CVLIB_CORRUPTION" not in os.environ:
+        return image
+    from cvlib.analysis.corruptions import disturb
+
+    return disturb(image, str(name).replace("\\", "/").rsplit("/", 1)[-1])
 
 
 def imwrite(path: str | Path, image: np.ndarray, params: Sequence[int] | None = None) -> bool:
@@ -47,7 +59,6 @@ def imwrite_atomic(path: str | Path, image: np.ndarray, params: Sequence[int] | 
     and two writers of the same cache file (two requests for one thumbnail) do not collide. ``False`` when the
     image cannot be written; if another writer's file is in place and the replace is refused (Windows), that
     file stands."""
-    import os
     import uuid
 
     path = Path(path)

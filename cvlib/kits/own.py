@@ -27,7 +27,7 @@ from cvlib.custom.loader import own_object
 from cvlib.custom.snapshot import keep_for_run
 from cvlib.data.loader import _seed_worker, build_loader
 from cvlib.detectors.losses import total_of
-from cvlib.engine import dist, scores
+from cvlib.engine import dist, probe, scores
 from cvlib.engine.base import BaseTrainer, build_lr_schedule, build_optimizer, rng_state, set_rng_state
 from cvlib.engine.ema import ModelEMA
 from cvlib.engine.logger import MetricLogger
@@ -167,7 +167,7 @@ class OwnKit(Kit):
         """The report of an experiment on ``loader``."""
         self.check_metrics()
         exp.eval()
-        seen = _Counted(loader, device)
+        seen = _Counted(probe.current().watch(loader, exp), device)
         with autocast(device, amp):
             if self.own("evaluate"):
                 result = self.call(lambda: exp.evaluate(seen))
@@ -191,8 +191,8 @@ class OwnKit(Kit):
         if given is not None:
             report[scores.KEY] = self._scores(given, metrics[self.best])
         # in the order they came: the user chose them
-        report["samples"] = write_samples([Sample(s.name, s.score, -i, s.draw, s.note) for i, s in enumerate(samples)],
-                                          out)
+        report["samples"] = write_samples([Sample(s.name, s.score, -i, s.draw, s.note, panels=s.panels)
+                                           for i, s in enumerate(samples)], out)
         for shown, given in zip(report["samples"], images):
             if not isinstance(given, dict) or given.get("score") is None:
                 shown["score"] = None
@@ -251,7 +251,12 @@ class OwnKit(Kit):
         picture = to_bgr(s.get("image"), self.kind)
         score = s.get("score")
         return Sample(str(s.get("name") or f"{i:03d}"), 0.0 if score is None else self._number("score", score), 0.0,
-                      lambda: picture, str(s.get("note") or ""))
+                      lambda: picture, str(s.get("note") or ""), panels=lambda: (
+                          *(self._shown(s.get(k)) for k in ("input", "truth")), (picture, str(s.get("note") or ""))))
+
+    def _shown(self, value: Any) -> Any:
+        """What a comparison shows of an input or a ground truth: a text or a picture."""
+        return value if value is None or isinstance(value, str) else to_bgr(value, self.kind)
 
     def _table(self, t: Any) -> dict[str, Any]:
         if not isinstance(t, dict) or not isinstance(t.get("columns"), (list, tuple)):

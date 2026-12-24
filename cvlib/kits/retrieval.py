@@ -84,6 +84,7 @@ class _Items:
 
 class RetrievalKit(Kit):
     task = "retrieval"
+    one_by_one = False  # they search each other
     best = "R@1"
     sample_score = ("R@1", "higher")
     metric_info = {**{f"R@{k}": Metric() for k in RECALL_AT}, "mAP": Metric()}
@@ -154,7 +155,9 @@ class RetrievalKit(Kit):
                 gallery.classes[labels[keep[k]]]["name"] for k in top)
             path = str(items.paths[i])
             worst.add(Sample(Path(path).name, ap, 1 - ap + (not hit[0]),
-                             lambda q=path, f=files, ok=same[top]: self.montage(load_image(q), f, ok), note, hit[0]))
+                             lambda q=path, f=files, ok=same[top]: self.montage(load_image(q), f, ok), note, hit[0],
+                             panels=lambda q=path, f=files, ok=same[top], c=items.classes[items.labels[i]]["name"]: (
+                                 load_image(q), c, self.montage(load_image(q), f, ok))))
         if not hits:
             raise ValueError("no query has another image of its class to find")
         r = np.mean(hits, 0)

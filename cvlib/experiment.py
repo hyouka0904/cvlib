@@ -105,7 +105,8 @@ class Experiment(nn.Module):
         """Metrics over the whole validation set. The dictionary may also hold
 
         * ``images``: ``[{"name", "image", "score", "note"}, ...]``, RGB pictures (``[H, W, 3]`` or ``[3, H, W]``;
-          bytes, or floats from 0 to 1);
+          bytes, or floats from 0 to 1). ``input`` and ``truth`` (pictures, or a text) stand beside the results when
+          models are compared (``cvlib analyze pictures``);
         * ``tables``: ``[{"title", "columns", "rows"}, ...]``;
         * ``scores``: the first metric of every sample, ``{name: number}`` or a list in the order of the set;
         * ``files``: ``{"mesh.ply": bytes, a path, or a function that writes to the path it gets}``.

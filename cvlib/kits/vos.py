@@ -30,7 +30,7 @@ from cvlib.data.classification import IMAGE_SUFFIXES
 from cvlib.data.segmentation import _bgr, default_color
 from cvlib.data.transforms import augment_hsv
 from cvlib.engine.precision import autocast
-from cvlib.kits.base import BestSoFar, Kit, Metric, Prediction, Sample, chw, load_image, read_video
+from cvlib.kits.base import BestSoFar, Kit, Metric, Prediction, Sample, chw, load_image, load_input, read_video
 from cvlib.modules.stcn import STCN, soft_aggregate
 from cvlib.ops.masks import encode_rle
 from cvlib.viz import _label
@@ -332,11 +332,13 @@ class VOSKit(Kit):
             for meta in metas:
                 frames, masks = meta["frames"], meta["masks"]
                 run = self.propagator(model, device, amp)
-                run.start(load_image(frames[0]), read_object_mask(masks[frames[0].stem]))
+                run.start(load_input(frames[0]), read_object_mask(masks[frames[0].stem]))
                 scores: dict[int, list[tuple[float, float]]] = {v: [] for v in run.ids}
                 bad: tuple[float, Path, np.ndarray] | None = None
+                known = [f for f in frames[1:-1] if f.stem in masks]
+                middle: tuple[float, Path, np.ndarray, np.ndarray] | None = None  # the same frame for every model
                 for f in frames[1:-1]:
-                    pred = run.step(load_image(f))
+                    pred = run.step(load_input(f))
                     if f.stem not in masks:
                         continue
                     gt = read_object_mask(masks[f.stem])
@@ -344,6 +346,8 @@ class VOSKit(Kit):
                     for v, s in zip(run.ids, now):
                         scores[v].append(s)
                     mean = float(np.mean(now))
+                    if f == known[len(known) // 2]:
+                        middle = (mean, f, pred, gt)
                     if bad is None or mean < bad[0]:
                         bad = (mean, f, pred)
                 if bad is None:
@@ -354,7 +358,9 @@ class VOSKit(Kit):
                     rows.append([meta["file"], v, (j + b) / 2, j, b])
                 worst.add(Sample(f"{meta['file']}/{bad[1].name}", bad[0], 1 - bad[0],
                                  lambda f=bad[1], p=bad[2]: self.draw(load_image(f), p), f"JF {bad[0]:.3f}",
-                                 float(np.mean([r[2] for r in rows[-len(scores):]])), str(meta["file"])))
+                                 float(np.mean([r[2] for r in rows[-len(scores):]])), str(meta["file"]),
+                                 lambda m=middle: (load_image(m[1]), self.draw(load_image(m[1]), m[3]),
+                                                   (self.draw(load_image(m[1]), m[2]), f"JF {m[0]:.3f}"))))
         if not rows:
             raise ValueError("no video has masks between its first and its last frame")
         metrics = {k: float(np.mean([r[i] for r in rows])) for i, k in ((2, "JF"), (3, "J"), (4, "F"))}

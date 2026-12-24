@@ -15,7 +15,7 @@ from torch import nn
 
 from cvlib.api import detector_from_recipe, load_pretrained
 from cvlib.data.loader import build_loader
-from cvlib.engine import dist, scores
+from cvlib.engine import dist, probe, scores
 from cvlib.engine.base import BaseTrainer
 from cvlib.engine.ema import ModelEMA
 from cvlib.engine.logger import MetricLogger
@@ -206,8 +206,6 @@ def evaluate_command(args: argparse.Namespace, recipe: dict[str, Any]) -> int:
         from cvlib.kits import own
 
         return own.evaluate_command(args, recipe)
-    from torch.utils.data import Subset
-
     m = KitModel(recipe, args.weights, args.device)
     print(f"weights: {m.summary}")
     dataset = m.kit.dataset(recipe["data"]["val"], False)
@@ -215,9 +213,7 @@ def evaluate_command(args: argparse.Namespace, recipe: dict[str, Any]) -> int:
         print("error: the evaluation set is empty", file=sys.stderr)
         return 2
     m.kit.adopt(dataset, None)
-    n = len(dataset)
-    if args.limit and args.limit < n:
-        dataset, n = Subset(dataset, [i * n // args.limit for i in range(args.limit)]), args.limit
+    dataset, n = probe.limited(dataset, args.limit, not m.kit.one_by_one)
     loader = build_loader(dataset, args.batch, shuffle=False, num_workers=args.workers, collate_fn=m.kit.collate)
     out = Path(args.save).parent if args.save else None
     own = OwnMetrics(recipe, m.det)

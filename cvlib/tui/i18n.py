@@ -122,6 +122,7 @@ TEXTS: dict[str, tuple[str, str]] = {
     "c_predict": ("queue inference on an image or video", "對圖片或影片推論"),
     "c_bench": ("queue a size and speed measurement", "量測大小與速度"),
     "c_export": ("queue an ONNX export", "匯出 ONNX"),
+    "c_analyze": ("how models behave: disturbances, features, pictures", "分析模型：抗干擾、特徵分布、並排對照"),
     "c_study": ("several seeds, ablations and their tables", "多個隨機種子、消融實驗與表格"),
     "c_sweep": ("queue one training per combination of values", "多組參數一次排入"),
     "c_external": ("evaluate a model from outside cvlib: its predictions or its ONNX file",

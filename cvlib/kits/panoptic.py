@@ -24,7 +24,18 @@ from torch import nn
 from cvlib.core.registry import CRITERIA
 from cvlib.data.classification import class_map
 from cvlib.data.segmentation import _bgr, default_color
-from cvlib.kits.base import BestSoFar, Kit, Metric, Prediction, Sample, chw, load_image, read_json, side_by_side
+from cvlib.kits.base import (
+    BestSoFar,
+    Kit,
+    Metric,
+    Prediction,
+    Sample,
+    chw,
+    load_image,
+    load_input,
+    read_json,
+    side_by_side,
+)
 from cvlib.kits.dense import JointTransform, resize_multiple
 from cvlib.viz import _label
 
@@ -125,7 +136,7 @@ class PanopticDataset:
     def raw(self, i: int) -> tuple[np.ndarray, np.ndarray, list[dict[str, Any]]]:
         """Image, map of segment numbers and the segments."""
         img, ann, segs = self.rows[i]
-        image, rgb = load_image(img), load_image(ann).astype(np.int64)
+        image, rgb = load_input(img), load_image(ann).astype(np.int64)
         if image.shape != rgb.shape:
             raise ValueError(f"{ann} has the size {rgb.shape[1]}x{rgb.shape[0]}, its image "
                              f"{image.shape[1]}x{image.shape[0]}")
@@ -265,7 +276,10 @@ class PanopticKit(Kit):
                 worst.add(Sample(Path(meta["file"]).name, pq, 1 - pq,
                                  lambda f=meta["file"], p=pred, s=ps, g=gt, h=gs: side_by_side(
                                      self.draw(load_image(f), p, s), self.draw(load_image(f), g, h)),
-                                 f"PQ {pq:.3f}"))
+                                 f"PQ {pq:.3f}",
+                                 panels=lambda f=meta["file"], p=pred, s=ps, g=gt, h=gs, v=pq: (
+                                     load_image(f), self.draw(load_image(f), g, h),
+                                     (self.draw(load_image(f), p, s), f"PQ {v:.3f}"))))
         q = quality(stats)
 
         def mean(rows: list[int], k: int = 0) -> float:

@@ -18,7 +18,6 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
-import numpy as np
 from fastapi import APIRouter, Depends, FastAPI, File, Form, HTTPException, Query, Request, UploadFile, WebSocket
 from fastapi.concurrency import run_in_threadpool
 from fastapi.encoders import jsonable_encoder
@@ -41,6 +40,7 @@ from cvlib.scheduler import JOB_KINDS, Scheduler
 from cvlib.scheduler.scheduler import ACTIVE, SchedulerConfig
 from cvlib.scheduler.service import SchedulerLock
 from cvlib.scheduler.service import status as service_status
+from cvlib.server.analysis_api import analysis_router, decode_image
 from cvlib.server.annotate_api import annotate_router
 from cvlib.server.auth import TokenAuth
 from cvlib.server.files import list_folder
@@ -226,7 +226,8 @@ def _load_modules() -> None:
     takes a minute on a slow disk, and Python answers nothing while it loads a large library. So the first request
     outside ``READY`` starts it, when the window already has its page."""
     for name in ("engine", "kits", "kits.run", "study_report", "fairness", "pipeline.nodes", "external.jobs",
-                 "engine.predictor", "custom.listing", "server.inference"):
+                 "engine.predictor", "custom.listing", "server.inference", "analysis.jobs", "analysis.explain",
+                 "analysis.figure"):
         importlib.import_module(f"cvlib.{name}")
 
 
@@ -900,16 +901,7 @@ def create_app(cfg: ServerConfig | None = None) -> FastAPI:
                 overrides: Annotated[str | None, Form()] = None) -> dict[str, Any]:
         """``boxes`` (keypoint models): JSON list of instance boxes ``[x, y, w, h]``. ``second``: the second image of
         a model that compares two (optical flow). ``overrides``: recipe overrides, one per line."""
-        import cv2
-
-        def decode(f: UploadFile) -> np.ndarray:
-            data = np.frombuffer(f.file.read(), np.uint8)
-            image = cv2.imdecode(data, cv2.IMREAD_COLOR) if data.size else None
-            if image is None:
-                raise HTTPException(422, "could not decode the image")
-            return image
-
-        image, other = decode(file), decode(second) if second is not None else None
+        image, other = decode_image(file), decode_image(second) if second is not None else None
         try:
             box_list = json.loads(boxes) if boxes else None
             return infer.predict(image, _recipe_path(recipe), weights or None, conf, boxes=box_list, second=other,
@@ -1007,6 +999,7 @@ def create_app(cfg: ServerConfig | None = None) -> FastAPI:
     store = AnnotationStore(sch.Session, cfg.annotate_dir)
     app.state.annotations = store
     api.include_router(annotate_router(store, sch, _recipe_path, _job, assistant))
+    api.include_router(analysis_router(sch, infer, _recipe_path, _job))
     api.include_router(pipeline_router(sch, _job, store))
     api.include_router(install_router())
     app.include_router(api)

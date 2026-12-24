@@ -129,7 +129,9 @@ class MultiTaskKit(Kit):
                     depths.append(depth_metrics(dist, depth))
                     note += f", abs_rel {depths[-1]['abs_rel']:.3f}"
                 worst.add(Sample(Path(meta["file"]).name, wrong, wrong,
-                                 lambda f=meta["file"], s=seg, d=dist: self.draw(load_image(f), s, d), note))
+                                 lambda f=meta["file"], s=seg, d=dist: self.draw(load_image(f), s, d), note,
+                                 panels=lambda f=meta["file"], s=seg, d=dist, m=mask, g=depth, t=note: self.panels(
+                                     load_image(f), s, d, m, g, t)))
         if not cm.sum():
             raise ValueError("no labelled pixels to evaluate")
         m = metrics_from_confusion(cm)
@@ -138,6 +140,16 @@ class MultiTaskKit(Kit):
         rows = [[c["name"], m["gt_pixels"][i], m["iou"][i], m["acc"][i]] for i, c in enumerate(self.classes or [])]
         return self.report(metrics, worst, count, out,
                            [{"title": "per_class", "columns": ["class", "pixels", "IoU", "recall"], "rows": rows}])
+
+    def panels(self, image: np.ndarray, seg: np.ndarray, dist: np.ndarray, mask: np.ndarray, depth: np.ndarray,
+               note: str) -> tuple[Any, Any, Any]:
+        """Classes on the left, depth on the right."""
+        truth = image.copy()
+        known = mask != IGNORE_INDEX
+        truth[known] = self.draw(image, np.where(known, mask, 0), np.ones_like(dist))[:, image.shape[1]:2 *
+                                                                                      image.shape[1]][known]
+        return image, side_by_side(truth, colorize(1 / np.maximum(depth, 1e-6), depth > 0)), (
+            self.draw(image, seg, dist)[:, image.shape[1]:], note)
 
     def draw(self, image: np.ndarray, seg: np.ndarray, depth: np.ndarray) -> np.ndarray:
         classes = self.classes or []

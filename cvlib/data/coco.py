@@ -9,7 +9,7 @@ import numpy as np
 
 from cvlib.core.files import read_json
 from cvlib.core.registry import DATASETS
-from cvlib.imageio import imread
+from cvlib.imageio import as_input, imread
 from cvlib.ops.masks import segmentation_to_polygons
 
 
@@ -78,6 +78,7 @@ class COCODetection:
         image = imread(str(path))
         if image is None:
             raise FileNotFoundError(f"cannot read image {path}")
+        image = as_input(image, path)
         boxes, labels, *rest = self._targets[idx]
         meta = {"image_id": im["id"], "orig_size": (image.shape[0], image.shape[1])}
         if self.with_masks:

@@ -26,7 +26,7 @@ from torch import nn
 
 from cvlib.data.classification import IMAGE_SUFFIXES
 from cvlib.engine.precision import autocast
-from cvlib.kits.base import BestSoFar, Kit, Metric, Prediction, Sample, chw, load_image, side_by_side
+from cvlib.kits.base import BestSoFar, Kit, Metric, Prediction, Sample, chw, load_image, load_input, side_by_side
 
 
 def auroc(scores: np.ndarray, positive: np.ndarray) -> float | None:
@@ -83,7 +83,7 @@ class AnomalyDataset:
             m = load_image(p, cv2.IMREAD_GRAYSCALE)
             target["mask"] = torch.from_numpy((crop_input(m, self.size, self.resize, cv2.INTER_NEAREST) > 0)
                                               .astype(np.uint8))
-        return (chw(crop_input(load_image(f), self.size, self.resize)), target,
+        return (chw(crop_input(load_input(f), self.size, self.resize)), target,
                 {"file": str(f), "kind": kind, "good": kind == "good"})
 
 
@@ -96,6 +96,7 @@ def crop_input(image: np.ndarray, size: tuple[int, int], resize: int, interp: in
 
 class AnomalyKit(Kit):
     task = "anomaly"
+    one_by_one = False  # the threshold comes from all of them
     best = "image_AUROC"
     sample_score = ("right side of the threshold", "higher")
     metric_info = {"image_AUROC": Metric(), "pixel_AUROC": Metric(), "image_F1": Metric(),
@@ -189,9 +190,22 @@ class AnomalyKit(Kit):
             wrong = (s >= self.threshold) != y
             worst.add(Sample(f"{kind}/{Path(f).name}", s, (1e6 if wrong else 0) + (-s if y else s),
                              lambda f=f, m=m, s=s: self.draw(load_image(f), m.astype(np.float32), s),
-                             ("missed" if y else "false alarm") if wrong else "", float(not wrong)))
+                             ("missed" if y else "false alarm") if wrong else "", float(not wrong),
+                             panels=lambda f=f, m=m, s=s, k=kind: self.panels(f, m.astype(np.float32), s, k)))
         return self.report(metrics, worst, len(sc), out,
                            [{"title": "per_defect", "columns": ["class", "images", "AUROC", "accuracy"], "rows": rows}])
+
+    def panels(self, file: str, heat: np.ndarray, score: float, kind: str) -> tuple[Any, Any, Any]:
+        view = crop_input(load_image(file), self.size, self.resize)
+        mask = next((p for p in (Path(file).parents[2] / "ground_truth" / kind / f"{Path(file).stem}{end}.png"
+                                 for end in ("_mask", "")) if p.is_file()), None)
+        truth = view.copy()
+        if mask is not None:
+            m = crop_input(load_image(mask, cv2.IMREAD_GRAYSCALE), self.size, self.resize, cv2.INTER_NEAREST) > 0
+            truth[m] = (truth[m] * 0.4 + np.float32((60, 60, 230)) * 0.6).astype(np.uint8)
+        marked, mixed = np.split(self.draw(load_image(file), heat, score), 2, 1)
+        return view, (truth, kind), (mixed if self.threshold is None else np.where(
+            (marked != view).any(2, keepdims=True), marked, mixed), f"score {score:.3g}")
 
     def draw(self, image: np.ndarray, heat: np.ndarray, score: float) -> np.ndarray:
         """The analysed part of the image next to the same with its heat map (red: at or above the threshold)."""

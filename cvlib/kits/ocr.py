@@ -29,7 +29,7 @@ import torch.nn.functional as F
 from torch import nn
 
 from cvlib.core.registry import CRITERIA
-from cvlib.kits.base import BestSoFar, Kit, Metric, Prediction, Sample, chw, load_image
+from cvlib.kits.base import BestSoFar, Kit, Metric, Prediction, Sample, chw, load_image, load_input
 from cvlib.viz import _label
 
 
@@ -128,7 +128,7 @@ class TextDataset:
 
     def __getitem__(self, i: int) -> tuple[torch.Tensor, dict[str, torch.Tensor], dict[str, Any]]:
         path, text = self.rows[i]
-        x = word_image(load_image(path), self.size, self.keep_ratio)
+        x = word_image(load_input(path), self.size, self.keep_ratio)
         return x, {"text": torch.tensor(self.encode(text), dtype=torch.long)}, {"file": str(path), "text": text}
 
 
@@ -298,7 +298,8 @@ class OCRKit(Kit):
                 right, errors, length, n = right + (d == 0), errors + d, length + len(b), n + 1
                 worst.add(Sample(Path(meta["file"]).name, d, d / len(b),
                                  lambda f=meta["file"], t=read: self.caption(load_image(f), t),
-                                 f"'{read}' instead of '{meta['text']}'" if d else read, float(d == 0)))
+                                 f"'{read}' instead of '{meta['text']}'" if d else read, float(d == 0),
+                                 panels=lambda f=meta["file"], t=read, g=meta["text"]: (load_image(f), g, t)))
         if not n:
             raise ValueError("no text to evaluate")
         return self.report({"word_acc": right / n, "CER": errors / length}, worst, n, out)

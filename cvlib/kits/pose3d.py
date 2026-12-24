@@ -299,7 +299,9 @@ class Pose3DKit(Kit):
         worst = BestSoFar()
         for i in range(len(e1)):
             worst.add(Sample(f"{d.actions[action[i]]} {idx[i]}", float(e1[i]), float(e1[i]),
-                             lambda i=i: draw_pose(pred[i], self.skeleton, 300, gt[i]), f"{e1[i]:.0f} mm"))
+                             lambda i=i: draw_pose(pred[i], self.skeleton, 300, gt[i]), f"{e1[i]:.0f} mm",
+                             panels=lambda i=i: (None, draw_pose(gt[i], self.skeleton, 300),
+                                                 (draw_pose(pred[i], self.skeleton, 300), f"{e1[i]:.0f} mm"))))
         joints = np.linalg.norm(pred - gt, axis=-1).mean(0)
         metrics = {"MPJPE": float(np.mean([r[2] for r in rows])), "P_MPJPE": float(np.mean([r[3] for r in rows]))}
         return self.report(metrics, worst, len(idx), out, [

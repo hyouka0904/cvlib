@@ -23,7 +23,7 @@ from cvlib.custom.binding import OwnCall, to_float
 from cvlib.custom.identity import code_hash
 from cvlib.custom.sources import is_own
 from cvlib.detectors.losses import LossError, entries
-from cvlib.engine import dist
+from cvlib.engine import dist, probe
 
 
 def metric_entries(recipe: dict[str, Any]) -> list[dict[str, Any]]:
@@ -58,6 +58,8 @@ class OwnMetrics:
         return {"own_metrics": self.info()} if self.entries else {}
 
     def watch(self, loader: Any) -> Any:
+        """``loader`` with the own metrics, and the probe if there is one, behind it."""
+        loader = probe.current().watch(loader, getattr(self.detector, "model", self.detector))
         if not self.entries:
             return loader
         self._sums = {}

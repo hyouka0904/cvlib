@@ -31,6 +31,7 @@ from torch import nn
 from cvlib.core.registry import CRITERIA
 from cvlib.data.classification import class_map
 from cvlib.engine.precision import autocast
+from cvlib.imageio import as_input
 from cvlib.kits.base import VIDEO_SUFFIXES, BestSoFar, Kit, Metric, Prediction, Sample, read_json
 from cvlib.kits.clips import caption, class_report, filmstrip, read_frames, score_table, video_info, windows
 
@@ -202,7 +203,7 @@ class VideoDataset:
         frames = dict(zip(need, read_frames(r["path"], need)))
         out = []
         for ps in pos:
-            clip = [frames[p] for p in ps]
+            clip = [as_input(frames[p], f"{r['path']}#{p}") for p in ps]
             box = person_crop(r["boxes"], ps, self.clip.margin, clip[0].shape) if r["boxes"] is not None else None
             out.append([f[box[1]:box[3], box[0]:box[2]] for f in clip] if box else clip)
         return out
@@ -280,7 +281,9 @@ class VideoKit(Kit):
                 track = f" (track {meta['track']})" if meta.get("track") is not None else ""
                 worst.add(Sample(Path(meta["file"]).name + track, float(p[y]), (c != y) + float(p[c] - p[y]),
                                  lambda i=meta["index"]: filmstrip(data.load(data.rows[i])[0]),
-                                 f"{names[y]} -> {names[c]} {p[c]:.2f}", float(c == y)))
+                                 f"{names[y]} -> {names[c]} {p[c]:.2f}", float(c == y),
+                                 panels=lambda i=meta["index"], t=names[y], q=f"{names[c]} {p[c]:.2f}": (
+                                     filmstrip(data.load(data.rows[i])[0]), t, q)))
         metrics, tables = class_report(np.stack(probs), np.asarray(labels), names)
         return self.report(metrics, worst, len(labels), out, tables, segments_without_boxes=data.skipped)
 

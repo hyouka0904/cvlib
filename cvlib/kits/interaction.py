@@ -256,7 +256,9 @@ class InteractionKit(Kit):
                                  f"{meta['start_frame']}-{meta['end_frame']}", float(p[y]),
                                  (c != y) + float(p[c] - p[y]),
                                  lambda i=meta["index"]: draw_pair(data.rows[i][0].x, data.skeleton.edges),
-                                 f"{names[y]} -> {names[c]} {p[c]:.2f}", float(c == y)))
+                                 f"{names[y]} -> {names[c]} {p[c]:.2f}", float(c == y),
+                                 panels=lambda i=meta["index"], t=names[y], q=f"{names[c]} {p[c]:.2f}": (
+                                     draw_pair(data.rows[i][0].x, data.skeleton.edges), t, q)))
         metrics, tables = class_report(np.stack(probs), np.asarray(labels), names)
         return self.report(metrics, worst, len(labels), out, tables, pairs=data.pairs,
                            segments_without_partner=data.alone, pairs_with_too_little_data=data.too_little)

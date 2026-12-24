@@ -31,7 +31,7 @@ from torch import nn
 
 from cvlib.core.registry import CRITERIA
 from cvlib.data.transforms import augment_hsv
-from cvlib.kits.base import BestSoFar, Kit, Metric, Prediction, Sample, load_image, read_video, side_by_side
+from cvlib.kits.base import BestSoFar, Kit, Metric, Prediction, Sample, load_image, load_input, read_video, side_by_side
 
 FLO_MAGIC = 202021.25
 
@@ -202,7 +202,7 @@ class FlowDataset:
 
     def __getitem__(self, i: int) -> tuple[torch.Tensor, dict[str, torch.Tensor], dict[str, Any]]:
         fa, fb, ff = self.rows[i]
-        a, b = load_image(fa), load_image(fb)
+        a, b = load_input(fa), load_input(fb)
         flow, valid = read_flow(ff)
         if a.shape != b.shape or flow.shape[:2] != a.shape[:2]:
             raise ValueError(f"{fa}, {fb} and {ff} differ in size")
@@ -297,7 +297,9 @@ class FlowKit(Kit):
                 true = np.where(ok[..., None], gt, 0)
                 worst.add(Sample(Path(meta["file"]).name, epe, epe,
                                  lambda f=meta["file"], p=pred, g=true, s=top: side_by_side(
-                                     load_image(f), flow_color(p, s), flow_color(g, s)), f"EPE {epe:.2f} px"))
+                                     load_image(f), flow_color(p, s), flow_color(g, s)), f"EPE {epe:.2f} px",
+                                 panels=lambda f=meta["file"], p=pred, g=true, s=top, e=epe: (
+                                     load_image(f), flow_color(g, s), (flow_color(p, s), f"EPE {e:.2f} px"))))
         if not count:
             raise ValueError("no validation pair has a valid flow value")
         return self.report({"EPE": err_sum / count, "Fl": wrong / count}, worst, n, out)

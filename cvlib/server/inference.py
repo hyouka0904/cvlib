@@ -36,7 +36,7 @@ def parse_boxes(boxes: Any) -> list[list[float]]:
 class _Loaded:
     def __init__(self, det: Any, size: tuple[int, int], names: list[str] | None, device: Any, weights: str) -> None:
         self.det, self.size, self.names, self.device, self.weights = det, size, names, device, weights
-        self.lock = threading.Lock()
+        self.lock = threading.RLock()
         self.num_classes: int | None = None
         self.classifier: Any = None  # a ClassifierPredictor when the recipe is an image classifier
         self.segmenter: Any = None  # a SegmentationPredictor when the recipe is a semantic segmenter

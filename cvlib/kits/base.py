@@ -30,7 +30,7 @@ from torch import nn
 
 from cvlib.core import files
 from cvlib.data.classification import check_class_map, describe
-from cvlib.engine import scores
+from cvlib.engine import probe, scores
 from cvlib.engine.precision import autocast
 
 REPORT_NAME = "report.json"
@@ -66,6 +66,9 @@ class Sample:
     note: str = ""
     value: float | None = None  # of the kit's ``sample_score``, when it is not ``score``
     key: str = ""  # names the sample whatever the model does, when ``name`` does not
+    #: ``(input, truth, prediction)`` for pictures of several models side by side: each a picture, a text, a pair of
+    #: both, or ``None``
+    panels: Callable[[], tuple[Any, Any, Any]] | None = None
 
 
 class Kit:
@@ -78,6 +81,7 @@ class Kit:
     inputs: ClassVar[str] = "image"  # what prediction takes: image | pair | video | video_mask | poses
     default_size: ClassVar[int | tuple[int, int]] = 224
     has_classes: ClassVar[bool] = True
+    one_by_one: ClassVar[bool] = True  # a sample's result does not depend on the other samples of the evaluation
     frames: ClassVar[bool] = True  # a video can be predicted frame by frame
     trains: ClassVar[bool] = True
     sample_score: ClassVar[tuple[str, str]] = ("", "")  # what the number of one sample is, and which way is better
@@ -217,6 +221,8 @@ class Kit:
 def write_samples(samples: list[Sample], out: Path | None) -> list[dict[str, Any]]:
     from cvlib.imageio import imwrite
 
+    if probe.current().takes(samples):
+        return []
     rows = []
     for i, s in enumerate(sorted(samples, key=lambda s: -s.bad)[:MAX_SAMPLES]):
         row = {"name": s.name, "score": round(float(s.score), 5), "note": s.note}
@@ -240,9 +246,16 @@ class BestSoFar:
     def __init__(self) -> None:
         self.items: list[Sample] = []
         self.values: list[tuple[str, float]] = []
+        self.probe = probe.current()
 
     def add(self, sample: Sample) -> None:
-        self.values.append((sample.key or sample.name, float(sample.score if sample.value is None else sample.value)))
+        name = sample.key or sample.name
+        self.values.append((name, float(sample.score if sample.value is None else sample.value)))
+        wanted = self.probe.wants(name)
+        if wanted is not None:
+            if wanted:
+                self.items.append(sample)
+            return
         self.items.append(sample)
         if len(self.items) > 4 * MAX_SAMPLES:
             self.items = sorted(self.items, key=lambda s: -s.bad)[:MAX_SAMPLES]
@@ -293,6 +306,13 @@ def load_image(path: str | Path, flags: int = cv2.IMREAD_COLOR) -> np.ndarray:
     if img is None:
         raise FileNotFoundError(f"cannot read image {path}")
     return img
+
+
+def load_input(path: str | Path) -> np.ndarray:
+    """:func:`load_image` for a picture that goes into the model."""
+    from cvlib.imageio import as_input
+
+    return as_input(load_image(path), path)
 
 
 def side_by_side(*images: np.ndarray) -> np.ndarray:

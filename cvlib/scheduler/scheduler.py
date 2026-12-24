@@ -26,11 +26,11 @@ from cvlib.scheduler.gpu import gpu_status, query_gpus, taken_by_others
 from cvlib.scheduler.proc import EXIT_NAME, is_locked, popen_kwargs, terminate_tree
 
 JOB_KINDS = ("train", "eval", "bench", "predict", "export", "prelabel", "pipeline", "track_eval",
-             "external")
+             "external", "analyze")
 DEFAULT_PRIORITY = {"train": 0, "eval": 10, "bench": 10, "predict": 10, "export": 10, "prelabel": 10, "pipeline": 10,
-                    "track_eval": 10, "external": 10}
+                    "track_eval": 10, "external": 10, "analyze": 10}
 # jobs whose "recipe" is something else: a pipeline file; the ground truth of a tracking evaluation; the description
-# of an external model
+# of an external model; the description of an analysis
 PIPELINE_KINDS = ("pipeline",)
 NO_GPU_KINDS = ("track_eval",)  # never need a GPU
 STOPPED_WINDOWS = 0xC000013A  # exit code of a program ended by Ctrl+Break, a logout or a shutdown
@@ -211,6 +211,12 @@ class Scheduler:
                 gpus = 0
             elif gpus is None:
                 gpus = 1 if self.cfg.gpus and gpu_possible() else 0
+        elif kind == "analyze":
+            from cvlib.analysis.jobs import check, load
+
+            if overrides or extra_args:
+                raise ValueError("an analysis is described by its file alone")
+            errors, warnings = [], check(load(recipe))
         else:
             # model graph / recipe / annotation compatibility (task checks), before anything is queued
             from cvlib.tasks import check_recipe_file
@@ -525,6 +531,8 @@ class Scheduler:
             args = ["pipeline", "run", job.recipe, "--out", str(wd), "--progress", str(wd / "metrics.jsonl")]
         elif job.kind == "external":
             args = ["external", "run", job.recipe, "--save", str(wd / "result.json"), "--errors"]
+        elif job.kind == "analyze":
+            args = ["analyze", "run", job.recipe, "--out", str(wd)]
         elif job.kind == "track_eval":
             args = ["track", "eval", job.recipe, *(job.extra_args or []), "--save", str(wd / "result.json")]
             return prog + args

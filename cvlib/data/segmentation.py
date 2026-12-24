@@ -42,7 +42,7 @@ from cvlib.core.files import read_json
 from cvlib.data import loader
 from cvlib.data.classification import IMAGE_SUFFIXES, ClassMapError, check_class_map  # noqa: F401
 from cvlib.data.transforms import PAD_VALUE, augment_hsv
-from cvlib.imageio import imread, imwrite
+from cvlib.imageio import as_input, imread, imwrite
 
 IGNORE_VALUE = 0  # raw mask value of an unlabelled pixel
 IGNORE_INDEX = 255  # model-side index of ignored pixels
@@ -355,8 +355,9 @@ class SegmentationDataset:
         if image is None:
             raise FileNotFoundError(f"cannot read image {it['image']}")
         raw = read_mask(it["mask"], image.shape[:2])
-        return image, self.lut[raw], {"image_id": it["id"], "file": str(it["image"]), "mask_file": str(it["mask"]),
-                                      "orig_size": image.shape[:2]}
+        meta = {"image_id": it["id"], "file": str(it["image"]), "mask_file": str(it["mask"]),
+                "orig_size": image.shape[:2]}
+        return as_input(image, it["image"]), self.lut[raw], meta
 
     def __getitem__(self, idx: int):
         item = self.load(idx)

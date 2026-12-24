@@ -25,7 +25,7 @@ from torch import nn
 
 from cvlib.core.registry import CRITERIA
 from cvlib.data.classification import IMAGE_SUFFIXES
-from cvlib.kits.base import BestSoFar, Kit, Metric, Prediction, Sample, chw, load_image, side_by_side
+from cvlib.kits.base import BestSoFar, Kit, Metric, Prediction, Sample, chw, load_image, load_input, side_by_side
 from cvlib.kits.dense import JointTransform, colorize, resize_multiple
 
 
@@ -115,7 +115,7 @@ class DepthDataset:
         return len(self.pairs)
 
     def raw(self, i: int) -> tuple[np.ndarray, np.ndarray]:
-        image, depth = load_image(self.pairs[i][0]), read_depth(self.pairs[i][1], self.scale)
+        image, depth = load_input(self.pairs[i][0]), read_depth(self.pairs[i][1], self.scale)
         if depth.shape != image.shape[:2]:
             raise ValueError(f"{self.pairs[i][1]} has the size {depth.shape[::-1]}, its image {image.shape[1::-1]}")
         if self.max_depth:
@@ -184,7 +184,10 @@ class DepthKit(Kit):
                 worst.add(Sample(Path(meta["file"]).name, m["abs_rel"], m["abs_rel"],
                                  lambda f=meta["file"], q=pred, d=depth: side_by_side(
                                      load_image(f), colorize(1 / q), colorize(1 / np.maximum(d, 1e-6), d > 0)),
-                                 f"delta1 {m['delta1']:.3f}"))
+                                 f"delta1 {m['delta1']:.3f}",
+                                 panels=lambda f=meta["file"], q=pred, d=depth, e=m["abs_rel"]: (
+                                     load_image(f), colorize(1 / np.maximum(d, 1e-6), d > 0),
+                                     (colorize(1 / q), f"abs_rel {e:.3f}"))))
         if not rows:
             raise ValueError("no validation image has a depth value")
         metrics = {k: float(np.mean([r[k] for r in rows])) for k in self.metric_info}

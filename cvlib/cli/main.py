@@ -89,12 +89,9 @@ def _is_wrong_input(e: Exception) -> bool:
 
 
 def _limited(dataset: Any, n: int | None) -> tuple[Any, int]:
-    """``(dataset cut to n samples spread evenly over it, or as it is, number of samples)``."""
-    if not n or n >= len(dataset):
-        return dataset, len(dataset)
-    from torch.utils.data import Subset
+    from cvlib.engine.probe import limited
 
-    return Subset(dataset, [i * len(dataset) // n for i in range(n)]), n
+    return limited(dataset, n)
 
 
 def _write_predictions(path: str, **content: Any) -> None:
@@ -1171,6 +1168,13 @@ def cmd_study(args: argparse.Namespace) -> int:
     return code
 
 
+def cmd_analyze(args: argparse.Namespace) -> int:
+    from cvlib.cli.analyze import run
+
+    print("\n".join(run(args, say=lambda text: print(text, flush=True))))
+    return 0
+
+
 def _fmt_time(t: float | None) -> str:
     return time.strftime("%m-%d %H:%M", time.localtime(t)) if t else "-"
 
@@ -1988,6 +1992,12 @@ def build_parser() -> argparse.ArgumentParser:
                                       "table")
     study_arguments(st)
     st.set_defaults(func=cmd_study)
+
+    from cvlib.cli.analyze import add_arguments as analyze_arguments
+
+    an = sub.add_parser("analyze", help="how models behave: robust / features / pictures / compare / explain / figure")
+    analyze_arguments(an)
+    an.set_defaults(func=cmd_analyze)
 
     def others(a: argparse.ArgumentParser) -> None:
         a.add_argument("--others-mb", type=float, default=1000.0, metavar="MB",

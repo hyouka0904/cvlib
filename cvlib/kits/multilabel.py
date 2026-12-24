@@ -22,7 +22,7 @@ from torch import nn
 from cvlib.core.registry import CRITERIA
 from cvlib.data.classification import ClsTrainTransform, ClsValTransform, class_map
 from cvlib.engine.precision import autocast
-from cvlib.kits.base import BestSoFar, Kit, Metric, Prediction, Sample, load_image, read_json
+from cvlib.kits.base import BestSoFar, Kit, Metric, Prediction, Sample, load_image, load_input, read_json
 from cvlib.viz import _label
 
 
@@ -94,7 +94,7 @@ class MultiLabelDataset:
         return len(self.paths)
 
     def __getitem__(self, i: int) -> tuple[torch.Tensor, dict[str, torch.Tensor], dict[str, Any]]:
-        x, _, _ = self.transform(load_image(self.paths[i]), 0, {})
+        x, _, _ = self.transform(load_input(self.paths[i]), 0, {})
         return torch.from_numpy(x), {"labels": torch.from_numpy(self.labels[i])}, {"file": str(self.paths[i])}
 
 
@@ -128,7 +128,10 @@ class MultiLabelKit(Kit):
                 note = "; ".join(f"{k}: {', '.join(v)}" for k, v in (("missed", missed), ("extra", extra)) if v)
                 worst.add(Sample(Path(meta["file"]).name, wrong, wrong + len(missed) + len(extra),
                                  lambda f=meta["file"], q=pi: self.draw(load_image(f), q), note,
-                                 len(missed) + len(extra)))
+                                 len(missed) + len(extra), panels=lambda f=meta["file"], q=pi, t=yi: (
+                                     load_image(f), ", ".join(names[c] for c in np.flatnonzero(t)) or "-",
+                                     ", ".join(f"{names[c]} {q[c]:.2f}" for c in np.argsort(-q) if q[c] >= 0.5)
+                                     or "-")))
         pr, tr = np.concatenate(probs), np.concatenate(truth)
         metrics, ap = multilabel_metrics(pr, tr)
         rows = [[n, int(tr[:, c].sum()), ap[c]] for c, n in enumerate(names)]

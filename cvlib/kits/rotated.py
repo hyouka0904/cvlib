@@ -31,7 +31,7 @@ from torchvision.ops import sigmoid_focal_loss
 from cvlib.core.registry import CRITERIA
 from cvlib.data.classification import IMAGE_SUFFIXES, class_map
 from cvlib.data.transforms import augment_hsv
-from cvlib.kits.base import BestSoFar, Kit, Metric, Prediction, Sample, chw, load_image, read_json
+from cvlib.kits.base import BestSoFar, Kit, Metric, Prediction, Sample, chw, load_image, load_input, read_json
 from cvlib.ops.rotated import corners, from_polygon, normalize, rotated_iou, rotated_nms
 from cvlib.viz import _color, _label
 
@@ -249,7 +249,7 @@ class RotatedDataset:
     def __getitem__(self, i: int) -> tuple[torch.Tensor, dict[str, torch.Tensor], dict[str, Any]]:
         n, window = self.rows[i]
         r = self.images[n]
-        image, boxes, labels = load_image(r["file"]), r["boxes"], r["labels"]
+        image, boxes, labels = load_input(r["file"]), r["boxes"], r["labels"]
         x0 = y0 = 0
         if window:
             x0, y0, x1, y1 = window
@@ -403,7 +403,11 @@ class RotatedKit(Kit):
             extra = int((~hit.any(1)).sum())
             worst.add(Sample(im["file"].name, missed + extra, missed + extra,
                              lambda s=shown, i=im: self.draw(load_image(i["file"]), s, i["boxes"]),
-                             f"missed {missed}, extra {extra}"))
+                             f"missed {missed}, extra {extra}",
+                             panels=lambda s=shown, i=im, t=f"missed {missed}, extra {extra}": (
+                                 load_image(i["file"]), self.draw(load_image(i["file"]), {
+                                     "boxes": i["boxes"], "labels": i["labels"], "scores": None}),
+                                 (self.draw(load_image(i["file"]), s), t))))
         rows = [[n, int(sum(((i["labels"] == c) & ~i["hard"]).sum() for i in images)), ap[0.5][c], ap[0.75][c]]
                 for c, n in enumerate(names)]
         return self.report(metrics, worst, len(images), out,
@@ -414,10 +418,12 @@ class RotatedKit(Kit):
         width = max(1, round(max(image.shape[:2]) / 600))
         for p in corners(truth) if truth is not None else ():
             cv2.polylines(image, [np.round(p).astype(np.int32)], True, (255, 255, 255), width)
-        for p, s, c in zip(corners(r["boxes"]), r["scores"], r["labels"]):
+        scores = r["scores"] if r["scores"] is not None else [None] * len(r["boxes"])  # None: the ground truth
+        for p, s, c in zip(corners(r["boxes"]), scores, r["labels"]):
             cv2.polylines(image, [np.round(p).astype(np.int32)], True, _color(int(c)), 2 * width)
             x, y = p[p[:, 1].argmin()]
-            _label(image, f"{names[c] if c < len(names) else c} {s:.2f}", int(x), int(y), _color(int(c)), 0.4 * width)
+            text = str(names[c] if c < len(names) else c)
+            _label(image, text if s is None else f"{text} {s:.2f}", int(x), int(y), _color(int(c)), 0.4 * width)
         return image
 
     def predict(self, model, image, device):  # noqa: ANN001

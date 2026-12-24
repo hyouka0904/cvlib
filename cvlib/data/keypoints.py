@@ -43,7 +43,7 @@ import torch
 from cvlib.core.files import read_json
 from cvlib.data import loader
 from cvlib.data.transforms import augment_hsv
-from cvlib.imageio import imread
+from cvlib.imageio import as_input, imread
 
 COORDINATES = "continuous pixel coordinates: (0, 0) is the top-left corner of the image, pixel centres at +0.5"
 VISIBILITY = {0: "not labelled", 1: "labelled, occluded", 2: "labelled, visible"}
@@ -487,7 +487,7 @@ class KeypointDataset:
             img = imread(path)
             if img is None:
                 raise FileNotFoundError(f"cannot read image {path}")
-            self._cache = (path, img)
+            self._cache = (path, as_input(img, path))
         inst = dict(it)
         inst["file"] = path
         inst["crop_box"] = it["bbox"]

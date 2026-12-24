@@ -31,7 +31,7 @@ import torch
 from cvlib.core.files import read_json
 from cvlib.data import loader
 from cvlib.data.transforms import augment_hsv, resize_image
-from cvlib.imageio import imread
+from cvlib.imageio import as_input, imread
 
 IMAGE_SUFFIXES = (".jpg", ".jpeg", ".png", ".bmp", ".webp", ".tif", ".tiff")
 
@@ -163,7 +163,7 @@ class ClassificationDataset:
         image = imread(str(path))
         if image is None:
             raise FileNotFoundError(f"cannot read image {path}")
-        return image, self.labels[idx], {"image_id": self.images[idx]["id"], "file": str(path),
+        return as_input(image, path), self.labels[idx], {"image_id": self.images[idx]["id"], "file": str(path),
                                          "orig_size": image.shape[:2]}
 
     def __getitem__(self, idx: int):
