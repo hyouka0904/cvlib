@@ -4,7 +4,7 @@
 cvlib: reproduce computer-vision papers in pure PyTorch, compare them with the published numbers, and run the whole loop (graph editor → queue → benchmark → annotation → pre-label → error analysis → retrain) from one web GUI. Design and rules: `docs/PLAN.md`; commands: `docs/USAGE.md`.
 
 ## Now: milestones of the delivery plan
-Working through [docs/design/delivery-plan.md](docs/design/delivery-plan.md) in the order M1 → M2 → M3 → M4 → M5 → M6 → M8 (M7 waits for a GPU).
+Working through [docs/design/delivery-plan.md](docs/design/delivery-plan.md) in the order M1 → M2 → M3 → M4 → M5 → M6 → M8 → M10 → M11 → M12 → M9 → M13 (M7 waits for a GPU).
 After each milestone: a round of debugging, repeated until it finds nothing new.
 
 - **M1 done** (terminal interface, background service, key of the server, GPUs of other people): decisions D30–D32,
@@ -27,9 +27,10 @@ After each milestone: a round of debugging, repeated until it finds nothing new.
   - the first release: set `__version__`, merge into `main`, push the tag. The one-line commands work only after that;
   - `--torch auto` on a computer with an NVIDIA card, macOS, `cvlib-setup.exe` on a real desktop;
   - 3–5 people trying the first steps; whether to buy a signature for the Windows installer.
-- Next: M7 (needs the user's GPU). M9 (3-D data, viewer, metrics) and M10 (own losses and training loops) are planned in the
-  delivery plan and wait for the user's go-ahead; the subject (object, scene or body) is not decided. Nothing of them is
-  written.
+- Now: M10 (own losses and training loops) → M11 (experiment design) → M12 (model analysis) → M9 (3-D foundations) → M13 (general
+  backbones, looking into data), in this order, approved by the user. Each tool must work on at least three tasks, one of
+  them brought by the user. M7 waits for the user's GPU. The 3-D subject (object, scene or body) is not decided; M9 can move
+  forward when it is.
 
 ## Where things are
 Module map, architecture and one document per feature: [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
