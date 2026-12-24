@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import errno
+import importlib
 import json
 import threading
 import time
@@ -216,6 +217,14 @@ def _recipe_path(ref: str) -> Path:
         raise HTTPException(404, str(e)) from None
 
 
+def _load_modules() -> None:
+    """Imports what requests need, before there are any. Two threads that import a package and a module of it at the
+    same time wait for each other; Python then hands one of them a half-loaded module, and the request fails."""
+    for name in ("engine", "kits", "kits.run", "study_report", "fairness", "pipeline.nodes", "external.jobs",
+                 "engine.predictor", "custom.listing", "server.inference"):
+        importlib.import_module(f"cvlib.{name}")
+
+
 def create_app(cfg: ServerConfig | None = None) -> FastAPI:
     cfg = cfg or ServerConfig()
     sch = Scheduler(cfg.db, cfg.scheduler)
@@ -243,6 +252,7 @@ def create_app(cfg: ServerConfig | None = None) -> FastAPI:
 
     @contextlib.asynccontextmanager
     async def lifespan(app: FastAPI):
+        _load_modules()
         thread = None
         if cfg.run_scheduler:
             thread = threading.Thread(target=loop, name="cvlib-scheduler", daemon=True)
