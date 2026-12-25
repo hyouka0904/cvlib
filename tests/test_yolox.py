@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+from pathlib import Path
+
+import pytest
 import torch
 
 import cvlib.modules  # noqa: F401
@@ -71,3 +74,17 @@ def test_partial_load_reports_shape_mismatch(yolox_yaml):
     report = load_into(det.model, src)
     assert report.shape_mismatch and all("cls_preds" in k for k in report.shape_mismatch)
     assert not report.unexpected
+
+
+def test_weights_of_another_model_are_refused(tmp_path):
+    from cvlib.api import detector_from_recipe, load_pretrained
+    from cvlib.core.config import load_recipe
+
+    recipe = Path(__file__).resolve().parents[1] / "configs/recipes/yolox_synthetic_smoke.yaml"
+    det = detector_from_recipe(load_recipe(recipe, ["num_classes=3"]))
+    torch.save({"model": {"encoder.layer.weight": torch.zeros(2, 2)}}, tmp_path / "other.pt")
+    with pytest.raises(ValueError, match="do not belong to this model"):
+        load_pretrained(det, {"path": str(tmp_path / "other.pt")})
+    own = {"model": {f"model.{k}": v for k, v in det.model.state_dict().items()}}
+    torch.save(own, tmp_path / "own.pt")
+    assert load_pretrained(det, {"path": str(tmp_path / "own.pt")}).complete

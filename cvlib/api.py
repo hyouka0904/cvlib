@@ -52,4 +52,8 @@ def load_pretrained(detector: Detector, cfg: str | dict[str, Any]) -> LoadReport
     else:
         sd = read_state_dict(cfg["path"])
         sd = {k[len("model."):] if k.startswith("model.") else k: v for k, v in sd.items()}
-    return load_into(detector.model, sd)
+    report = load_into(detector.model, sd)
+    if not report.loaded:  # going on would use random weights without a word
+        raise ValueError(f"the weights {cfg.get('source') or cfg['path']} do not belong to this model: none of their "
+                         f"{len(sd)} tensors fits ({report.summary()})")
+    return report
