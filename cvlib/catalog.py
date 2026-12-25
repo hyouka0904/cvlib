@@ -11,6 +11,7 @@ import json
 import os
 import re
 from fractions import Fraction
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
@@ -88,9 +89,19 @@ def _get(d: Any, *keys: str) -> Any:
     return d
 
 
+# Lists read every recipe and graph again and again. Known by their text, so an edited file is never served old; the
+# results are shared: read them only.
+_recipe_of = lru_cache(maxsize=1024)(load_yaml)
+
+
+@lru_cache(maxsize=1024)
+def _graph_of(text: str) -> Any:
+    return yaml.load(text, Loader=getattr(yaml, "CSafeLoader", yaml.SafeLoader))  # noqa: S506  (both are safe)
+
+
 def recipe_summary(rid: str, path: Path) -> dict[str, Any]:
     try:
-        r = load_yaml(path.read_text(encoding="utf-8")) or {}
+        r = _recipe_of(path.read_text(encoding="utf-8")) or {}
     except (OSError, yaml.YAMLError) as e:
         return {"id": rid, "name": path.stem, "error": str(e)}
     if not isinstance(r, dict):
@@ -140,7 +151,7 @@ def _graph(recipe_path: Path, model: Any) -> dict[str, Any] | None:
     if not isinstance(model, str):
         return None
     try:
-        g = yaml.safe_load((recipe_path.parent / expand_vars(model)).resolve().read_text(encoding="utf-8")) or {}
+        g = _graph_of((recipe_path.parent / expand_vars(model)).resolve().read_text(encoding="utf-8")) or {}
     except (OSError, yaml.YAMLError):
         return None
     return g if isinstance(g, dict) else None
@@ -169,7 +180,7 @@ def list_graphs() -> list[dict[str, Any]]:
     out = []
     for gid, p in _files("models"):
         try:
-            g = yaml.safe_load(p.read_text(encoding="utf-8")) or {}
+            g = _graph_of(p.read_text(encoding="utf-8")) or {}
             nodes = g.get("nodes") or []
             groups: dict[str, int] = {}
             for n in nodes:
