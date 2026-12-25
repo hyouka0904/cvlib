@@ -373,11 +373,17 @@ def annotate_router(store: AnnotationStore, scheduler: Any, recipe_path: Callabl
     def upload(dataset_id: int, files: Annotated[list[UploadFile], File()]) -> dict[str, Any]:
         """Copy uploaded images and videos to $CVLIB_HOME/annotate/files/<dataset> and register them."""
         media_dataset(dataset_id, "an upload")
-        folder = store.files_dir / "files" / f"{dataset_id:05d}"
+        folder = store.files_dir / "files" / f"{dataset_id:05d}" / uuid.uuid4().hex[:8]
         folder.mkdir(parents=True, exist_ok=True)
+        taken = guard(lambda: store.item_names(dataset_id))
         paths = []
         for f in files:
-            dest = folder / f"{uuid.uuid4().hex[:8]}-{_safe_name(f.filename)}"
+            # the file keeps its name, by which label files find it; only a second file of that name gets another one
+            name = _safe_name(f.filename)
+            if name in taken:
+                name = f"{uuid.uuid4().hex[:8]}-{name}"
+            taken.add(name)
+            dest = folder / name
             with dest.open("wb") as out:
                 shutil.copyfileobj(f.file, out, 1 << 20)
             paths.append(dest)

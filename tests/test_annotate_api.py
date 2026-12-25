@@ -47,6 +47,8 @@ def test_projects_items_and_editing(client, synthetic_dataset):
     ds = p["datasets"][0]["id"]
     files = [("files", (f.name, f.read_bytes(), "image/jpeg")) for f in sorted((synthetic_dataset / "val").iterdir())]
     assert client.post(f"/api/annotate/datasets/{ds}/upload", files=files).json() == {"added": 4, "skipped": 0}
+    names = {f.name for f in (synthetic_dataset / "val").iterdir()}  # label files find the pictures by their names
+    assert {i["name"] for i in client.get(f"/api/annotate/datasets/{ds}/items").json()["items"]} == names
     assert client.post(f"/api/annotate/datasets/{ds}/folder", json={"path": "/no/such/dir"}).status_code == 422
 
     page = client.get(f"/api/annotate/datasets/{ds}/items", params={"limit": 3}).json()

@@ -390,6 +390,10 @@ class AnnotationStore(SegmentationStore, KeypointStore, PoseVideoStore, ActionSt
                            ).first()
             return it.to_dict() if it is not None else None
 
+    def item_names(self, dataset_id: int) -> set[str]:
+        with self.Session() as s:
+            return set(s.scalars(select(Item.name).where(Item.dataset_id == dataset_id)))
+
     def import_folder(self, dataset_id: int, folder: str | Path, recursive: bool = True) -> int:
         folder = Path(folder).expanduser()
         if not folder.is_dir():

@@ -242,7 +242,7 @@ def _mot(store: AnnotationStore, dataset_id: int, statuses: tuple[str, ...] | No
 
 # ---------------------------------------------------------------------- import
 class _Matcher:
-    """Finds the item a file in an import refers to."""
+    """Finds the item a file in an import refers to. An uploaded file may be called ``<8 hex digits>-<its name>``."""
 
     def __init__(self, store: AnnotationStore, dataset_id: int) -> None:
         self.by_name: dict[str, dict[str, Any]] = {}
@@ -256,6 +256,13 @@ class _Matcher:
             # a bare name that is not unique cannot be matched
             for table, key in ((self.by_base, p.name), (self.by_base_stem, p.stem)):
                 table[key] = None if key in table else it
+        for table in (self.by_base, self.by_base_stem):
+            short: dict[str, dict[str, Any] | None] = {}
+            for key, found in table.items():
+                if m := re.fullmatch(r"[0-9a-f]{8}-(.+)", key):
+                    short[m[1]] = None if m[1] in short else found
+            for key, found in short.items():  # the item that has the very name comes first
+                table.setdefault(key, found)
 
     def file(self, name: str) -> dict[str, Any] | None:
         name = name.replace("\\", "/")
