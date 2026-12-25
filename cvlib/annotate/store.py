@@ -316,8 +316,8 @@ class AnnotationStore(SegmentationStore, KeypointStore, PoseVideoStore, ActionSt
                                           .where(Item.dataset_id == dataset_id)) or 0)
             out["videos"] = int(s.scalar(select(func.count()).where(Item.dataset_id == dataset_id,
                                                                     Item.kind == "video")) or 0)
-            out["pending_done"] = int(s.scalar(select(func.count()).where(
-                Item.dataset_id == dataset_id, Item.status.in_(DONE), Item.n_pending > Item.fp)) or 0)  # fp: of an analysis
+            out["pending_done"] = int(s.scalar(select(func.count()).where(  # not those of an error analysis (fp)
+                Item.dataset_id == dataset_id, Item.status.in_(DONE), Item.n_pending > Item.fp)) or 0)
             out["errors"] = int(s.scalar(select(func.count()).where(Item.dataset_id == dataset_id,
                                                                     Item.fp + Item.fn > 0)) or 0)
             out["snapshots"] = [x.to_dict() for x in s.scalars(
