@@ -173,7 +173,7 @@ Windows：從 [Releases](https://github.com/hyouka0904/cvlib/releases) 下載 `c
 irm https://github.com/hyouka0904/cvlib/releases/latest/download/install.ps1 | iex
 ```
 
-第一個正式版發布後才能這樣安裝；在那之前請使用[原始碼版本](docs/guides/setup.md)。選項、更新、加裝套件與移除見
+選項、更新、加裝套件與移除見
 [Installing cvlib](docs/guides/install.md)。
 
 ## 快速開始

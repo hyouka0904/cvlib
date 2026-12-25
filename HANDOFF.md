@@ -24,7 +24,7 @@ After each milestone: a round of debugging, repeated until it finds nothing new.
 - **M8 done** (installer, updates, first steps): decision D38, [install.md](docs/guides/install.md). `release.yml` installs the
   built files on a clean Ubuntu image and on Windows (into a folder with Chinese characters), trains the practice dataset and
   removes everything again. Left for the user:
-  - the first release: set `__version__`, merge into `main`, push the tag. The one-line commands work only after that;
+  - how to make a release: [install.md](docs/guides/install.md#making-a-release); the first is v0.1.0;
   - `--torch auto` on a computer with an NVIDIA card, macOS, `cvlib-setup.exe` on a real desktop;
   - 3–5 people trying the first steps; whether to buy a signature for the Windows installer.
 - **M10 done** (own losses, metrics and training loops, trying one batch): decision D40,
@@ -46,7 +46,8 @@ After each milestone: a round of debugging, repeated until it finds nothing new.
   load and give the numbers of the official code (difference 0 for DINOv2, at most 1e-4 for DINO). Explore and profile ran on all smoke
   recipes and own experiments; planted copies are found, no false ones. Left for a GPU: G28 in the GPU list, and any accuracy.
 - All milestones that need no GPU are done. M7 waits for the user's GPU. M1 to M6 and M8 to M13 were merged into `main` on
-  2026-12-24. The user has not decided on the 3-D subject (object, scene or body), nor on the first release.
+  2026-12-24. The user asked for the first release, v0.1.0, on 2026-12-25, and has not decided on the
+  3-D subject (object, scene or body). Next: try-outs by the user and 3–5 others, then M7.
 
 ## Where things are
 Module map, architecture and one document per feature: [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).

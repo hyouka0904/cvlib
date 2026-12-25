@@ -9,9 +9,8 @@ For using cvlib. To change its code, set up a [working copy](setup.md) instead. 
   is written but not tested.
 - Neither Python, Node.js, Docker nor administrator rights. An NVIDIA card needs only its driver.
 
-> [!NOTE]
-> The commands below download the newest [release](https://github.com/hyouka0904/cvlib/releases). As long as that page is
-> empty, use a [working copy](setup.md).
+The commands below download the newest [release](https://github.com/hyouka0904/cvlib/releases). To change cvlib itself, use a
+[working copy](setup.md).
 
 ## Install
 
@@ -84,7 +83,8 @@ because older jobs name them.
 
 ## Making a release
 
-1. Set `__version__` in `cvlib/__init__.py` and commit it on `main`.
+1. Set `__version__` in `cvlib/__init__.py`, start the *Release* workflow by hand on `claude` (a trial that publishes nothing), and
+   merge into `main`.
 2. Push the tag `v<version>`. [`release.yml`](../../.github/workflows/release.yml) builds the GUI, the wheel and
    `cvlib-setup.exe`, installs them on a clean Ubuntu image and on Windows, and publishes only if that worked.
 

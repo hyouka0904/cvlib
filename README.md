@@ -188,8 +188,7 @@ Windows: `cvlib-setup.exe` from the [releases](https://github.com/hyouka0904/cvl
 irm https://github.com/hyouka0904/cvlib/releases/latest/download/install.ps1 | iex
 ```
 
-This works from the first release on; until then use a [working copy](docs/guides/setup.md). Options, updates, adding
-packages, removal: [Installing cvlib](docs/guides/install.md).
+Options, updates, adding packages, removal: [Installing cvlib](docs/guides/install.md).
 
 ## Quick start
 
