@@ -68,6 +68,7 @@ export function connectLive(queryClient: QueryClient): () => void {
           if (before.status !== j.status) void queryClient.invalidateQueries({ queryKey: ["job", j.id] });
         }
         void queryClient.invalidateQueries({ queryKey: ["jobs"] });
+        void queryClient.invalidateQueries({ queryKey: ["action-runs"] }); // also those another tab or a terminal started
       } else if (msg.type === "metrics") {
         const id = msg.job_id as number;
         if (msg.last <= (after.get(id) ?? 0)) return;
