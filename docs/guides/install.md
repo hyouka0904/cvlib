@@ -9,8 +9,9 @@ For using cvlib. To change its code, set up a [working copy](setup.md) instead. 
   is written but not tested.
 - Neither Python, Node.js, Docker nor administrator rights. An NVIDIA card needs only its driver.
 
-The commands below download the newest [release](https://github.com/hyouka0904/cvlib/releases). To change cvlib itself, use a
-[working copy](setup.md).
+> [!NOTE]
+> The commands below download the newest [release](https://github.com/hyouka0904/cvlib/releases). As long as that page is
+> empty, use a [working copy](setup.md).
 
 ## Install
 
