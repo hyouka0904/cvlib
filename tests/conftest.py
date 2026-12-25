@@ -1,9 +1,12 @@
 from __future__ import annotations
 
+import atexit
 import importlib.util
 import json
 import os
+import shutil
 import sys
+import tempfile
 from pathlib import Path
 
 import pytest
@@ -15,6 +18,11 @@ if os.environ.get("PYTEST_XDIST_WORKER"):
         os.environ.setdefault(_var, "1")
     if "torch" in sys.modules:
         sys.modules["torch"].set_num_threads(1)
+
+# never the home of whoever runs the tests: their masks have the same item numbers as those of a test
+_HOME = tempfile.mkdtemp(prefix="cvlib-tests-")
+atexit.register(shutil.rmtree, _HOME, ignore_errors=True)
+os.environ["CVLIB_HOME"] = _HOME
 
 ROOT = Path(__file__).resolve().parents[1]
 DURATIONS = Path(__file__).with_name("durations.json")

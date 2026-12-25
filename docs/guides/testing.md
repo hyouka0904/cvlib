@@ -12,7 +12,7 @@ uv run --no-sync pytest tests/test_tracking.py -k bytetrack   # one file / selec
 
 - Tests live in [`tests/`](../../tests/), one file per area (`test_<area>.py`); the feature documents list the
   files for each feature.
-- [`tests/conftest.py`](../../tests/conftest.py) gives each xdist worker one torch thread (N workers × N threads
+- [`tests/conftest.py`](../../tests/conftest.py) points `CVLIB_HOME` to a temporary folder, so that no test touches your own data, and gives each xdist worker one torch thread (N workers × N threads
   is slower than serial) and provides fixtures such as `synthetic_dataset`.
 - Optional dependencies are skipped when missing: server tests need the `server` and `dev` extras
   (`fastapi`, `httpx`), the terminal interface needs `tui` (`textual`), export tests need `export` (`onnxruntime`).
