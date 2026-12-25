@@ -355,6 +355,60 @@ class SegmentationStore:
             "images": index}, indent=1).encode()
         return files
 
+    def import_outlines(self, dataset_id: int, files: dict[str, bytes], status: str | None = "done",
+                        progress: Callable[[int], None] | None = None) -> dict[str, Any]:
+        """Class masks from the outlines (polygons or RLE) of a COCO file: every object paints its class, small ones
+        over large ones, and what no object covers is ``background``, a class added when the project has none."""
+        from cvlib.annotate.formats import _labels_by_name, _Matcher
+        from cvlib.ops.masks import outline_mask
+
+        match = _Matcher(self, dataset_id)  # type: ignore[arg-type]
+        unmatched: list[str] = []
+        todo: list[tuple[dict[str, Any], list[tuple[Any, str]]]] = []
+        used: set[str] = set()
+        found = False
+        for fname, data in files.items():
+            if not fname.lower().endswith(".json"):
+                continue
+            coco = json.loads(data)
+            if "images" not in coco or "annotations" not in coco:
+                continue
+            found = True
+            names = {c["id"]: str(c["name"]) for c in coco["categories"]}
+            of: dict[Any, list[dict[str, Any]]] = {}
+            for a in coco["annotations"]:
+                if not a.get("segmentation"):
+                    raise ValueError(f"{fname}: annotation {a.get('id')} has no outline (segmentation), only a box; "
+                                     "pixels cannot be labelled from boxes")
+                of.setdefault(a["image_id"], []).append(a)
+            for im in coco["images"]:
+                it = match.file(im["file_name"])
+                if it is None or it["kind"] == "video":
+                    unmatched.append(im["file_name"])
+                    continue
+                if (im.get("width", it["width"]), im.get("height", it["height"])) != (it["width"], it["height"]):
+                    raise ValueError(f"{fname}: {im['file_name']} is {im['width']}x{im['height']} in the file but the "
+                                     f"picture is {it['width']}x{it['height']}")
+                rows = [(a["segmentation"], names[a["category_id"]]) for a in
+                        sorted(of.get(im["id"], []), key=lambda a: -float(a.get("area") or 0))]
+                used.update(n for _, n in rows)
+                todo.append((it, rows))
+        if not found:
+            raise ValueError("no COCO file with images and annotations")
+        have = [lb["name"] for lb in self.get_dataset(dataset_id)["project"]["labels"]]  # type: ignore[attr-defined]
+        rest = next((n for n in have if n.strip().lower() == "background"), "background")
+        if todo:
+            ids = _labels_by_name(self, dataset_id, [rest, *sorted(used)])  # type: ignore[arg-type]
+        for n, (it, rows) in enumerate(todo):
+            m = np.full((it["height"], it["width"]), ids[rest], np.uint8)
+            for seg, name in rows:
+                m[outline_mask(seg, it["height"], it["width"])] = ids[name]
+            self.save_item_mask(it["id"], m, status=status)
+            if progress:
+                progress(n + 1)
+        return {"items": len(todo), "annotations": len(todo), "unmatched": unmatched[:100],
+                "unmatched_count": len(unmatched)}
+
     def import_masks(self, dataset_id: int, files: dict[str, bytes], status: str | None = "done",
                      progress: Callable[[int], None] | None = None) -> dict[str, Any]:
         """Import class masks (``classes.json`` + ``masks/<image name>.png``, as :meth:`export_masks` writes).

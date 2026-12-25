@@ -390,6 +390,11 @@ class AnnotationStore(SegmentationStore, KeypointStore, PoseVideoStore, ActionSt
                            ).first()
             return it.to_dict() if it is not None else None
 
+    def item_paths(self, dataset_id: int) -> dict[str, int]:
+        """``{path of the file: item id}`` of a dataset."""
+        with self.Session() as s:
+            return {p: int(i) for p, i in s.execute(select(Item.path, Item.id).where(Item.dataset_id == dataset_id))}
+
     def item_names(self, dataset_id: int) -> set[str]:
         with self.Session() as s:
             return set(s.scalars(select(Item.name).where(Item.dataset_id == dataset_id)))

@@ -172,7 +172,7 @@ export const ann = {
     if (opts.q) p.set("q", opts.q);
     return req<{ items: Item[]; next: number | null }>(`/datasets/${id}/items?${p}`);
   },
-  importFolder: (id: number, path: string) => send<{ added: number }>("POST", `/datasets/${id}/folder`, { path, recursive: true }),
+  importFolder: (id: number, path: string, classes = false) => send<{ added: number; classed?: number }>("POST", `/datasets/${id}/folder`, { path, recursive: true, classes }),
   upload: (id: number, files: File[]) => {
     const form = new FormData();
     files.forEach((f) => form.append("files", f, f.name));
@@ -184,7 +184,7 @@ export const ann = {
     form.append("file", file, file.name);
     form.append("format", format);
     form.append("mode", mode);
-    return req<{ items: number; annotations: number; unmatched: string[]; unmatched_count: number }>(`/datasets/${id}/import`, { method: "POST", body: form });
+    return req<{ items: number; annotations: number; added?: number; unmatched: string[]; unmatched_count: number }>(`/datasets/${id}/import`, { method: "POST", body: form });
   },
   exportUrl: (id: number, format: string, all: boolean, frameStep = 1, pending = false) =>
     `${BASE}/datasets/${id}/export?format=${format}&all=${all}${frameStep > 1 ? `&frame_step=${frameStep}` : ""}${pending ? "&pending=true" : ""}`,

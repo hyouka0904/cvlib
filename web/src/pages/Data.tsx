@@ -158,6 +158,9 @@ function NewProjectDialog({ open, onOpenChange }: { open: boolean; onOpenChange:
                 <textarea id="pj-labels" value={labels} onChange={(e) => setLabels(e.target.value)} placeholder={task === "action" ? "wave, sit_down, stand_up" : task === "classify" ? "cat, dog, bird" : task === "semantic_seg" ? "background, road, car" : task === "anomaly" ? "scratch, dent" : task === "rotated" ? "plane, ship" : "car, person, bike"} className={textareaCls} />
               </Field>
             )}
+            {task === "semantic_seg" && things.length > 0 && !things.some((n) => /^(background|背景)$/i.test(n)) && (
+              <p role="status" className="m-0 text-[13px] text-gold">{t("data.no_background")} <button type="button" className="text-accent underline" onClick={() => setLabels(["background", ...things].join(", "))}>{t("data.add_background")}</button></p>
+            )}
             {task === "panoptic" && (
               <Field label={t("data.stuff")} hint={t("data.stuff_hint")} htmlFor="pj-stuff">
                 <textarea id="pj-stuff" value={stuff} onChange={(e) => setStuff(e.target.value)} placeholder="sky, road, grass" className={textareaCls} />

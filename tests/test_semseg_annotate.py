@@ -197,7 +197,7 @@ def test_export_import_round_trip_keeps_pixels_and_maps_classes(seg_project, syn
         import_annotations(store, ds2["id"], "masks", {k: png})
     det = store.create_project("boxes", ["a"])
     dd = store.create_dataset(det["id"], "d")
-    with pytest.raises(ValueError, match="semantic segmentation projects"):
+    with pytest.raises(ValueError, match="projects of the task semantic_seg"):
         import_annotations(store, dd["id"], "masks", files)
     # the zip itself is a valid archive
     assert zipfile.is_zipfile(io.BytesIO(data))

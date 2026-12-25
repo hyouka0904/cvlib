@@ -112,7 +112,18 @@ tool, 1–9 picks a class, A accepts the suggestion, X rejects it and Enter fini
 exactly one class). The `analyze` mode is detection-only and is refused. Tags of a class removed from the
 project count as no class everywhere.
 
-Export and import use the classification file layout above (`"task": "classify"`, one `category_id` per
+**One folder per class** (format `folders`): `zebra/0001.jpg` has the class `zebra`, and so has `train/zebra/0001.jpg`. Images the
+dataset does not hold yet are added; those it holds already, compared by content and whatever their name, only get the class.
+Images in no folder are left out and counted. In the GUI: *Import labels* with a ZIP, or *Add images* from a folder of the computer
+with *The sub-folders are the classes*; there, and in the CLI, the files stay where they are:
+
+```bash
+cvlib annotate new animals --task classify --labels zebra giraffe
+cvlib annotate import 1 path/to/folders --format folders     # or a ZIP, whose images are copied
+cvlib annotate export 1 classes.zip --format folders         # finished images with exactly one class
+```
+
+Export and import also use the classification file layout above (`"task": "classify"`, one `category_id` per
 annotation, no boxes); export with `format=coco` gives a file `ClassificationDataset` reads directly. Import
 matches images by file name and classes by name (adding missing classes); pending predictions stay pending. YOLO,
 VOC and MOT are refused for classification projects, and a file with boxes is refused on import.

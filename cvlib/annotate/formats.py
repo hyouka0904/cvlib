@@ -19,17 +19,19 @@ from xml.etree import ElementTree as ET
 
 import numpy as np
 
+from cvlib.annotate.folders import export_class_folders, import_class_folders
 from cvlib.annotate.shapes import normal_box, polygon_to_box, quad_to_box
 from cvlib.annotate.store import DONE, AnnotationStore, polygon_area, shape_box
 from cvlib.annotate.texts import read_icdar
 from cvlib.annotate.video import shapes_at, tracks
 
 # import and export; mot: video tracks; masks: semantic segmentation
-FORMATS = ("coco", "yolo", "voc", "mot", "masks", "dota", "icdar", "mvtec", "davis")
+FORMATS = ("coco", "yolo", "voc", "mot", "masks", "dota", "icdar", "mvtec", "davis", "folders")
 EXPORT_FORMATS = (*FORMATS, "pose")  # pose: the videos of a keypoint project as pose tracks
 # what the projects of the other tasks exchange (boxes: coco, yolo, voc, mot)
 TASK_FORMATS = {"rotated": ("coco", "dota", "yolo"), "ocr": ("coco", "icdar"), "anomaly": ("mvtec", "coco"),
-                "panoptic": ("coco",), "vos": ("davis",)}
+                "panoptic": ("coco",), "vos": ("davis",), "classify": ("folders", "coco"),
+                "semantic_seg": ("masks", "coco")}
 
 
 # ---------------------------------------------------------------------- bundles
@@ -92,13 +94,9 @@ def export(store: AnnotationStore, dataset_id: int, fmt: str, statuses: tuple[st
         return _zip(dict(store.export_davis(dataset_id, statuses))), "davis.zip"
     if task == "panoptic":
         return _zip(dict(store.export_panoptic(dataset_id, statuses))), "panoptic.zip"
-    if (task == "semantic_seg") != (fmt == "masks"):
-        if task == "semantic_seg":
-            raise ValueError("a semantic segmentation project exports class masks (format masks); COCO, YOLO, VOC and "
-                             "MOT hold boxes or image classes")
-        raise ValueError("format masks is for semantic segmentation projects; this project exports coco, yolo, voc "
-                         "or mot")
-    if fmt == "masks":
+    if task == "semantic_seg":
+        if fmt != "masks":
+            raise ValueError("a semantic segmentation project exports class masks (format masks)")
         return _zip(store.export_masks(dataset_id, statuses)), "masks.zip"
     if task == "keypoint":
         if fmt == "pose":
@@ -118,9 +116,8 @@ def export(store: AnnotationStore, dataset_id: int, fmt: str, statuses: tuple[st
     if fmt == "pose":
         raise ValueError("pose tracks (format pose) are exported from keypoint projects")
     if task == "classify":
-        if fmt != "coco":
-            raise ValueError("a classification project exports image classes as a COCO-style classification file "
-                             "(format coco); YOLO, VOC and MOT hold boxes")
+        if fmt == "folders":
+            return _zip(dict(export_class_folders(store, dataset_id, statuses))), "classes.zip"
         return json.dumps(_classes_file(store, dataset_id, statuses, include_pending), indent=1).encode(), \
             "annotations.json"
     if fmt == "mot":
@@ -195,7 +192,7 @@ def _check_format(task: str, fmt: str) -> None:
     own = TASK_FORMATS.get(task)
     if own and fmt not in own:
         raise ValueError(f"a project of the task {task} exchanges {', '.join(own)}, not {fmt}")
-    if not own and fmt in ("dota", "icdar", "mvtec", "davis"):
+    if not own and fmt in ("dota", "icdar", "mvtec", "davis", "folders", "masks"):
         task = next(t for t, f in TASK_FORMATS.items() if fmt in f)
         raise ValueError(f"the format {fmt} is for projects of the task {task}")
 
@@ -406,16 +403,16 @@ def import_annotations(store: AnnotationStore, dataset_id: int, fmt: str, files:
         except (KeyError, IndexError, TypeError, AttributeError) as e:
             raise ValueError(f"malformed {'DAVIS' if task == 'vos' else 'panoptic'} files: {type(e).__name__} {e}"
                              ) from None
-    if (task == "semantic_seg") != (fmt == "masks"):
-        if task == "semantic_seg":
-            raise ValueError("a semantic segmentation project imports class masks (format masks: classes.json and "
-                             "masks/*.png); COCO, YOLO, VOC and MOT hold boxes or image classes")
-        raise ValueError("format masks is for semantic segmentation projects")
-    if fmt == "masks":
+    if fmt == "folders":
+        return import_class_folders(store, dataset_id, files, mode, status, progress)
+    if task == "semantic_seg":
         try:
+            if fmt == "coco":
+                return store.import_outlines(dataset_id, files, status, progress)
             return store.import_masks(dataset_id, files, status, progress)
-        except (KeyError, TypeError, AttributeError) as e:
-            raise ValueError(f"malformed mask export: {type(e).__name__} {e}") from None
+        except (KeyError, IndexError, TypeError, AttributeError) as e:
+            what = "COCO file" if fmt == "coco" else "mask export"
+            raise ValueError(f"malformed {what}: {type(e).__name__} {e}") from None
     if task == "keypoint":
         if fmt != "coco":
             raise ValueError("a keypoint project imports COCO keypoints (format coco: a category listing the "
@@ -449,9 +446,6 @@ def _import(store: AnnotationStore, dataset_id: int, fmt: str, files: dict[str, 
 
     task = store.get_dataset(dataset_id)["project"].get("task")
     classify = task == "classify"
-    if classify and fmt != "coco":
-        raise ValueError("a classification project imports image classes from a COCO-style classification file "
-                         "(format coco); YOLO, VOC and MOT hold boxes")
     if fmt == "coco" and classify:
         for fname, data in files.items():
             if not fname.lower().endswith(".json"):

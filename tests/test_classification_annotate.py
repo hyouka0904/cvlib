@@ -107,7 +107,7 @@ def test_export_and_import_keep_image_classes(project, tmp_path, synthetic_cls):
     (tmp_path / "cls.json").write_bytes(export(store, did, "coco")[0])  # accepted classes only: trainable as is
     ds = ClassificationDataset(tmp_path / "cls.json", synthetic_cls / "images")
     assert len(ds) == 6 and ds.labels == [0, 1, 2, 0, 1, 2]
-    with pytest.raises(ValueError, match="COCO-style classification"):
+    with pytest.raises(ValueError, match="folders, coco, not yolo"):
         export(store, did, "yolo")
     # into a new project: classes come by name, the pending prediction stays pending
     p2 = store.create_project("copy", tags=["blue", "red"], task="classify")

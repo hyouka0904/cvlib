@@ -978,6 +978,7 @@ def _training_notes(job: Any, snap: dict[str, Any], weights: str | None) -> list
 
 def cmd_annotate(args: argparse.Namespace) -> int:
     from cvlib.annotate import AnnotationStore
+    from cvlib.annotate.folders import import_class_folders
     from cvlib.annotate.formats import export, import_annotations, read_bundle
 
     store = AnnotationStore(args.db)
@@ -1009,8 +1010,14 @@ def cmd_annotate(args: argparse.Namespace) -> int:
 
         print(json.dumps(store.import_poses(args.dataset, open_poses(args.path), args.conf), indent=2))
     elif args.action == "import":
-        res = import_annotations(store, args.dataset, args.format, read_bundle(args.path),
-                                 mode="append" if args.append else "replace", polygons=args.polygons)
+        mode = "append" if args.append else "replace"
+        if args.format == "folders" and Path(args.path).is_dir():  # the pictures stay where they are
+            res = import_class_folders(store, args.dataset, args.path, mode)
+        else:
+            res = import_annotations(store, args.dataset, args.format, read_bundle(args.path), mode=mode,
+                                     polygons=args.polygons)
+        if res.get("added"):
+            print(f"added {res['added']} images")
         print(f"imported {res['annotations']} annotations of {res['items']} items")
         if n := res.get("unmatched_count") or len(res.get("unmatched") or []):
             print(f"warning: {n} files of the annotations are not in the dataset, for example "
@@ -1795,7 +1802,7 @@ def cmd_track(args: argparse.Namespace) -> int:
 # the same lists as in cvlib.annotate, whose import takes a second (a test compares them)
 PROJECT_TASKS = ("detect", "classify", "semantic_seg", "keypoint", "action", "rotated", "ocr", "anomaly", "panoptic",
                  "vos")
-FORMATS = ("coco", "yolo", "voc", "mot", "masks", "dota", "icdar", "mvtec", "davis")
+FORMATS = ("coco", "yolo", "voc", "mot", "masks", "dota", "icdar", "mvtec", "davis", "folders")
 
 
 def cmd_self(args: argparse.Namespace) -> int:

@@ -57,6 +57,18 @@ def rasterize(polygons: list[np.ndarray], height: int, width: int) -> np.ndarray
     return mask_utils.decode(rle).astype(np.uint8)
 
 
+def outline_mask(seg: Any, height: int, width: int) -> np.ndarray:
+    """The pixels (bool) of a COCO ``segmentation``: polygons, or an RLE of the picture's size."""
+    from pycocotools import mask as mask_utils
+
+    if not isinstance(seg, dict):
+        return rasterize([np.asarray(p, np.float64).reshape(-1, 2) for p in seg], height, width).astype(bool)
+    if list(seg["size"]) != [height, width]:
+        raise ValueError(f"a mask of {seg['size'][1]}x{seg['size'][0]} on a picture of {width}x{height}")
+    rle = seg if isinstance(seg["counts"], (str, bytes)) else mask_utils.frPyObjects(seg, height, width)
+    return mask_utils.decode(rle).astype(bool)
+
+
 def mask_box(mask: np.ndarray) -> np.ndarray | None:
     """Tight ``xyxy`` box of a mask in pixel-edge coordinates, or None when it is empty."""
     ys, xs = np.nonzero(mask)

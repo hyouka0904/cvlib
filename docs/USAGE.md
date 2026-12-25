@@ -230,6 +230,7 @@ videos, uploaded or referenced in place from a folder the server can read.
 cvlib annotate new traffic --labels car person bike     # project 1 with dataset 1
 cvlib annotate add-images 1 /data/traffic/images        # images and videos, referenced in place
 cvlib annotate import 1 labels.zip --format yolo        # coco / yolo / voc; --polygons keeps COCO polygons
+cvlib annotate import 2 photos/ --format folders       # classification: one folder per class (zebra/0001.jpg)
 cvlib prelabel configs/recipes/yolox_s_coco.yaml --dataset 1 --weights yolox_s --conf 0.4
 cvlib prelabel ... --mode analyze                       # mark false positives and missed boxes
 cvlib annotate snapshot 1 --val 0.2                     # freeze finished items into train / val

@@ -15,6 +15,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from pydantic import BaseModel, Field
 
 from cvlib.annotate import AnnotationStore
+from cvlib.annotate.folders import import_class_folders
 from cvlib.annotate.formats import FORMATS, bundle_from_bytes, export, import_annotations
 from cvlib.annotate.prelabel import MODES
 from cvlib.annotate.prelabel_kits import KIT_TASKS, check_kit_model
@@ -53,6 +54,7 @@ class NameIn(BaseModel):
 class FolderIn(BaseModel):
     path: str
     recursive: bool = True
+    classes: bool = False  # of a classification project: the folder a picture lies in is its class
 
 
 class SaveIn(BaseModel):
@@ -367,6 +369,9 @@ def annotate_router(store: AnnotationStore, scheduler: Any, recipe_path: Callabl
     @r.post("/datasets/{dataset_id}/folder")
     def import_folder(dataset_id: int, body: FolderIn) -> dict[str, Any]:
         """Register the images of a folder on the server (files stay where they are)."""
+        if body.classes:
+            res = guard(lambda: import_class_folders(store, dataset_id, body.path))
+            return {"added": res["added"], "classed": res["items"], "loose": res["unmatched_count"]}
         return {"added": guard(lambda: store.import_folder(dataset_id, body.path, body.recursive))}
 
     @r.post("/datasets/{dataset_id}/upload")

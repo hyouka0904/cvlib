@@ -219,7 +219,9 @@ It also shows the pixels per class and warns about classes with no pixels.
 - Unreadable images and images whose file no longer has the size recorded when it was added are skipped and
   counted (`unreadable`, `size_changed`) instead of stopping the run.
 
-**Import and export.** The format is `masks`: a ZIP with `classes.json` (classes, `ignore_value`, encoding,
+**Import and export.** `coco` (import only) paints the outlines of a COCO file (polygons or RLE): every object its class, small
+objects over large ones, and everything else `background`, a class that is added when it is missing. A file with boxes only is
+refused. The other format is `masks`: a ZIP with `classes.json` (classes, `ignore_value`, encoding,
 image list), `masks/<image name>.png` and colour previews under `color/`. Import checks:
 
 - every PNG must be a class-id mask (see above) the size of its image, or it is refused;
@@ -257,6 +259,7 @@ cvlib train configs/recipes/resnet18_seg_synthetic_smoke.yaml
 cvlib eval configs/recipes/resnet18_seg_synthetic_smoke.yaml --weights runs/<run>/best.pt --save
 cvlib predict runs/<run>/recipe.yaml images/ --weights runs/<run>/best.pt --output seg_out/
 cvlib annotate new shapes --task semantic_seg --labels background square disc
+cvlib annotate import 1 instances.json --format coco   # outlines become class masks
 cvlib annotate import 1 masks.zip --format masks   # and: cvlib annotate export 1 out.zip --format masks
 cvlib pipeline template segment-images -o seg.yaml --images images/ --recipe runs/<run>/recipe.yaml \
   --weights runs/<run>/best.pt

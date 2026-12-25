@@ -33,6 +33,7 @@ keyframes, import and export, model pre-labelling, error analysis and snapshots 
 | [`cvlib/annotate/shapes.py`](../../cvlib/annotate/shapes.py) | Corners of rotated boxes; a mask as box, polygon or rotated box |
 | [`texts.py`](../../cvlib/annotate/texts.py), [`anomaly.py`](../../cvlib/annotate/anomaly.py), [`panoptic.py`](../../cvlib/annotate/panoptic.py), [`videomask.py`](../../cvlib/annotate/videomask.py) | Texts, normal and defective images, segments, object masks of video frames: storage, readiness, snapshots, formats |
 | [`cvlib/annotate/prelabel_kits.py`](../../cvlib/annotate/prelabel_kits.py) | Pre-labelling of these projects |
+| [`cvlib/annotate/folders.py`](../../cvlib/annotate/folders.py) | One folder per class, in and out |
 | [`cvlib/annotate/snapshot.py`](../../cvlib/annotate/snapshot.py) | `split_val`, `write_snapshot`: train / val split and files of a snapshot, shared by every task |
 | [`cvlib/annotate/prelabel.py`](../../cvlib/annotate/prelabel.py) | `prelabel` (modes `unlabeled`, `all`, `analyze`), `class_mapping`, `match` |
 | [`cvlib/annotate/video.py`](../../cvlib/annotate/video.py) | Keyframe track model, `FrameReader`, `link_tracks` |
@@ -113,12 +114,13 @@ A video stores only keyframes: annotations with a `track_id` and the `frame` the
 | Pascal VOC XML | yes | yes |
 | MOTChallenge | into video tracks (API and GUI; the CLI imports COCO / YOLO / VOC / masks) | `mot.zip`: `<video>/gt/gt.txt` and `seqinfo.ini` per video |
 
-Classification projects exchange image classes only as COCO-style classification files (see
-[Image classification](classification.md)). Semantic segmentation projects use only the `masks` format
-(`classes.json` + `masks/<image name>.png` at the original size; see
+Classification projects exchange one folder per class (`folders`) or COCO-style classification files (see
+[Image classification](classification.md)). Semantic segmentation projects use the `masks` format
+(`classes.json` + `masks/<image name>.png` at the original size) and import the outlines of COCO files (see
 [Semantic segmentation](semantic-segmentation.md)). Keypoint projects use only COCO keypoints, checked against
 the project's skeleton (see [Keypoint estimation](keypoint-estimation.md)). The formats of the task-kit projects are in
-[their table](#rotated-boxes-texts-anomalies-segments-and-video-objects). Imports match files to existing items by file name; `mode` replaces
+[their table](#rotated-boxes-texts-anomalies-segments-and-video-objects). Imports match files to existing items by file name (an uploaded image keeps its name; only a second one of the same
+name gets a prefix); `mode` replaces
 or appends. A malformed file raises
 `ValueError` (HTTP 422).
 

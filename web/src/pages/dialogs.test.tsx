@@ -149,6 +149,41 @@ describe("dialogs start fresh", () => {
   });
 });
 
+describe("classes of a project", () => {
+  const counts = { unlabeled: 1, in_progress: 0, done: 0, reviewed: 0 };
+  const info = (task: string) => ({ id: 3, project_id: 1, name: "day", created_at: 1, project: { id: 1, name: "p", task, labels: [], tags: [], created_at: 1 }, status_counts: counts, items: 1, pending: 0, errors: 0, snapshots: [] });
+
+  it("points out a missing background", async () => {
+    open("/data");
+    fireEvent.click((await screen.findAllByRole("button", { name: "New project" }))[0]);
+    const d = await dialog();
+    const names = d.getByLabelText("Box labels") as HTMLTextAreaElement;
+    fireEvent.change(names, { target: { value: "road, car" } });
+    fireEvent.click(d.getByRole("radio", { name: /^Semantic segmentation/ }));
+    fireEvent.click(d.getByRole("button", { name: "Add background" }));
+    expect(names.value).toBe("background, road, car");
+    expect(d.queryByRole("button", { name: "Add background" })).toBeNull();
+  });
+
+  it("takes the classes from the folders", async () => {
+    const sent: unknown[] = [];
+    routes["GET /api/annotate/datasets/3"] = () => ({ body: info("classify") });
+    routes["GET /api/annotate/datasets/3/items"] = () => ({ body: { items: [], next: null } });
+    routes["GET /api/jobs"] = () => ({ body: { jobs: [], next: null } });
+    routes["GET /api/system"] = () => ({ body: { scheduler: { gpus: [] }, gpus: [] } });
+    routes["GET /api/annotate/datasets/3/stats"] = () => ({ body: { labels: [], tags: [], boxes: 0, sizes: { small: 0, medium: 0, large: 0 }, size_hist: [], imbalance: null, status_counts: counts } });
+    routes["POST /api/annotate/datasets/3/folder"] = (b) => { sent.push(b); return { body: { added: 4, classed: 4 } }; };
+    open("/data/3");
+    fireEvent.click((await screen.findAllByRole("button", { name: "Add images or videos" }))[0]);
+    const d = await dialog();
+    fireEvent.change(d.getByRole("textbox"), { target: { value: "/set" } });
+    fireEvent.click(d.getByRole("checkbox", { name: /sub-folders are the classes/ }));
+    fireEvent.click(d.getByRole("button", { name: "Add folder" }));
+    expect(await d.findByRole("status")).toHaveTextContent("4 images got their class.");
+    expect(sent).toEqual([{ path: "/set", recursive: true, classes: true }]);
+  });
+});
+
 describe("pipeline editor", () => {
   it("does not take a check of the earlier pipeline for one of the edited pipeline", async () => {
     let answer!: (r: { body: unknown }) => void;
