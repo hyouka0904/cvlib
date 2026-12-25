@@ -318,7 +318,7 @@ export interface Installation {
 /** One model of a comparison report (cvlib/fairness.py). Models with the same `group` have scores that compare. */
 export interface CompareRow {
   id: number | null; label: string; kind: string; recipe: string | null; status: JobStatus; task: string | null; metric: string | null; score: string; paper_score: string;
-  group: string | null; best: boolean; trial: boolean; external: boolean; epoch: number | null; gflops: number | null; size_text: string; speed_text: string;
+  group: string | null; best: boolean; trial: boolean; seen?: boolean; external: boolean; epoch: number | null; gflops: number | null; size_text: string; speed_text: string;
   data: string; images: number | null; input: string | null; training: string | null; hardware: string | null; source: string; note: string | null;
   errors: Record<string, number> | null;
 }

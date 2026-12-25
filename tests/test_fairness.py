@@ -76,6 +76,21 @@ def test_scores_compare_on_the_same_data_only(sch, tmp_path, ann):
         report(Results(sch), [], ["no_such_model"])
 
 
+def test_a_score_on_the_training_data_is_marked_and_not_ranked(sch, tmp_path, ann):
+    val, train = ann("val"), ann("train")
+    copy = tmp_path / "train.json"
+    copy.write_bytes(Path(val).read_bytes())
+    cheat = add(sch, tmp_path, "cheat", kind="train", ap=.9, data=val, overrides=[f"data.train.ann_file={copy}"])
+    honest = add(sch, tmp_path, "honest", kind="train", ap=.4, data=val, overrides=[f"data.train.ann_file={train}"])
+    alone = report(Results(sch), [cheat])
+    assert [c["key"] for c in alone["checks"]] == ["seen"] and "train_key" not in alone["rows"][0]["training"]
+    rep = report(Results(sch), [cheat, honest, honest])
+    assert [(r["seen"], r["group"], r["best"]) for r in rep["rows"]] == [(True, "A", False), (False, "A", False)]
+    assert checks(rep)["seen"]["level"] == "bad" and checks(rep)["seen"]["groups"][0]["models"] == f"#{cheat}"
+    third = add(sch, tmp_path, "third", kind="train", ap=.3, data=val, overrides=[f"data.train.ann_file={train}"])
+    assert [r["best"] for r in report(Results(sch), [cheat, honest, third])["rows"]] == [False, True, False]
+
+
 def test_own_data_is_never_ranked_against_a_paper(sch, tmp_path, ann):
     i = add(sch, tmp_path, "mine", recipe=COCO, ap=.9, data=ann("a"))
     rep = report(Results(sch), [i], ["yolox_s_coco", "yolox_m_coco"])

@@ -26,6 +26,9 @@ LANGS = ("en", "zh-TW")
 TEXT: dict[str, tuple[str, str]] = {
     "metric": ("Metric", "指標"),
     "data": ("Evaluation data", "評測資料"),
+    "seen": ("Validation data", "驗證資料"),
+    "seen_text": ("scored on the data it was trained on: the score is too high and is not ranked",
+                  "用訓練過的資料評分：分數偏高，不列入排名"),
     "input": ("Input size", "輸入尺寸"),
     "training": ("Training", "訓練設定"),
     "hardware": ("Speed measurement", "速度量測"),
@@ -109,6 +112,7 @@ class Row:
     status: str = "done"
     external: bool = False
     trial: bool = False
+    seen: bool = False  # scored on the very data it was trained on
     group: str | None = None
     best: bool = False
     data: str = ""
@@ -187,6 +191,7 @@ class Reporter:
         if isinstance(data, dict) and (d := data_id(data)):
             mark = "" if not d.key or d.key.startswith(("folder ", "file ")) else d.key  # the hash of the file
             out["train_data"] = d.label + (f" ({mark[:8]})" if mark else "")
+            out["train_key"] = d.key or ""
         return out
 
     def _training(self, job: Job, record: dict[str, Any]) -> dict[str, str]:
@@ -252,6 +257,9 @@ class Reporter:
         if row.latency_ms is not None:
             row.hardware = self._hardware(speed or base.get("speed") or {}, base)
         row.training = self._training(job, record)
+        if (key := row.training.pop("train_key", "")) and d and d.key:
+            hashed = not key.startswith(("folder ", "file ", "scene "))  # what follows the hash is no other data
+            row.seen = key.split()[0] == d.key.split()[0] if hashed else key == d.key
         if job.kind == "external":
             ext = record.get("external") or {}
             said = ext.get("info") or {}
@@ -311,17 +319,20 @@ def _groups(values: list[str | None]) -> dict[str | None, list[int]]:
 def _checks(rows: list[Row], lang: str) -> list[dict[str, Any]]:
     """``{key, title, level, text, groups: [{value, models}]}``; level ``bad``: scores or speeds do not compare,
     ``note``: something to keep in mind, ``ok``: the same for all."""
-    if len(rows) < 2:
-        return []
-
     def t(key: str, **values: Any) -> str:
         return tr(lang, key, **values)
+
+    seen = [i for i, r in enumerate(rows) if r.seen]
+    warned = [{"key": "seen", "title": t("seen"), "level": "bad", "text": t("seen_text"),
+               "groups": [{"value": rows[i].data, "models": _who(rows, [i])} for i in seen]}] if seen else []
+    if len(rows) < 2:
+        return warned
 
     def named(values: list[str | None], which: list[int]) -> list[dict[str, str]]:
         return [{"value": v if v is not None else t("unknown"), "models": _who(rows, [which[i] for i in at])}
                 for v, at in _groups(values).items()]
 
-    out = []
+    out: list[dict[str, Any]] = warned
 
     def add(key: str, level: str, text: str, groups: list[dict[str, str]]) -> None:
         if len(groups) == 1 and groups[0]["value"] == t("unknown"):
@@ -398,7 +409,7 @@ def report(results: Results, ids: list[int], papers: list[str] | None = None, la
                 letters[key] = (chr(64 + n // 26) if n >= 26 else "") + chr(65 + n % 26)
             r.group = letters[key]
     for g in set(letters.values()):
-        mine = [r for r in rows if r.group == g]
+        mine = [r for r in rows if r.group == g and not r.seen]
         if len(mine) > 1:
             top = (min if mine[0].better == "lower" else max)(r.value for r in mine if r.value is not None)
             for r in mine:

@@ -92,7 +92,7 @@ export function CompareReport({ jobs, papers, onPapers }: { jobs: number[]; pape
                       </span>
                     </th>
                     <td className={`${cell} text-muted`}>{r.metric ?? "—"}</td>
-                    <td className={`${cell} num ${r.best ? "font-bold text-accent" : ""}`}>{r.best && "★ "}{r.score || "—"} {r.trial && <Tag tone="gold">{t("cmp.trial_ok")}</Tag>}</td>
+                    <td className={`${cell} num ${r.best ? "font-bold text-accent" : ""}`}>{r.best && "★ "}{r.score || "—"} {r.trial && <Tag tone="gold">{t("cmp.trial_ok")}</Tag>}{r.seen && <Tag tone="red">{t("cmp.seen")}</Tag>}</td>
                     <td className={`${cell} num`}>{r.group ?? "—"}</td>
                     <td className={`${cell} num`}>{r.paper_score || "—"}</td>
                     <td className={`${cell} num`}>{r.epoch ?? "—"}</td>

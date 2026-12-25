@@ -18,6 +18,13 @@ const checks = [
 ];
 
 describe("the comparison report", () => {
+  it("marks a score on the training data", async () => {
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => new Response(JSON.stringify(url.startsWith("/api/compare") ? { rows: [{ ...row, seen: true }], checks: [] } : []), { headers: { "content-type": "application/json" } })));
+    setLang("en");
+    render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><MemoryRouter initialEntries={["/compare?jobs=3"]}><AppRoutes /></MemoryRouter></QueryClientProvider>);
+    expect(await screen.findByText("Scored on its training data")).toBeInTheDocument();
+  });
+
   const asked: string[] = [];
   beforeEach(() => {
     setLang("en");

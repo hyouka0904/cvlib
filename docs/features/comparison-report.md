@@ -50,6 +50,7 @@ write(rep, "report.csv")
 ### Groups
 
 Models get the same letter when their metric (for an [own metric](own-training.md#comparing): with the same code) and their data are the same; ★ marks the best of a letter.
+A model that was scored on its own training data (the same file content) is marked and never gets the ★: that score is too high.
 
 | Data | Counts as the same when |
 |---|---|
