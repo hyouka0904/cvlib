@@ -132,6 +132,20 @@ def _keep_code(job: Job) -> None:
     keep_for_run(recipe, Path(job.work_dir))
 
 
+def _last_error(log: Path) -> str:
+    """What a failed command said last: cvlib's ``error: ...`` or the last line of a traceback; empty when neither."""
+    try:
+        with log.open("rb") as f:
+            f.seek(max(0, log.stat().st_size - 16384))
+            lines = f.read().decode("utf-8", "replace").splitlines()
+    except OSError:
+        return ""
+    for line in reversed(lines):
+        if m := re.match(r"error: (.+)|((?:\w+\.)*\w*(?:Error|Exception|Interrupt)(?::.*)?)$", line):
+            return (m[1] or m[2]).strip()[:500]
+    return ""
+
+
 def _slug(text: str) -> str:
     return re.sub(r"[^A-Za-z0-9_.-]+", "-", text).strip("-")[:60] or "job"
 
@@ -491,7 +505,9 @@ class Scheduler:
             return
         if code is not None:
             job.status, job.exit_code, job.finished_at = "failed", code, time.time()
-            job.error = f"exit code {code}; see {Path(job.work_dir) / 'job.log'}"
+            log = Path(job.work_dir) / "job.log"
+            why = _last_error(log)
+            job.error = f"{why} (exit code {code}; see {log})" if why else f"exit code {code}; see {log}"
         elif job.restarts < self.cfg.max_restarts:  # the process vanished (crash, reboot): resume it
             job.status, job.resume, job.restarts = "queued", job.kind == "train", job.restarts + 1
         else:

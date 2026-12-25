@@ -79,7 +79,7 @@ Each job gets a work directory, by default `$CVLIB_HOME/runs/<id>-<name>/`:
 | File | Written by | Content |
 |---|---|---|
 | `job.json` | scheduler | id, name and the exact command |
-| `job.log` | job | stdout and stderr |
+| `job.log` | job | stdout and stderr; a failed job's `error` quotes its last `error: …` line or the end of its traceback |
 | `.job.lock` | worker | held while the job runs; lets a restarted scheduler adopt a live job |
 | `.job_exit` | worker | the command's exit code |
 | `metrics.jsonl` | job | read incrementally into the `metrics` table (by byte offset); damaged lines and values that are not finite are left out. Kinds other than `train` start it anew when they restart |

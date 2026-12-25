@@ -336,6 +336,19 @@ def test_failed_job_records_exit_code(tmp_path):
     assert j.exit_code == 7 and "job.log" in j.error
 
 
+@pytest.mark.parametrize("code, why", [
+    ("print('error: old'); print('error: the weights do not fit'); print('bye'); raise SystemExit(2)",
+     "the weights do not fit"),
+    ("raise ValueError('bad shape')", "ValueError: bad shape"),
+    ("import json; json.loads('x')", "json.decoder.JSONDecodeError: Expecting value"),
+])
+def test_failed_job_says_why(tmp_path, code, why):
+    sch = make(tmp_path, launcher=script_launcher(code))
+    job = sch.add(RECIPE, kind="bench")
+    assert wait_for(sch, job.id, ("done", "failed")) == "failed"
+    assert sch.get(job.id).error.startswith(why) and "job.log" in sch.get(job.id).error
+
+
 def test_real_bench_job(tmp_path, monkeypatch):
     """The real command line: `cvlib bench --iters 0` through the worker, writing result.json."""
     monkeypatch.setenv("CVLIB_HOME", str(tmp_path / "home"))
