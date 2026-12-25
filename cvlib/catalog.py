@@ -421,6 +421,11 @@ def _paper(paper_file: Path | None) -> tuple[dict[str, Any], list[dict[str, Any]
     return data.get("protocols") or {}, data.get("models") or []
 
 
+def published(paper_file: Path) -> list[dict[str, Any]]:
+    """The published models as listed, without measurements."""
+    return _paper(paper_file)[1]
+
+
 def leaderboard(results_dir: Path | None, paper_file: Path | None,
                 jobs: list[dict[str, Any]] | None = None) -> list[dict[str, Any]]:
     """Published numbers per model and task, joined with cvlib's own records: those in ``results_dir`` and the ones of

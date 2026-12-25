@@ -23,7 +23,7 @@ from cvlib.tui import commands, draw, panels
 from cvlib.tui.commands import CommandError, Context
 from cvlib.tui.data import Backend, RunView, Snapshot
 from cvlib.tui.i18n import Translator
-from cvlib.tui.pages import ComparePage, Confirm, HelpPage, LogPage, NewPage, TextPage, WatchPage
+from cvlib.tui.pages import ComparePage, Confirm, HelpPage, LogPage, NewPage, Page, TextPage, WatchPage
 from cvlib.tui.settings import History, Settings, plain
 from cvlib.tui.theme import PALETTES, Palette
 
@@ -522,6 +522,9 @@ class CvlibApp(App[None]):
             self.pick(self.jobs[min(max(at + step, 0), len(self.jobs) - 1)].id)
 
     def pick(self, job_id: int) -> None:
+        self.on_screen(self._pick, job_id)
+
+    def _pick(self, job_id: int) -> None:
         if job_id != self.job_id:
             self.job_id = job_id
             self.redraw(("queue",))
@@ -575,10 +578,14 @@ class CvlibApp(App[None]):
         if len(self.screen_stack) > 1 and action in {
                 "type", "new", "compare", "next_theme", "help", "leave", "job", "cancel_job", "log", "priority", "mark",
                 "details", "panel"}:
+            if action == "type":
+                return isinstance(self.screen, Page)
             return action == "leave" and not isinstance(self.focused, Input)
         return action != "type" or not isinstance(self.focused, Input)
 
     def action_type(self, text: str) -> None:
+        if isinstance(self.screen, Page):  # a command typed while a page is open closes it
+            self.pop_screen()
         line = self.get(CommandInput)
         self.main().set_focus(line)  # at once: the next characters are already on their way
         line.put(text)

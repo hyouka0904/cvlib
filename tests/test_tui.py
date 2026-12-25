@@ -601,6 +601,29 @@ def test_command_line_keys(tmp_path):
     asyncio.run(go())
 
 
+def test_a_command_typed_over_a_page(tmp_path):
+    """The page closes and the whole line reaches the command line, however fast it is typed."""
+    async def go() -> None:
+        app = CvlibApp(str(tmp_path / "q.db"), autostart=False)
+        async with app.run_test(size=(120, 40)) as pilot:
+            await wait_for(pilot, lambda: ready(app))
+            await type_line(pilot, "/guide")
+            await wait_for(pilot, lambda: isinstance(app.screen, TextPage))
+            for key in ("slash", *"help", "enter"):  # without waiting in between
+                app.post_message(events.Key(key, "/" if key == "slash" else key if len(key) == 1 else None))
+            await wait_for(pilot, lambda: isinstance(app.screen, HelpPage))
+
+    asyncio.run(go())
+
+
+def test_why_a_job_failed_is_shown_whole():
+    snap, view = fake_snapshot()
+    view.job.status, view.loss, view.error = "failed", [], "killed by the system, most often for lack of memory: " * 3
+    lines = panels.run(panels.Pen(PALETTES["dark"], Translator("en"), False), view, 50, 12)
+    assert " ".join(x.plain.strip() for x in lines[:4]).count("lack of memory") == 3
+    assert all(cell_len(x.plain) <= 50 for x in lines)
+
+
 def test_mistakes_do_not_close_it(tmp_path, monkeypatch):
     def broken(ctx, args):
         raise ZeroDivisionError("ours")

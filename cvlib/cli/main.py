@@ -950,6 +950,32 @@ def cmd_prelabel(args: argparse.Namespace) -> int:
     return 0
 
 
+def _training_notes(job: Any, snap: dict[str, Any], weights: str | None) -> list[str]:
+    """What a training on one's own images starts from, and a batch that does not fit them."""
+    from cvlib.compare import PAPER_FILE, published_weights
+    from cvlib.core.config import load_recipe
+
+    r = load_recipe(job.recipe, list(job.overrides or []))
+    start = r.get("pretrained")
+    start = (start.get("source") or start.get("path")) if isinstance(start, dict) else start
+    known = published_weights(Path(job.recipe).stem, PAPER_FILE)
+    out = []
+    if weights or start:
+        out.append(f"starts from {weights or start}")
+    else:
+        out.append("starts from random weights" + (f"; for the published ones add --weights {known}" if known else ""))
+    train, val = (Path(snap["path"]) / f"{part}.json" for part in ("train", "val"))
+    if train.is_file() and val.is_file() and train.read_bytes() == val.read_bytes():
+        out.append("warning: nothing is held out (a single finished file, or --val 0): validation uses the training "
+                   "data, so its scores are too high to compare")
+    images, batch = (snap.get("counts") or {}).get("train"), (r.get("train") or {}).get("batch")
+    images = images.get("images") if isinstance(images, dict) else images
+    if isinstance(images, int) and isinstance(batch, int) and 0 < images < batch:
+        out.append(f"note: a batch of {batch} is more than the {images} training images; "
+                   f"set one with --set train.batch={max(images // 8, 1)}")
+    return out
+
+
 def cmd_annotate(args: argparse.Namespace) -> int:
     from cvlib.annotate import AnnotationStore
     from cvlib.annotate.formats import export, import_annotations, read_bundle
@@ -985,7 +1011,10 @@ def cmd_annotate(args: argparse.Namespace) -> int:
     elif args.action == "import":
         res = import_annotations(store, args.dataset, args.format, read_bundle(args.path),
                                  mode="append" if args.append else "replace", polygons=args.polygons)
-        print(json.dumps(res, indent=2))
+        print(f"imported {res['annotations']} annotations of {res['items']} items")
+        if n := res.get("unmatched_count") or len(res.get("unmatched") or []):
+            print(f"warning: {n} files of the annotations are not in the dataset, for example "
+                  f"{', '.join(res['unmatched'][:3])}")
     elif args.action == "export":
         data, _ = export(store, args.dataset, args.format, None if args.all else ("done", "reviewed"), args.pending,
                          frame_step=args.frame_step)
@@ -1008,11 +1037,13 @@ def cmd_annotate(args: argparse.Namespace) -> int:
         recipe = find_recipe(args.recipe)
         if recipe is None:
             raise ValueError(f"no recipe {args.recipe}")
-        snap = store.snapshot(args.dataset, args.name, args.val)
+        snap = store.snapshot(args.dataset, args.name, args.val, frame_step=args.frame_step)
         job = Scheduler(args.db).add(recipe, name=args.name or store.training_name(snap["id"], recipe), overrides=[
             *store.snapshot_overrides(snap["id"]), *(args.set or [])],
             extra_args=["--weights", args.weights] if args.weights else [])
-        print(f"snapshot {snap['id']}, queued job {job.id}")
+        print(f"queued job {job.id}: {job.name} (snapshot {snap['id']})")
+        for x in _training_notes(job, snap, args.weights):
+            print(x)
         for w in getattr(job, "warnings", []):
             print(f"warning: {w}", file=sys.stderr)
     return 0
@@ -2091,6 +2122,7 @@ def build_parser() -> argparse.ArgumentParser:
     a.add_argument("--name")
     a.add_argument("--val", type=float, default=0.2, help="share of the images kept for validation")
     a.add_argument("--weights", help="start weights")
+    a.add_argument("--frame-step", type=int, default=5, help="videos: every n-th frame a track covers")
     a.add_argument("--set", nargs="*", help="override recipe values, e.g. schedule.epochs=20")
     an.set_defaults(func=cmd_annotate)
 

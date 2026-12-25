@@ -153,6 +153,12 @@ def _read(path: Path) -> dict[str, Any]:
     return data if isinstance(data, dict) else {}
 
 
+def published_weights(recipe: str, paper_file: Path | None = None) -> str | None:
+    """The name of the weights published for a recipe."""
+    models = catalog.published(paper_file or PAPER_FILE)
+    return next((m["weights"] for m in models if m["recipe"] == recipe and m.get("weights")), None)
+
+
 class Results:
     """What the jobs of a queue measured. Keeps what it read of recipes; safe to use from one thread at a time."""
 

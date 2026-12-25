@@ -110,6 +110,9 @@ TEXTS: dict[str, tuple[str, str]] = {
     "data_val_dir": ("validation images (folder)", "驗證圖片（資料夾）"),
     "name_field": ("name", "名稱"),
     "weights_field": ("start weights (empty: as the recipe says)", "起始權重（空白：照配方）"),
+    "weights_known": ("none: starts from random weights; published ones: {name}",
+                      "無：從隨機權重開始；已發表的權重：{name}"),
+    "weights_none": ("none: starts from random weights", "無：從隨機權重開始"),
     "overview": ("Overview", "確認"),
     "unchanged": ("recipe: {value}", "配方：{value}"),
     "more": ("{n} more", "還有 {n} 個"),
@@ -139,8 +142,8 @@ TEXTS: dict[str, tuple[str, str]] = {
     "c_priority": ("move a waiting job; higher runs first", "調整優先順序，數字大的先跑"),
     "c_watch": ("curves of a job", "看工作的曲線"), "c_log": ("log of a job", "看工作的日誌"),
     "c_guide": ("the first steps: data, model, training, comparison", "第一次使用的步驟：資料、模型、訓練、比較"),
-    "guide_intro": ("From data to a comparison in four steps. Type each command below.",
-                    "四個步驟，從資料到比較。照著輸入下面的指令即可。"),
+    "guide_intro": ("From data to a comparison in four steps. Press / and type a command; /guide returns here.",
+                    "四個步驟，從資料到比較。按 / 就能輸入指令；用 /guide 可以再開啟這一頁。"),
     "guide_1": ("Make a dataset", "準備資料集"),
     "guide_1_how": ("/data practice                  a small labelled one to try with\n"
                     "/data new cars --labels car     your own; then\n"

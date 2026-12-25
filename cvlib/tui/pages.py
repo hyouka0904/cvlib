@@ -19,6 +19,7 @@ from textual.widgets import Input, OptionList, Static
 from textual.widgets.option_list import Option
 
 from cvlib import catalog
+from cvlib.compare import published_weights
 from cvlib.tui import draw, panels
 from cvlib.tui.commands import COMMANDS, CommandError
 from cvlib.tui.settings import plain
@@ -134,7 +135,7 @@ class Page(Screen[None]):
 
     def hint(self) -> Text:
         t = self.app.t
-        return self.app.pen.keys(("↑↓ PgUp PgDn", t("k_scroll")), ("Esc", t("k_close")))
+        return self.app.pen.keys(("↑↓ PgUp PgDn", t("k_scroll")), ("/", t("k_command")), ("Esc", t("k_close")))
 
     def action_close(self) -> None:
         self.dismiss()
@@ -193,7 +194,8 @@ class LogPage(Page):
 
     def hint(self) -> Text:
         t = self.app.t
-        return self.app.pen.keys(("↑↓ PgUp PgDn", t("k_scroll")), ("End", t("k_follow")), ("Esc", t("k_close")))
+        return self.app.pen.keys(("↑↓ PgUp PgDn", t("k_scroll")), ("End", t("k_follow")),
+                                 ("/", t("k_command")), ("Esc", t("k_close")))
 
     def load(self) -> Any:
         return self.app.backend.log(self.job_id)
@@ -427,6 +429,11 @@ class NewPage(Screen[None]):
             text = "1" if self.app.backend.sch.cfg.gpus else "0"
         elif field == "priority":
             text = "0"
+        elif field == "weights_field":
+            start = self.recipe.get("pretrained")
+            start = (start.get("source") or start.get("path")) if isinstance(start, dict) else start
+            known = published_weights(self.recipe.get("name", ""), self.app.backend.results.paper_file)
+            text = str(start) if start else t("weights_known", name=known) if known else t("weights_none")
         else:
             text = ""
         return plain(text) if self.app.pen.ascii else text

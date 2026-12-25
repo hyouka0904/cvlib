@@ -13,7 +13,8 @@ def test_practice_data(tmp_path, monkeypatch, capsys):
     assert d["status_counts"]["done"] == 60 and d["status_counts"]["unlabeled"] == 6
     assert practice_dataset(store)["id"] == d["id"] and len(store.list_projects()) == 1
     assert main(["annotate", "train", str(d["id"]), RECIPE, "--set", "schedule.epochs=1"]) == 0
-    assert "queued job 1" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert "queued job 1" in out and "starts from random weights" in out
     job = Scheduler().get(1)
     assert "schedule.epochs=1" in job.overrides and any("snapshots" in o for o in job.overrides)
     assert main(["annotate", "train", str(d["id"]), "no_such_recipe"]) == 2

@@ -52,6 +52,7 @@ class UI(Protocol):
     """What a command may ask of the screen."""
 
     def selected(self) -> int | None: ...
+    def pick(self, job_id: int) -> None: ...
     def open_new(self) -> None: ...
     def open_job(self, job_id: int, page: str) -> None: ...
     def open_compare(self, ids: list[int], papers: list[str]) -> None: ...
@@ -259,6 +260,7 @@ def _split_set(args: list[str]) -> tuple[list[str], list[str]]:
 
 
 def _added(ctx: Context, job: Job) -> list[str]:
+    ctx.ui.pick(job.id)
     return [ctx.t("added", id=job.id, name=job.name),
             *(ctx.t("warning", text=w) for w in getattr(job, "warnings", None) or [])]
 
@@ -517,7 +519,9 @@ def _data(ctx: Context, args: list[str]) -> list[str]:
     if args[0] not in DATA_ACTIONS:
         raise usage(ctx, "data")
     lines = _cvlib(ctx, "annotate", *(["--db", ctx.backend.db] if ctx.backend.db else []), *args)
-    if len(lines) <= 3:
+    if args[0] == "train" and (m := re.match(r"queued job (\d+)", lines[0])):
+        ctx.ui.pick(int(m[1]))
+    if len(lines) <= 5:
         return lines
     ctx.ui.show_text("/data " + shlex.join(args), lines)
     return []

@@ -198,7 +198,8 @@ def run(pen: Pen, v: RunView | None, width: int, height: int) -> list[Text]:
     if v is None:
         return [pen.line((t("no_run"), p.dim))]
     if v.job.status == "failed" and not v.loss:
-        lines = [pen.line((draw.fit(x, width).rstrip(), p.bad)) for x in (v.error or t("failed")).splitlines()[:3]]
+        lines = [pen.line((x, p.bad)) for x in draw.wrap(draw.printable(v.error or t("failed")), width)]
+        lines = lines[:max(height * 2 // 3, 1)]
         return (lines + [pen.line()] + log_lines(pen, v.log, width, height - len(lines) - 1))[:height]
     if not v.loss and not v.values:
         note = t("waiting_gpu", n=v.job.gpus) if v.job.status == "queued" and v.job.gpus else t("no_metrics")
