@@ -45,7 +45,8 @@ flowchart LR
   least 8 hex digits), converter and licence. Add an entry only after checking the licence.
 - A checkpoint trained with [LoRA](fine-tuning.md#lora) is read with its additions merged; `cvlib weights merge` writes such a file.
 - `fetch(name)` downloads into `$CVLIB_HOME/weights` (default `~/.cvlib/weights`) through a `.part` file and
-  keeps it only if the hash matches.
+  keeps it only if the hash matches. Without internet access the error names the file, its address and this folder: put the file
+  there by hand.
 - `read_state_dict` loads with `weights_only=True` and prefers EMA weights when the checkpoint has them. MXNet
   `.params` files (also inside a zip) go through `cvlib/weights/mxnet.py`, a reader of plain dense arrays that checks
   every length and needs no MXNet. Checkpoints older than PyTorch 1.6 are refused by `weights_only=True`; they go through

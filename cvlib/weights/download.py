@@ -8,9 +8,11 @@ against its SHA256.
 from __future__ import annotations
 
 import hashlib
+import http.client
 import os
 import shutil
 import tempfile
+import urllib.error
 import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
@@ -535,8 +537,13 @@ def fetch(name: str, cache_dir: Path | None = None) -> Path:
     fd, tmp = tempfile.mkstemp(dir=cache, suffix=".part")
     os.close(fd)
     try:
-        with urllib.request.urlopen(src.url) as r, open(tmp, "wb") as f:
-            shutil.copyfileobj(r, f)
+        try:
+            with urllib.request.urlopen(src.url, timeout=60) as r, open(tmp, "wb") as f:  # seconds without an answer
+                shutil.copyfileobj(r, f)
+        except (urllib.error.URLError, ConnectionError, TimeoutError, http.client.HTTPException) as e:
+            why = getattr(e, "reason", e)
+            raise ConnectionError(f"cannot download the weights {name} from {src.url} ({why}). Without internet "
+                                  f"access, download that file elsewhere and put it into {cache}") from None
         digest = sha256sum(Path(tmp))
         if not _hash_ok(digest, src.sha256):
             raise RuntimeError(f"checksum mismatch for {name}: expected {src.sha256}, got {digest}")
