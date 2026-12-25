@@ -7,6 +7,7 @@ from typing import Any
 
 from cvlib.pipeline.spec import PipelineSpec
 
+DETECTOR = {"recipe": "builtin/recipes/yolox_s_coco.yaml", "weights": "yolox_s"}  # unless another model is given
 TEMPLATES: dict[str, dict[str, Any]] = {
     "track-video": {
         "description": "Video → Detection Model → ByteTrack → Visualization → Video / MOT / JSON outputs",
@@ -187,7 +188,7 @@ def template(name: str, **params: Any) -> PipelineSpec:
     model; ``recipe=`` etc. fill the detector. ``recognize-actions`` takes ``pose_job=`` (a finished pose-tracking
     job) or ``pose_path=`` (its JSON Lines file), ``pose_node=``, ``pose_sequence=`` and ``action_recipe=``,
     ``action_weights=``, ``action_job=``, ``threshold=``; a video classification or interaction model puts its own node
-    in the place of the Action Model."""
+    in the place of the Action Model. Without a model, a detector is YOLOX-S with its published weights."""
     import copy
 
     if name not in TEMPLATES:
@@ -231,6 +232,9 @@ def template(name: str, **params: Any) -> PipelineSpec:
             nodes["mot"].setdefault("params", {})["class_names"] = list(v)
         else:
             raise KeyError(f"template '{name}' has nothing to fill with '{k}'")
+    if model and nodes[model]["type"] == "detection_model" and not any(
+            params.get(k) for k in ("recipe", "weights", "job")):
+        nodes[model]["params"].update(DETECTOR)
     if name == "recognize-actions":
         nodes["action"]["type"] = _action_node(nodes["action"]["params"])
     return PipelineSpec.from_dict({"name": name, **t})

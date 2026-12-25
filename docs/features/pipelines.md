@@ -116,6 +116,7 @@ Verified on CPU with a 60-frame synthetic video (`cvlib track synth`) and the of
 ```bash
 cvlib pipeline template                       # lists every template (track-video, track-keypoints, …)
 cvlib pipeline template track-video -o track.yaml --video synth-000.mp4 --recipe yolox_s_coco --weights yolox_s
+# without --recipe, --weights and --job a template's detector is YOLOX-S with its published weights
 cvlib pipeline validate track.yaml
 cvlib pipeline run track.yaml --out runs/track
 # outputs/: tracked.mp4, tracks.jsonl, mot/synth-000.txt, tracks/<node>/…; result.json; preview.jpg
