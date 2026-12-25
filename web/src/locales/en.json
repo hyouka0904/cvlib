@@ -281,7 +281,10 @@
     "prelabel_none": "No predictions on {{items}} images. Try a lower confidence, or a model that knows your classes.",
     "to_dataset": "Review them in the dataset",
     "next_compare": "Compare with published models or other experiments",
-    "next_try": "Try the model on a picture"
+    "next_try": "Try the model on a picture",
+    "advanced": "Advanced: GPUs, priority, command arguments",
+    "own_data": "A recipe names its own data. To train on images you labelled, open the dataset and choose “Train on it”; your own recipes are listed there too.",
+    "own_data_link": "Data"
   },
   "cmp": {
     "report": "Side by side",

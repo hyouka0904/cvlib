@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import clsx from "clsx";
 import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 
 import { analysisApi } from "../lib/analysis";
 import { api, parseGrid, splitArgs, type JobKind } from "../lib/api";
@@ -39,7 +39,7 @@ export function NewJobDialog({ open, onOpenChange, initialRecipe }: { open: bool
     if (initialRecipe) setRecipe(initialRecipe);
   }, [initialRecipe]);
   useEffect(() => {
-    if (!recipe && recipes.data?.length) setRecipe((recipes.data.find((r) => r.name.endsWith("_smoke")) ?? recipes.data[0]).id);
+    if (!recipe && recipes.data?.length) setRecipe((recipes.data.find((r) => r.name === "yolox_synthetic_smoke") ?? recipes.data.find((r) => r.name.endsWith("_smoke")) ?? recipes.data[0]).id);
   }, [recipes.data, recipe]);
 
   const gridParsed = useMemo(() => {
@@ -112,6 +112,28 @@ export function NewJobDialog({ open, onOpenChange, initialRecipe }: { open: bool
     submit.mutate();
   };
 
+  const advanced = (
+    <details className="rounded-lg border border-line2 px-3 py-2">
+      <summary className="cursor-pointer text-sm">{t("exp.advanced")}</summary>
+      <div className="mt-3 flex flex-col gap-4">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <Field label={t("exp.gpus")} htmlFor="nj-gpus">
+            <select id="nj-gpus" className={inputCls} value={gpus} onChange={(e) => setGpus(e.target.value)}>
+              <option value="">{t("exp.gpus_auto")}</option>
+              {Array.from({ length: maxGpus + 1 }, (_, i) => <option key={i} value={i}>{i}</option>)}
+            </select>
+          </Field>
+          <Field label={t("exp.priority")} hint={t("exp.priority_hint")} htmlFor="nj-pri">
+            <input id="nj-pri" type="number" className={inputCls} value={priority} onChange={(e) => setPriority(e.target.value)} placeholder={kind === "train" ? "0" : "10"} />
+          </Field>
+        </div>
+        {mode !== "study" && <Field label={t("exp.extra")} hint={t("exp.extra_hint")} htmlFor="nj-extra">
+          <input id="nj-extra" className={clsx(inputCls, "font-mono")} value={extra} onChange={(e) => setExtra(e.target.value)} />
+        </Field>}
+      </div>
+    </details>
+  );
+
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
       <Dialog.Portal>
@@ -132,26 +154,16 @@ export function NewJobDialog({ open, onOpenChange, initialRecipe }: { open: bool
             </div>
             <Field label={t("exp.recipe")} htmlFor="nj-recipe">
               <select id="nj-recipe" className={inputCls} value={recipe} onChange={(e) => setRecipe(e.target.value)}>
-                <RecipeOptions recipes={recipes.data ?? []} label={(r) => `${r.name} (${r.id.split("/")[0]})`} />
+                <RecipeOptions recipes={recipes.data ?? []} label={(r) => (r.id.startsWith("builtin/") ? r.name : `${r.name} (${r.id.split("/")[0]})`)} />
               </select>
+              {(kind === "train" || mode === "study") && <p className="mt-1.5 mb-0 text-xs text-muted">{t("exp.own_data")} <Link to="/data" onClick={() => onOpenChange(false)}>{t("exp.own_data_link")} →</Link></p>}
             </Field>
-            <div className={clsx("grid grid-cols-1 gap-4", mode === "study" ? "sm:grid-cols-2" : "sm:grid-cols-3")}>
-              {mode !== "study" && <Field label={t("exp.kind")} htmlFor="nj-kind">
-                <select id="nj-kind" className={inputCls} value={kind} onChange={(e) => setKind(e.target.value as JobKind)}>
-                  {KINDS.map((k) => <option key={k} value={k}>{t(`kind.${k}`)}</option>)}
-                </select>
-              </Field>}
-              <Field label={t("exp.gpus")} htmlFor="nj-gpus">
-                <select id="nj-gpus" className={inputCls} value={gpus} onChange={(e) => setGpus(e.target.value)}>
-                  <option value="">{t("exp.gpus_auto")}</option>
-                  {Array.from({ length: maxGpus + 1 }, (_, i) => <option key={i} value={i}>{i}</option>)}
-                </select>
-              </Field>
-              <Field label={t("exp.priority")} htmlFor="nj-pri">
-                <input id="nj-pri" type="number" className={inputCls} value={priority} onChange={(e) => setPriority(e.target.value)} placeholder={kind === "train" ? "0" : "10"} />
-              </Field>
-            </div>
-            <p className="-mt-2 mb-0 text-xs text-muted">{t("exp.priority_hint")}</p>
+            {mode !== "study" && <Field label={t("exp.kind")} htmlFor="nj-kind">
+              <select id="nj-kind" className={inputCls} value={kind} onChange={(e) => setKind(e.target.value as JobKind)}>
+                {KINDS.map((k) => <option key={k} value={k}>{t(`kind.${k}`)}</option>)}
+              </select>
+            </Field>}
+            {mode === "study" && advanced}
             {mode === "study" ? recipe && <StudyForm recipe={recipe} gpus={gpus === "" ? null : Number(gpus)} priority={priority === "" ? null : Number(priority)} onClose={() => onOpenChange(false)} /> : <>
             <Field label={t("exp.name")} htmlFor="nj-name">
               <input id="nj-name" className={inputCls} value={name} onChange={(e) => setName(e.target.value)} placeholder={t("exp.name_ph")} />
@@ -166,9 +178,7 @@ export function NewJobDialog({ open, onOpenChange, initialRecipe }: { open: bool
             <Field label={t("exp.overrides")} hint={t("exp.overrides_hint")} htmlFor="nj-ov">
               <textarea id="nj-ov" className={textareaCls} value={overrides} onChange={(e) => setOverrides(e.target.value)} placeholder="schedule.epochs=50" />
             </Field>
-            <Field label={t("exp.extra")} hint={t("exp.extra_hint")} htmlFor="nj-extra">
-              <input id="nj-extra" className={clsx(inputCls, "font-mono")} value={extra} onChange={(e) => setExtra(e.target.value)} />
-            </Field>
+            {advanced}
             {kind === "train" && (
               <div role="group" aria-label={t("pv.before")} className="flex flex-wrap items-center gap-2 text-[13px]">
                 <span className="text-muted">{t("pv.before")}</span>
