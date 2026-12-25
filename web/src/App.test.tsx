@@ -68,7 +68,7 @@ describe("data", () => {
     setLang("en");
     renderAt("/data");
     expect(await screen.findByText("traffic")).toBeInTheDocument();
-    expect(screen.getByText("12 images")).toBeInTheDocument();
+    expect(screen.getByText("12 files")).toBeInTheDocument();
     expect(screen.getByText("car")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /day/ })).toHaveAttribute("href", "/data/3");
   });

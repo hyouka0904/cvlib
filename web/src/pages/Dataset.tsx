@@ -105,7 +105,7 @@ function MediaDataset({ id }: { id: number }) {
   return (
     <>
       <Link to="/data" className="text-sm no-underline">← {t("data.title")}</Link>
-      <PageHeader title={`${d.project.name} / ${d.name}`} subtitle={t("data.summary", { items: d.items, done, pending: d.pending })}>
+      <PageHeader title={`${d.project.name} / ${d.name}`} subtitle={t(d.videos ? "data.summary_files" : "data.summary", { items: d.items, done, pending: d.pending })}>
         <Button onClick={() => setDialog("add")}>{t("data.add_images")}</Button>
         {!["vos", "action", "interaction"].includes(d.project.task) && <Button onClick={() => setDialog("explore")} disabled={!canExplore}>{t("ex.open")}</Button>}
         <Button onClick={() => setDialog("prelabel")} disabled={!d.items}>{t("data.prelabel")}</Button>
@@ -740,6 +740,7 @@ export function TrainDialog({ open, onClose, d, snapshot }: { open: boolean; onC
   const [recipe, setRecipe] = useState(d.project.name === PRACTICE ? PRACTICE_RECIPE : "builtin/recipes/yolox_s_voc.yaml");
   const [typed, setWeights] = useState<string | null>(null); // null: what is known for the recipe
   const [epochs, setEpochs] = useState("");
+  const [size, setSize] = useState(""); // of a batch
   const classify = d.project.task === "classify";
   const seg = d.project.task === "semantic_seg";
   const kpt = d.project.task === "keypoint";
@@ -767,13 +768,13 @@ export function TrainDialog({ open, onClose, d, snapshot }: { open: boolean; onC
   const run = useMutation({
     mutationFn: async () => {
       const snap = snapshot ?? (await ann.snapshot(d.id, { val_fraction: val, frame_step: step, ...(seg ? { include_partial: partial } : {}) }));
-      return ann.train(snap.id, { recipe, weights: weights.trim() || undefined, overrides: epochs ? [`schedule.epochs=${epochs}`] : [] });
+      return ann.train(snap.id, { recipe, weights: weights.trim() || undefined, overrides: [...(epochs ? [`schedule.epochs=${epochs}`] : []), ...(size ? [`train.batch=${size}`] : [])] });
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: ["jobs"] }),
   });
   const done = d.status_counts.done + d.status_counts.reviewed;
   const trainImages = snapshot ? null : Math.round(done * (1 - val)); // of a project of still pictures
-  const batch = chosen?.batch;
+  const batch = Number(size) || chosen?.batch;
   return (
     <Modal open={open} onOpenChange={(o) => { if (!o) { run.reset(); onClose(); } }} title={t("data.snapshot_train")}>
       <form className="flex flex-col gap-4" onSubmit={(e) => { e.preventDefault(); run.mutate(); }}>
@@ -795,6 +796,7 @@ export function TrainDialog({ open, onClose, d, snapshot }: { open: boolean; onC
             <input id="tr-val" type="range" min={action ? 0.05 : 0} max={0.5} step={0.05} value={val} onChange={(e) => setVal(Number(e.target.value))} />
           </Field>
         )}
+        {!snapshot && !classify && !seg && !kpt && !action && !kit && done > 0 && (done === 1 || val === 0) && <p role="alert" className="m-0 text-sm text-gold">{t(done === 1 ? "data.no_val_single" : "data.no_val")}</p>}
         {d.project.task === "detect" && !snapshot && !!d.pending_done && <p role="alert" className="m-0 text-sm text-gold">{t("data.pending_done", { count: d.pending_done })}</p>}
         {!snapshot && !classify && !seg && !kpt && !action && !kit && !!d.videos && <FrameStep id="tr-step" value={step} onChange={setStep} />}
         <Field label={t("inf.recipe")} htmlFor="tr-recipe" hint={t(kpt ? "data.recipe_hint_kpt" : action ? "act.recipe_hint" : "data.recipe_hint")}>
@@ -808,9 +810,15 @@ export function TrainDialog({ open, onClose, d, snapshot }: { open: boolean; onC
             <div className="flex gap-2"><input id="tr-weights" value={weights} onChange={(e) => setWeights(e.target.value)} className={inputCls} /><Browse kind="weights" onPick={setWeights} /></div>
           </Field>
         )}
-        <Field label={t("data.epochs")} htmlFor="tr-epochs">
-          <input id="tr-epochs" type="number" min={1} value={epochs} onChange={(e) => setEpochs(e.target.value)} placeholder={chosen?.epochs ? t("data.from_recipe_n", { n: chosen.epochs }) : t("data.from_recipe")} className={inputCls} />
-        </Field>
+        <div className="grid grid-cols-2 gap-4">
+          <Field label={t("data.epochs")} htmlFor="tr-epochs">
+            <input id="tr-epochs" type="number" min={1} value={epochs} onChange={(e) => setEpochs(e.target.value)} placeholder={chosen?.epochs ? t("data.from_recipe_n", { n: chosen.epochs }) : t("data.from_recipe")} className={inputCls} />
+          </Field>
+          <Field label={t("data.batch")} htmlFor="tr-size">
+            <input id="tr-size" type="number" min={1} value={size} onChange={(e) => setSize(e.target.value)} placeholder={chosen?.batch ? t("data.from_recipe_n", { n: chosen.batch }) : t("data.from_recipe")} className={inputCls} />
+          </Field>
+        </div>
+        <p className="-mt-2 mb-0 text-xs text-muted">{t("data.batch_hint")}</p>
         {batch != null && !d.videos && trainImages != null && trainImages > 0 && batch > trainImages && <p className="m-0 text-xs text-muted" data-testid="tr-batch">{t("data.big_batch", { batch, count: trainImages })}</p>}
         {run.data && <p role="status" className="m-0 text-sm text-accent">{t("data.queued")} <Link to={`/experiments/${run.data.id}`}>#{run.data.id}</Link></p>}
         <WarningList items={run.data?.warnings} />

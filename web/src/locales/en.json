@@ -564,8 +564,6 @@
     "tags_hint": "Optional image-level classes, e.g. night, rain.",
     "empty": "No projects yet.",
     "empty_hint": "Create a project, add images from your browser or a folder on the server, then start labelling.",
-    "n_items_one": "{{count}} image",
-    "n_items_other": "{{count}} images",
     "no_labels": "No labels yet",
     "open": "Open",
     "new_dataset": "New dataset",
@@ -658,8 +656,8 @@
     "mode_hint_analyze": "Marks missed boxes (FN) and extra predictions (FP) so you can fix mistakes; filter by Errors.",
     "queue": "Queue",
     "queued": "Queued as job",
-    "snapshot_hint_one": "Freezes the {{count}} finished image into train / val files, then queues training.",
-    "snapshot_hint_other": "Freezes the {{count}} finished images into train / val files, then queues training.",
+    "snapshot_hint_one": "Freezes the {{count}} finished file into train / val files, then queues training.",
+    "snapshot_hint_other": "Freezes the {{count}} finished files into train / val files, then queues training.",
     "train_existing": "Train on snapshot {{name}}.",
     "val_fraction": "Held out for validation",
     "recipe_hint": "Its data paths and number of classes are replaced by the snapshot's.",
@@ -849,7 +847,14 @@
     "starts_from": "Starts from {{name}} (fine-tuning).",
     "starts_random": "Starts from random numbers. That usually needs many thousands of images.",
     "from_recipe_n": "{{n}} (from the recipe)",
-    "big_batch": "The recipe's batch of {{batch}} is larger than the {{count}} training images, so an epoch changes the model only once. With few images, a smaller train.batch learns more per epoch (New experiment → overrides)."
+    "big_batch": "The recipe's batch of {{batch}} is larger than the {{count}} training images, so an epoch changes the model only once. With few images, a smaller train.batch learns more per epoch (New experiment → overrides).",
+    "summary_files": "{{items}} files · {{done}} finished · {{pending}} predictions to review",
+    "n_files_one": "{{count}} file",
+    "n_files_other": "{{count}} files",
+    "no_val": "Nothing is held out: validation uses the training data, so its scores are too high to compare.",
+    "no_val_single": "With a single finished file nothing can be held out: validation uses the training data, so its scores are too high to compare. Add and label another video or some images.",
+    "batch": "Batch size",
+    "batch_hint": "Out of memory? Make the batch smaller."
   },
   "palette": {
     "placeholder": "Search or type a command…",
@@ -917,7 +922,7 @@
     "tracks_one": "{{count}} track",
     "tracks_other": "{{count}} tracks",
     "video_hint": "Draw a box to start a track. Move it on a later frame to add a keyframe; frames in between are interpolated.",
-    "video_shortcuts": ", / . or ← / →  previous / next frame (Shift ×10)\n[ / ]  previous / next keyframe\nP  play / pause · Home / End  first / last frame\nO  end the selected track here\nE  next frame with an error (after an error analysis)",
+    "video_shortcuts": ", / . or ← / →  previous / next frame (Shift ×10)\n[ / ]  previous / next keyframe\nP / Space  play / pause · Home / End  first / last frame\nO  end the selected track here\nE  next frame with an error (after an error analysis)",
     "timeline": "Timeline",
     "prev_key": "Previous keyframe",
     "next_key": "Next keyframe",
@@ -1001,7 +1006,8 @@
     "ask_text_one": "{{count}} prediction has not been accepted. Training ignores it, as if there were nothing there.",
     "ask_text_other": "{{count}} predictions have not been accepted. Training ignores them, as if there were nothing there.",
     "ask_accept": "Accept and finish",
-    "ask_reject": "Remove them and finish"
+    "ask_reject": "Remove them and finish",
+    "ask_title_video": "Finish this video?"
   },
   "editor": {
     "open": "Open in editor",

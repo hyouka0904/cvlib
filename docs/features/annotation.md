@@ -128,7 +128,9 @@ or appends. A malformed file raises
 
 - `unlabeled` / `all`: predictions on unfinished items become pending annotations. Instance segmentation
   models give polygons on images; videos always get boxes, sampled every `video_step` frames and linked into
-  pending tracks with `link_tracks`.
+  pending tracks with `link_tracks`, which uses [ByteTrack](tracking.md): boxes from `conf` on start a track, weaker ones
+  (from 0.1) continue it, an object missed for up to a second stays one track, and a box seen on a single sample is dropped.
+  A larger `video_step` is faster but loses objects that are only seen briefly ([D45](../design/decisions.md)).
 - `analyze`: runs on finished items and marks false positives (pending boxes flagged `fp`) and missed objects
   (accepted boxes flagged `fn`); for videos it compares on sampled frames and every keyframe.
 - In the GUI, a published model is preselected until a model was trained on this dataset, and its official weights follow the
@@ -162,7 +164,8 @@ nothing is changed ([data exploration](data-exploration.md)).
 
 `AnnotationStore.snapshot(dataset_id, val_fraction=0.2, seed=0, frame_step=5)` writes `train.json` and
 `val.json` with absolute image paths. Frames of one video stay in the same split, and at least one image
-always stays in training. A snapshot never writes into the folder of an earlier one. Classification snapshots
+always stays in training. With a single finished file (one video) nothing can be held out: `val.json` repeats the training
+data, and the training dialog and `cvlib annotate train` say so. A snapshot never writes into the folder of an earlier one. Classification snapshots
 take finished still images with exactly one accepted class, split per class, and record what they left out.
 Semantic segmentation snapshots write a mask per image and take finished images with labelled pixels (and, with
 `include_partial`, unfinished ones, trained only on their labelled pixels). Keypoint snapshots write COCO
@@ -170,7 +173,8 @@ keypoints with the skeleton category and take finished images' instances that ha
 point. Action snapshots copy the labelled tracks and split them by source video
 ([details](action-recognition.md#snapshots-and-the-split)). `snapshot_overrides` gives the
 `--set` entries that point a recipe at the snapshot; `POST /api/annotate/snapshots/{id}/train` queues that
-training job.
+training job. `cvlib annotate train` prints the start weights and warns about a batch larger than the training images; in the
+GUI the dialog also sets the batch size.
 
 ## Usage
 

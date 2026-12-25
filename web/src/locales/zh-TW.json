@@ -561,7 +561,6 @@
     "tags_hint": "選填的整張圖分類，例如 night、rain。",
     "empty": "還沒有專案。",
     "empty_hint": "建立專案，從瀏覽器或 server 上的資料夾加入圖片，就可以開始標註。",
-    "n_items_other": "{{count}} 張圖片",
     "no_labels": "尚未定義類別",
     "open": "開啟",
     "new_dataset": "新增資料集",
@@ -651,7 +650,7 @@
     "mode_hint_analyze": "標出漏標（FN）與多出的預測（FP），方便修正；用「錯誤」篩選。",
     "queue": "排入佇列",
     "queued": "已排入工作",
-    "snapshot_hint_other": "把 {{count}} 張已完成的圖片凍結成 train / val 檔案，再排入訓練。",
+    "snapshot_hint_other": "把 {{count}} 個已完成的檔案凍結成 train / val 檔案，再排入訓練。",
     "train_existing": "使用快照 {{name}} 訓練。",
     "val_fraction": "保留作驗證",
     "recipe_hint": "資料路徑與類別數會改用快照的設定。",
@@ -837,7 +836,13 @@
     "starts_from": "從 {{name}} 開始微調。",
     "starts_random": "從隨機數值開始訓練，通常需要好幾千張圖片。",
     "from_recipe_n": "{{n}}（recipe 的設定）",
-    "big_batch": "recipe 的批次大小 {{batch}} 比 {{count}} 張訓練圖片還多，每個 epoch 只會更新模型一次。圖片少時，把 train.batch 調小（新實驗 → 覆寫設定），每個 epoch 學得更多。"
+    "big_batch": "recipe 的批次大小 {{batch}} 比 {{count}} 張訓練圖片還多，每個 epoch 只會更新模型一次。圖片少時，把 train.batch 調小（新實驗 → 覆寫設定），每個 epoch 學得更多。",
+    "summary_files": "{{items}} 個檔案 · {{done}} 個完成 · {{pending}} 個預測待確認",
+    "n_files_other": "{{count}} 個檔案",
+    "no_val": "沒有保留驗證資料：驗證會用訓練過的資料，分數會偏高，不能拿來比較。",
+    "no_val_single": "只有一個完成的檔案，無法另外保留驗證資料：驗證會用訓練過的資料，分數會偏高，不能拿來比較。請再加入並標註一部影片或一些圖片。",
+    "batch": "批次大小",
+    "batch_hint": "記憶體不足時，把批次大小改小。"
   },
   "palette": {
     "placeholder": "搜尋或輸入指令…",
@@ -902,7 +907,7 @@
     "delete_track": "刪除軌跡",
     "tracks_other": "{{count}} 條軌跡",
     "video_hint": "畫一個框即開始一條軌跡。在後面的影格移動它就會加入關鍵影格，中間的影格自動內插。",
-    "video_shortcuts": ", / . 或 ← / →  上一格 / 下一格（Shift ×10）\n[ / ]  上一個 / 下一個關鍵影格\nP  播放 / 暫停 · Home / End  第一格 / 最後一格\nO  在此結束選取的軌跡\nE  下一個有錯誤的影格（錯誤分析後）",
+    "video_shortcuts": ", / . 或 ← / →  上一格 / 下一格（Shift ×10）\n[ / ]  上一個 / 下一個關鍵影格\nP / 空白鍵  播放 / 暫停 · Home / End  第一格 / 最後一格\nO  在此結束選取的軌跡\nE  下一個有錯誤的影格（錯誤分析後）",
     "timeline": "時間軸",
     "prev_key": "上一個關鍵影格",
     "next_key": "下一個關鍵影格",
@@ -975,7 +980,8 @@
     "ask_title": "要完成這張圖嗎？",
     "ask_text": "還有 {{count}} 個預測沒有接受。訓練時不會用到它們，等於告訴模型那裡沒有物件。",
     "ask_accept": "接受並完成",
-    "ask_reject": "移除它們並完成"
+    "ask_reject": "移除它們並完成",
+    "ask_title_video": "要完成這部影片嗎？"
   },
   "editor": {
     "open": "在編輯器中開啟",

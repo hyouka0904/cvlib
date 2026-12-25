@@ -50,7 +50,7 @@ In a [working copy](../guides/setup.md) it needs the extra `tui`. `/guide` lists
 | `/` | command line; `Tab` completes, `↑` `↓` choose a completion, or an earlier line when it is empty |
 | `t`, `?`, `q` | next colours, help, leave |
 
-Letters are text while the command line has the focus; `Esc` leaves it. `Ctrl+C` empties the line, or leaves when it is empty.
+On a page (log, curves, `/guide` …), `/` closes it and opens the command line. Letters are text while the command line has the focus; `Esc` leaves it. `Ctrl+C` empties the line, or leaves when it is empty.
 
 From 120 columns on, all panels are visible; below that one at a time. The word art needs 34 rows. The smallest size is
 80 × 24.

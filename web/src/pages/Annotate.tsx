@@ -249,6 +249,7 @@ function ShapeAnnotate() {
   const [draft, setDraft] = useState<number[] | null>(null);
   const [hover, setHover] = useState<[number, number] | null>(null);
   const space = useRef(false);
+  const spaceUsed = useRef(false); // to move the view
   const W = item?.width || 1, H = item?.height || 1;
 
   const fit = useCallback(() => {
@@ -290,6 +291,7 @@ function ShapeAnnotate() {
       if (refining) ask([...refining.clicks, [x, y, 0]], refining.box, refining);
       return;
     }
+    if (space.current) spaceUsed.current = true;
     if (e.button === 1 || e.button === 2 || space.current || classify) { // a classification image is only looked at
       setDrag({ kind: "pan", cx: e.clientX, cy: e.clientY, ox: view.ox, oy: view.oy });
       return;
@@ -513,7 +515,7 @@ function ShapeAnnotate() {
       if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || (e.target as HTMLElement).isContentEditable) return;
       const k = e.key;
       const mod = e.ctrlKey || e.metaKey;
-      if (k === " ") { space.current = true; e.preventDefault(); return; }
+      if (k === " ") { if (!space.current) spaceUsed.current = false; space.current = true; e.preventDefault(); return; }
       if (mod && k.toLowerCase() === "z") { e.preventDefault(); history(e.shiftKey ? redo : undo); return; }
       if (mod && k.toLowerCase() === "y") { e.preventDefault(); history(redo); return; }
       if (mod && k.toLowerCase() === "s") { e.preventDefault(); void flush(); return; }
@@ -571,7 +573,11 @@ function ShapeAnnotate() {
       else if (k === "ArrowLeft" || k === "PageUp") void go(prev);
       else if (k === "Enter") { e.preventDefault(); finish(e.shiftKey ? "reviewed" : "done"); } // else this key also presses the button of the question
     };
-    const onKeyUp = (e: KeyboardEvent) => { if (e.key === " ") space.current = false; };
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (e.key !== " " || !space.current) return;
+      space.current = false;
+      if (video && !spaceUsed.current && !asking) setPlaying((v) => !v); // held with the mouse it moves the view
+    };
     window.addEventListener("keydown", onKey);
     window.addEventListener("keyup", onKeyUp);
     return () => { window.removeEventListener("keydown", onKey); window.removeEventListener("keyup", onKeyUp); };
@@ -602,7 +608,7 @@ function ShapeAnnotate() {
 
   return (
     <div className="flex h-full flex-col">
-      <Modal open={asking != null} onOpenChange={(o) => { if (!o) setAsking(null); }} title={t("annotate.ask_title")}>
+      <Modal open={asking != null} onOpenChange={(o) => { if (!o) setAsking(null); }} title={t(video ? "annotate.ask_title_video" : "annotate.ask_title")}>
         <p className="mt-0 text-sm">{t("annotate.ask_text", { count: waiting })}</p>
         <div className="flex flex-wrap justify-end gap-2">
           <Button variant="ghost" onClick={() => setAsking(null)}>{t("common.cancel")}</Button>
@@ -825,7 +831,7 @@ function ShapeAnnotate() {
             </section>
           )}
 
-          {!classify && <section className="min-h-0 flex-1 p-3">
+          {!classify && <section className="flex-1 shrink-0 p-3">
             <div className="mb-2 flex items-center">
               <h2 className="m-0 text-[13px] font-bold text-muted">{video ? t("annotate.tracks", { count: objectCount }) : t("annotate.objects", { count: boxes.length })}</h2>
               {pendingCount > 0 && <button type="button" onClick={() => acceptAt()} className="ml-auto text-xs text-accent hover:underline">{t("annotate.accept_n", { count: pendingCount })}</button>}

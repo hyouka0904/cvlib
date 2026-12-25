@@ -27,7 +27,7 @@ export function Data() {
       )}
       <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
         {projects.data?.map((p) => (
-          <Card key={p.id} title={p.name} extra={<span className="text-muted">{t("data.n_items", { count: p.items ?? 0 })}</span>}>
+          <Card key={p.id} title={p.name} extra={<span className="text-muted">{t("data.n_files", { count: p.items ?? 0 })}</span>}>
             <div className="mb-2 text-xs text-muted" data-testid="project-task">{t(`data.task_${p.task ?? "detect"}`)}</div>
             {p.task === "keypoint" && p.labels[0]?.skeleton && (
               <div className="mb-2 text-xs text-muted" data-testid="project-skeleton">

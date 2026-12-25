@@ -25,7 +25,14 @@ After each milestone: a round of debugging, repeated until it finds nothing new.
   statement on accuracy): project, import, pre-labelling with YOLOX-S, review, training, comparison, trying the model. Fixed on
   the way: finishing over open predictions lost them silently; weights of another model were accepted; official weights now
   follow the recipe; a paper's model can be trained on the same data from the comparison; own models on the inference page; a
-  failed job says why. Not walked yet: other tasks than detection, the terminal interface, videos.
+  failed job says why.
+- **Second walk done** (2026-12-25; terminal interface with the same photos in a real terminal, videos with two public MEVA
+  clips; CPU, 1 epoch): Fixed: typing over a page of the terminal lost the command; new jobs are selected; lack of memory is
+  named; start weights are shown; video tracks are linked by ByteTrack (D45); a single video validates on its training
+  data, now with a warning; batch size in the training dialog; `Space` plays; link buttons had invisible text; templates come with a detector.
+  Not walked yet with real data: other tasks than detection. The comparison report does not yet mark a run whose validation
+  data is its training data. Open: in one full test run `test_the_slow_stage_is_named[read-own]` named *prepare* instead of
+  *read* (read 0.4 ms); it did not come back in 5 runs of the test alone, cause unknown.
 - **M8 done** (installer, updates, first steps): decision D38, [install.md](docs/guides/install.md). `release.yml` installs the
   built files on a clean Ubuntu image and on Windows (into a folder with Chinese characters), trains the practice dataset and
   removes everything again. Left for the user:

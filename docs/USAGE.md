@@ -271,7 +271,7 @@ cvlib annotate export 1 mot.zip --format mot                    # video tracks a
 | Ctrl Z · Ctrl Shift Z · Ctrl S | undo · redo · save |
 | , . (Shift ×10) | previous / next frame |
 | [ ] · Home End | previous / next keyframe · first / last frame |
-| P · O · E | play / pause · end the selected track here · next frame with an error |
+| P or Space · O · E | play / pause · end the selected track here · next frame with an error |
 
 ## Component editor
 
