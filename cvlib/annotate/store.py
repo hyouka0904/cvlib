@@ -314,6 +314,10 @@ class AnnotationStore(SegmentationStore, KeypointStore, PoseVideoStore, ActionSt
             out["items"] = sum(out["status_counts"].values())
             out["pending"] = int(s.scalar(select(func.coalesce(func.sum(Item.n_pending), 0))
                                           .where(Item.dataset_id == dataset_id)) or 0)
+            out["videos"] = int(s.scalar(select(func.count()).where(Item.dataset_id == dataset_id,
+                                                                    Item.kind == "video")) or 0)
+            out["pending_done"] = int(s.scalar(select(func.count()).where(
+                Item.dataset_id == dataset_id, Item.status.in_(DONE), Item.n_pending > Item.fp)) or 0)  # fp: of an analysis
             out["errors"] = int(s.scalar(select(func.count()).where(Item.dataset_id == dataset_id,
                                                                     Item.fp + Item.fn > 0)) or 0)
             out["snapshots"] = [x.to_dict() for x in s.scalars(
@@ -921,6 +925,15 @@ class AnnotationStore(SegmentationStore, KeypointStore, PoseVideoStore, ActionSt
                                                   if k not in ("total", "labeled")}}
         return write_snapshot(self.Session, self.files_dir, dataset_id, name, val_fraction, seed, val_ids, build,
                               counts)
+
+    def training_name(self, snapshot_id: int, recipe: str | Path) -> str:
+        """Name of a training job on a snapshot that got none: the project and the recipe."""
+        with self.Session() as s:
+            snap = s.get(Snapshot, snapshot_id)
+            if snap is None:
+                raise KeyError(f"no snapshot {snapshot_id}")
+            project = self._project(s, self._dataset(s, snap.dataset_id).project_id).name
+        return f"{project} {Path(recipe).stem}"[:200]
 
     def snapshot_overrides(self, snapshot_id: int) -> list[str]:
         """Recipe ``--set`` entries that train on a snapshot."""

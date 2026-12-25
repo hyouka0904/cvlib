@@ -275,7 +275,13 @@
     "kpt_conf": "conf",
     "kpt_not_counted": "not counted",
     "m_segment_top1": "Top-1 per segment",
-    "study": "Seeds and ablation"
+    "study": "Seeds and ablation",
+    "next": "What next?",
+    "prelabel_found": "{{n}} predictions on {{items}} images. They count as labels once you accept them.",
+    "prelabel_none": "No predictions on {{items}} images. Try a lower confidence, or a model that knows your classes.",
+    "to_dataset": "Review them in the dataset",
+    "next_compare": "Compare with published models or other experiments",
+    "next_try": "Try the model on a picture"
   },
   "cmp": {
     "report": "Side by side",
@@ -323,7 +329,10 @@
     "trial": "Trial",
     "trial_ok": "Runs",
     "images": "{{n}} images",
-    "no_board": "The table of published numbers is not part of this installation."
+    "no_board": "The table of published numbers is not part of this installation.",
+    "same_data": "data of #{{id}}",
+    "train_same": "To compare fairly, train the published model on the same data as #{{id}}, for as many epochs, from its official weights. Then both scores are in one group.",
+    "train_model": "Train {{name}} on it"
   },
   "ext": {
     "title": "External models",
@@ -454,7 +463,8 @@
     "needs_video": "This model reads a video: switch to video mode.",
     "first_mask": "Mask of the first frame",
     "first_mask_hint": "A PNG as large as the video: 0 is background, 1, 2, … are the objects to follow. Choose it before the video.",
-    "overrides_hint": "One per line: what a model trained elsewhere needs to know, such as its data paths."
+    "overrides_hint": "One per line: what a model trained elsewhere needs to know, such as its data paths.",
+    "none_found": "Nothing above this confidence. Lower it to see what the model is less sure of; a model that trained only briefly is rarely sure."
   },
   "models": {
     "title": "Models",
@@ -632,9 +642,9 @@
     "download": "Download",
     "prelabel_hint": "Runs a model as a queued job. Its boxes appear as predictions to accept or reject; they do not count as labels until accepted.",
     "src_job": "A model I trained",
-    "src_recipe": "Recipe and weights",
+    "src_recipe": "A published model",
     "trained_job": "Training job",
-    "no_trained": "No finished training job yet. Train on a snapshot first, or use a recipe.",
+    "no_trained": "No finished training job yet. Use a published model, or train on the images you labelled.",
     "class_match_hint": "Model classes are matched to labels by name (e.g. COCO weights for car, person).",
     "mode": "Images",
     "mode_unlabeled": "Unlabeled images",
@@ -651,7 +661,7 @@
     "val_fraction": "Held out for validation",
     "recipe_hint": "Its data paths and number of classes are replaced by the snapshot's.",
     "init_weights": "Initial weights",
-    "init_weights_hint": "Optional, for fine-tuning: a weights name or checkpoint path. Layers that do not fit (the class head) start fresh.",
+    "init_weights_hint": "A weights name or checkpoint path. Layers that do not fit (the class head) start fresh.",
     "epochs": "Epochs",
     "from_recipe": "from the recipe",
     "labels_edit_hint": "Attributes: name:bool, name:select(a|b), name:text, separated by commas. Removing a label does not delete its boxes; Checks lists them.",
@@ -830,7 +840,13 @@
     "vos_weights_hint": "Leave empty for the published STCN weights.",
     "kit_weights_hint": "A checkpoint of a model trained on this kind of data.",
     "kit_mode_hint_unlabeled": "Images not started yet; earlier predictions are replaced.",
-    "kit_mode_hint_all": "Also images in progress. Your own labels are kept."
+    "kit_mode_hint_all": "Also images in progress. Your own labels are kept.",
+    "pending_done_one": "{{count}} finished image still has predictions nobody accepted. They are not trained on: that image teaches the model that nothing is there.",
+    "pending_done_other": "{{count}} finished images still have predictions nobody accepted. They are not trained on: those images teach the model that nothing is there.",
+    "starts_from": "Starts from {{name}} (fine-tuning).",
+    "starts_random": "Starts from random numbers. That usually needs many thousands of images.",
+    "from_recipe_n": "{{n}} (from the recipe)",
+    "big_batch": "The recipe's batch of {{batch}} is larger than the {{count}} training images, so an epoch changes the model only once. With few images, a smaller train.batch learns more per epoch (New experiment → overrides)."
   },
   "palette": {
     "placeholder": "Search or type a command…",
@@ -977,7 +993,12 @@
     "state_open_other": "Not decided yet: mark it normal, or outline a defect",
     "empty_hint_rotated": "Drag to draw a box, then turn it with the round handle. Or press S and click an object.",
     "empty_hint_ocr": "Drag a box around a line or word, turn it to the text's direction, and type the text.",
-    "empty_hint_anomaly": "Press N if the image is normal, or outline each defect."
+    "empty_hint_anomaly": "Press N if the image is normal, or outline each defect.",
+    "ask_title": "Finish this image?",
+    "ask_text_one": "{{count}} prediction has not been accepted. Training ignores it, as if there were nothing there.",
+    "ask_text_other": "{{count}} predictions have not been accepted. Training ignores them, as if there were nothing there.",
+    "ask_accept": "Accept and finish",
+    "ask_reject": "Remove them and finish"
   },
   "editor": {
     "open": "Open in editor",

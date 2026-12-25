@@ -1009,7 +1009,7 @@ def cmd_annotate(args: argparse.Namespace) -> int:
         if recipe is None:
             raise ValueError(f"no recipe {args.recipe}")
         snap = store.snapshot(args.dataset, args.name, args.val)
-        job = Scheduler(args.db).add(recipe, name=args.name or f"snapshot-{snap['id']}", overrides=[
+        job = Scheduler(args.db).add(recipe, name=args.name or store.training_name(snap["id"], recipe), overrides=[
             *store.snapshot_overrides(snap["id"]), *(args.set or [])],
             extra_args=["--weights", args.weights] if args.weights else [])
         print(f"snapshot {snap['id']}, queued job {job.id}")
@@ -1521,6 +1521,7 @@ def cmd_serve(args: argparse.Namespace) -> int:
         from cvlib.app.server import serve_for_app
 
         return serve_for_app(args.port, args.db)
+    print("starting cvlib (the first start can take some seconds)", file=sys.stderr, flush=True)
     try:
         import uvicorn
 

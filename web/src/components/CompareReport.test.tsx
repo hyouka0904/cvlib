@@ -55,4 +55,21 @@ describe("the comparison report", () => {
     await waitFor(() => expect(screen.queryByRole("region", { name: "Can they be compared?" })).toBeNull());
     expect(asked.slice(0, 2)).toEqual(["", "yolox_s_coco"]);
   });
+
+  it("offers to train the published model on the same data as a training", async () => {
+    const overrides = ["data.train.ann_file=/s/train.json", "data.train.img_dir=/", "data.val.ann_file=/s/val.json", "data.val.img_dir=/", "num_classes=3", "schedule.epochs=5", "optim.lr=0.1"];
+    const posted: Record<string, unknown>[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+      const path = url.split("?")[0];
+      if (init?.method === "POST") posted.push(JSON.parse(init.body as string));
+      const body = path === "/api/compare" ? { rows: [{ ...row, kind: "train" }, paper], checks }
+        : path === "/api/leaderboard" ? [{ name: "YOLOX-S", recipe: "yolox_s_coco", recipe_id: "builtin/recipes/yolox_s_coco.yaml", weights: "yolox_s", task: "detect", metric_label: "box AP", published: 40.5, set: "COCO", images: 5000 }]
+          : path === "/api/jobs" ? { id: 9 } : path.startsWith("/api/jobs/") && !path.endsWith("/metrics") ? { id: 3, name: "mine", kind: "train", status: "done", gpus: 1, overrides } : path.endsWith("/metrics") ? { points: [], next: null } : [];
+      return new Response(JSON.stringify(body), { headers: { "content-type": "application/json" } });
+    }));
+    render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><MemoryRouter initialEntries={["/compare?jobs=3&papers=yolox_s_coco"]}><AppRoutes /></MemoryRouter></QueryClientProvider>);
+    fireEvent.click(await screen.findByRole("button", { name: "Train YOLOX-S on it" }));
+    await waitFor(() => expect(posted).toHaveLength(1));
+    expect(posted[0]).toMatchObject({ recipe: "builtin/recipes/yolox_s_coco.yaml", kind: "train", gpus: 1, extra_args: ["--weights", "yolox_s"], overrides: overrides.slice(0, 6) }); // its own learning rate
+  });
 });

@@ -764,6 +764,8 @@ def create_app(cfg: ServerConfig | None = None) -> FastAPI:
         # the reports this job has written, so the experiment page asks only for files that exist
         wd = Path(j.work_dir)
         d["artifacts"] = [n for n in JOB_ARTIFACTS if (wd / n).is_file()]
+        if j.kind == "train":
+            d["checkpoint"] = next((str(wd / n) for n in ("best.pt", "last.pt") if (wd / n).is_file()), None)
         return d
 
     @api.post("/jobs/{job_id}/{action}")

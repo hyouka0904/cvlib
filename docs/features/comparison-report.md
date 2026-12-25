@@ -61,6 +61,10 @@ Models get the same letter when their metric (for an [own metric](own-training.m
 | Part of the images (`--limit`) | the number of images is the same too |
 | Paper's data | the run covered it completely with the paper's protocol, as for the leaderboard |
 
+A paper's score on COCO and a score on your own data are never in one group. For a training on a dataset, the page therefore
+offers to train the published model on the same files, for as many epochs, from its official weights; the other settings
+stay the recipe's.
+
 No letter, so no ranking: the data is not on this machine any more, or the annotation file changed after the run.
 
 ### Checks

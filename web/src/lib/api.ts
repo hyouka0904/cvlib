@@ -35,6 +35,7 @@ export interface Job {
   restarts: number;
   latest?: { epoch?: number; progress?: number };
   command?: string[];
+  checkpoint?: string | null; // of a training job (single-job view)
   task?: string | null; // model task of the job's recipe (single-job view); null when unknown
   artifacts?: string[]; // report files the job has written (single-job view): result.json, errors.json, classification.json, segmentation.json
 }
@@ -49,6 +50,7 @@ export interface Recipe {
   train_set?: string | null;
   val_set?: string | null;
   epochs?: number | null;
+  pretrained?: { source?: string; path?: string } | null; // weights that the recipe itself starts from
   schedule?: string | null;
   augment?: string | null;
   optimizer?: string | null;

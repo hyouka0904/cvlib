@@ -131,6 +131,13 @@ or appends. A malformed file raises
   pending tracks with `link_tracks`.
 - `analyze`: runs on finished items and marks false positives (pending boxes flagged `fp`) and missed objects
   (accepted boxes flagged `fn`); for videos it compares on sampled frames and every keyframe.
+- In the GUI, a published model is preselected until a model was trained on this dataset, and its official weights follow the
+  chosen recipe, as in *Train on it*. `POST …/prelabel` of a detector without weights is refused, and so are weights of which no tensor fits the
+  model; earlier predictions then stay as they were.
+- Finishing an image (*Done, next*, Enter) that still has pending predictions asks whether to accept or to remove them:
+  a snapshot leaves pending predictions out, so the image would teach a model that nothing is there. `pending_done` of
+  `GET …/datasets/{id}` counts finished items in that state (without the `fp` boxes of an analysis), and *Train on it*
+  warns about them.
 - Model classes map to project labels by name, else by position when the counts match.
 - Classification projects (`prelabel_classify`): one pending class per image with its confidence; images with
   an accepted class are kept; `analyze` is refused. Classes map by id and name, then by name.

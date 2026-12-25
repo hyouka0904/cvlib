@@ -1,7 +1,7 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import clsx from "clsx";
 
 import { Browse } from "../components/Browse";
@@ -48,8 +48,27 @@ export function Inference() {
     onSuccess: (job) => navigate(`/experiments/${job.id}`),
   });
 
+  // a model trained here brings its recipe, its settings and its checkpoint
+  const [params, setParams] = useSearchParams();
+  const jobId = Number(params.get("job")) || null;
+  const trained = useQuery({ queryKey: ["jobs", "trained"], queryFn: () => api.jobs({ status: ["done"], limit: 100 }) });
+  const job = useQuery({ queryKey: ["job", jobId], queryFn: () => api.job(jobId!), enabled: jobId != null });
+  const mine = (trained.data?.jobs ?? []).filter((j) => j.kind === "train" && j.recipe_id);
+  const used = useRef<number | null>(null);
+  useEffect(() => {
+    const j = job.data;
+    if (!j?.recipe_id || !j.checkpoint || used.current === j.id) return;
+    used.current = j.id;
+    setRecipe(j.recipe_id);
+    setWeights(j.checkpoint);
+    setOverrides(j.overrides.join("\n"));
+    setSecond(null);
+  }, [job.data]);
+
   // picking a recipe suggests its official weights
   const onRecipe = (id: string) => {
+    if (id.startsWith("job:")) { setParams({ job: id.slice(4) }, { replace: true }); return; }
+    if (jobId) { setParams({}, { replace: true }); used.current = null; setOverrides(""); }
     setRecipe(id);
     const row = board.data?.find((r) => r.recipe_id === id);
     setWeights(row?.weights ?? "");
@@ -78,7 +97,11 @@ export function Inference() {
           </div>
           <form className="flex flex-col gap-4" onSubmit={(e) => { e.preventDefault(); if (file) run.mutate(file); }}>
             <Field label={t("inf.recipe")} htmlFor="inf-recipe">
-              <select id="inf-recipe" className={inputCls} value={recipe} onChange={(e) => onRecipe(e.target.value)}>
+              <select id="inf-recipe" className={inputCls} value={jobId && job.data?.checkpoint ? `job:${jobId}` : recipe} onChange={(e) => onRecipe(e.target.value)}>
+                {(mine.length > 0 || jobId) && (
+                  <optgroup label={t("data.src_job")}>
+                    {[...mine, ...(job.data?.checkpoint && !mine.some((j) => j.id === jobId) ? [job.data] : [])].map((j) => <option key={j.id} value={`job:${j.id}`}>#{j.id} {j.name}</option>)}
+                  </optgroup>)}
                 <RecipeOptions recipes={recipes.data ?? []} />
               </select>
             </Field>
@@ -200,7 +223,7 @@ export function Inference() {
           )}
           {run.data && !run.data.output && !run.data.classification && !run.data.segmentation && !run.data.keypoints && (
             <Card title={t("inf.detections", { n: dets.length })}>
-              {dets.length === 0 ? <Empty>{t("common.none")}</Empty> : (
+              {dets.length === 0 ? <Empty>{t("inf.none_found")}</Empty> : (
                 <div className="max-h-80 overflow-auto">
                   <table className="w-full border-separate border-spacing-0 text-sm">
                     <thead><tr className="text-left text-xs text-muted"><th className="border-b border-line px-2 py-2 font-medium">{t("inf.label")}</th><th className="border-b border-line px-2 py-2 font-medium">{t("inf.score")}</th><th className="border-b border-line px-2 py-2 font-medium">{t("inf.box")}</th></tr></thead>

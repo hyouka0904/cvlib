@@ -273,7 +273,13 @@
     "kpt_conf": "信心",
     "kpt_not_counted": "不計入",
     "m_segment_top1": "區段 Top-1",
-    "study": "多種子與消融"
+    "study": "多種子與消融",
+    "next": "接下來",
+    "prelabel_found": "在 {{items}} 張圖片上找到 {{n}} 個預測。接受後才算正式標註。",
+    "prelabel_none": "在 {{items}} 張圖片上沒有找到任何預測。可以降低信心門檻，或換一個認得這些類別的模型。",
+    "to_dataset": "到資料集確認預測",
+    "next_compare": "和論文模型或其他實驗比較",
+    "next_try": "用這個模型試一張圖"
   },
   "cmp": {
     "report": "並排比較",
@@ -321,7 +327,10 @@
     "trial": "試跑",
     "trial_ok": "可執行",
     "images": "{{n}} 張",
-    "no_board": "這個安裝沒有附論文數字表。"
+    "no_board": "這個安裝沒有附論文數字表。",
+    "same_data": "用 #{{id}} 的資料",
+    "train_same": "想公平比較，可以從官方權重開始，用和 #{{id}} 相同的資料與輪數訓練論文的模型。訓練完，兩者的分數就在同一組。",
+    "train_model": "用這份資料訓練 {{name}}"
   },
   "ext": {
     "title": "外部模型",
@@ -451,7 +460,8 @@
     "needs_video": "這個模型讀的是影片，請切換到影片模式。",
     "first_mask": "第一幀的遮罩",
     "first_mask_hint": "與影片同尺寸的 PNG：0 是背景，1、2…是要跟隨的物件。請先選遮罩再選影片。",
-    "overrides_hint": "每行一項：例如模型訓練時用的資料路徑等設定。"
+    "overrides_hint": "每行一項：例如模型訓練時用的資料路徑等設定。",
+    "none_found": "沒有超過這個信心門檻的結果。可以調低門檻，看模型比較不確定的結果；訓練時間很短的模型，信心通常都很低。"
   },
   "models": {
     "title": "模型",
@@ -625,9 +635,9 @@
     "download": "下載",
     "prelabel_hint": "以排程工作執行模型。結果會以預測顯示，接受後才算正式標註。",
     "src_job": "我訓練的模型",
-    "src_recipe": "Recipe 與權重",
+    "src_recipe": "已發表的模型",
     "trained_job": "訓練工作",
-    "no_trained": "還沒有完成的訓練工作。請先用快照訓練，或改用 recipe。",
+    "no_trained": "還沒有完成的訓練工作。請改用已發表的模型，或先用標好的圖片訓練。",
     "class_match_hint": "模型類別依名稱對應到專案類別（例如用 COCO 權重標 car、person）。",
     "mode": "處理哪些圖片",
     "mode_unlabeled": "未標註的圖片",
@@ -643,7 +653,7 @@
     "val_fraction": "保留作驗證",
     "recipe_hint": "資料路徑與類別數會改用快照的設定。",
     "init_weights": "初始權重",
-    "init_weights_hint": "選填，用於微調：權重名稱或 checkpoint 路徑。形狀不合的層（分類頭）會重新初始化。",
+    "init_weights_hint": "權重名稱或 checkpoint 路徑。形狀不合的層（分類頭）會重新初始化。",
     "epochs": "Epochs",
     "from_recipe": "使用 recipe 的設定",
     "labels_edit_hint": "屬性格式：名稱:bool、名稱:select(a|b)、名稱:text，以逗號分隔。刪除類別不會刪掉框，可在「檢查」找到它們。",
@@ -819,7 +829,12 @@
     "vos_weights_hint": "留空則使用公開發布的 STCN 權重。",
     "kit_weights_hint": "以同類資料訓練出的模型檢查點。",
     "kit_mode_hint_unlabeled": "尚未開始的影像；先前的預測會被取代。",
-    "kit_mode_hint_all": "也包含進行中的影像；你的標註會保留。"
+    "kit_mode_hint_all": "也包含進行中的影像；你的標註會保留。",
+    "pending_done": "有 {{count}} 張已完成的圖片還有沒接受的預測。訓練時不會用到這些預測，等於告訴模型那裡沒有物件。",
+    "starts_from": "從 {{name}} 開始微調。",
+    "starts_random": "從隨機數值開始訓練，通常需要好幾千張圖片。",
+    "from_recipe_n": "{{n}}（recipe 的設定）",
+    "big_batch": "recipe 的批次大小 {{batch}} 比 {{count}} 張訓練圖片還多，每個 epoch 只會更新模型一次。圖片少時，把 train.batch 調小（新實驗 → 覆寫設定），每個 epoch 學得更多。"
   },
   "palette": {
     "placeholder": "搜尋或輸入指令…",
@@ -953,7 +968,11 @@
     "state_open_other": "尚未判定：標為正常，或圈出缺陷",
     "empty_hint_rotated": "拖曳畫出方框，再拉圓形控點旋轉；或按 S 後點一下物件。",
     "empty_hint_ocr": "拖曳方框圈住一行或一個字詞，轉到文字方向後輸入文字。",
-    "empty_hint_anomaly": "影像正常請按 N；否則圈出每個缺陷。"
+    "empty_hint_anomaly": "影像正常請按 N；否則圈出每個缺陷。",
+    "ask_title": "要完成這張圖嗎？",
+    "ask_text": "還有 {{count}} 個預測沒有接受。訓練時不會用到它們，等於告訴模型那裡沒有物件。",
+    "ask_accept": "接受並完成",
+    "ask_reject": "移除它們並完成"
   },
   "editor": {
     "open": "在編輯器中開啟",

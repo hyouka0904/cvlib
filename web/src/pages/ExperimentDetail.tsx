@@ -109,7 +109,7 @@ function MetricsView({ job }: { job: Job }) {
   const hidden = names.filter((n) => SECONDARY.test(n)).length;
   if (loading) return <Loading />;
   if (error) return <ErrorBox error={error} />;
-  if (!charts.length) return job.kind === "predict" || job.kind === "external" || job.kind === "analyze" || job.kind === "cameras" ? null : <Card title={t("exp.metrics")}><Empty>{t("exp.no_metrics")}</Empty></Card>;
+  if (!charts.length) return job.kind === "predict" || job.kind === "external" || job.kind === "analyze" || job.kind === "cameras" || job.kind === "prelabel" ? null : <Card title={t("exp.metrics")}><Empty>{t("exp.no_metrics")}</Empty></Card>;
   return (
     <>
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
@@ -285,8 +285,9 @@ function KitView({ job }: { job: Job }) {
 
 function ResultView({ job }: { job: Job }) {
   const { t } = useTranslation();
-  const res = useQuery({ queryKey: ["result", job.id], queryFn: () => api.result(job.id), enabled: job.status === "done" && ["eval", "bench", "export", "external"].includes(job.kind) && hasArtifact(job, "result.json", true), retry: false });
-  if (!res.data) return null;
+  const shown = ["eval", "bench", "export", "external"].includes(job.kind);
+  const res = useQuery({ queryKey: ["result", job.id], queryFn: () => api.result(job.id), enabled: job.status === "done" && shown && hasArtifact(job, "result.json", true), retry: false });
+  if (!shown || !res.data) return null; // the data can be there for another card
   const { provenance: _p, errors: _e, classification: _c, segmentation: _s, keypoints: _k, ...rest } = res.data as Record<string, unknown>;
   return (
     <Card title={t("exp.result")} extra={job.kind === "export" && <a href={api.fileUrl(job.id, "model.onnx")} download>{t("exp.download_onnx")}</a>}>
@@ -305,6 +306,34 @@ function SpaceView({ job }: { job: Job }) {
   const made = r?.external?.file, real = r?.data?.shape;
   const to = found && r?.scene ? `/scenes/${encodeURIComponent(r.scene)}` : shape && made && real && is3d(made) && is3d(real) ? viewerUrl({ path: made }, { path: real }) : null;
   return to ? <p className="m-0"><Link to={to}>{t(found ? "scene.open" : "three.both")} →</Link></p> : null;
+}
+
+/** What to do with a finished job: without it, a new user stands before curves and a log. */
+export function NextSteps({ job }: { job: Job }) {
+  const { t } = useTranslation();
+  const labels = job.kind === "prelabel";
+  const res = useQuery({ queryKey: ["result", job.id], queryFn: () => api.result(job.id), enabled: job.status === "done" && labels, retry: false });
+  if (job.status !== "done") return null;
+  if (labels) {
+    const r = res.data as { items?: number; predictions?: number; mode?: string } | undefined;
+    const ds = job.extra_args[job.extra_args.indexOf("--dataset") + 1];
+    if (!r || !ds || r.mode === "analyze") return null;
+    return (
+      <Card title={t("exp.next")}>
+        <p className="mt-0 text-sm">{t(r.predictions ? "exp.prelabel_found" : "exp.prelabel_none", { n: r.predictions ?? 0, items: r.items ?? 0 })}</p>
+        <Link to={`/data/${ds}`}>{t("exp.to_dataset")} →</Link>
+      </Card>
+    );
+  }
+  if (job.kind !== "train") return null;
+  return (
+    <Card title={t("exp.next")}>
+      <div className="flex flex-wrap gap-x-6 gap-y-2 text-sm">
+        <Link to={`/compare?jobs=${job.id}`}>{t("exp.next_compare")} →</Link>
+        {job.recipe_id && job.task !== "action" && job.task !== "own" && <Link to={`/inference?job=${job.id}`}>{t("exp.next_try")} →</Link>}
+      </div>
+    </Card>
+  );
 }
 
 export function ExperimentDetail() {
@@ -334,6 +363,7 @@ export function ExperimentDetail() {
       {j.stop_reason && <p role="status" className="m-0 text-sm text-gold">{t("study.stopped", { why: j.stop_reason })}</p>}
       {j.sweep_id != null && j.kind !== "pipeline" && <p className="m-0 text-sm"><Link to={`/studies/${j.sweep_id}`}>{t("study.part_of")}</Link></p>}
       <SpaceView job={j} />
+      <NextSteps job={j} />
       {j.kind === "analyze" ? <AnalysisView job={j} /> : <MetricsView job={j} />}
       <ClassificationView job={j} />
       <SegmentationView job={j} />

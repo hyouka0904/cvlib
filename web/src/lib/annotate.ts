@@ -60,6 +60,8 @@ export interface DatasetInfo extends DatasetRow {
   status_counts: Record<ItemStatus, number>;
   items: number;
   pending: number;
+  pending_done?: number; // finished items with predictions that nobody accepted or rejected
+  videos?: number;
   errors: number;
   snapshots: Snapshot[];
 }

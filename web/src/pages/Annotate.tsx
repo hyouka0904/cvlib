@@ -1,11 +1,13 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import clsx from "clsx";
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as RPointerEvent, type Ref } from "react";
+import { flushSync } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 
 import { usePageCommands, type PaletteItem } from "../components/CommandPalette";
-import { ErrorBox, Loading, Tag, compactCls } from "../components/ui";
+import { Modal } from "../components/Modal";
+import { Button, ErrorBox, Loading, Tag, compactCls } from "../components/ui";
 import { ann, chooseClass, classReady, imageClass, rejectPendingClass, STATUS_TONE, type Ann, type AssistShape, type Item, type ItemStatus, type Label, type TagDef } from "../lib/annotate";
 import {
   accept, commit, fromCorners, handlePoint, HANDLES, hitTest, initHistory, insertVertex, isShape, midpoints, MIN_BOX, moveBox, movePolygon,
@@ -201,7 +203,16 @@ function ShapeAnnotate() {
     else if (statusChange) setMessage(t("annotate.end"));
   }, [flush, navigate, status, t]);
   const prev = data.data?.prev, next = data.data?.next;
-  const finish = (s: ItemStatus) => void go(next, s);
+  // predictions nobody accepted or rejected are not trained on: finishing over them asks what they are (an error analysis
+  // leaves its false positives, flagged ``fp``, on finished images: they are no question)
+  const [asking, setAsking] = useState<ItemStatus | null>(null);
+  const waiting = classify ? 0 : hist.present.filter((a) => a.status === "pending" && a.flag !== "fp").length;
+  const finish = (s: ItemStatus) => { if (waiting) setAsking(s); else void go(next, s); };
+  const finishWith = (settle: () => void) => {
+    const s = asking;
+    flushSync(() => { settle(); setAsking(null); }); // the edit is queued before it is saved
+    if (s) void go(next, s);
+  };
 
   // ------------------------------------------------------------------ canvas
   const anns = hist.present;
@@ -497,6 +508,7 @@ function ShapeAnnotate() {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (asking) return; // the question has the keys
       const tag = (e.target as HTMLElement).tagName;
       if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || (e.target as HTMLElement).isContentEditable) return;
       const k = e.key;
@@ -557,7 +569,7 @@ function ShapeAnnotate() {
         if (vis.length) { const p = vis.indexOf(sel); setSel(vis[(p + (e.shiftKey ? vis.length - 1 : 1)) % vis.length]); }
       } else if (k === "ArrowRight" || k === "PageDown") void go(next);
       else if (k === "ArrowLeft" || k === "PageUp") void go(prev);
-      else if (k === "Enter") finish(e.shiftKey ? "reviewed" : "done");
+      else if (k === "Enter") { e.preventDefault(); finish(e.shiftKey ? "reviewed" : "done"); } // else this key also presses the button of the question
     };
     const onKeyUp = (e: KeyboardEvent) => { if (e.key === " ") space.current = false; };
     window.addEventListener("keydown", onKey);
@@ -590,6 +602,14 @@ function ShapeAnnotate() {
 
   return (
     <div className="flex h-full flex-col">
+      <Modal open={asking != null} onOpenChange={(o) => { if (!o) setAsking(null); }} title={t("annotate.ask_title")}>
+        <p className="mt-0 text-sm">{t("annotate.ask_text", { count: waiting })}</p>
+        <div className="flex flex-wrap justify-end gap-2">
+          <Button variant="ghost" onClick={() => setAsking(null)}>{t("common.cancel")}</Button>
+          <Button onClick={() => finishWith(rejectPending)}>{t("annotate.ask_reject")}</Button>
+          <Button variant="primary" autoFocus onClick={() => finishWith(() => acceptAt())}>{t("annotate.ask_accept")}</Button>
+        </div>
+      </Modal>
       {/* top bar */}
       <header className="flex h-14 shrink-0 items-center gap-2 border-b border-line bg-panel px-3">
         <Link to={`/data/${item.dataset_id}`} onClick={() => void flush()} className="shrink-0 text-sm no-underline">← {ds.data.name}</Link>

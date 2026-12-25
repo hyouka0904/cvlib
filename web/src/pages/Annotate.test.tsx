@@ -46,4 +46,42 @@ describe("shape editor saving", () => {
     await waitFor(() => expect(save).toHaveBeenCalledTimes(2));
     await act(async () => pending[1]());
   });
+
+  it("asks what predictions are before it finishes an image over them", async () => {
+    setLang("en");
+    const guess = { shape_type: "bbox", geometry: [1, 1, 9, 9], label_id: 1, attributes: {}, source: "model", status: "pending", confidence: 0.9 };
+    vi.spyOn(ann, "dataset").mockResolvedValue(dataset);
+    vi.spyOn(ann, "items").mockResolvedValue({ items: [item], next: null, total: 1 } as never);
+    const load = vi.spyOn(ann, "item").mockResolvedValue({ item, annotations: [guess], prev: null, next: null } as never);
+    const save = vi.spyOn(ann, "save").mockImplementation(async (_id, anns) => ({ item, annotations: anns }));
+    const show = () => render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <MemoryRouter initialEntries={["/annotate/1"]}><Routes><Route path="/annotate/:id" element={<Annotate />} /></Routes></MemoryRouter>
+      </QueryClientProvider>,
+    );
+    const first = show();
+    await screen.findByLabelText(/Image canvas/);
+    expect(fireEvent.keyDown(window, { key: "Enter" })).toBe(false); // the key must not press the dialog's button as well
+    await screen.findByText(/1 prediction has not been accepted/);
+    expect(save).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Accept and finish" }));
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(1));
+    expect(save.mock.calls[0][1].map((a) => a.status)).toEqual(["accepted"]);
+    expect(save.mock.calls[0][2]).toBe("done");
+    first.unmount();
+
+    const second = show();
+    await screen.findByLabelText(/Image canvas/);
+    fireEvent.keyDown(window, { key: "Enter" });
+    fireEvent.click(await screen.findByRole("button", { name: "Remove them and finish" }));
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(2));
+    expect(save.mock.calls[1][1].filter((a) => a.status === "pending" || a.status === "accepted")).toEqual([]);
+    second.unmount();
+
+    load.mockResolvedValue({ item, annotations: [{ ...guess, flag: "fp" }], prev: null, next: null } as never); // of an error analysis
+    show();
+    await screen.findByLabelText(/Image canvas/);
+    fireEvent.keyDown(window, { key: "Enter" });
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(3));
+  });
 });

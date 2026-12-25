@@ -37,7 +37,7 @@ A FastAPI server with the REST API under `/api`, live updates on `/api/ws`, and 
 | Analyses | `GET /analysis/options`, `POST /analysis`, `GET /analysis/{id}`, `POST /analysis/{id}/figure`, `GET /compare/samples`, `POST /explain`, `POST /explain/parts` ([Model analysis](model-analysis.md)); `POST /preview` ([Data exploration](data-exploration.md)) |
 | External models | `GET /external`, `POST /external`, `POST /external/check`, `GET /external/data`, `GET /external/template` ([External models](external-models.md)) |
 | 3-D scenes and files | `/scenes…`, `/colmap`, `/shape` ([3-D scenes](scenes.md#api)) |
-| Jobs | `GET /jobs`, `POST /jobs`, `POST /sweeps`, `GET /jobs/{id}` (with `command`, the recipe's model `task` and `artifacts`, the report files the job has written), `POST /jobs/{id}/{action}` (cancel / pause / resume), `GET /jobs/{id}/log`, `/metrics`, `/result`, `/files/{name}` |
+| Jobs | `GET /jobs`, `POST /jobs`, `POST /sweeps`, `GET /jobs/{id}` (with `command`, the recipe's model `task` and `artifacts`, the report files the job has written; a training also has `checkpoint`, its best or last weights), `POST /jobs/{id}/{action}` (cancel / pause / resume), `GET /jobs/{id}/log`, `/metrics`, `/result`, `/files/{name}` |
 | Classification reports | `GET /jobs/{id}/classification` (confusion matrix, per-class counts, every validation image's prediction; `include_predictions=false` leaves those out), `GET /jobs/{id}/classification/samples/{index}` (the image of one prediction) |
 | Segmentation reports | `GET /jobs/{id}/segmentation` (metrics, per-class IoU, the mIoU rule, every validation image's scores; `include_samples=false` leaves those out), `GET /jobs/{id}/segmentation/samples/{index}/{kind}` (PNG: `image`, `gt`, `pred`, `error`, `overlay`) |
 | Keypoint reports | `GET /jobs/{id}/keypoints` (PCK overall and per keypoint, the PCK rule, the box source, OKS with its sigmas when set, every validation instance; `include_samples=false` leaves those out), `GET /jobs/{id}/keypoints/samples/{index}/image` (the original image of one sample) |
@@ -76,7 +76,7 @@ web/src/
 | `/data`, `/data/:id`, `/annotate/:id` | Datasets, dataset detail, annotation |
 | `/models`, `/models/*`, `/components`, `/editor` | Recipes and graphs, model detail, component library, graph editor |
 | `/experiments`, `/experiments/:id`, `/compare` | Job list, job detail (metrics, log, errors), comparison |
-| `/inference` | Image inference and video predict jobs |
+| `/inference` | Image inference and video predict jobs, with a published model or one trained here (`?job=ID`) |
 | `/live` | A model on a camera, a network stream or a playing video ([Live streams](live-stream.md)) |
 | `/pipelines`, `/pipelines/edit/:name`, `/tracking/:id` | Pipeline list, pipeline editor, tracking result viewer |
 | `/settings` | Language, theme, onboarding tour |

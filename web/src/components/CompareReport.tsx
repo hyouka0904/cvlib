@@ -1,9 +1,9 @@
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 
-import { api, UNFINISHED, type CompareRow } from "../lib/api";
-import { Card, ErrorBox, Loading, Tag, compactCls } from "./ui";
+import { api, UNFINISHED, type CompareRow, type LeaderRow } from "../lib/api";
+import { Button, Card, ErrorBox, Loading, Tag, compactCls } from "./ui";
 
 const cell = "border-b border-line px-2.5 py-2.5";
 const ERRORS = ["cls", "loc", "both", "dupe", "bkg", "miss"] as const;
@@ -14,6 +14,36 @@ const nameOf = (r: CompareRow) => (r.id != null ? `#${r.id} ${r.label}` : r.labe
 
 function Head({ names }: { names: string[] }) {
   return <thead><tr className="text-left text-xs text-muted">{names.map((n) => <th key={n} scope="col" className="border-b border-line px-2.5 py-2 font-medium">{n}</th>)}</tr></thead>;
+}
+
+/** The settings of a training that say which data it uses and for how long. */
+export const sameData = (overrides: string[]) => overrides.filter((o) => /^(data\.(train|val)\.|num_classes=|num_keypoints=|schedule\.epochs=)/.test(o));
+
+/** A paper's score on COCO says nothing about your data. What does: its model, trained on the same data as yours. */
+function TrainPapers({ rows, board, jobs, papers }: { rows: CompareRow[]; board: LeaderRow[]; jobs: number[]; papers: string[] }) {
+  const { t } = useTranslation();
+  const navigate = useNavigate();
+  const ref = rows.find((r) => r.id != null && r.kind === "train" && r.status === "done");
+  const job = useQuery({ queryKey: ["job", ref?.id], queryFn: () => api.job(ref!.id!), enabled: ref != null });
+  const add = useMutation({
+    mutationFn: (m: LeaderRow) => api.addJob({ recipe: m.recipe_id, kind: "train", name: `${m.name} (${t("cmp.same_data", { id: ref!.id })})`,
+      gpus: job.data!.gpus, overrides: sameData(job.data!.overrides), extra_args: ["--weights", m.weights] }),
+    onSuccess: (j) => navigate(`/compare?jobs=${[...jobs, j.id].join(",")}&papers=${papers.join(",")}`),
+  });
+  const data = sameData(job.data?.overrides ?? []);
+  if (!["data.train.ann_file=", "data.val.ann_file="].every((k) => data.some((o) => o.startsWith(k)))) return null; // its data is the recipe's own
+  const models = rows.filter((r) => r.kind === "paper" && r.task === ref!.task && r.group !== ref!.group).flatMap((r) => board.filter((b) => b.recipe === r.recipe && b.weights))
+    .filter((m) => !rows.some((r) => r.id != null && r.group === ref!.group && r.recipe === m.recipe)); // done already
+  if (!models.length) return null;
+  return (
+    <div className="rounded-lg border border-accent/40 px-3 py-2.5 text-sm">
+      <p className="m-0">{t("cmp.train_same", { id: ref!.id })}</p>
+      <div className="mt-2 flex flex-wrap gap-2">
+        {models.map((m) => <Button key={m.recipe} disabled={add.isPending} onClick={() => add.mutate(m)}>{t("cmp.train_model", { name: m.name })}</Button>)}
+      </div>
+      {add.error && <ErrorBox error={add.error} />}
+    </div>
+  );
 }
 
 /** Experiments and published models side by side, and what makes them hard to compare. All text and numbers come from
@@ -90,6 +120,7 @@ export function CompareReport({ jobs, papers, onPapers }: { jobs: number[]; pape
                 ))}
               </ul>
             </section>)}
+          <TrainPapers rows={rows} board={board.data ?? []} jobs={jobs} papers={papers} />
           <details>
             <summary className="cursor-pointer text-sm">{t("cmp.conditions")}</summary>
             <div className="overflow-x-auto">

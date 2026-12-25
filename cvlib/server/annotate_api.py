@@ -439,8 +439,8 @@ def annotate_router(store: AnnotationStore, scheduler: Any, recipe_path: Callabl
         """Queue a training job on a snapshot: the recipe's data paths and num_classes are overridden."""
         overrides = guard(lambda: store.snapshot_overrides(snapshot_id)) + body.overrides
         extra = ["--weights", body.weights] if body.weights else []
-        job = guard(lambda: scheduler.add(recipe_path(body.recipe), kind="train",
-                                          name=body.name or f"snapshot-{snapshot_id}", gpus=body.gpus,
+        name = body.name or guard(lambda: store.training_name(snapshot_id, body.recipe))
+        job = guard(lambda: scheduler.add(recipe_path(body.recipe), kind="train", name=name, gpus=body.gpus,
                                           overrides=overrides, extra_args=extra))
         return {**job_view(job), "warnings": getattr(job, "warnings", [])}
 
@@ -486,13 +486,15 @@ def annotate_router(store: AnnotationStore, scheduler: Any, recipe_path: Callabl
         else:
             raise HTTPException(422, "give a recipe or a job_id")
         _check_prelabel_model(ds["project"], recipe, overrides, weights)
+        if not weights and ds["project"]["task"] == "detect":
+            raise HTTPException(422, "give the weights: without them the model has random numbers")
         extra = ["--dataset", str(dataset_id), "--conf", str(body.conf), "--mode", body.mode,
                  "--video-step", str(body.video_step), "--files-dir", str(store.files_dir)]
         if weights:
             extra += ["--weights", weights]
         if body.item_id is not None:
             extra += ["--item", str(body.item_id), "--frame", str(body.frame), "--direction", body.direction]
-        name = f"{'analyze' if body.mode == 'analyze' else 'prelabel'} dataset {dataset_id}"
+        name = f"{'analyze' if body.mode == 'analyze' else 'prelabel'} {ds['project']['name']}"
         job = guard(lambda: scheduler.add(recipe, kind="prelabel", name=name, gpus=body.gpus,
                                           overrides=overrides, extra_args=extra))
         return job_view(job)

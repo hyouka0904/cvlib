@@ -127,7 +127,7 @@ function NewProjectDialog({ open, onOpenChange }: { open: boolean; onOpenChange:
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-20 bg-black/50" />
-        <Dialog.Content aria-describedby={undefined} className="fixed top-1/2 left-1/2 z-30 max-h-[90vh] w-[min(640px,calc(100vw-24px))] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-[14px] border border-line bg-panel p-6 shadow-2xl">
+        <Dialog.Content aria-describedby={undefined} className="fixed top-1/2 left-1/2 z-30 max-h-[90vh] w-[min(760px,calc(100vw-24px))] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-[14px] border border-line bg-panel p-6 shadow-2xl">
           <div className="mb-4 flex items-center">
             <Dialog.Title className="m-0 text-lg font-bold">{t("data.new_project")}</Dialog.Title>
             <Dialog.Close aria-label={t("common.close")} className="ml-auto rounded-lg p-2 text-muted hover:bg-hover"><IconX /></Dialog.Close>
@@ -136,7 +136,7 @@ function NewProjectDialog({ open, onOpenChange }: { open: boolean; onOpenChange:
             <Field label={t("data.project_name")} htmlFor="pj-name">
               <input id="pj-name" required value={name} onChange={(e) => setName(e.target.value)} className={inputCls} />
             </Field>
-            <fieldset className="m-0 flex flex-col gap-2 border-0 p-0">
+            <fieldset className="m-0 grid grid-cols-1 gap-2 border-0 p-0 sm:grid-cols-2">
               <legend className="mb-1.5 text-sm font-semibold">{t("data.task")}</legend>
               {(["detect", "rotated", "classify", "semantic_seg", "panoptic", "keypoint", "ocr", "anomaly", "vos", "action"] as const).map((k) => (
                 <label key={k} className="flex cursor-pointer items-start gap-2 rounded-lg border border-line p-2.5 text-sm has-[:checked]:border-accent">

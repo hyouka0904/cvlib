@@ -21,6 +21,11 @@ After each milestone: a round of debugging, repeated until it finds nothing new.
   detection recipe without `num_classes` was exported with a random head of 80 classes.
 - **M6 done** (comparison report: groups of the same data, what differs, Markdown and CSV): decision D37,
   [comparison-report.md](docs/features/comparison-report.md).
+- **First walk with real photos done** (2026-12-25; 90 COCO photos of animals, only in a temporary folder; CPU, 1 epoch, so no
+  statement on accuracy): project, import, pre-labelling with YOLOX-S, review, training, comparison, trying the model. Fixed on
+  the way: finishing over open predictions lost them silently; weights of another model were accepted; official weights now
+  follow the recipe; a paper's model can be trained on the same data from the comparison; own models on the inference page; a
+  failed job says why. Not walked yet: other tasks than detection, the terminal interface, videos.
 - **M8 done** (installer, updates, first steps): decision D38, [install.md](docs/guides/install.md). `release.yml` installs the
   built files on a clean Ubuntu image and on Windows (into a folder with Chinese characters), trains the practice dataset and
   removes everything again. Left for the user:

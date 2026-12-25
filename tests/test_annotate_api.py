@@ -135,6 +135,34 @@ def test_label_train_prelabel_loop(client, synthetic_dataset):
     assert client.post(f"/api/annotate/datasets/{ds}/prelabel", json={"job_id": 999}).status_code == 404
 
 
+def test_finished_images_with_open_predictions_are_counted_and_detectors_need_weights(client, synthetic_dataset):
+    p = client.post("/api/annotate/projects", json={"name": "Wild animals", "labels": ["square"]}).json()
+    ds = p["datasets"][0]["id"]
+    client.post(f"/api/annotate/datasets/{ds}/folder", json={"path": str(synthetic_dataset / "val")})
+    ids = [i["id"] for i in client.get(f"/api/annotate/datasets/{ds}/items").json()["items"]]
+
+    def put(item, **ann):
+        body = {"annotations": [{"geometry": [1, 2, 30, 40], "label_id": 1, **ann}], "status": "done"}
+        assert client.put(f"/api/annotate/items/{item}/annotations", json=body).status_code == 200
+
+    put(ids[0], status="pending", source="model")
+    put(ids[1])
+    put(ids[2], status="pending", source="model", flag="fp")  # what an error analysis leaves is no open question
+    info = client.get(f"/api/annotate/datasets/{ds}").json()
+    assert info["pending_done"] == 1 and info["videos"] == 0
+
+    r = client.post(f"/api/annotate/datasets/{ds}/prelabel", json={"recipe": SMOKE})
+    assert r.status_code == 422 and "weights" in r.json()["detail"]
+    snap = client.post(f"/api/annotate/datasets/{ds}/snapshots", json={"val_fraction": 0.3}).json()
+    job = client.post(f"/api/annotate/snapshots/{snap['id']}/train", json={"recipe": SMOKE}).json()
+    assert job["name"] == f"Wild animals {Path(SMOKE).stem}"
+    assert client.get(f"/api/jobs/{job['id']}").json()["checkpoint"] is None
+    best = Path(job["work_dir"]) / "best.pt"
+    best.parent.mkdir(parents=True, exist_ok=True)
+    best.write_bytes(b"x")
+    assert client.get(f"/api/jobs/{job['id']}").json()["checkpoint"] == str(best)
+
+
 def test_classification_project_snapshot_train_report_and_prelabel(client, synthetic_cls):
     """The GUI flow through the API: classify project, label images, snapshot, queue training on it, read
     the confusion matrix and a misclassified sample, then pre-label the rest from the training job."""
