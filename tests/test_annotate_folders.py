@@ -3,6 +3,7 @@
 import io
 import json
 import zipfile
+from pathlib import Path
 
 import cv2
 import numpy as np
@@ -79,7 +80,7 @@ def test_a_folder_is_used_in_place(store, tmp_path, capsys):
     assert main(["annotate", "--db", str(tmp_path / "home" / "annotate.db"), "import", str(dataset),
                  str(tmp_path / "set"), "--format", "folders"]) == 0
     assert "added 3 images" in capsys.readouterr().out
-    assert {p.split("/")[-2] for p in store.item_paths(dataset)} == {"cat", "dog"}
+    assert {Path(p).parent.name for p in store.item_paths(dataset)} == {"cat", "dog"}
     assert import_class_folders(store, dataset, tmp_path / "set")["added"] == 0
     assert len(list((tmp_path / "set").rglob("*.png"))) == 3
 
