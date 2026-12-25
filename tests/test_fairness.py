@@ -194,3 +194,19 @@ def test_over_http(sch, tmp_path, ann):
         for q, code in (("jobs=9", 404), ("papers=x", 404), ("jobs=a", 422), ("jobs=-1", 422), ("lang=fr", 422),
                         ("jobs=99999999999999999999", 422), ("jobs=" + ",".join("1" * 51), 422)):
             assert c.get(f"/api/compare?{q}").status_code == code, q
+
+
+def test_from_the_command_line(sch, tmp_path, ann, monkeypatch, capsys):
+    from cvlib import scheduler
+    from cvlib.cli.main import main
+
+    a = ann("a")
+    one, two = (add(sch, tmp_path, n, ap=v, data=a) for n, v in (("first", .3), ("second", .4)))
+    monkeypatch.setattr(scheduler, "Scheduler", lambda: sch)
+    assert main(["compare", str(one), str(two), "yolox_s_coco", str(one)]) == 0
+    out = capsys.readouterr().out
+    assert out.count("| first") <= 1 and "first" in out and "second" in out and "YOLOX" in out.upper()
+    assert main(["compare", str(one), "--export", str(tmp_path / "r.csv")]) == 0 and (tmp_path / "r.csv").is_file()
+    capsys.readouterr()
+    for wrong, says in (("nope", "neither the number"), ("99", "99")):
+        assert main(["compare", wrong]) == 2 and says in capsys.readouterr().err

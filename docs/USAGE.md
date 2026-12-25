@@ -118,7 +118,7 @@ All of it: [terminal interface](features/terminal-interface.md).
 
 ```bash
 cvlib modules add attention.py          # a file or a folder with nn.Module classes
-cvlib modules                           # the classes and their arguments
+cvlib modules                           # the classes and their arguments; `cvlib modules rm attention` forgets them
 cvlib modules check attention.ChannelGate --in 256/16
 ```
 
@@ -695,6 +695,7 @@ cvlib scene practice                                   # a small made-up scene
 cvlib scene import path/to/colmap/output --name yard   # or a transforms.json
 cvlib scene estimate photos/ --name yard --queue       # find the cameras with COLMAP
 cvlib scene check yard
+cvlib scene ls                                         # all scenes; also: show / rm <name>
 cvlib scene snapshot yard
 cvlib modules add examples/scenes/nerf.py              # an own model on the practice scene
 cvlib train examples/scenes/nerf.yaml --device cpu

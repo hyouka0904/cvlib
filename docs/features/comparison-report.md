@@ -21,6 +21,13 @@ Puts experiments, external models and published models side by side, and says wh
 /compare 12 13 yolox_s_coco --export report.md
 ```
 
+- One-line command:
+
+```bash
+cvlib compare 12 13 yolox_s_coco                      # as Markdown, in the terminal
+cvlib compare 12 13 yolox_s_coco --export report.csv --lang zh-TW
+```
+
 - Python:
 
 ```python

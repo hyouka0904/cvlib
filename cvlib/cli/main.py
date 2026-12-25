@@ -1237,6 +1237,26 @@ def cmd_modules(args: argparse.Namespace) -> int:
     return code
 
 
+def cmd_compare(args: argparse.Namespace) -> int:
+    """Jobs and published models side by side: ``/compare`` of the terminal interface as text."""
+    from cvlib.compare import Results
+    from cvlib.fairness import markdown, report, write
+    from cvlib.scheduler import Scheduler
+
+    results = Results(Scheduler())
+    papers = [m for m in args.model if m in results.paper]
+    ids = []
+    for m in args.model:
+        if m not in papers:
+            if not m.isdigit():
+                raise ValueError(f"'{m}' is neither the number of a job nor a published model (benchmarks/paper.yaml)")
+            results.sch.get(int(m))
+            ids.append(int(m))
+    rep = report(results, list(dict.fromkeys(ids)), list(dict.fromkeys(papers)), args.lang)
+    print(write(rep, args.export).resolve() if args.export else markdown(rep))
+    return 0
+
+
 def cmd_study(args: argparse.Namespace) -> int:
     from cvlib.cli.study import run
 
@@ -2092,17 +2112,23 @@ def build_parser() -> argparse.ArgumentParser:
     study_arguments(st)
     st.set_defaults(func=cmd_study)
 
+    cp = sub.add_parser("compare", help="finished jobs and published models side by side, and what differs")
+    cp.add_argument("model", nargs="+", help="the number of a job, or a published model such as yolox_s_coco")
+    cp.add_argument("--export", metavar="FILE", help="write it as .md or .csv instead of printing it")
+    cp.add_argument("--lang", choices=["en", "zh-TW"], default="en")
+    cp.set_defaults(func=cmd_compare)
+
     from cvlib.cli.analyze import add_arguments as analyze_arguments
 
-    an = sub.add_parser("analyze", help="how models behave: robust / features / pictures / compare / explain / figure")
+    an = sub.add_parser("analyze", help="how models behave and what is in the data: robust / features / pictures / "
+                                        "compare / explain / figure / explore / profile")
     analyze_arguments(an)
     an.set_defaults(func=cmd_analyze)
 
     from cvlib.cli.scene import add_arguments as scene_arguments
 
-    sn = sub.add_parser("scene", help="photos with cameras (NeRF, Gaussian Splatting): import / estimate / check / "
-                                      "split "
-                                      "/ snapshot / export")
+    sn = sub.add_parser("scene", help="photos with cameras (NeRF, Gaussian Splatting): ls / import / estimate / "
+                                      "check / split / snapshot / export / show / rm")
     scene_arguments(sn)
     sn.set_defaults(func=cmd_scene)
 
