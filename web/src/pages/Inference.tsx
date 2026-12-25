@@ -179,7 +179,6 @@ export function Inference() {
               </button>
             )}
           </Card>
-          {mode === "image" && file && run.data && <HeatCard ask={{ file, second: reads === "pair" && second ? second : undefined, recipe, weights, overrides: overrides.trim() || undefined }} />}
           {run.data?.output && (
             <>
               {run.data.output.tables.map((x) => <TableCard key={x.title} table={x} />)}
@@ -241,6 +240,7 @@ export function Inference() {
               )}
             </Card>
           )}
+          {mode === "image" && file && run.data && <HeatCard ask={{ file, second: reads === "pair" && second ? second : undefined, recipe, weights, overrides: overrides.trim() || undefined }} />}
         </div>
       </div>
     </>

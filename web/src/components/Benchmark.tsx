@@ -16,12 +16,13 @@ export function MeasuredTag({ row }: { row: LeaderRow }) {
 
 const cell = "border-b border-line px-2.5 py-2.5";
 
-/** Published numbers of every model by task, and buttons that queue their evaluation or speed test. */
-export function BenchmarkBoard() {
+/** Published numbers of every model by task (first those of the task ``start``), and buttons that queue their evaluation or speed test. */
+export function BenchmarkBoard({ start }: { start?: string }) {
   const { t } = useTranslation();
   const qc = useQueryClient();
   const board = useQuery({ queryKey: ["leaderboard"], queryFn: api.leaderboard });
-  const [task, setTask] = useState("detect");
+  const [chosen, setTask] = useState<string | null>(null);
+  const task = chosen ?? start ?? "detect";
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [mode, setMode] = useState<"trial" | "eval" | "bench">("trial");
   const [limit, setLimit] = useState("50");

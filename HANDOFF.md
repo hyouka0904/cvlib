@@ -30,9 +30,17 @@ After each milestone: a round of debugging, repeated until it finds nothing new.
   clips; CPU, 1 epoch): Fixed: typing over a page of the terminal lost the command; new jobs are selected; lack of memory is
   named; start weights are shown; video tracks are linked by ByteTrack (D45); a single video validates on its training
   data, now with a warning; batch size in the training dialog; `Space` plays; link buttons had invisible text; templates come with a detector.
-  Not walked yet with real data: other tasks than detection. The comparison report does not yet mark a run whose validation
-  data is its training data. Open: in one full test run `test_the_slow_stage_is_named[read-own]` named *prepare* instead of
+  Open: in one full test run `test_the_slow_stage_is_named[read-own]` named *prepare* instead of
   *read* (read 0.4 ms); it did not come back in 5 runs of the test alone, cause unknown.
+- **Third walk done** (2026-12-25; classification and semantic segmentation in the GUI with the 90 photos; CPU, 1–2 epochs): Fixed: uploaded
+  images got a random prefix, so no label file matched them (all tasks); one folder per class in and out; COCO outlines as class
+  masks; the pre-labelling and training dialogs start with a model that fits; a missing `background` is pointed out; the class is
+  shown right under the image; a failed download says which file goes where; the comparison marks scores on training data; the
+  tests wrote masks into the developer's `~/.cvlib`. `resnet18_cls` and `resnet18_seg` were trained from
+  `resnet18_a1_in1k_backbone`, as their own start weights lie on download.pytorch.org, which this session cannot reach.
+  One browser run did not show recognised actions within 15 s; the panel now also follows the server's job messages, the flow passed 4 times
+  since (once with a loaded CPU), the cause is not proven. Not walked yet with real data: keypoints, instance segmentation and the other tasks. Open: `cvlib annotate --db other.db` keeps its
+  masks and uploads in the same `$CVLIB_HOME/annotate` as the default database, so item numbers can collide.
 - **M8 done** (installer, updates, first steps): decision D38, [install.md](docs/guides/install.md). `release.yml` installs the
   built files on a clean Ubuntu image and on Windows (into a folder with Chinese characters), trains the practice dataset and
   removes everything again. Left for the user:

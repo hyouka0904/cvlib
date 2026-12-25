@@ -1,4 +1,4 @@
-import { useQueries } from "@tanstack/react-query";
+import { useQueries, useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useSearchParams } from "react-router-dom";
@@ -26,7 +26,7 @@ function RunCompare({ ids }: { ids: number[] }) {
     return [...all].sort((a, b) => (a.startsWith("AP") ? -1 : 0) - (b.startsWith("AP") ? -1 : 0) || a.localeCompare(b));
   }, [metrics]);
   const [metric, setMetric] = useState<string>("");
-  const chosen = metric || names.find((n) => n === "AP") || names.find((n) => n.includes("loss")) || names[0] || "";
+  const chosen = metric || ["AP", "mIoU", "top1"].find((n) => names.includes(n)) || names.find((n) => n.includes("loss")) || names[0] || "";
   const series: Series[] = useMemo(
     () =>
       ids.flatMap((id, i) => {
@@ -56,6 +56,8 @@ export function Compare() {
   const papers = (params.get("papers") ?? "").split(",").filter(Boolean);
   useEffect(() => { if (ids.length) markCompared(); }, [ids.length]);
   const jobs = useQueries({ queries: ids.map((id) => ({ queryKey: ["job", id], queryFn: () => api.job(id) })) }).flatMap((q) => (q.data ? [q.data] : []));
+  const recipes = useQuery({ queryKey: ["recipes"], queryFn: api.recipes, enabled: ids.length > 0 });
+  const task = recipes.data?.find((r) => r.id === jobs[0]?.recipe_id)?.task ?? undefined;
   const done = jobs.filter((j) => j.status === "done");
   const measured = done.filter((j) => ["train", "eval", "external"].includes(j.kind));
   const models = done.filter((j) => ["train", "eval"].includes(j.kind));
@@ -70,7 +72,7 @@ export function Compare() {
       {(ids.length > 0 || papers.length > 0) && <CompareReport jobs={ids} papers={papers} onPapers={setPapers} />}
       {measured.length > 1 && <SampleChanges key={measured.map((j) => j.id).join()} jobs={measured} />}
       {ids.length > 0 ? <RunCompare ids={ids} /> : <Card title={t("cmp.runs")}><Empty><Link to="/experiments">{t("cmp.none_selected")}</Link></Empty></Card>}
-      <Card title={t("cmp.board")} extra={<span className="text-xs text-muted">{t("overview.bench_hint")}</span>}><BenchmarkBoard /></Card>
+      <Card title={t("cmp.board")} extra={<span className="text-xs text-muted">{t("overview.bench_hint")}</span>}><BenchmarkBoard start={task} /></Card>
       <ExternalCard />
     </>
   );
