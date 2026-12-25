@@ -45,6 +45,8 @@ stateDiagram-v2
 - `add` validates before queuing: `check_recipe_file` for model jobs (graph, task, annotations),
   `check_pipeline_file` for pipelines, file existence for `track_eval`, the files of an `external` description, `gpus` not negative. Errors raise `ValueError`; warnings
   are returned on the job.
+- A failed job's `error` holds the last error of its log. A job killed by the system (exit code -9 or 137, usually for lack of
+  memory) says so and suggests a smaller batch.
 - `tick()` is one round: reap finished jobs, ingest metrics (after the reap, so a job's last lines are read
   too), escalate stuck stops (SIGKILL after `kill_grace`, 30 s), then start queued jobs by priority (higher first) and id.
 - A job that needs more GPUs than the machine offers fails at once. A job that does not fit yet waits, and

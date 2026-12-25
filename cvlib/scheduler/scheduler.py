@@ -34,6 +34,7 @@ DEFAULT_PRIORITY = {"train": 0, "eval": 10, "bench": 10, "predict": 10, "export"
 # estimate of cameras
 PIPELINE_KINDS = ("pipeline",)
 NO_GPU_KINDS = ("track_eval",)  # never need a GPU
+KILLED = "killed by the system, most often for lack of memory: try a smaller train.batch or fewer data.num_workers"
 STOPPED_WINDOWS = 0xC000013A  # exit code of a program ended by Ctrl+Break, a logout or a shutdown
 ACTIVE = ("running", "pausing", "cancelling")
 FINAL = ("done", "failed", "cancelled")
@@ -506,7 +507,7 @@ class Scheduler:
         if code is not None:
             job.status, job.exit_code, job.finished_at = "failed", code, time.time()
             log = Path(job.work_dir) / "job.log"
-            why = _last_error(log)
+            why = _last_error(log) or (KILLED if code in (-9, 137) else "")
             job.error = f"{why} (exit code {code}; see {log})" if why else f"exit code {code}; see {log}"
         elif job.restarts < self.cfg.max_restarts:  # the process vanished (crash, reboot): resume it
             job.status, job.resume, job.restarts = "queued", job.kind == "train", job.restarts + 1

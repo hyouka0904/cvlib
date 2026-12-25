@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
 import time
@@ -340,6 +341,8 @@ def test_failed_job_records_exit_code(tmp_path):
     ("print('error: old'); print('error: the weights do not fit'); print('bye'); raise SystemExit(2)",
      "the weights do not fit"),
     ("raise ValueError('bad shape')", "ValueError: bad shape"),
+    pytest.param("import os; os.kill(os.getpid(), 9)", "killed by the system, most often for lack of memory",
+                 marks=pytest.mark.skipif(os.name == "nt", reason="no SIGKILL")),
     ("import json; json.loads('x')", "json.decoder.JSONDecodeError: Expecting value"),
 ])
 def test_failed_job_says_why(tmp_path, code, why):
