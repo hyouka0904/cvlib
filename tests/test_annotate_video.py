@@ -168,13 +168,46 @@ def test_link_tracks():
         return {"shape_type": "bbox", "geometry": [x, 0, 10, 10], "label_id": label, "confidence": score,
                 "attributes": {}}
     out = link_tracks([(0, [det(0), det(50)]),
-                       (5, [det(2), det(52, label=2)]),   # 50 changes label: a new track, the old one ends
-                       (10, [det(4)])], first_id=7)
+                       (5, [det(2), det(52, label=2)]),  # 50 changes label: its track ends, a new one starts
+                       (10, [det(4, score=0.15), det(54, label=2)]),  # half hidden: a weak box continues a track
+                       (15, [det(90, score=0.15)]),  # missed once; and a weak box alone starts nothing
+                       (20, [det(8), det(120)]),  # 120 is seen a single time
+                       (25, [det(10)])], first_id=7)
     by = {}
     for a in out:
         by.setdefault(a["track_id"], []).append((a["frame"], is_outside(a)))
-    assert by == {7: [(0, False), (5, False), (10, False)], 8: [(0, False), (5, True)],
-                  9: [(5, False), (10, True)]}
+    assert by == {7: [(0, False), (5, False), (10, False), (20, False), (25, False)], 8: [(0, False), (5, True)],
+                  9: [(5, False), (10, False), (15, True)]}
+    assert [a["geometry"][0] for a in shapes_at(out, 15)] == [6]  # in between: interpolated
+    assert link_tracks([]) == [] == link_tracks([(0, []), (5, [])])
+
+
+def test_link_tracks_keeps_the_objects_apart():
+    """Against known truth: objects that cross and hide behind a bar, with missed and false detections."""
+    from cvlib.tracking.metrics import evaluate
+    from cvlib.tracking.mot import FrameBoxes, SequenceTracks, from_synthetic
+    from cvlib.tracking.synthetic import SyntheticSequence, simulate_detections
+
+    truth, found = [], []
+    for seed in range(3):
+        seq = SyntheticSequence(seed, 240)
+        dets, gt, frames = simulate_detections(seq, seed, miss=0.1), from_synthetic(seq), range(0, 240, 5)
+        out = link_tracks([(f, [{"geometry": [b[0], b[1], b[2] - b[0], b[3] - b[1]], "label_id": int(n),
+                                 "confidence": float(s), "attributes": {}}
+                                for b, s, n in zip(dets[f].boxes, dets[f].scores, dets[f].labels)]) for f in frames],
+                          fps=seq.fps)
+        g, p = SequenceTracks(len(frames)), SequenceTracks(len(frames))
+        for i, f in enumerate(frames):
+            g.data[i] = gt.at(f)
+            if shapes := shapes_at(out, f):
+                boxes = np.array([a["geometry"] for a in shapes], float)
+                boxes[:, 2:] += boxes[:, :2]
+                p.data[i] = FrameBoxes(np.array([a["track_id"] for a in shapes]), boxes,
+                                       np.array([a["label_id"] + 1 for a in shapes]), np.ones(len(shapes)))
+        truth.append(g)
+        found.append(p)
+    r = evaluate(truth, found)["all"]
+    assert r["IDF1"] > 0.7 and r["IDSW"] <= 5
 
 
 def test_prelabel_video(tmp_path, video):

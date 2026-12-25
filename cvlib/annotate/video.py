@@ -15,8 +15,11 @@ from collections.abc import Iterable, Sequence
 from pathlib import Path
 from typing import Any
 
+import numpy as np
+
 VIDEO_SUFFIXES = (".mp4", ".avi", ".mov", ".mkv", ".webm", ".m4v")
 OUTSIDE = "_outside"
+LOW_CONF = 0.1  # weaker detections are of no use for tracks
 DELETED = "_deleted"  # a predicted keypoint instance a person deleted (see cvlib.annotate.posevideo)
 
 
@@ -155,42 +158,38 @@ def annotated_frames(anns: Sequence[dict[str, Any]], frames: int, step: int = 1)
     return sorted(f for f in keep if frames <= 0 or f < frames)
 
 
-def _iou(a: Sequence[float], b: Sequence[float]) -> float:
-    iw = max(0.0, min(a[0] + a[2], b[0] + b[2]) - max(a[0], b[0]))
-    ih = max(0.0, min(a[1] + a[3], b[1] + b[3]) - max(a[1], b[1]))
-    union = a[2] * a[3] + b[2] * b[3] - iw * ih
-    return iw * ih / union if union > 0 else 0.0
+def link_tracks(per_frame: Sequence[tuple[int, list[dict[str, Any]]]], first_id: int = 1, conf: float = 0.3,
+                fps: float = 30.0) -> list[dict[str, Any]]:
+    """Link detections on sampled frames into keyframe tracks with ByteTrack (:mod:`cvlib.tracking.bytetrack`).
 
+    ``per_frame`` lists ``(frame, boxes)`` in frame order; a box is an annotation dict with ``geometry``
+    ``[x, y, w, h]``, ``label_id`` and ``confidence``. Boxes from ``conf`` on start tracks; weaker ones only continue
+    one, which keeps a half-hidden object. An object missed for up to a second stays one track, its boxes in between
+    interpolated; a box seen on a single sample is dropped, except on the first. A track ends with an outside marker
+    on the sample after its last box."""
+    from cvlib.tracking.base import FrameDetections
+    from cvlib.tracking.bytetrack import ByteTrack, ByteTrackParams
 
-def link_tracks(per_frame: Sequence[tuple[int, list[dict[str, Any]]]], iou_thr: float = 0.3,
-                first_id: int = 1) -> list[dict[str, Any]]:
-    """Link detections on sampled frames into keyframe tracks.
-
-    ``per_frame`` lists ``(frame, boxes)`` in frame order; a box is an annotation dict with
-    ``geometry`` ``[x, y, w, h]``, ``label_id`` and ``confidence``. Each box is matched greedily (by
-    confidence, same label, IoU ``>= iou_thr``) to a track alive on the previous sampled frame, or
-    starts a new one. A track that finds no box ends there with an outside marker."""
-    out: list[dict[str, Any]] = []
-    alive: dict[int, dict[str, Any]] = {}  # track id -> its last keyframe
-    next_id = first_id
+    # objects move further between samples than between neighbouring frames, so less overlap is asked for
+    tracker = ByteTrack(ByteTrackParams(track_thresh=conf, new_track_thresh=conf, track_low_thresh=min(LOW_CONF, conf),
+                                        match_thresh=0.9, fuse_score=False))
+    tracker.reset(fps or 30.0)
+    found: dict[int, tuple[Any, list[tuple[int, dict[str, Any]]]]] = {}  # by track object, tentative ones too
+    frames = [f for f, _ in per_frame]
     for frame, boxes in per_frame:
-        free = dict(alive)
-        seen: dict[int, dict[str, Any]] = {}
-        for b in sorted(boxes, key=lambda d: -(d.get("confidence") or 0.0)):
-            best, best_iou = None, iou_thr
-            for tid, last in free.items():
-                if last["label_id"] == b["label_id"]:
-                    iou = _iou(last["geometry"], b["geometry"])
-                    if iou >= best_iou:
-                        best, best_iou = tid, iou
-            if best is None:
-                best, next_id = next_id, next_id + 1
-            else:
-                del free[best]
-            key = dict(b, frame=frame, track_id=best)
-            out.append(key)
-            seen[best] = key
-        for last in free.values():
-            out.append(dict(last, frame=frame, attributes={**last.get("attributes", {}), OUTSIDE: True}))
-        alive = seen
+        xywh = np.array([b["geometry"] for b in boxes], np.float64).reshape(-1, 4)
+        tracker.update(FrameDetections(np.concatenate([xywh[:, :2], xywh[:, :2] + xywh[:, 2:]], 1),
+                                       np.array([b.get("confidence") or 0.0 for b in boxes]),
+                                       np.array([b["label_id"] for b in boxes], np.int64)), frame)
+        for t in tracker.tracks:
+            if t.det >= 0:
+                found.setdefault(id(t), (t, []))[1].append((frame, boxes[t.det]))
+    out: list[dict[str, Any]] = []
+    kept = [keys for t, keys in found.values() if t.id]
+    for tid, keys in enumerate(sorted(kept, key=lambda k: k[0][0]), first_id):
+        out += [dict(b, frame=f, track_id=tid) for f, b in keys]
+        last, box = keys[-1]
+        if last != frames[-1]:
+            out.append(dict(box, frame=frames[frames.index(last) + 1], track_id=tid,
+                            attributes={**box.get("attributes", {}), OUTSIDE: True}))
     return out

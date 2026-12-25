@@ -529,3 +529,15 @@ Add a new record at the end when a choice is made or changed; keep superseded re
   duplicates (another compiled package; a hash of a few bits confuses plain pictures); DINOv3 (its licence is not an open one).
 - **Trade-offs**: the comparison of all pairs limits exploration to 20,000 pictures. Set-based detectors can only be distilled through nodes. On a
   GPU the clock has to wait for the device, so a measured step is slightly slower. Checkpoints with LoRA are slightly larger until merged.
+
+## D45. Pre-labelled video tracks are linked by ByteTrack
+
+- **Background**: boxes of sampled frames were linked by overlap with the previous sample alone. On a real 36 s surveillance clip YOLOX-S
+  gave 215 tracks, half of them with one or two boxes: too many to review.
+- **Decision**: `link_tracks` runs the existing ByteTrack on the samples, with a looser overlap (0.9 cost, no score fusion) because objects move
+  further between samples. The same clip gives 46 tracks. On ten synthetic sequences with known truth, sampled every 5 frames, IDF1 rises
+  from 0.33 to 0.81 and ID switches fall from 827 to 3.
+- **Alternatives**: running the detector on every frame (five times slower); a gap tolerance in the old linking (no motion model, so crossing
+  objects are still mixed up).
+- **Trade-offs**: an object seen on one sample only is dropped and has to be drawn by hand; with 10 frames between samples, fast small
+  objects are often lost (IDF1 0.23).

@@ -21,7 +21,7 @@ from sqlalchemy import update
 from cvlib.annotate.db import Item
 from cvlib.annotate.prelabel_kits import KIT_TASKS, prelabel_kit
 from cvlib.annotate.store import DONE, AnnotationStore, box_iou, shape_box
-from cvlib.annotate.video import READER, is_outside, link_tracks, shapes_at, tracks
+from cvlib.annotate.video import LOW_CONF, READER, is_outside, link_tracks, shapes_at, tracks
 
 MODES = ("unlabeled", "all", "analyze")
 
@@ -130,7 +130,7 @@ def prelabel(store: AnnotationStore, dataset_id: int, recipe: str | Path, weight
     totals = {"items": 0, "predictions": 0, "dropped_classes": 0, "fp": 0, "fn": 0, "unreadable": 0,
               "videos": 0, "tracks": 0, "empty_masks": 0, "changed": 0}
 
-    def detect(img: Any, polygons: bool = False) -> list[dict[str, Any]]:
+    def detect(img: Any, polygons: bool = False, conf: float = conf) -> list[dict[str, Any]]:
         """Pending predictions. With ``polygons`` (still images), an instance segmentation model's
         predictions become polygons: the outline of the largest part of each mask (see
         cvlib.ops.masks.mask_to_polygon); a prediction whose mask is empty is dropped and counted."""
@@ -175,7 +175,7 @@ def prelabel(store: AnnotationStore, dataset_id: int, recipe: str | Path, weight
                 img = READER.read(it["path"], f)
                 if img is None:
                     break
-                per_frame.append((f, detect(img)))
+                per_frame.append((f, detect(img, conf=min(conf, LOW_CONF))))
             if not per_frame:
                 totals["unreadable"] += 1
             elif _current(store, it, statuses) is None:
@@ -183,7 +183,7 @@ def prelabel(store: AnnotationStore, dataset_id: int, recipe: str | Path, weight
             else:
                 kept = _without_predictions(store.get_annotations(it["id"]))
                 first = max((a["track_id"] for a in kept if a.get("track_id") is not None), default=0) + 1
-                preds = link_tracks(per_frame, first_id=first)
+                preds = link_tracks(per_frame, first, conf, it.get("fps") or 30.0)
                 store.save_annotations(it["id"], kept + preds, status=it["status"])
                 totals["videos"] += 1
                 totals["tracks"] += len({p["track_id"] for p in preds})
