@@ -170,6 +170,13 @@ dataset with videos gets none. MVTec AD pictures are compared by content, as eve
 
 ## What to label next
 
+After a pre-labelling, *Least sure* on the dataset page puts the items first whose waiting predictions the model doubts most, and
+the annotation page goes on in the same order (`order=unsure` of `GET …/datasets/{id}/items` and `GET …/items/{id}`). Correcting
+these teaches the next training more than confirming what the model already knows. `doubt` of an item, 0 to 1, is the mean over its
+waiting predictions of `1 - confidence`; for a class with rivals `1 - (first - second)`; for semantic segmentation the mean over the
+pixels nobody labelled. It only knows what the model said: an object it did not see at all raises no doubt, and an image without any
+prediction is not in the list (*Unlabeled* shows those). Masks carried through a video have no confidence.
+
 *Explore data* on the page of a data set finds copies, odd pictures and the pictures without labels that add most to those that have some;
 nothing is changed ([data exploration](data-exploration.md)).
 

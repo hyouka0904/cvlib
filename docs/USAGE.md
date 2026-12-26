@@ -252,6 +252,7 @@ cvlib annotate export 1 mot.zip --format mot                    # video tracks a
   snapshots take the keyframes plus every Nth frame a track covers.
 - **Polygons** train detectors through their box; COCO export also writes the
   polygon as segmentation.
+- **Least sure** on the dataset page puts the predictions first that the model doubts most: the ones worth correcting.
 - **Snapshots** keep the frames of one video in one split. They can hold out a test part, keep recordings together and take
   over a split the files came with ([details](features/annotation.md#training-validation-and-test)).
 - **More project types**: rotated boxes, texts, anomalies, panoptic segments and object masks in videos, each with its
