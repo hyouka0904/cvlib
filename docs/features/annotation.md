@@ -21,7 +21,7 @@ keyframes, import and export, model pre-labelling, error analysis and snapshots 
   the tracking page; see [Skeleton action recognition](action-recognition.md).
 - Five more tasks belong to [task kits](task-kits.md); see [the table below](#rotated-boxes-texts-anomalies-segments-and-video-objects):
   `rotated`, `ocr`, `anomaly`, `panoptic` and `vos`.
-- `video` is `classify` for whole videos: the items are videos, each with one class; see
+- `video` is `classify` for whole videos: the items are videos, each with one class or with labelled segments; see
   [Video classification](video-classification.md#your-own-videos).
 - Not implemented: an editor tool for `polyline` shapes, which the database accepts.
 
@@ -134,7 +134,7 @@ dataset with videos gets none. MVTec AD pictures are compared by content, as eve
 
 ## Pre-labelling and error analysis
 
-`prelabel(store, dataset_id, recipe, weights, conf=0.3, mode="unlabeled", iou_thr=0.5, video_step=5)`:
+`prelabel(store, dataset_id, recipe, weights, conf=0.3, mode="unlabeled", iou_thr=0.5, video_step=5, stretch=0)`:
 
 - `unlabeled` / `all`: predictions on unfinished items become pending annotations. Instance segmentation
   models give polygons on images; videos always get boxes, sampled every `video_step` frames and linked into
@@ -155,7 +155,8 @@ dataset with videos gets none. MVTec AD pictures are compared by content, as eve
 - Model classes map to project labels by name, else by position when the counts match.
 - Classification projects (`prelabel_classify`): one pending class per image with its confidence; images with
   an accepted class are kept; `analyze` is refused. Classes map by id and name, then by name. The same holds for videos
-  in video classification projects, with a trained video classifier.
+  in video classification projects, with a trained video classifier; with `stretch` seconds it judges a video piece by piece and
+  suggests [segments](video-classification.md#segments-of-a-long-video).
 - Semantic segmentation projects (`prelabel_segment`): an original-size pending mask on unlabelled pixels only;
   pixels under `conf` stay unlabelled and confirmed pixels never change; `analyze` is refused.
 - Keypoint projects (`prelabel_keypoints`): pending points inside the instance boxes already drawn; only free

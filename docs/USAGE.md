@@ -389,8 +389,8 @@ cvlib prelabel runs/<run>/recipe.yaml --dataset 1 --weights runs/<run>/best.pt
   (click a cell to see its images), per-class counts and the misclassified images.
 - **Pipelines.** Templates `classify-images` (images → classifier) and `detect-classify` (images → detector →
   crop → classifier). Each detection is listed with its class in `objects.jsonl` and on the result page.
-- **Not in this section:** several classes per image ([multi-label](features/multi-label.md)) and whole videos
-  ([video classification](features/video-classification.md)).
+- **Not in this section:** several classes per image ([multi-label](features/multi-label.md)), and videos
+  ([video classification](features/video-classification.md)): a class per file, or per segment marked on the timeline.
 
 ## Semantic segmentation
 

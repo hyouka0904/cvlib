@@ -565,3 +565,16 @@ Add a new record at the end when a choice is made or changed; keep superseded re
   file name (stable without memory, but it can neither balance classes nor meet a share on few images); cross-validation (several trainings
   for one number; studies with seeds exist).
 - **Trade-offs**: with the same plan a bad draw stays; another seed or share draws anew. Large groups make the shares inexact.
+
+## D48. Segments of long videos are tags with a frame range
+
+- **Background**: a video classification project had one class per file, so a long recording had to be cut into clips first.
+- **Decision**: a stretch is a tag whose `geometry` is `[first frame, last frame]`; the snapshot lists it with the path of the whole video,
+  and the loader reads only its frames. No clip is written. Stretches may not overlap or stand next to a class of the whole video, so
+  that every frame has at most one class.
+- **Alternatives**: cutting files on the server (loses quality or needs a cut at key frames, doubles the storage, and moving an end means
+  cutting again); a table of its own, as action projects have for tracks (review of suggestions, undo, import and export would exist
+  twice); overlapping labels (another training: several classes at once).
+- **Trade-offs**: training decodes the source video, so its speed depends on the distance between key frames. Seeks are checked once per
+  file, against decoding from the start. The suggestions come from a classifier run on pieces, not from a model that learned where
+  actions begin: their ends are as coarse as the pieces.

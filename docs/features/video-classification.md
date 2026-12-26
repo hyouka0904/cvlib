@@ -32,7 +32,7 @@ quarter larger than the box). A video shorter than a clip repeats its last frame
 
 - `root` with a folder per class (`train/<class>/*.mp4`);
 - `ann_file` as a text list with paths below `root` (the UCF101 lists); the class is the folder of the video;
-- the snapshot of a **video classification project** ([below](#your-own-videos)): one class per whole video;
+- the snapshot of a **video classification project** ([below](#your-own-videos)): one class per whole video, or per labelled segment;
 - the snapshot of an **action project** ([action recognition](action-recognition.md)): every labelled segment is a
   sample, cut out in one square that holds the person during the whole clip. Train from the project's dataset page; the
   source videos must still exist.
@@ -41,8 +41,8 @@ quarter larger than the box). A video shorter than a clip repeats its last frame
 
 ## Your own videos
 
-A project of the task `video` holds one class per whole video. When a video shows several things one after the other, cut it
-first or use an [action project](action-recognition.md).
+A project of the task `video` holds one class per whole video, or [segments](#segments-of-a-long-video) with a class each. For what
+single people in the picture do, use an [action project](action-recognition.md).
 
 1. *Data → New project → Video classification*. Leave the classes empty if the videos already lie in one folder per class.
 2. *Add images or videos*: name the folder and tick *The sub-folders are the classes* (`run/0001.mp4` gets the class `run`).
@@ -51,13 +51,43 @@ first or use an [action project](action-recognition.md).
    Enter finishes the video.
 4. *Train on it* freezes the finished videos with exactly one class, split per class into training and validation, and starts
    with `r2plus1d_r18_video` from the Kinetics-400 weights. Set `augment.hflip: 0` if left and right matter.
-5. *Pre-label* with the trained model suggests a class for every video without one.
+5. *Pre-label* with the trained model suggests a class for every video without one, or segments in long ones.
 
 ```bash
 cvlib annotate new clips --task video --labels run jump
 cvlib annotate import 1 clips/ --format folders
 cvlib annotate train 1 configs/recipes/r2plus1d_r18_video.yaml
 ```
+
+### Segments of a long video
+
+The file stays whole: mark the stretches that show something, each with its class. Every segment is one sample for training and
+evaluation; what is not marked is not used.
+
+- **I** marks the start, then go on (Shift ← → moves by a second, or drag the slider) and pick a class (**1–9**): the segment ends at the shown
+  frame. **O** fixes the end first. Both frames belong to the segment.
+- Click a segment on the timeline or in the list to choose it: drag its ends or press I / O to move them, 1–9 changes the class, Delete
+  removes it, Esc lets go. `[` and `]` jump between ends.
+- Segments do not overlap, and a video with segments has no class of its own; the server refuses both. A frame of the class "nothing
+  happens" needs a segment too if the model shall know it.
+- *Pre-label → Look for segments in long videos* judges pieces of the given length (`stretch`, `--stretch SECONDS`) and joins neighbours
+  of one class into a suggested segment. A classifier gives every piece one of its classes, so raise the confidence to leave parts out.
+- All segments of one video go to the same part. With one single video nothing can be held out: label at least two (three with a test
+  part).
+- Training jumps to a segment only in files where a jump was found to give the same frame as reading from the start; in others it reads
+  up to it, which is slow far into a long video.
+
+In files, a segment is an annotation with `"segment": [first frame, last frame]`, counted from 0; in the store a tag with this as its
+`geometry`:
+
+```python
+store.save_annotations(item_id, [
+    {"shape_type": "tag", "geometry": [0, 124], "label_id": 1},
+    {"shape_type": "tag", "geometry": [300, 420], "label_id": 2},
+], status="done")
+```
+
+### Recordings and exports
 
 Pieces of one recording on both sides make the result look better than it is. Name them alike (`gym1_01.mp4`, `gym1_02.mp4`) and
 choose *Keep together: names that differ only in the number*, or give them a group
