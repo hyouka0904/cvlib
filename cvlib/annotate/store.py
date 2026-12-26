@@ -978,7 +978,10 @@ class AnnotationStore(SegmentationStore, KeypointStore, PoseVideoStore, ActionSt
                     f"num_keypoints={len(data['skeleton']['keypoints'])}", f"num_classes={len(data['categories'])}"]
         if (snap.counts or {}).get("task") in ("classify", "semantic_seg"):  # classes frozen with the snapshot
             n = len(json.loads((p / "train.json").read_text(encoding="utf-8"))["categories"])
-        return [f"data.train.ann_file={(p / 'train.json').as_posix()}", "data.train.img_dir=/",
+            folders = ["data.train.root=null", "data.val.root=null"]  # which a recipe of a published dataset may name
+        else:
+            folders = []
+        return [*folders, f"data.train.ann_file={(p / 'train.json').as_posix()}", "data.train.img_dir=/",
                 f"data.val.ann_file={(p / 'val.json').as_posix()}", "data.val.img_dir=/", f"num_classes={n}"]
 
     # ------------------------------------------------------------------ helpers

@@ -9,6 +9,8 @@ import pytest
 
 from cvlib.annotate import AnnotationStore
 from cvlib.annotate.prelabel import classifier_mapping, prelabel
+from cvlib.core.config import load_recipe
+from cvlib.data.classification import build_dataset
 
 CLS_SMOKE = Path(__file__).resolve().parents[1] / "configs" / "recipes" / "resnet18_cls_synthetic_smoke.yaml"
 
@@ -72,6 +74,8 @@ def test_readiness_counts_and_stratified_snapshot(project):
     assert all("bbox" not in a for a in train["annotations"])
     over = store.snapshot_overrides(snap["id"])
     assert "num_classes=3" in over and any(o.endswith("val.json") for o in over)
+    recipe = load_recipe(Path(__file__).parents[1] / "configs/recipes/proxy_anchor_r50_cub.yaml", over)  # has folders
+    assert len(build_dataset(recipe["data"]["train"])) == 3
     store.update_project(store.get_dataset(did)["project"]["id"], tags=[*store.get_dataset(did)["project"]["tags"],
                                                                         {"name": "black"}])
     assert "num_classes=3" in store.snapshot_overrides(snap["id"])  # frozen with the snapshot
