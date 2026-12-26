@@ -364,11 +364,12 @@ export function ExperimentDetail() {
       {j.sweep_id != null && j.kind !== "pipeline" && <p className="m-0 text-sm"><Link to={`/studies/${j.sweep_id}`}>{t("study.part_of")}</Link></p>}
       <SpaceView job={j} />
       <NextSteps job={j} />
-      {j.kind === "analyze" ? <AnalysisView job={j} /> : <MetricsView job={j} />}
+      {/* the report of the task first: what came out, before the curves of how it got there */}
       <ClassificationView job={j} />
       <SegmentationView job={j} />
       <KeypointView job={j} />
       <KitView job={j} />
+      {j.kind === "analyze" ? <AnalysisView job={j} /> : <MetricsView job={j} />}
       {(!j.task || BOX_TASKS.includes(j.task)) && <ErrorsView job={j} />}
       <ResultView job={j} />
       {j.kind === "predict" && <PredictOutput job={j} />}

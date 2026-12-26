@@ -57,10 +57,10 @@ export function KeypointReportView({ jobId, report }: { jobId: number; report: K
         </dl>
         <ul className="mt-3 mb-0 flex list-none flex-col gap-0.5 p-0 text-xs text-muted" data-testid="kpt-rule">
           <li>{t("exp.kpt_box_source", { source: t(`exp.kpt_source_${r.box_source === "detections" ? "detections" : "gt"}`) })}</li>
-          <li>{t("exp.kpt_rule", { thr, norm: r.pck_rule.norm, counted: r.pck_rule.counted, n: r.num_instances, images: r.num_samples })}</li>
-          <li>{t("exp.kpt_misses", { rule: r.pck_rule.misses })}</li>
+          <li>{t("exp.kpt_rule", { thr, counted: t(/only/.test(r.pck_rule.counted) ? "exp.kpt_counted_visible" : "exp.kpt_counted_both"), n: r.num_instances, images: r.num_samples })}</li>
+          <li>{t("exp.kpt_misses")}</li>
           <li>{t("exp.kpt_best", { metric: r.best_metric, thr })}</li>
-          <li>{r.oks ? t("exp.kpt_oks", { area: r.oks.area }) : t("exp.kpt_no_oks")}</li>
+          <li>{r.oks ? t("exp.kpt_oks") : t("exp.kpt_no_oks")}</li>
         </ul>
       </Card>
       <div className="grid grid-cols-1 gap-5 xl:grid-cols-2">

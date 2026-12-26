@@ -39,8 +39,15 @@ After each milestone: a round of debugging, repeated until it finds nothing new.
   tests wrote masks into the developer's `~/.cvlib`. `resnet18_cls` and `resnet18_seg` were trained from
   `resnet18_a1_in1k_backbone`, as their own start weights lie on download.pytorch.org, which this session cannot reach.
   One browser run did not show recognised actions within 15 s; the panel now also follows the server's job messages, the flow passed 4 times
-  since (once with a loaded CPU), the cause is not proven. Not walked yet with real data: keypoints, instance segmentation and the other tasks. Open: `cvlib annotate --db other.db` keeps its
+  since (once with a loaded CPU), the cause is not proven. Open: `cvlib annotate --db other.db` keeps its
   masks and uploads in the same `$CVLIB_HOME/annotate` as the default database, so item numbers can collide.
+- **Fourth walk done** (2026-12-26; keypoints, instance and panoptic segmentation, rotated boxes, texts, anomalies, video objects in the GUI:
+  import, editor, 1 epoch on the CPU, report, plus pre-labelling except for keypoints; depth, flow and multi-label only run) with COCO val2017, STOP signs of
+  it and a fixed-camera clip. Fixed: pictures inside an archive were ignored (MVTec AD imported nothing); class names in `data.yaml` were ignored, so
+  classes could be swapped; outlines were dropped by default and objects in several parts always; published depth, text, flow, video and
+  video-object models ran with random numbers on the inference page; a keypoint project started with a detector; misspelt weights are refused at once;
+  reports come before the curves. `rotated_fcos_r50_dota` was cancelled (too slow on the CPU), the small recipe was used. Not walked
+  with real data: action recognition in this round, 3D, retrieval, video classification.
 - **M8 done** (installer, updates, first steps): decision D38, [install.md](docs/guides/install.md). `release.yml` installs the
   built files on a clean Ubuntu image and on Windows (into a folder with Chinese characters), trains the practice dataset and
   removes everything again. Left for the user:

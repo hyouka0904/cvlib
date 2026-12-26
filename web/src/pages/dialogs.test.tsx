@@ -165,6 +165,24 @@ describe("classes of a project", () => {
     expect(d.queryByRole("button", { name: "Add background" })).toBeNull();
   });
 
+  it("trains a keypoint project on a keypoint model, and warns about a single finished file", async () => {
+    const recipe = (name: string, task: string, more = {}) => ({ id: `builtin/recipes/${name}.yaml`, name, task, ...more });
+    routes["GET /api/recipes"] = () => ({ body: [recipe("yolox_s_voc", "detect"), recipe("resnet18_kpt", "keypoint"), recipe("simplepose_r18_coco", "keypoint", { weights: "simplepose_r18_coco" })] });
+    routes["GET /api/annotate/datasets/3"] = () => ({ body: { ...info("keypoint"), status_counts: { ...counts, done: 1 } } });
+    routes["GET /api/annotate/datasets/3/items"] = () => ({ body: { items: [], next: null } });
+    routes["GET /api/jobs"] = () => ({ body: { jobs: [], next: null } });
+    routes["GET /api/system"] = () => ({ body: { scheduler: { gpus: [] }, gpus: [] } });
+    routes["GET /api/annotate/datasets/3/stats"] = () => ({ body: { labels: [], tags: [], boxes: 0, sizes: { small: 0, medium: 0, large: 0 }, size_hist: [], imbalance: null, status_counts: counts } });
+    open("/data/3");
+    fireEvent.click(await screen.findByRole("button", { name: "Train on it" }));
+    const d = await dialog();
+    await d.findByRole("option", { name: /simplepose/ });
+    expect((d.getByLabelText("Model recipe") as HTMLSelectElement).value).toBe("builtin/recipes/resnet18_kpt.yaml");
+    fireEvent.change(d.getByLabelText("Model recipe"), { target: { value: "builtin/recipes/simplepose_r18_coco.yaml" } });
+    expect(d.getByLabelText("Initial weights")).toHaveValue("simplepose_r18_coco");
+    expect(d.getByRole("alert")).toHaveTextContent(/single finished file/i);
+  });
+
   it("takes the classes from the folders", async () => {
     const sent: unknown[] = [];
     routes["GET /api/annotate/datasets/3"] = () => ({ body: info("classify") });
