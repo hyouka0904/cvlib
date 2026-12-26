@@ -67,7 +67,8 @@ After each milestone: a round of debugging, repeated until it finds nothing new.
 - **Working together done** (2026-12-26): saves over changed labels are noticed (D51); another `--db` has its own files; two people's
   labels are settled side by side into one version (D50); one training on several datasets of a project; assignment, agreement and
   settling for action projects; browser tests in `web/e2e/together.spec.ts`; COMPARISON.md now names Geti and Ultralytics
-  Platform. See [several people](docs/features/annotation.md#several-people). Not tried with two real people yet.
+  Platform. See [several people](docs/features/annotation.md#several-people). Checked with random edits against a plain re-count, in the GUI for every task, and with a database made by the version before. Not
+  tried with two real people yet.
 - **M8 done** (installer, updates, first steps): decision D38, [install.md](docs/guides/install.md). `release.yml` installs the
   built files on a clean Ubuntu image and on Windows (into a folder with Chinese characters), trains the practice dataset and
   removes everything again. Left for the user:
