@@ -38,7 +38,8 @@ the same layout, not on the original recordings.
 ## Pictures and videos
 
 `person` names a detector and a 2-D keypoint model (`recipe` and `weights` each), the smallest detection `score`, the class
-of people (`class`, 0) and the most people per picture (`max`, 20). Each person is lifted on its own; videos are read frame
+of people (`class`, 0) and the most people per picture (`max`, 20). Without this section RT-DETR-R18 and SimplePose-R18 are
+used with their published weights. Each person is lifted on its own; videos are read frame
 by frame without smoothing. When the 2-D model has COCO keypoints and the 3-D one those of Human3.6M, the hip and the thorax
 are midpoints, and the spine and the top of the head are estimated from them.
 

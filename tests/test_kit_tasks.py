@@ -125,6 +125,7 @@ def test_the_proxies_learn_at_their_own_rate(home):
 
     rec = load_recipe(RECIPES / "resnet18_embed_synthetic_smoke.yaml")
     rec["criterion"].update(num_classes=3, dim=128)
+    rec["num_classes"] = 3  # as a snapshot sets it: an embedding has no classes
     det = detector_from_recipe(rec)
     groups = {g["lr_mult"]: sum(p.numel() for p in g["params"])
               for g in build_optimizer(det, rec["optim"], 32).param_groups}
@@ -587,8 +588,7 @@ def test_pose_statistics_and_lifting_of_a_picture(home, monkeypatch):
     again.load_state(json.loads(json.dumps(kit.state())))
     assert torch.allclose(ds[3][0], pose3d.LiftingDataset(ds.data, again)[3][0])
     net = detector_from_recipe(kit.recipe, with_criterion=False).eval()
-    with pytest.raises(ValueError, match="person section"):
-        kit.predict(net, np.zeros((10, 10, 3), np.uint8), torch.device("cpu"))
+    assert all(Path(p["recipe"]).is_file() for p in pose3d.default_person().values())
 
     coco = load_recipe(RECIPES / "simplepose_r18_coco.yaml")["skeleton"]
     people = np.random.default_rng(0).uniform(20, 180, (3, 17, 3)).astype(np.float32)

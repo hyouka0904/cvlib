@@ -170,6 +170,14 @@ def coco_to_h36m(points: np.ndarray, names: list[str]) -> np.ndarray:
     return np.stack([out[n] for n in H36M]).astype(np.float32)
 
 
+def default_person() -> dict[str, Any]:
+    """Who is in a picture, for a recipe without a ``person`` section: published models, downloaded at the first use."""
+    from cvlib.catalog import resolve_config
+
+    return {k: {"recipe": str(resolve_config(f"builtin/recipes/{r}.yaml")), "weights": w} for k, r, w in (
+        ("detector", "rtdetr_r18vd_coco", "rtdetr_r18vd"), ("keypoints", "simplepose_r18_coco", "simplepose_r18_coco"))}
+
+
 class PersonKeypoints:
     """The ``person`` section: ``detector`` and ``keypoints``, each with ``recipe`` and ``weights``, and ``class`` (the
     detector's class of people), ``score`` and ``max``."""
@@ -239,9 +247,6 @@ class Pose3DKit(Kit):
                 return [f"person.{k} needs a recipe and weights"], []
             if path and part and not Path(path).is_file():
                 return [f"person.{k}.weights: '{path}' is neither a file nor the name of official weights"], []
-        if kind == "predict" and not recipe.get("person"):
-            return ["this recipe has no person section (a detector and a 2-D keypoint model), so it cannot read a "
-                    "picture"], []
         return [], []
 
     def dataset(self, cfg: dict[str, Any], train: bool) -> LiftingDataset:
@@ -321,9 +326,7 @@ class Pose3DKit(Kit):
         if self.norm is None or self.skeleton is None:
             raise ValueError("the model has no statistics of a training set: use a checkpoint from cvlib training")
         if self._person is None:
-            if not self.recipe.get("person"):
-                raise ValueError("the recipe has no person section (a detector and a 2-D keypoint model)")
-            self._person = PersonKeypoints(self.recipe["person"], device)
+            self._person = PersonKeypoints(self.recipe.get("person") or default_person(), device)
         found, names = self._person(image), self._person.model.names
         h, w = image.shape[:2]
         sk = self.skeleton
