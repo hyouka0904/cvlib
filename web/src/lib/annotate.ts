@@ -1,7 +1,7 @@
 // Client for the annotation API (cvlib/server/annotate_api.py).
 import { careful } from "./conflict";
 import { annotatorHeader } from "./people";
-import type { ActionOverview, LabelSegment, PoseSource } from "./actions";
+import { trackingLink, type ActionOverview, type LabelSegment, type PoseSource } from "./actions";
 import { ApiError, type Job } from "./api";
 import type { Skeleton } from "./keypoints";
 import { deflate, inflate, type MaskLayer } from "./semseg";
@@ -154,8 +154,11 @@ export interface Agreement {
   shapes: { first: number; second: number; paired: number; f1: number; iou: number; overlap: number | null; texts: number | null; points: number | null } | null;
   pixels: { same: number; kappa: number | null; miou: number } | null;
   pairs: { first: string; second: string; count: number }[];
-  files: { first: number; second: number; name: string; score: number; by: string[]; settled: boolean; differs: boolean }[];
+  files: { first: number; second: number; name: string; score: number; by: string[]; settled: boolean; differs: boolean; job?: number }[]; // job: action projects, whose files are videos of a pose job
 }
+/** Where the labels of one side of a compared file are opened. */
+export const openCompared = (rep: Agreement, f: Agreement["files"][number], side: "first" | "second") =>
+  f.job != null ? trackingLink(f.job, { sequence: f.name, dataset: rep[side].id }) : `/annotate/${f[side]}`;
 type Side = { item: Item; annotations: (Ann & { id: number })[] };
 /** What two people answered for one file; ``rows``: which shapes are the same object (``null``: only the other has it). */
 export interface Differences {
@@ -242,9 +245,10 @@ export const ann = {
   people: (id: number) => req<Person[]>(`/datasets/${id}/people`),
   assign: (id: number, body: { names: string[]; q?: string; status?: string; only_free?: boolean }) => send<{ assigned: Record<string, number> }>("POST", `/datasets/${id}/assign`, body),
   second: (id: number, body: { share: number; assignee: string }) => send<DatasetInfo>("POST", `/datasets/${id}/second`, body),
-  differences: (id: number, other: number) => req<Differences>(`/items/${id}/differences?other=${other}`),
-  settle: (id: number, other: number, take: Take) => careful(id, undefined, (h) => send<{ item: Item; version: string }>("POST", `/items/${id}/settle`, { other, take }, h)),
-  unsettle: (id: number) => send<{ item: Item; version: string }>("DELETE", `/items/${id}/settle`, undefined),
+  /** ``action``: the ids are those of videos in action projects. */
+  differences: (id: number, other: number, action = false) => req<Differences>(`${action ? "/actions/sources" : "/items"}/${id}/differences?other=${other}`),
+  settle: (id: number, other: number, take: Take, action = false): Promise<unknown> => action ? send("POST", `/actions/sources/${id}/settle`, { other, take }) : careful(id, undefined, (h) => send<{ item: Item; version: string }>("POST", `/items/${id}/settle`, { other, take }, h)),
+  unsettle: (id: number, action = false) => send<unknown>("DELETE", `${action ? "/actions/sources" : "/items"}/${id}/settle`, undefined),
   agreement: (id: number, other: number) => req<Agreement>(`/datasets/${id}/agreement?other=${other}`),
   pending: (id: number, accept: boolean, min_confidence = 0, label_ids?: number[], item_ids?: number[]) =>
     send<{ changed: number }>("POST", `/datasets/${id}/pending`, { accept, min_confidence, label_ids, item_ids }),
@@ -273,7 +277,9 @@ export const ann = {
   addSegment: (id: number, body: SegmentBody & { job_id: number; node?: string; sequence: string }) => send<LabelSegment>("POST", `/datasets/${id}/actions/segments`, body),
   changeSegment: (segment: number, body: SegmentBody) => send<LabelSegment>("PUT", `/actions/segments/${segment}`, body),
   deleteSegment: (segment: number) => req<void>(`/actions/segments/${segment}`, { method: "DELETE" }),
-  patchSource: (source: number, body: { group?: string; accept?: boolean }) => send<PoseSource>("PATCH", `/actions/sources/${source}`, body),
+  /** Take videos of a pose job into the dataset without labels. */
+  addSources: (id: number, body: { job_id: number; node: string; sequences?: string[] }) => send<PoseSource[]>("POST", `/datasets/${id}/actions/sources`, body),
+  patchSource: (source: number, body: { group?: string; accept?: boolean; finished?: boolean }) => send<PoseSource>("PATCH", `/actions/sources/${source}`, body),
   deleteSource: (source: number) => req<void>(`/actions/sources/${source}`, { method: "DELETE" }),
   /** A class mask (semantic segmentation): zeros when the image has none yet. */
   mask: async (id: number, layer: MaskLayerName = "label"): Promise<MaskLayer> => {

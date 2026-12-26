@@ -3,7 +3,7 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router-dom";
 
-import { ann, type Agreement, type DatasetInfo, type Item } from "../lib/annotate";
+import { ann, openCompared, type Agreement, type DatasetInfo, type Item } from "../lib/annotate";
 import { annotator, nameList, setAnnotator } from "../lib/people";
 import { Modal } from "./Modal";
 import { Button, Card, ErrorBox, Field, Loading, inputCls } from "./ui";
@@ -18,7 +18,7 @@ export function ItemPeople({ item }: { item: Item }) {
 }
 
 /** Who I am, who has how much to do, and how well two people agree. */
-export function PeopleCard({ d }: { d: DatasetInfo }) {
+export function PeopleCard({ d, files = d.items }: { d: DatasetInfo; files?: number }) {
   const { t } = useTranslation();
   const [me, setMe] = useState(annotator());
   const [dialog, setDialog] = useState<"assign" | "agree" | null>(null);
@@ -52,7 +52,7 @@ export function PeopleCard({ d }: { d: DatasetInfo }) {
         <button type="button" className="text-accent hover:underline" onClick={() => setDialog("agree")}>{t("people.agree")}</button>
       </div>
       {dialog === "assign" && <AssignDialog id={d.id} names={named.map((p) => p.name)} free={free} onClose={() => setDialog(null)} />}
-      {dialog === "agree" && <AgreementDialog d={d} onClose={() => setDialog(null)} />}
+      {dialog === "agree" && <AgreementDialog d={d} files={files} onClose={() => setDialog(null)} />}
     </Card>
   );
 }
@@ -94,7 +94,7 @@ function AssignDialog({ id, names, free, onClose }: { id: number; names: string[
 
 const pct = (v: number | null | undefined) => (v == null ? "–" : `${(v * 100).toFixed(1)}%`);
 
-function AgreementDialog({ d, onClose }: { d: DatasetInfo; onClose: () => void }) {
+function AgreementDialog({ d, files, onClose }: { d: DatasetInfo; files: number; onClose: () => void }) {
   const { t } = useTranslation();
   const qc = useQueryClient();
   const projects = useQuery({ queryKey: ["ann", "projects"], queryFn: ann.projects, staleTime: 0 });
@@ -108,7 +108,7 @@ function AgreementDialog({ d, onClose }: { d: DatasetInfo; onClose: () => void }
     mutationFn: () => ann.second(d.id, { share, assignee: who }),
     onSuccess: (x) => { setPicked(x.id); void qc.invalidateQueries({ queryKey: ["ann"] }); },
   });
-  const n = Math.max(1, Math.round(d.items * share));
+  const n = Math.max(1, Math.round(files * share));
   return (
     <Modal open onOpenChange={(o) => { if (!o) onClose(); }} title={t("people.agree_title")} wide>
       <div className="flex flex-col gap-5">
@@ -116,7 +116,7 @@ function AgreementDialog({ d, onClose }: { d: DatasetInfo; onClose: () => void }
         <form className="grid items-end gap-4 sm:grid-cols-[1fr_1fr_auto]" onSubmit={(e) => { e.preventDefault(); make.mutate(); }}>
           <Field label={t("people.second_who")} htmlFor="pg-who"><input id="pg-who" value={who} maxLength={60} onChange={(e) => setWho(e.target.value)} className={inputCls} /></Field>
           <Field label={t("people.second_share", { p: Math.round(share * 100), n })} htmlFor="pg-share"><input id="pg-share" type="range" min={0.05} max={1} step={0.05} value={share} onChange={(e) => setShare(Number(e.target.value))} /></Field>
-          <Button type="submit" disabled={make.isPending || !d.items}>{t("people.second_make")}</Button>
+          <Button type="submit" disabled={make.isPending || !files}>{t("people.second_make")}</Button>
         </form>
         {make.data && <p role="status" className="m-0 text-sm text-accent">{t("people.second_made", { name: make.data.name })} <Link to={`/data/${make.data.id}`} onClick={onClose}>{t("people.open")}</Link></p>}
         {make.error && <ErrorBox error={make.error} />}
@@ -183,8 +183,8 @@ export function AgreementReport({ rep }: { rep: Agreement }) {
               <li key={f.first} className="flex items-center gap-3 py-0.5">
                 <span className="w-14 text-right font-mono text-muted">{pct(f.score)}</span>
                 <span className="min-w-0 flex-1 truncate" title={f.name}>{f.name}</span>{f.settled && <span className="text-xs text-accent">{t("settle.done")}</span>}
-                <Link to={`/annotate/${f.first}`}>{f.by[0] || rep.first.name}</Link>
-                <Link to={`/annotate/${f.second}`}>{f.by[1] || rep.second.name}</Link>
+                <Link to={openCompared(rep, f, "first")}>{f.by[0] || rep.first.name}</Link>
+                <Link to={openCompared(rep, f, "second")}>{f.by[1] || rep.second.name}</Link>
               </li>
             ))}
           </ul>

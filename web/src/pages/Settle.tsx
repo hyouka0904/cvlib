@@ -6,8 +6,9 @@ import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useParams } from "react-router-dom";
 
+import { Timeline } from "../components/ActionPanels";
 import { Button, Card, Empty, ErrorBox, Loading, PageHeader, Tag } from "../components/ui";
-import { ann, type Agreement, type Ann, type DatasetInfo, type Differences, type Item, type Take } from "../lib/annotate";
+import { ann, openCompared, type Agreement, type Ann, type DatasetInfo, type Differences, type Item, type Take } from "../lib/annotate";
 import { adopt, inConflict, Superseded } from "../lib/conflict";
 import { rotatedCorners } from "../lib/editor";
 import { all, nextOpen, options, taken, type Choice, type Choices } from "../lib/settle";
@@ -67,22 +68,23 @@ type Project = DatasetInfo["project"];
 
 function File({ file, rep, project, onSettled }: { file: Agreement["files"][number]; rep: Agreement; project: Project; onSettled: (v: boolean) => void }) {
   const { t } = useTranslation();
-  const diff = useQuery({ queryKey: ["ann", "differences", file.first, file.second], queryFn: () => ann.differences(file.first, file.second), staleTime: 0, gcTime: 0 });
+  const action = file.job != null;
+  const diff = useQuery({ queryKey: ["ann", "differences", rep.task, file.first, file.second], queryFn: () => ann.differences(file.first, file.second, action), staleTime: 0, gcTime: 0 });
   const [made, setMade] = useState<Choices>({});
   const [at, setAt] = useState<number | null>(null);
   const d = diff.data;
   useEffect(() => {
     if (!d) return;
-    adopt(file.first, d.version);
+    if (!action) adopt(file.first, d.version);
     setMade({});
     setAt(nextOpen(d, {}));
-  }, [d, file.first]);
+  }, [d, file.first, action]);
   const save = useMutation({
-    mutationFn: (take: Take) => ann.settle(file.first, file.second, take),
+    mutationFn: (take: Take) => ann.settle(file.first, file.second, take, action),
     onSuccess: () => onSettled(true),
     onError: (e) => { if (e instanceof Superseded) void diff.refetch(); }, // the other version was chosen: show that one
   });
-  const back = useMutation({ mutationFn: () => ann.unsettle(file.first), onSuccess: () => { onSettled(false); void diff.refetch(); } });
+  const back = useMutation({ mutationFn: () => ann.unsettle(file.first, action), onSuccess: () => { onSettled(false); void diff.refetch(); } });
   const names = SIDES.map((k, i) => file.by[i] || rep[k].name);
   const busy = save.isPending || back.isPending || diff.isFetching;
   const choose = (row: number, c: Choice) => {
@@ -118,7 +120,7 @@ function File({ file, rep, project, onSettled }: { file: Agreement["files"][numb
         <h2 className="m-0 min-w-0 truncate text-base">{file.name}</h2>
         {file.settled && <Tag tone="accent">{t("settle.done")}</Tag>}
         {file.settled && <button type="button" className="text-sm text-muted hover:underline" disabled={busy} onClick={() => back.mutate()}>{t("settle.undo")}</button>}
-        <Link to={`/annotate/${file.first}`} className="ml-auto text-sm">{t("settle.by_hand")}</Link>
+        <Link to={openCompared(rep, file, "first")} className="ml-auto text-sm">{t("settle.by_hand")}</Link>
       </div>
       {!d.whole && (
         <Card title={t("settle.objects")}>
@@ -145,9 +147,9 @@ function File({ file, rep, project, onSettled }: { file: Agreement["files"][numb
       <div className="grid gap-4 md:grid-cols-2">
         {SIDES.map((k, i) => (
           <section key={k} className="flex min-w-0 flex-col gap-2" aria-label={names[i]}>
-            <div className="flex items-center gap-2 text-sm"><b className="truncate">{names[i]}</b><Link to={`/annotate/${file[k]}`} className="text-xs">{t("people.open")}</Link>
+            <div className="flex items-center gap-2 text-sm"><b className="truncate">{names[i]}</b><Link to={openCompared(rep, file, k)} className="text-xs">{t("people.open")}</Link>
               <Button className="ml-auto" variant={d.whole ? "primary" : undefined} disabled={busy} onClick={() => (d.whole ? save.mutate(k) : setMade(all(d, k)))}>{t(d.whole ? "settle.use" : "settle.all")}{d.whole && <kbd className="ml-1.5">{i + 1}</kbd>}</Button></div>
-            <Picture d={d} side={k} project={project} chosen={row ? row[k] : null} />
+            {action ? <Tracks d={d} side={k} project={project} chosen={row ? row[k] ?? row[k === "first" ? "second" : "first"] : null} /> : <Picture d={d} side={k} project={project} chosen={row ? row[k] : null} />}
           </section>
         ))}
       </div>
@@ -156,10 +158,25 @@ function File({ file, rep, project, onSettled }: { file: Agreement["files"][numb
   );
 }
 
-const nameOf = (x: Ann, p: Project) => (x.shape_type === "tag" ? p.tags : p.labels).find((l) => l.id === x.label_id);
+const nameOf = (x: Ann, p: Project) => (x.shape_type === "tag" && p.task !== "action" ? p.tags : p.labels).find((l) => l.id === x.label_id);
 function describe(x: Ann, p: Project, t: TFunction): string {
   const text = x.attributes.text as string | undefined;
-  return [nameOf(x, p)?.name ?? `#${x.label_id}`, text && `“${text}”`, x.shape_type === "tag" && x.geometry.length === 2 && t("settle.frames", { a: x.geometry[0], b: x.geometry[1] })].filter(Boolean).join(" · ");
+  return [p.task === "action" && `#${x.track_id}`, nameOf(x, p)?.name ?? `#${x.label_id}`, text && `“${text}”`, x.shape_type === "tag" && x.geometry.length === 2 && t("settle.frames", { a: x.geometry[0], b: x.geometry[1] })].filter(Boolean).join(" · ");
+}
+
+/** The segments of an action project: a line for each track, on the same scale on both sides. */
+function Tracks({ d, side, project, chosen }: { d: Differences; side: "first" | "second"; project: Project; chosen: number | null }) {
+  const everything = [...d.first.annotations, ...d.second.annotations];
+  const row = everything.find((x) => x.id === chosen);
+  const tracks = [...new Set(everything.map((x) => x.track_id ?? 0))].sort((a, b) => a - b);
+  const hi = Math.max(1, ...everything.map((x) => x.geometry[1]));
+  return (
+    <div data-testid={`answer-${side}`}>
+      <Timeline lo={0} hi={hi} frame={row?.geometry[0] ?? 0} onPick={() => {}} rows={tracks.map((id) => ({
+        label: `#${id}`, bars: d[side].annotations.filter((x) => x.track_id === id).map((x) => ({ start: x.geometry[0], end: x.geometry[1], color: nameOf(x, project)?.color ?? "#888", text: nameOf(x, project)?.name ?? `#${x.label_id}` })),
+      }))} />
+    </div>
+  );
 }
 
 /** The answer of one person: over the picture where that can be drawn, else in words. */

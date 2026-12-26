@@ -103,6 +103,7 @@ export function LabelPanel({ labels, job, seq, node, track, frame, span, fps, on
     onSuccess: () => { clear(); void refresh(); },
   });
   const remove = useMutation({ mutationFn: (s: LabelSegment) => ann.deleteSegment(s.id), onSuccess: (_, s) => { if (editing?.id === s.id) clear(); void refresh(); } });
+  const finish = useMutation({ mutationFn: (finished: boolean) => ann.patchSource(labels.source!.id, { finished }), onSuccess: refresh });
   const name = (id: number) => d?.labels.find((l) => l.id === id);
   const chosen = d?.labels.some((l) => l.id === label);
   const valid = target != null && start !== "" && end !== "" && Number(end) >= Number(start) && chosen;
@@ -153,6 +154,10 @@ export function LabelPanel({ labels, job, seq, node, track, frame, span, fps, on
                   {editing && <Button type="button" variant="ghost" onClick={clear}>{t("common.cancel")}</Button>}</div>
               </form>
             )}
+            {labels.source && (
+              <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={labels.source.finished} disabled={finish.isPending} onChange={(e) => finish.mutate(e.target.checked)} data-testid="act-finished" />{t("act.finish")}</label>
+            )}
+            {finish.error && <ErrorBox error={finish.error} />}
             {d && (
               <ul className="m-0 flex max-h-64 list-none flex-col overflow-y-auto p-0" data-testid="label-list">
                 {!labels.segments.length && <li className="text-xs text-muted">{t("act.no_segments")}</li>}

@@ -141,6 +141,7 @@
     "title": "Changed by somebody else"
   },
   "people": {
+    "for_short": "Assigned to",
     "me": "Your name",
     "me_placeholder": "optional",
     "me_hint": "Kept in this browser. What you label is saved with it.",
@@ -1760,6 +1761,12 @@
     "keys_video": "Video: , . or ←/→ previous / next frame · N next frame to review · C copy from the last labelled frame. Every frame is labelled on its own; nothing is interpolated."
   },
   "act": {
+    "finished": "Finished",
+    "finished_name": "{{name}} is finished",
+    "finish": "Every action of this video is labelled",
+    "take_in": "Add",
+    "take_in_name": "Add {{name}} without labels",
+    "take_all": "Add all {{n}} videos",
     "title": "Actions",
     "recognise": "Recognise actions",
     "recognise_hint": "A trained action model classifies each track of this run on its own, in sliding windows. The video is not tracked again.",

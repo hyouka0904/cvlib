@@ -8,6 +8,7 @@ export type SourceState = "ok" | "changed" | "missing";
 export interface PoseSource {
   id: number; dataset_id: number; job_id: number; node: string; sequence: string; video_path: string; group: string;
   fps: number; frames: number; step: number; state: SourceState; recording?: number; segments?: number;
+  finished: boolean; assignee: string; labeled_by: string; reviewed_by: string; settled_with: number | null;
 }
 export interface ActionWarning { kind: "changed" | "missing" | "recordings" | "class_videos" | "unknown_label" | "same_name"; name?: string; count?: number; job?: number; sequence?: string }
 export interface ActionOverview {
