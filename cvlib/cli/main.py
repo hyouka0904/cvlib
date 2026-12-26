@@ -1094,14 +1094,17 @@ def cmd_annotate(args: argparse.Namespace) -> int:
             _print_agreement(rep)
     elif args.action == "settle":
         from cvlib.annotate.agreement import agreement
+        from cvlib.annotate.people import person
 
         files = [f for f in agreement(store, args.first, args.second)["files"]
                  if f["differs"] and not f["settled"] and (args.name or "") in f["name"]]
         for f in files:
             if args.take:
-                before = store.unfinished([f["first"]])
-                store.settle(f["first"], f["second"], args.take)
-                store.sign([f["first"]], args.by, before)
+                if "job" in f:  # a video of an action project
+                    store.settle_source(f["first"], f["second"], args.take, person(args.by))
+                else:
+                    store.settle(f["first"], f["second"], args.take)
+                    store.sign([f["first"]], args.by, [])
             print(f"  {f['score']:6.1%}  {f['name']}")
         print(f"{len(files)} files settled with the labels of the {args.take}" if args.take else
               f"{len(files)} files are open; decide them one by one on the dataset page, or all with --take")

@@ -50,7 +50,8 @@ class PeopleStore:
         people = list(dict.fromkeys(person(n) for n in names))
         if not people or ("" in people and len(people) > 1):
             raise ValueError("give the names of the people")
-        self.get_dataset(dataset_id)  # type: ignore[attr-defined]
+        if self.get_dataset(dataset_id)["project"]["task"] == "action":  # type: ignore[attr-defined]
+            return self._assign_sources(dataset_id, people, q, status, ids, only_free)  # type: ignore[attr-defined]
         cond = self._chosen(dataset_id, q, status, None, NOBODY if only_free else None)  # type: ignore[attr-defined]
         if ids is not None:
             cond = and_(cond, Item.id.in_(list(ids)))
@@ -67,13 +68,21 @@ class PeopleStore:
     def people(self, dataset_id: int) -> list[dict[str, Any]]:
         """For everyone who has work or did some: items assigned, how many of them are finished, items labelled and
         reviewed. The entry with the name "" counts the items assigned to nobody."""
-        self.get_dataset(dataset_id)  # type: ignore[attr-defined]
+        action = self.get_dataset(dataset_id)["project"]["task"] == "action"  # type: ignore[attr-defined]
         rows: dict[str, dict[str, Any]] = {}
 
         def of(name: str) -> dict[str, Any]:
             return rows.setdefault(name, {"name": name, "assigned": 0, "finished": 0, "labeled": 0, "reviewed": 0})
 
         done = Item.status.in_(("done", "reviewed"))
+        if action:
+            for assignee, by, finished, reviewer in self._people_of_sources(dataset_id):  # type: ignore[attr-defined]
+                of(assignee)["assigned"] += 1
+                of(assignee)["finished"] += finished
+                for name, key in ((by, "labeled"), (reviewer, "reviewed")):
+                    if name:
+                        of(name)[key] += 1
+            return sorted(rows.values(), key=lambda r: (not r["name"], r["name"].lower()))
         with self.Session() as s:
             for name, finished, n in s.execute(select(Item.assignee, done, func.count())
                                                .where(Item.dataset_id == dataset_id).group_by(Item.assignee, done)):
@@ -114,15 +123,19 @@ class PeopleStore:
             raise ValueError("the share must be above 0 and at most 1")
         who = person(assignee)
         ds = self.get_dataset(dataset_id)  # type: ignore[attr-defined]
+        title = (name or "").strip() or f"{ds['name']} ({who or 'second opinion'})"
         if ds["project"]["task"] == "action":
-            raise ValueError("the tracks of an action project cannot be labelled a second time")
+            if not self._people_of_sources(dataset_id):  # type: ignore[attr-defined]
+                raise ValueError("there is no video to label a second time")
+            new = self.create_dataset(ds["project_id"], title)  # type: ignore[attr-defined]
+            self._copy_sources(dataset_id, new["id"], share, who, seed)  # type: ignore[attr-defined]
+            return self.get_dataset(new["id"])  # type: ignore[attr-defined]
         with self.Session() as s:
             rows = list(s.scalars(select(Item).where(self._chosen(dataset_id, None, status, None))  # type: ignore
                                   .order_by(Item.id)))
         if not rows:
             raise ValueError("there is no file to label a second time")
         picked = sorted(random.Random(seed).sample(rows, max(1, round(len(rows) * share))), key=lambda r: r.id)
-        title = (name or "").strip() or f"{ds['name']} ({who or 'second opinion'})"
         new = self.create_dataset(ds["project_id"], title)  # type: ignore[attr-defined]
         now = time.time()
         with self.Session.begin() as s:

@@ -25,6 +25,21 @@ SIDES = ("first", "second")
 WHOLE = ("classify", "semantic_seg", "panoptic", "vos", "anomaly")
 
 
+def choose(two: dict[str, Any], take: str | dict[str, Iterable[int]]) -> list[dict[str, Any]]:
+    """The shapes of :meth:`SettleStore.differences` that ``take`` asks for: a side, or the ids of each."""
+    if isinstance(take, str):
+        if take not in SIDES:
+            raise ValueError("take the labels of the first or of the second")
+        return list(two[take]["annotations"])
+    if two["whole"]:
+        raise ValueError("these labels are taken from one side as a whole")
+    picked = {k: set(take.get(k) or ()) for k in SIDES}
+    unknown = [i for k in SIDES for i in picked[k] - {x["id"] for x in two[k]["annotations"]}]
+    if unknown:
+        raise ValueError(f"no shapes {sorted(unknown)} in these labels")
+    return [x for k in SIDES for x in two[k]["annotations"] if x["id"] in picked[k]]
+
+
 class SettleStore:
     """Mixin of :class:`cvlib.annotate.store.AnnotationStore`."""
 
@@ -90,19 +105,7 @@ class SettleStore:
         shapes ``{"first": [ids], "second": [ids]}`` of :meth:`differences`. Returns the item."""
         two = self.differences(first, second)
         a, b = two["first"]["item"], two["second"]["item"]
-        if isinstance(take, str):
-            if take not in SIDES:
-                raise ValueError("take the labels of the first or of the second")
-            source, shapes = (first if take == "first" else second), two[take]["annotations"]
-        else:
-            if two["whole"]:
-                raise ValueError("these labels are taken from one side as a whole")
-            picked = {k: set(take.get(k) or ()) for k in SIDES}
-            shapes = [x for k in SIDES for x in two[k]["annotations"] if x["id"] in picked[k]]
-            unknown = [i for k in SIDES for i in picked[k] - {x["id"] for x in two[k]["annotations"]}]
-            if unknown:
-                raise ValueError(f"no shapes {sorted(unknown)} in these labels")
-            source = first
+        shapes, source = choose(two, take), second if take == "second" else first
         fresh = a["settled_with"] is None
         if fresh:
             self._keep(a, b["dataset_id"])

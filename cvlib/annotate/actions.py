@@ -341,7 +341,7 @@ class ActionStore:
 
     def _sources_of(self, s: Any, dataset_id: int) -> dict[int, PoseSource]:
         """``{id: source}`` of a dataset, or of those put together (``AnnotationStore.across``): of tracks that several
-        of them have, the ones of the first dataset with segments."""
+        of them have, the finished ones, then those of the first dataset with segments."""
         ids = self._together.get(dataset_id, [dataset_id])  # type: ignore[attr-defined]
         rows = {r.id: r for r in s.scalars(select(PoseSource).where(PoseSource.dataset_id.in_(ids))
                                            .order_by(PoseSource.id))}
@@ -351,7 +351,8 @@ class ActionStore:
 
         labelled = set(s.scalars(select(ActionSegment.source_id).where(ActionSegment.source_id.in_(list(rows)))))
         best: dict[Any, PoseSource] = {}
-        for r in sorted(rows.values(), key=lambda r: (r.id not in labelled, ids.index(r.dataset_id))):
+        for r in sorted(rows.values(), key=lambda r: (not (r.finished and r.id in labelled), r.id not in labelled,
+                                                      ids.index(r.dataset_id))):
             best.setdefault((r.job_id, r.node, r.sequence), r)
         first = next(iter(best.values()), None)
         for r in best.values():

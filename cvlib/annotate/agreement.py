@@ -4,7 +4,8 @@ The files of two datasets that are finished in both are compared; what is measur
 
 * **classes** (classification, whole videos, state of anomaly images): the share of equal answers and Cohen's kappa,
   which takes off what two people would agree on by chance. 1 is perfect, 0 is chance.
-* **shapes** (boxes, polygons, rotated boxes, texts, keypoint instances, segments of videos, objects in videos): the
+* **shapes** (boxes, polygons, rotated boxes, texts, keypoint instances, segments of videos and of tracks, objects in
+  videos): the
   shapes of a frame are paired one to one so that the overlap is largest; a pair needs ``iou`` or more. ``f1`` is the
   share of shapes that have a partner with the same class, ``overlap`` the mean IoU of the pairs, ``texts`` the share
   of pairs with the same text, ``points`` the share of keypoints within a tenth of the larger side of the box.
@@ -168,16 +169,15 @@ def agreement(store: Any, first: int, second: int, iou: float = 0.5,
     if a["project_id"] != b["project_id"]:
         raise ValueError("the datasets belong to different projects, so their classes cannot be compared")
     project, task = a["project"], a["project"]["task"]
-    if task == "action":
-        raise ValueError("the tracks of action projects cannot be compared")
     store = store.original()  # settled files count with what their first annotator had answered
     ours, theirs = store.item_paths(first), store.item_paths(second)
     shared = [(ours[p], theirs[p]) for p in ours if p in theirs]
+    videos = store.shared_sources(first, second) if task == "action" else []
     names = {("tag" if tags else "box", int(lb["id"])): lb["name"]
              for tags, group in ((True, project["tags"]), (False, project["labels"])) for lb in group}
 
     def name(x: dict[str, Any]) -> str:
-        key = ("tag" if x["shape_type"] == "tag" else "box", int(x["label_id"]))
+        key = ("tag" if x["shape_type"] == "tag" and task != "action" else "box", int(x["label_id"]))
         return names.get(key, f"#{x['label_id']}")
 
     classes: Counter[tuple[str, str]] = Counter()
@@ -186,6 +186,7 @@ def agreement(store: Any, first: int, second: int, iou: float = 0.5,
     ious: list[float] = []
     texts, points = [0, 0], [0, 0]
     files, waiting, unshared = [], 0, 0
+    score = 0.0
     odd = False  # paired shapes of the current file that do not say the same
 
     def compare(xs: list[dict[str, Any]], ys: list[dict[str, Any]]) -> tuple[int, int]:
@@ -214,6 +215,24 @@ def agreement(store: Any, first: int, second: int, iou: float = 0.5,
                 shapes[NONE, name(y)] += 1
         return 2 * good, len(xs) + len(ys)
 
+    for sa, sb in videos:  # action projects: the segments of each track
+        if not (sa["finished"] and sb["finished"]):
+            waiting += 1
+            continue
+        if sa["poses_sha256"] != sb["poses_sha256"]:  # the job ran again, its tracks are others
+            unshared += 1
+            continue
+        odd = False
+        by_track: dict[int, tuple[list[Any], list[Any]]] = defaultdict(lambda: ([], []))
+        for side, src in enumerate((sa, sb)):
+            for x in store.answers_of_source(src["id"]):
+                by_track[x["track_id"]][side].append(x)
+        got = [compare(*xy) for xy in by_track.values()]
+        total = sum(n for _, n in got)
+        score = sum(g for g, _ in got) / total if total else 1.0
+        files.append({"first": sa["id"], "second": sb["id"], "name": sa["sequence"], "job": sa["job_id"],
+                      "score": score, "by": [sa["labeled_by"], sb["labeled_by"]],
+                      "settled": sa["settled_with"] == second, "differs": odd or score < 1})
     for k, (ia, ib) in enumerate(shared):
         if progress:
             progress(k, len(shared))
@@ -221,7 +240,6 @@ def agreement(store: Any, first: int, second: int, iou: float = 0.5,
         if any(it["status"] not in DONE for it in items):
             waiting += 1
             continue
-        score: float
         odd = False
         if task in ("semantic_seg", "panoptic"):
             ma, mb = (_classes(store, project, it) for it in items)

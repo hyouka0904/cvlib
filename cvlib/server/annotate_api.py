@@ -186,6 +186,13 @@ class NewSegmentIn(SegmentIn):
 class SourcePatch(BaseModel):
     group: str | None = Field(None, description="videos with the same text are one recording (one side of the split)")
     accept: bool = Field(False, description="keep the labels on the job's changed result")
+    finished: bool | None = Field(None, description="whether every action of the video is labelled")
+
+
+class SourcesIn(BaseModel):
+    job_id: int
+    node: str | None = None
+    sequences: list[str] | None = None  # None: every video of the job
 
 
 class PrelabelIn(BaseModel):
@@ -402,34 +409,66 @@ def annotate_router(store: AnnotationStore, scheduler: Any, recipe_path: Callabl
         return {"source": src, "segments": store.get_segments(src["id"]) if src else []}
 
     @r.post("/datasets/{dataset_id}/actions/segments", status_code=201)
-    def add_segment(dataset_id: int, body: NewSegmentIn) -> dict[str, Any]:
+    def add_segment(dataset_id: int, body: NewSegmentIn, request: Request) -> dict[str, Any]:
+        who = named(request)
         run = poses_of(body.job_id, body.node)
         known = guard(lambda: store.find_source(dataset_id, body.job_id, run.node, body.sequence))
         src = known or guard(lambda: store.add_source(dataset_id, run, body.sequence))
         try:
-            return guard(lambda: store.save_segment(src["id"], body.track_id, body.start_frame, body.end_frame,
-                                                    body.label_id))
+            seg = guard(lambda: store.save_segment(src["id"], body.track_id, body.start_frame, body.end_frame,
+                                                   body.label_id))
+            store.sign_source(src["id"], who)
+            return seg
         except HTTPException:
             if known is None:  # a refused first segment leaves no empty source behind
                 store.drop_empty_source(src["id"])
             raise
 
     @r.put("/actions/segments/{segment_id}")
-    def change_segment(segment_id: int, body: SegmentIn) -> dict[str, Any]:
-        return guard(lambda: store.save_segment(store.segment_source(segment_id), body.track_id, body.start_frame,
-                                                body.end_frame, body.label_id, segment_id))
+    def change_segment(segment_id: int, body: SegmentIn, request: Request) -> dict[str, Any]:
+        who = named(request)
+        source = guard(lambda: store.segment_source(segment_id))
+        seg = guard(lambda: store.save_segment(source, body.track_id, body.start_frame, body.end_frame, body.label_id,
+                                               segment_id))
+        store.sign_source(source, who)
+        return seg
 
     @r.delete("/actions/segments/{segment_id}", status_code=204)
     def delete_segment(segment_id: int) -> None:
         guard(lambda: store.delete_segment(segment_id))
 
+    @r.post("/datasets/{dataset_id}/actions/sources", status_code=201)
+    def add_sources(dataset_id: int, body: SourcesIn) -> list[dict[str, Any]]:
+        """Take videos of a pose-tracking job into the dataset before they are labelled, to share them out."""
+        run = poses_of(body.job_id, body.node)
+        return guard(lambda: store.add_sources(dataset_id, run, body.sequences))
+
+    @r.get("/actions/sources/{source_id}/differences")
+    def source_differences(source_id: int, other: int) -> dict[str, Any]:
+        """``/items/{id}/differences`` for a video of an action project."""
+        return guard(lambda: store.source_differences(source_id, other))
+
+    @r.post("/actions/sources/{source_id}/settle")
+    def settle_source(source_id: int, body: SettleIn, request: Request) -> dict[str, Any]:
+        who = named(request)
+        return {"item": guard(lambda: store.settle_source(source_id, body.other, body.take, who))}
+
+    @r.delete("/actions/sources/{source_id}/settle")
+    def unsettle_source(source_id: int) -> dict[str, Any]:
+        return {"item": guard(lambda: store.unsettle_source(source_id))}
+
     @r.patch("/actions/sources/{source_id}")
-    def patch_source(source_id: int, body: SourcePatch) -> dict[str, Any]:
+    def patch_source(source_id: int, body: SourcePatch, request: Request) -> dict[str, Any]:
+        who = named(request)
         out: dict[str, Any] = {}
         if body.group is not None:
             out = guard(lambda: store.set_source_group(source_id, body.group))
         if body.accept:
             out = guard(lambda: store.accept_source(source_id))
+        if body.finished is not None:
+            if body.finished:
+                guard(lambda: store.sign_source(source_id, who))
+            out = guard(lambda: store.finish_source(source_id, body.finished))
         return out
 
     @r.delete("/actions/sources/{source_id}", status_code=204)

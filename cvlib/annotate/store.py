@@ -14,6 +14,7 @@ from typing import Any
 from sqlalchemy import and_, case, delete, func, not_, or_, select, update
 from sqlalchemy.orm import Session, aliased, sessionmaker
 
+from cvlib.annotate.action_people import ActionPeople
 from cvlib.annotate.actions import ActionStore
 from cvlib.annotate.anomaly import AnomalyStore, defect_tags
 from cvlib.annotate.db import ITEM_STATUSES, SHAPE_TYPES, Annotation, Dataset, Item, Project, Snapshot
@@ -231,7 +232,8 @@ def _task_labels(task: str, labels: list[dict[str, Any]]) -> list[dict[str, Any]
 
 
 class AnnotationStore(SegmentationStore, KeypointStore, PoseVideoStore, ActionStore, TextStore, AnomalyStore,
-                      PanopticStore, VideoMaskStore, PeopleStore, SettleStore, VersionStore):
+                      PanopticStore, VideoMaskStore, PeopleStore, ActionPeople, SettleStore,
+                      VersionStore):
     def __init__(self, db: sessionmaker | str | Path | None = None, files_dir: str | Path | None = None) -> None:
         self.Session = db if isinstance(db, sessionmaker) else open_db(db)
         self._together: dict[int, list[int]] = {}

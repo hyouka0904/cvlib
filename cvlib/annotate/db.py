@@ -10,7 +10,7 @@ from __future__ import annotations
 import time
 from typing import Any
 
-from sqlalchemy import JSON, Float, ForeignKey, Index, Integer, String, Text, UniqueConstraint
+from sqlalchemy import JSON, Boolean, Float, ForeignKey, Index, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from cvlib.scheduler.db import Base
@@ -132,10 +132,17 @@ class PoseSource(Base):
     fps: Mapped[float] = mapped_column(Float)
     frames: Mapped[int] = mapped_column(Integer, default=0)  # frames the job read
     step: Mapped[int] = mapped_column(Integer, default=1)  # it read every step-th frame
+    # people and settling, as for an Item (cvlib.annotate.action_people)
+    finished: Mapped[bool] = mapped_column(Boolean, default=False)  # somebody said that nothing is missing
+    assignee: Mapped[str] = mapped_column(String(60), default="")
+    labeled_by: Mapped[str] = mapped_column(String(60), default="")
+    reviewed_by: Mapped[str] = mapped_column(String(60), default="")
+    settled_with: Mapped[int | None] = mapped_column(Integer, nullable=True, default=None)
+    before: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True, default=None, deferred=True)
     created_at: Mapped[float] = mapped_column(Float, default=time.time)
 
     def to_dict(self) -> dict[str, Any]:
-        return {c.name: getattr(self, c.name) for c in self.__table__.columns}
+        return {c.name: getattr(self, c.name) for c in self.__table__.columns if c.name != "before"}
 
 
 class ActionSegment(Base):

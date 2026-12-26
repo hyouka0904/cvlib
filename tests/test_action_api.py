@@ -301,3 +301,70 @@ def test_one_snapshot_of_two_datasets(client, tmp_path):
     assert c["datasets"] == [ds, more]
     assert c["train"]["sources"] + c["val"]["sources"] == 3  # the video in both is taken once
     assert c["train"]["segments"] + c["val"]["segments"] == sum(len(q.segments()) for q in seqs)
+
+
+def test_two_people_label_the_same_videos(client, tmp_path, capsys):
+    from cvlib.cli.main import main
+
+    ds, ids = new_dataset(client)
+    jid, seqs = add_job(client, tmp_path, [300, 301, 302, 303])
+    url = "/api/annotate"
+    added = client.post(f"{url}/datasets/{ds}/actions/sources", json={"job_id": jid}).json()
+    assert [x["sequence"] for x in added] == [q.name for q in seqs]
+    assert client.post(f"{url}/datasets/{ds}/actions/sources", json={"job_id": jid, "sequences": ["?"]}
+                       ).status_code == 422
+    r = client.post(f"{url}/datasets/{ds}/assign", json={"names": ["Ann", "Bo"]}).json()
+    assert r["assigned"] == {"Ann": 2, "Bo": 2}
+    second = client.post(f"{url}/datasets/{ds}/second", json={"share": 0.5, "assignee": "Cy"}).json()["id"]
+    theirs = client.get(f"{url}/datasets/{second}/actions").json()["sources"]
+    assert len(theirs) == 2 and all(s["assignee"] == "Cy" and not s["segments"] for s in theirs)
+
+    q = next(q for q in seqs if q.name == theirs[0]["sequence"])
+    grow, other = ids["grow"], next(v for k, v in ids.items() if k != "grow")
+
+    def add(d, a, b, label, who, track=1):
+        r = client.post(f"{url}/datasets/{d}/actions/segments", headers={"X-Annotator": who}, json={
+            "job_id": jid, "sequence": q.name, "track_id": track, "start_frame": a, "end_frame": b, "label_id": label})
+        assert r.status_code == 201, r.text
+        return r.json()
+
+    add(ds, 5, 14, grow, "Ann")
+    add(ds, 20, 29, grow, "Ann")
+    seg = add(second, 6, 14, grow, "Cy")
+    add(second, 18, 27, other, "Cy")
+    mine = next(s for s in client.get(f"{url}/datasets/{ds}/actions").json()["sources"] if s["sequence"] == q.name)
+    his = seg["source_id"]
+    compare = {"other": second}
+    assert client.get(f"{url}/datasets/{ds}/agreement", params=compare).json()["waiting"] == 2
+    assert client.get(f"{url}/actions/sources/{mine['id']}/differences", params={"other": his}).status_code == 422
+    for i, who in ((mine["id"], "Ann"), (his, "Cy")):
+        assert client.patch(f"{url}/actions/sources/{i}", json={"finished": True}, headers={"X-Annotator": who}
+                            ).json()["finished"]
+    client.put(f"{url}/actions/segments/{seg['id']}", headers={"X-Annotator": "Di"}, json={
+        "track_id": 1, "start_frame": 5, "end_frame": 14, "label_id": grow})  # a correction of finished work
+    people = {p["name"]: p for p in client.get(f"{url}/datasets/{second}/people").json()}
+    assert people["Cy"] == {"name": "Cy", "assigned": 2, "finished": 1, "labeled": 1, "reviewed": 0}
+    assert "Di" not in people
+
+    rep = client.get(f"{url}/datasets/{ds}/agreement", params=compare).json()
+    assert rep["items"] == 1 and rep["shapes"]["f1"] == 0.5 and rep["files"][0]["job"] == jid
+    assert rep["pairs"][0]["count"] == 1 and rep["pairs"][0]["first"] == "grow"
+    got = client.get(f"{url}/actions/sources/{mine['id']}/differences", params={"other": his}).json()
+    assert [r["differs"] for r in got["rows"]] == [False, True]
+    a, b = ([x["id"] for x in got[k]["annotations"]] for k in ("first", "second"))
+    settle = f"{url}/actions/sources/{mine['id']}/settle"
+    r = client.post(settle, json={"other": his, "take": {"first": a, "second": b[1:]}})
+    assert r.status_code == 422 and "overlap" in r.text  # 18-27 and 20-29 of one track
+    r = client.post(settle, json={"other": his, "take": {"first": a[:1], "second": b[1:]}},
+                    headers={"X-Annotator": "Di"})
+    assert r.json()["item"]["reviewed_by"] == "Di"
+    params = {"job_id": jid, "sequence": q.name}
+    segs = client.get(f"{url}/datasets/{ds}/actions/segments", params=params).json()["segments"]
+    assert [(s["start_frame"], s["label_id"]) for s in segs] == [(5, grow), (18, other)]
+    after = client.get(f"{url}/datasets/{ds}/agreement", params=compare).json()
+    assert after["shapes"] == rep["shapes"] and after["files"][0]["settled"]
+    client.delete(settle)
+    assert main(["annotate", "settle", str(ds), str(second), "--take", "second", "--by", "Di"]) == 0
+    assert "1 files settled" in capsys.readouterr().out
+    segs = client.get(f"{url}/datasets/{ds}/actions/segments", params=params).json()["segments"]
+    assert [(s["start_frame"], s["label_id"]) for s in segs] == [(5, grow), (18, other)]
