@@ -2,6 +2,11 @@
 
 from __future__ import annotations
 
+import functools
+import os
+import sys
+import tempfile
+
 import cv2
 import numpy as np
 
@@ -121,9 +126,27 @@ def draw_keypoints(image: np.ndarray, instances: list[dict], edges: list[list[in
     return out
 
 
+@functools.lru_cache(maxsize=1)
+def _has_h264() -> bool:
+    """Whether OpenCV can write H.264 here. Asked once and without its messages: a log that says ERROR although the
+    video is written in the other format looks like a failed run."""
+    sys.stderr.flush()
+    keep = os.dup(2)
+    try:
+        with tempfile.TemporaryDirectory() as d, open(os.devnull, "wb") as null:
+            os.dup2(null.fileno(), 2)
+            writer = cv2.VideoWriter(os.path.join(d, "a.mp4"), cv2.VideoWriter_fourcc(*"avc1"), 25.0, (320, 240))
+            ok = writer.isOpened()
+            writer.release()
+            return ok
+    finally:
+        os.dup2(keep, 2)
+        os.close(keep)
+
+
 def video_writer(path, fps: float, size: tuple[int, int]):
     """H.264 when OpenCV has it (plays in browsers), else MPEG-4 Part 2. ``size`` is (width, height)."""
-    for codec in ("avc1", "mp4v"):
+    for codec in ("avc1", "mp4v") if _has_h264() else ("mp4v",):
         writer = cv2.VideoWriter(str(path), cv2.VideoWriter_fourcc(*codec), fps, size)
         if writer.isOpened():
             return writer
