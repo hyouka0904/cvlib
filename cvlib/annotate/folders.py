@@ -1,4 +1,5 @@
-"""Pictures sorted into one folder per class (``zebra/0001.jpg``), the usual way to pass on a classification dataset.
+"""Pictures or videos sorted into one folder per class (``zebra/0001.jpg``), the usual way to pass on a classification
+dataset.
 
 The class of a picture is the folder it lies in, so ``train/zebra/0001.jpg`` is a zebra too. A picture the dataset holds
 already, whatever its name, gets the class; any other one is added to the dataset with it.
@@ -9,19 +10,20 @@ from __future__ import annotations
 import filecmp
 import shutil
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Any
 
-from cvlib.annotate.store import IMAGE_SUFFIXES
+from cvlib.annotate.store import CLASS_TASKS, IMAGE_SUFFIXES
+from cvlib.annotate.video import VIDEO_SUFFIXES
 
 if TYPE_CHECKING:
     from cvlib.annotate.store import AnnotationStore
 
 
-def _wanted(name: PurePosixPath) -> bool:
-    """A picture, not one of the shadow files that macOS puts into archives."""
-    return (name.suffix.lower() in IMAGE_SUFFIXES and "__MACOSX" not in name.parts
+def _wanted(name: PurePosixPath, suffixes: Iterable[str] = IMAGE_SUFFIXES) -> bool:
+    """A picture (or a video), not one of the shadow files that macOS puts into archives."""
+    return (name.suffix.lower() in suffixes and "__MACOSX" not in name.parts
             and not any(p.startswith(".") for p in name.parts))
 
 
@@ -69,14 +71,16 @@ def import_class_folders(store: AnnotationStore, dataset_id: int, source: str | 
 
     if mode not in ("replace", "append"):
         raise ValueError("mode must be replace or append")
-    if store.get_dataset(dataset_id)["project"].get("task") != "classify":
+    task = store.get_dataset(dataset_id)["project"].get("task")
+    if task not in CLASS_TASKS:
         raise ValueError("one folder per class (format folders) is for classification projects")
+    suffixes, what = (VIDEO_SUFFIXES, "videos") if task == "video" else (IMAGE_SUFFIXES, "pictures")
     copied = isinstance(source, dict)
     if isinstance(source, dict):
-        names = [n for n in source if _wanted(PurePosixPath(n))]
+        names = [n for n in source if _wanted(PurePosixPath(n), suffixes)]
         if not any(len(PurePosixPath(n).parts) > 1 for n in names):
-            raise ValueError("no pictures in folders: the archive needs one folder per class, for example "
-                             "zebra/0001.jpg")
+            raise ValueError(f"no {what} in folders: the archive needs one folder per class, for example "
+                             f"{'run/0001.mp4' if task == 'video' else 'zebra/0001.jpg'}")
         root = store.files_dir / "files" / f"{dataset_id:05d}" / uuid.uuid4().hex[:8]
         for n in names:
             (root / n).parent.mkdir(parents=True, exist_ok=True)
@@ -86,20 +90,22 @@ def import_class_folders(store: AnnotationStore, dataset_id: int, source: str | 
         if not root.is_dir():
             raise ValueError(f"not a folder: {root}")
     try:
-        return _take(store, dataset_id, root, copied, mode, status, progress, _tags_by_name)
+        found = sorted(f for f in root.rglob("*")
+                       if f.is_file() and _wanted(PurePosixPath(f.relative_to(root).as_posix()), suffixes))
+        if all(f.parent == root for f in found):
+            raise ValueError(f"{root} has no folders with {what}: it needs one folder per class")
+        return _take(store, dataset_id, root, found, copied, mode, status, progress, _tags_by_name)
     except BaseException:
         if copied and not any(Path(p).is_relative_to(root) for p in store.item_paths(dataset_id)):
             shutil.rmtree(root, ignore_errors=True)
         raise
 
 
-def _take(store: AnnotationStore, dataset_id: int, root: Path, copied: bool, mode: str, status: str | None,
-          progress: Callable[[int], None] | None, tags_by_name: Callable[..., dict[str, int]]) -> dict[str, Any]:
-    files = sorted(f for f in root.rglob("*") if f.is_file() and _wanted(PurePosixPath(f.relative_to(root).as_posix())))
+def _take(store: AnnotationStore, dataset_id: int, root: Path, files: list[Path], copied: bool, mode: str,
+          status: str | None, progress: Callable[[int], None] | None,
+          tags_by_name: Callable[..., dict[str, int]]) -> dict[str, Any]:
     loose = [f for f in files if f.parent == root]
     sorted_ = [f for f in files if f.parent != root]
-    if not sorted_:
-        raise ValueError(f"{root} has no folders with pictures: it needs one folder per class")
 
     by_size: dict[int, list[tuple[str, int]]] = {}
     for path, iid in store.item_paths(dataset_id).items():

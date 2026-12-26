@@ -1,0 +1,17 @@
+# Video classification on your own videos: R(2+1)D-18 from the Kinetics-400 weights, on the snapshot of a video
+# classification project of the GUI (or class folders with `root:`). A clip spans about two seconds (16 frames at 8 per
+# second, whatever the frame rate); a video is judged by five of them. Set augment.hflip to 0 when left and right matter.
+model: ../models/r2plus1d_r18.yaml
+pretrained: {source: r2plus1d_r18_k400}
+input: {color: rgb, scale: 0.00392156862745098, mean: [0.485, 0.456, 0.406], std: [0.229, 0.224, 0.225]}
+clip: {frames: 16, fps: 8, test_clips: 5}
+criterion: {type: ClipCrossEntropy}
+data:
+  img_size: 112
+  num_workers: 4
+  train: {ann_file: "${CVLIB_HOME}/datasets/my_videos/train.json"}
+  val: {ann_file: "${CVLIB_HOME}/datasets/my_videos/val.json"}
+augment: {pipeline: video, scale: [1.14, 1.5], hflip: 0.5}
+optim: {type: AdamW, lr: 1.0e-4, base_batch: 16, weight_decay: 0.05, group_lr_mult: {head: 10}}
+schedule: {type: cosine, epochs: 20, warmup_epochs: 1}
+train: {batch: 16, amp: auto, ema: false, eval_interval: 1, save_interval: 0, log_interval: 10}

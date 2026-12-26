@@ -20,7 +20,7 @@ from cvlib.annotate.formats import FORMATS, bundle_from_bytes, export, import_an
 from cvlib.annotate.prelabel import MODES
 from cvlib.annotate.prelabel_kits import KIT_TASKS, check_kit_model
 from cvlib.annotate.shapes import mask_shape
-from cvlib.annotate.store import cache_key
+from cvlib.annotate.store import CLASS_TASKS, cache_key
 from cvlib.annotate.video import READER
 from cvlib.engine.predictor import check_weights
 
@@ -36,7 +36,8 @@ class ProjectIn(BaseModel):
     # or "keypoint" (boxed instances with the keypoints of the one label's skeleton)
     # or "action" (time segments of the tracks of pose-tracking jobs; classes = labels)
     # or "rotated" (boxes with an angle), "ocr" (boxes with a text), "anomaly" (labels = kinds of defects),
-    # "panoptic" (labels with "isthing") or "vos" (object masks in videos, no labels)
+    # "panoptic" (labels with "isthing"), "vos" (object masks in videos, no labels) or "video" (one class per video;
+    # classes = tags)
     task: str = "detect"
     skeleton: dict[str, Any] | str | None = None  # keypoint projects: a template name or a skeleton
     dataset: str | None = "default"  # create a first dataset with this name
@@ -55,7 +56,7 @@ class NameIn(BaseModel):
 class FolderIn(BaseModel):
     path: str
     recursive: bool = True
-    classes: bool = False  # of a classification project: the folder a picture lies in is its class
+    classes: bool = False  # of a classification project: the folder a picture or video lies in is its class
 
 
 class SaveIn(BaseModel):
@@ -192,7 +193,11 @@ def _check_prelabel_model(project: dict[str, Any], recipe: Path, overrides: list
         except (ValueError, FileNotFoundError) as e:
             raise HTTPException(422, f"'{recipe.stem}' cannot pre-label this project: {e}") from None
         return
-    if task.kit:
+    video = project["task"] == "video"
+    if video and task.name != "video":
+        raise HTTPException(422, f"'{recipe.stem}' is a {task.label.lower()} model; a video classification project is "
+                                 "pre-labelled with a video classifier")
+    if task.kit and not video:
         raise HTTPException(422, f"a {task.label.lower()} model ('{recipe.stem}') cannot pre-label a project")
     if project.get("task") == "keypoint" or task.name == "keypoint":
         if project.get("task") != "keypoint":
@@ -235,10 +240,10 @@ def _check_prelabel_model(project: dict[str, Any], recipe: Path, overrides: list
     if classify and task.name != "classify":
         raise HTTPException(422, f"'{recipe.stem}' is a {task.label.lower()} model; a classification project is "
                                  "pre-labelled with an image classifier")
-    if not classify and task.name == "classify":
+    if not classify and not video and task.name == "classify":
         raise HTTPException(422, f"'{recipe.stem}' is an image classifier; this project labels boxes: use a "
                                  "detection or instance segmentation model")
-    if classify:
+    if classify or video:
         if not weights:
             raise HTTPException(422, "pre-labelling needs trained classifier weights (choose a training job)")
         try:
@@ -483,9 +488,9 @@ def annotate_router(store: AnnotationStore, scheduler: Any, recipe_path: Callabl
         if ds["project"].get("task") == "keypoint" and body.mode == "analyze":
             raise HTTPException(422, "error analysis compares boxes; a keypoint dataset is checked with the "
                                      "experiment's per-keypoint PCK and errors")
-        if ds["project"].get("task") == "classify" and body.mode == "analyze":
+        if ds["project"].get("task") in CLASS_TASKS and body.mode == "analyze":
             raise HTTPException(422, "error analysis compares boxes; a classification dataset is checked with the "
-                                     "experiment's confusion matrix and misclassified images")
+                                     "experiment's report of what is confused")
         if ds["project"]["task"] in KIT_TASKS and body.mode == "analyze":
             raise HTTPException(422, "error analysis compares upright boxes; use the report of the training job")
         overrides: list[str] = []

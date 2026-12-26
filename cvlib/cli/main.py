@@ -980,11 +980,12 @@ def cmd_annotate(args: argparse.Namespace) -> int:
     from cvlib.annotate import AnnotationStore
     from cvlib.annotate.folders import import_class_folders
     from cvlib.annotate.formats import export, import_annotations, read_bundle
+    from cvlib.annotate.store import CLASS_TASKS
 
     store = AnnotationStore(args.db)
     if args.action == "ls":
         for p in store.list_projects():
-            what = f"{len(p['tags'])} classes" if p.get("task") == "classify" else f"{len(p['labels'])} labels"
+            what = f"{len(p['tags'])} classes" if p.get("task") in CLASS_TASKS else f"{len(p['labels'])} labels"
             print(f"project {p['id']}: {p['name']} [{p.get('task', 'detect')}] ({what}, {p['items']} items)")
             for d in p["datasets"]:
                 print(f"  dataset {d['id']}: {d['name']}")
@@ -992,7 +993,8 @@ def cmd_annotate(args: argparse.Namespace) -> int:
         sk = args.skeleton
         if sk and Path(sk).is_file():  # a skeleton JSON (cvlib dict or COCO category) instead of a template name
             sk = json.loads(Path(sk).read_text(encoding="utf-8"))
-        if args.task in ("detect", "classify", "semantic_seg", "keypoint", "action", "rotated", "panoptic") and not (
+        if args.task in ("detect", "classify", "semantic_seg", "keypoint", "action", "rotated", "panoptic",
+                         "video") and not (
                 args.labels or args.stuff):
             raise ValueError(f"a project of the task {args.task} needs --labels")
         if args.stuff and args.task != "panoptic":
@@ -1017,7 +1019,7 @@ def cmd_annotate(args: argparse.Namespace) -> int:
             res = import_annotations(store, args.dataset, args.format, read_bundle(args.path), mode=mode,
                                      polygons=args.polygons)
         if res.get("added"):
-            print(f"added {res['added']} images")
+            print(f"added {res['added']} images and videos")
         print(f"imported {res['annotations']} annotations of {res['items']} items")
         if n := res.get("unmatched_count") or len(res.get("unmatched") or []):
             print(f"warning: {n} files of the annotations are not in the dataset, for example "
@@ -1801,7 +1803,7 @@ def cmd_track(args: argparse.Namespace) -> int:
 
 # the same lists as in cvlib.annotate, whose import takes a second (a test compares them)
 PROJECT_TASKS = ("detect", "classify", "semantic_seg", "keypoint", "action", "rotated", "ocr", "anomaly", "panoptic",
-                 "vos")
+                 "vos", "video")
 FORMATS = ("coco", "yolo", "voc", "mot", "masks", "dota", "icdar", "mvtec", "davis", "folders")
 
 
@@ -2083,8 +2085,8 @@ def build_parser() -> argparse.ArgumentParser:
     a = ans.add_parser("new", help="create a project with a first dataset")
     a.add_argument("name")
     a.add_argument("--labels", nargs="+", default=[],
-                   help="box labels, or the classes with --task classify / semantic_seg / panoptic, the kinds of "
-                        "defects with anomaly, or the one object category with keypoint; ocr and vos need none")
+                   help="box labels, or the classes with --task classify / video / semantic_seg / panoptic, the kinds "
+                        "of defects with anomaly, or the one object category with keypoint; ocr and vos need none")
     a.add_argument("--stuff", nargs="+", default=[],
                    help="panoptic: classes without single objects (sky, road); --labels are the countable things")
     a.add_argument("--task", default="detect", choices=PROJECT_TASKS,
@@ -2093,7 +2095,8 @@ def build_parser() -> argparse.ArgumentParser:
                         "keypoint: boxed instances with the keypoints of --skeleton; "
                         "action: time segments of pose tracks (labelled in the GUI on a tracking job); "
                         "rotated: boxes with an angle; ocr: boxes with a text; anomaly: good and defective "
-                        "images; panoptic: a class and an object per pixel; vos: masks of objects in videos")
+                        "images; panoptic: a class and an object per pixel; vos: masks of objects in videos; "
+                        "video: one class per video")
     a.add_argument("--skeleton", help="keypoint projects: a template (coco_person, kite5) or a skeleton JSON file")
     a.add_argument("--dataset", default="default")
     a = ans.add_parser("add-images", help="register the images and videos of a folder (files are not copied)")

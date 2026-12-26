@@ -46,12 +46,14 @@ DONE = ("done", "reviewed")
 # with keypoints of the one label's skeleton, see cvlib.annotate.keypoints), "action" (time segments of pose
 # tracks; the classes are the project's labels, see cvlib.annotate.actions), "rotated" (boxes with an angle, see
 # cvlib.annotate.shapes), "ocr" (boxes with a text, cvlib.annotate.texts), "anomaly" (normal and defective images,
-# cvlib.annotate.anomaly), "panoptic" (a segment per pixel, cvlib.annotate.panoptic) and "vos" (masks of objects in
-# video frames, cvlib.annotate.videomask)
+# cvlib.annotate.anomaly), "panoptic" (a segment per pixel, cvlib.annotate.panoptic), "vos" (masks of objects in
+# video frames, cvlib.annotate.videomask) and "video" (like classify, with one class per whole video)
 PROJECT_TASKS = ("detect", "classify", "semantic_seg", "keypoint", "action", "rotated", "ocr", "anomaly", "panoptic",
-                 "vos")
+                 "vos", "video")
+CLASS_TASKS = ("classify", "video")  # one class per file: the project's tags
 # the only kind of file these projects label
-FILE_KIND = {"rotated": "image", "ocr": "image", "anomaly": "image", "panoptic": "image", "vos": "video"}
+FILE_KIND = {"rotated": "image", "ocr": "image", "anomaly": "image", "panoptic": "image", "vos": "video",
+             "video": "video"}
 # the shapes these projects hold (the others are checked one by one in save_annotations)
 SHAPES = {"rotated": ("rotated_box", "tag"), "ocr": ("bbox", "rotated_box", "polygon"),
           "anomaly": ("bbox", "polygon", "tag")}
@@ -192,7 +194,7 @@ class AnnotationStore(SegmentationStore, KeypointStore, PoseVideoStore, ActionSt
             raise ValueError(f"project task must be one of {', '.join(PROJECT_TASKS)}, not {task!r}")
         labels = [{"name": x} if isinstance(x, str) else x for x in labels]
         tags = [{"name": x} if isinstance(x, str) else x for x in tags]
-        if task == "classify":  # the classes are image tags; labels given for a classification project become them
+        if task in CLASS_TASKS:  # the classes are tags of the file; labels given for one become them
             tags, labels = (tags or labels), []
         if task == "ocr":
             labels = labels or [{"name": "text"}]
@@ -201,7 +203,7 @@ class AnnotationStore(SegmentationStore, KeypointStore, PoseVideoStore, ActionSt
         if task == "vos":  # objects have numbers, not classes
             labels, tags = [], []
         labels = _task_labels(task, _with_ids(labels, colours=True))
-        tags = defect_tags(labels) if task == "anomaly" else _with_ids(tags, colours=task == "classify")
+        tags = defect_tags(labels) if task == "anomaly" else _with_ids(tags, colours=task in CLASS_TASKS)
         if task == "keypoint":
             labels = _with_ids(normalise_labels(labels, skeleton), colours=True)
         with self.Session.begin() as s:
@@ -227,7 +229,7 @@ class AnnotationStore(SegmentationStore, KeypointStore, PoseVideoStore, ActionSt
                 if p.task == "anomaly":
                     p.tags = defect_tags(p.labels)
             if tags is not None and p.task != "anomaly":
-                p.tags = _with_ids(tags, colours=p.task == "classify", floor=self._max_id(s, p, tags=True))
+                p.tags = _with_ids(tags, colours=p.task in CLASS_TASKS, floor=self._max_id(s, p, tags=True))
             return p.to_dict()
 
     @staticmethod
@@ -508,8 +510,9 @@ class AnnotationStore(SegmentationStore, KeypointStore, PoseVideoStore, ActionSt
                     raise ValueError(f"unknown shape_type {shape!r}")
                 if project.task == "semantic_seg":
                     raise ValueError("a semantic segmentation project labels pixels: save class masks, not shapes")
-                if project.task == "classify" and shape != "tag":
-                    raise ValueError("a classification project labels whole images: only image classes (tags), "
+                if project.task in CLASS_TASKS and shape != "tag":
+                    kind = FILE_KIND.get(project.task, "image")
+                    raise ValueError(f"a classification project labels whole {kind}s: only {kind} classes (tags), "
                                      "no boxes or polygons")
                 if project.task == "keypoint" and shape not in ("keypoints", "tag"):
                     raise ValueError("a keypoint project labels instances: a box with the skeleton's keypoints "
@@ -665,7 +668,7 @@ class AnnotationStore(SegmentationStore, KeypointStore, PoseVideoStore, ActionSt
                                           for k, v in tags.items()],
                "boxes": sum(per_label.values()), "sizes": sizes, "size_hist": hist, "imbalance": warn,
                "status_counts": ds["status_counts"]}
-        if ds["project"].get("task") == "classify":
+        if ds["project"].get("task") in CLASS_TASKS:
             out["classification"] = self.classification_stats(dataset_id)
         if ds["project"].get("task") == "semantic_seg":
             out["segmentation"] = self.segmentation_stats(dataset_id)
@@ -692,11 +695,12 @@ class AnnotationStore(SegmentationStore, KeypointStore, PoseVideoStore, ActionSt
         * ``pending``: of those, images with a model prediction waiting for review.
         * ``multiple``: finished images with more than one accepted class (single-label: left out).
         * ``not_done``: one accepted class but not marked done or reviewed yet: left out.
-        * ``videos``: video items (classification works on still images): left out.
+        * ``videos``: video items of an image classification project (it works on still images): left out. In a
+          video classification project every item is a video, and what is said of images here holds for them.
 
         ``per_class`` counts the used images per class; ``examples`` lists a few item ids per reason."""
         ds = self.get_dataset(dataset_id)
-        classes = ds["project"]["tags"]
+        classes, stills = ds["project"]["tags"], ds["project"]["task"] != "video"
         counts = {"total": 0, "labeled": 0, "unlabeled": 0, "pending": 0, "multiple": 0, "not_done": 0, "videos": 0}
         per_class: Counter[int] = Counter()
         ex: dict[str, list[int]] = {k: [] for k in ("unlabeled", "pending", "multiple", "not_done", "videos")}
@@ -709,7 +713,7 @@ class AnnotationStore(SegmentationStore, KeypointStore, PoseVideoStore, ActionSt
         known = {c["id"] for c in classes}  # tags of a class removed from the project no longer count
         for it, anns in self.iter_annotations(dataset_id, include_pending=True):
             counts["total"] += 1
-            if it["kind"] == "video":
+            if it["kind"] == "video" and stills:
                 note("videos", it["id"])
                 continue
             accepted = {a["label_id"] for a in anns
@@ -856,7 +860,7 @@ class AnnotationStore(SegmentationStore, KeypointStore, PoseVideoStore, ActionSt
         if not 0.0 <= val_fraction < 1.0:
             raise ValueError("val_fraction must be in [0, 1)")
         task = self.get_dataset(dataset_id)["project"].get("task")
-        if task == "classify":
+        if task in CLASS_TASKS:
             return self._classification_snapshot(dataset_id, name, val_fraction, seed)
         if task == "semantic_seg":
             return self._segmentation_snapshot(dataset_id, name, val_fraction, seed, include_partial)
@@ -886,19 +890,21 @@ class AnnotationStore(SegmentationStore, KeypointStore, PoseVideoStore, ActionSt
 
     def classification_coco(self, dataset_id: int) -> dict[str, Any]:
         """The usable images of a classification dataset (see :meth:`classification_stats`) as a classification
-        file: categories are the project's classes (tag ids), one annotation per image."""
+        file: categories are the project's classes (tag ids), one annotation per image. In the file of a video
+        classification dataset (``"task": "video"``) ``images`` lists the videos."""
         ds = self.get_dataset(dataset_id)
+        task = ds["project"]["task"]
         classes = ds["project"]["tags"]
         known = {c["id"] for c in classes}
         images, annotations = [], []
         for it, anns in self.iter_annotations(dataset_id, DONE):
             accepted = {a["label_id"] for a in anns if a["shape_type"] == "tag" and a["label_id"] in known}
-            if it["kind"] == "video" or len(accepted) != 1:  # same rule as classification_stats
+            if (it["kind"] == "video") != (task == "video") or len(accepted) != 1:  # same rule as classification_stats
                 continue
             images.append({"id": it["id"], "file_name": it["path"], "width": it["width"], "height": it["height"],
                            "status": it["status"]})
             annotations.append({"id": len(annotations) + 1, "image_id": it["id"], "category_id": accepted.pop()})
-        return {"task": "classify", "info": {"description": ds["project"]["name"]},
+        return {"task": task, "info": {"description": ds["project"]["name"]},
                 "categories": [{"id": c["id"], "name": c["name"]} for c in classes],
                 "images": images, "annotations": annotations}
 
@@ -913,9 +919,9 @@ class AnnotationStore(SegmentationStore, KeypointStore, PoseVideoStore, ActionSt
             raise ValueError("a classifier needs at least two classes")
         if not full["images"]:
             c = stats["counts"]
-            raise ValueError(f"no image is ready: {c['unlabeled']} have no accepted class ({c['pending']} with "
-                             f"pending predictions), {c['not_done']} are not marked done, {c['multiple']} have "
-                             "several classes")
+            raise ValueError(f"no {FILE_KIND.get(full['task'], 'image')} is ready: {c['unlabeled']} have no accepted "
+                             f"class ({c['pending']} with pending predictions), {c['not_done']} are not marked done, "
+                             f"{c['multiple']} have several classes")
         by_class: dict[int, list[int]] = {}
         for a in full["annotations"]:
             by_class.setdefault(a["category_id"], []).append(a["image_id"])
@@ -930,7 +936,7 @@ class AnnotationStore(SegmentationStore, KeypointStore, PoseVideoStore, ActionSt
             per = Counter(a["category_id"] for a in part["annotations"])
             return part, {"images": len(part["images"]), "per_class": {n: per.get(c, 0) for c, n in names.items()}}
 
-        counts = {"task": "classify", "skipped": {k: v for k, v in stats["counts"].items()
+        counts = {"task": full["task"], "skipped": {k: v for k, v in stats["counts"].items()
                                                   if k not in ("total", "labeled")}}
         return write_snapshot(self.Session, self.files_dir, dataset_id, name, val_fraction, seed, val_ids, build,
                               counts)
@@ -958,7 +964,7 @@ class AnnotationStore(SegmentationStore, KeypointStore, PoseVideoStore, ActionSt
             if snap is None:
                 raise KeyError(f"no snapshot {snapshot_id}")
             project = self._project(s, self._dataset(s, snap.dataset_id).project_id)
-            n = len(project.tags if project.task == "classify" else project.labels)
+            n = len(project.tags if project.task in CLASS_TASKS else project.labels)
         p = Path(snap.path)
         other = {"ocr": self._text_overrides, "anomaly": self._anomaly_overrides, "panoptic": self._panoptic_overrides,
                  "vos": self._vos_overrides}.get((snap.counts or {}).get("task", ""))
@@ -976,7 +982,7 @@ class AnnotationStore(SegmentationStore, KeypointStore, PoseVideoStore, ActionSt
             return [f"data.train.ann_file={(p / 'train.json').as_posix()}",
                     f"data.val.ann_file={(p / 'val.json').as_posix()}",
                     f"num_keypoints={len(data['skeleton']['keypoints'])}", f"num_classes={len(data['categories'])}"]
-        if (snap.counts or {}).get("task") in ("classify", "semantic_seg"):  # classes frozen with the snapshot
+        if (snap.counts or {}).get("task") in (*CLASS_TASKS, "semantic_seg"):  # classes frozen with the snapshot
             n = len(json.loads((p / "train.json").read_text(encoding="utf-8"))["categories"])
             folders = ["data.train.root=null", "data.val.root=null"]  # which a recipe of a published dataset may name
         else:

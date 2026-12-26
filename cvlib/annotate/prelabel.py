@@ -20,7 +20,7 @@ from sqlalchemy import update
 
 from cvlib.annotate.db import Item
 from cvlib.annotate.prelabel_kits import KIT_TASKS, prelabel_kit
-from cvlib.annotate.store import DONE, AnnotationStore, box_iou, shape_box
+from cvlib.annotate.store import CLASS_TASKS, DONE, AnnotationStore, box_iou, shape_box
 from cvlib.annotate.video import LOW_CONF, READER, is_outside, link_tracks, shapes_at, tracks
 
 MODES = ("unlabeled", "all", "analyze")
@@ -109,7 +109,7 @@ def prelabel(store: AnnotationStore, dataset_id: int, recipe: str | Path, weight
     if ds["project"]["task"] in KIT_TASKS:
         return prelabel_kit(store, dataset_id, recipe, weights, conf, mode, device, overrides, progress, item, frame,
                             direction)
-    if ds["project"].get("task") == "classify":
+    if ds["project"].get("task") in CLASS_TASKS:
         return prelabel_classify(store, dataset_id, recipe, weights, conf, mode, device, overrides, progress)
     if ds["project"].get("task") == "semantic_seg":
         return prelabel_segment(store, dataset_id, recipe, weights, conf, mode, device, overrides, progress)
@@ -244,14 +244,15 @@ def prelabel_classify(store: AnnotationStore, dataset_id: int, recipe: str | Pat
                       overrides: list[str] | None = None, progress: Callable[[int, int], None] | None = None,
                       batch: int = 16) -> dict[str, Any]:
     """Pre-label a classification dataset with a classifier: each image gets its predicted class as a
-    *pending* image tag (``source: model``) with the confidence and the top-3 classes (``_top``).
+    *pending* image tag (``source: model``) with the confidence and the top-3 classes (``_top``). The videos of a
+    video classification dataset get theirs from a video classifier.
 
     Images that already have an accepted class (manual or reviewed) are never touched; earlier model
     predictions are replaced. ``mode``: ``unlabeled`` (status unlabeled) or ``all`` (unlabeled and in
-    progress). A prediction under ``conf`` is not stored (counted as ``low_confidence``). Videos are skipped."""
+    progress). A prediction under ``conf`` is not stored (counted as ``low_confidence``). Videos among
+    images are skipped."""
     import cv2
 
-    from cvlib.engine.predictor import ClassifierPredictor
     from cvlib.imageio import imread
 
     if mode == "analyze":
@@ -263,7 +264,13 @@ def prelabel_classify(store: AnnotationStore, dataset_id: int, recipe: str | Pat
     classes = project["tags"]
     if len(classes) < 2:
         raise ValueError("the project needs at least two classes")
-    pred = ClassifierPredictor(recipe, weights, overrides, device)
+    pred: Any
+    if videos := project["task"] == "video":
+        pred, batch = _VideoClassifier(recipe, weights, overrides, device), 1
+    else:
+        from cvlib.engine.predictor import ClassifierPredictor
+
+        pred = ClassifierPredictor(recipe, weights, overrides, device)
     mapping = classifier_mapping(pred.classes, pred.names, classes)
     known = {c["id"] for c in classes}  # an accepted tag of a removed class does not label the image any more
     statuses = {"unlabeled": ("unlabeled",), "all": ("unlabeled", "in_progress")}[mode]
@@ -279,7 +286,14 @@ def prelabel_classify(store: AnnotationStore, dataset_id: int, recipe: str | Pat
     def flush() -> None:
         if not queue:
             return
-        scores = pred.classify([img for _, img in queue])
+        try:
+            scores = pred.classify([img for _, img in queue])
+        except (ValueError, OSError):
+            if not videos:
+                raise
+            totals["unreadable"] += 1
+            queue.clear()
+            return
         for (it, _), sc in zip(queue, scores):
             anns = store.get_annotations(it["id"]) if _current(store, it, statuses) else None
             if anns is None or labeled(anns):  # decided in the editor while the batch filled up
@@ -299,14 +313,14 @@ def prelabel_classify(store: AnnotationStore, dataset_id: int, recipe: str | Pat
         queue.clear()
 
     for it in _progressed(todo, progress):
-        if it["kind"] == "video":
+        if it["kind"] == "video" and not videos:
             totals["videos"] += 1
         elif _current(store, it, statuses) is None:
             totals["changed"] += 1
         elif labeled(store.get_annotations(it["id"])):
             totals["kept_labeled"] += 1
         else:
-            img = imread(it["path"], cv2.IMREAD_COLOR)
+            img = it["path"] if videos else imread(it["path"], cv2.IMREAD_COLOR)
             if img is None:
                 totals["unreadable"] += 1
             else:
@@ -315,8 +329,32 @@ def prelabel_classify(store: AnnotationStore, dataset_id: int, recipe: str | Pat
                     flush()
     flush()
     totals.update(mode=mode, conf=conf, seconds=round(time.time() - t0, 1), weights=weights, total=len(todo),
-                  mapped_classes=len(mapping), task="classify")
+                  mapped_classes=len(mapping), task=project["task"])
     return totals
+
+
+class _VideoClassifier:
+    """A video classifier with the methods of ``ClassifierPredictor`` that pre-labelling uses."""
+
+    def __init__(self, recipe: str | Path, weights: str, overrides: list[str] | None, device: str | None) -> None:
+        from cvlib.core.config import load_recipe
+        from cvlib.kits.run import KitModel
+        from cvlib.tasks import recipe_task
+
+        rec = load_recipe(recipe, overrides, weights)
+        if (task := recipe_task(rec)).name != "video":
+            raise ValueError(f"{recipe} is a {task.label.lower()} recipe, not a video classifier")
+        self.model = KitModel(rec, weights, device)
+        self.classes, self.names = self.model.kit.classes, self.model.kit.names()
+
+    def classify(self, paths: list[str]) -> list[Any]:
+        import torch
+
+        from cvlib.detectors.classifier import ClassScores
+
+        m = self.model
+        with torch.inference_mode():
+            return [ClassScores(torch.from_numpy(m.kit.classify(m.det, p, m.device))) for p in paths]
 
 
 def prelabel_segment(store: AnnotationStore, dataset_id: int, recipe: str | Path, weights: str | None,

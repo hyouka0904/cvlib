@@ -573,6 +573,9 @@ def check_recipe(recipe: dict[str, Any], kind: str = "train", scan_limit: int | 
             elif peek == "action":
                 errors.append(f"the {split} file is an action dataset (segments of pose tracks); a "
                               f"{task.label.lower()} model needs box annotations; pick an action model")
+            elif peek == "video":
+                errors.append(f"the {split} file is a video classification dataset (one class per video, no boxes); a "
+                              f"{task.label.lower()} model needs box annotations; pick a video classification model")
             elif peek == "keypoint" and split == "train":
                 warnings.append(f"the {split} file is a keypoint dataset: the {task.label.lower()} model learns its "
                                 "instance boxes only (keypoints need a keypoint model)")
@@ -722,7 +725,7 @@ def _check_kit(task: Task, recipe: dict[str, Any], kind: str, errors: list[str])
     from cvlib.annotate.prelabel_kits import KIT_TASKS
     from cvlib.kits import kit_class
 
-    if kind == "export" or (kind == "prelabel" and task.name not in KIT_TASKS):
+    if kind == "export" or (kind == "prelabel" and task.name not in (*KIT_TASKS, "video")):
         what = "exported to ONNX" if kind == "export" else "used for pre-labelling"
         return [*errors, f"{task.label.lower()} models cannot be {what} yet"], []
     if errors:

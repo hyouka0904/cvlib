@@ -22,7 +22,7 @@ import yaml
 
 from cvlib.annotate.folders import add_pictures, export_class_folders, import_class_folders, same_pictures
 from cvlib.annotate.shapes import normal_box, polygon_to_box, quad_to_box
-from cvlib.annotate.store import DONE, AnnotationStore, polygon_area, shape_box
+from cvlib.annotate.store import CLASS_TASKS, DONE, AnnotationStore, polygon_area, shape_box
 from cvlib.annotate.texts import read_icdar
 from cvlib.annotate.video import shapes_at, tracks
 
@@ -31,7 +31,7 @@ FORMATS = ("coco", "yolo", "voc", "mot", "masks", "dota", "icdar", "mvtec", "dav
 EXPORT_FORMATS = (*FORMATS, "pose")  # pose: the videos of a keypoint project as pose tracks
 # what the projects of the other tasks exchange (boxes: coco, yolo, voc, mot)
 TASK_FORMATS = {"rotated": ("coco", "dota", "yolo"), "ocr": ("coco", "icdar"), "anomaly": ("mvtec", "coco"),
-                "panoptic": ("coco",), "vos": ("davis",), "classify": ("folders", "coco"),
+                "panoptic": ("coco",), "vos": ("davis",), "classify": ("folders", "coco"), "video": ("folders", "coco"),
                 "semantic_seg": ("masks", "coco")}
 
 
@@ -116,7 +116,9 @@ def export(store: AnnotationStore, dataset_id: int, fmt: str, statuses: tuple[st
         return text.encode(), f"{cat}_keypoints.json"  # COCO's naming: person_keypoints
     if fmt == "pose":
         raise ValueError("pose tracks (format pose) are exported from keypoint projects")
-    if task == "classify":
+    if task in CLASS_TASKS:
+        if fmt == "folders" and task == "video":
+            raise ValueError("videos are not packed into an archive: export the list of their classes (format coco)")
         if fmt == "folders":
             return _zip(dict(export_class_folders(store, dataset_id, statuses))), "classes.zip"
         return json.dumps(_classes_file(store, dataset_id, statuses, include_pending), indent=1).encode(), \
@@ -288,13 +290,14 @@ class _Matcher:
 def _classes_file(store: AnnotationStore, dataset_id: int, statuses: tuple[str, ...] | None,
                   include_pending: bool) -> dict[str, Any]:
     """A classification project's images and their classes in the layout of
-    :mod:`cvlib.data.classification` (``"task": "classify"``, one ``category_id`` per annotation, no boxes).
+    :mod:`cvlib.data.classification` (``"task": "classify"``, or ``"video"`` with
+    videos in ``images``; one ``category_id`` per annotation, no boxes).
     Pending predictions are included only with ``include_pending`` (with ``score`` and ``status``)."""
     project = store.get_dataset(dataset_id)["project"]
     known = {c["id"] for c in project["tags"]}
     images, annotations = [], []
     for it, anns in store.iter_annotations(dataset_id, statuses, include_pending):
-        if it["kind"] == "video":
+        if (it["kind"] == "video") != (project["task"] == "video"):
             continue
         images.append({"id": it["id"], "file_name": it["name"], "width": it["width"], "height": it["height"],
                        "status": it["status"]})
@@ -305,7 +308,7 @@ def _classes_file(store: AnnotationStore, dataset_id: int, statuses: tuple[str, 
                 if a["status"] != "accepted":
                     rec.update(status=a["status"], score=a.get("confidence"))
                 annotations.append(rec)
-    return {"task": "classify", "info": {"description": project["name"]},
+    return {"task": project["task"], "info": {"description": project["name"]},
             "categories": [{"id": c["id"], "name": c["name"]} for c in project["tags"]],
             "images": images, "annotations": annotations}
 
@@ -503,7 +506,7 @@ def _import(store: AnnotationStore, dataset_id: int, fmt: str, files: dict[str, 
         return match.by_name.get(str(PurePosixPath(labels).parent / picture)) or match.file(picture)
 
     task = store.get_dataset(dataset_id)["project"].get("task")
-    classify = task == "classify"
+    classify = task in CLASS_TASKS
     if fmt == "coco" and classify:
         for fname, data in files.items():
             if not fname.lower().endswith(".json"):

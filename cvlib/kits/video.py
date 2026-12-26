@@ -9,7 +9,8 @@ sampled at ``clip.fps``).
 * ``ann_file`` ``.txt``: ``<path> [label number]`` per line below ``root``; the class is the folder the video is in (the
   split lists of UCF101),
 * ``ann_file`` ``.json`` of a labelled action snapshot (``task: action``): every labelled segment is a sample, cut out
-  around the tracked person. The source videos must still be where they were.
+  around the tracked person. The source videos must still be where they were,
+* ``ann_file`` ``.json`` of a video classification snapshot (``task: video``): a class per whole video.
 
 **Metrics.** ``top1``, ``top5`` and mean class accuracy; the probabilities of ``clip.test_clips`` clips, spread evenly
 over the video or segment, are averaged.
@@ -140,7 +141,11 @@ class VideoDataset:
         self._info: dict[str, tuple[int, float]] = {}
         ann = cfg.get("ann_file")
         if ann and Path(ann).suffix == ".json":
-            self._snapshot(Path(ann), cfg.get("root"))
+            data = read_json(ann)
+            if data.get("task") == "video":
+                self._videos(data)
+            else:
+                self._segments(Path(ann), cfg.get("root"))
         elif ann:
             root = Path(cfg.get("root") or Path(ann).parent)
             lines = [line.split() for line in Path(ann).read_text(encoding="utf-8").splitlines() if line.strip()]
@@ -165,7 +170,17 @@ class VideoDataset:
         self.rows = [{"path": str(p), "label": index[p.parent.name], "first": 0, "last": None, "boxes": None}
                      for p in files]
 
-    def _snapshot(self, path: Path, root: str | None) -> None:
+    def _videos(self, data: dict[str, Any]) -> None:
+        self.classes = class_map(data["categories"])
+        index = {c["id"]: i for i, c in enumerate(self.classes)}
+        label = {a["image_id"]: index[a["category_id"]] for a in data["annotations"]}
+        self.rows = [{"path": v["file_name"], "label": label[v["id"]], "first": 0, "last": None, "boxes": None}
+                     for v in data["images"] if v["id"] in label]
+        gone = [r["path"] for r in self.rows if not Path(r["path"]).is_file()]
+        if gone:
+            raise ValueError(f"{len(gone)} videos of the snapshot are gone, for example {gone[0]}")
+
+    def _segments(self, path: Path, root: str | None) -> None:
         data = read_json(path, "action")
         self.classes = class_map(data["categories"])
         index = {c["id"]: i for i, c in enumerate(self.classes)}
@@ -286,6 +301,16 @@ class VideoKit(Kit):
                                      filmstrip(data.load(data.rows[i])[0]), t, q)))
         metrics, tables = class_report(np.stack(probs), np.asarray(labels), names)
         return self.report(metrics, worst, len(labels), out, tables, segments_without_boxes=data.skipped)
+
+    def classify(self, model: nn.Module, path: str | Path, device: torch.device) -> np.ndarray:
+        """Class probabilities of a whole video, judged as in :meth:`evaluate`."""
+        n, fps = video_info(path)
+        last = max(n - 1, 0)
+        clips = [self.clip.positions(s, last, fps) for s in self.clip.test_starts(0, last, fps)]
+        need = sorted({p for c in clips for p in c})
+        frames = {p: as_input(f, f"{path}#{p}") for p, f in zip(need, read_frames(path, need))}
+        t = ClipTransform(self.size, self.recipe.get("augment"), False)
+        return self.probs(model, torch.stack([t([frames[p] for p in c]) for c in clips]), device).mean(0)
 
     def predict_clip(self, model: nn.Module, frames: list[np.ndarray], device: torch.device, whole: bool = False
                      ) -> np.ndarray:
