@@ -1,6 +1,7 @@
 """Training on several datasets of a project at once."""
 
 import json
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -39,7 +40,7 @@ def parts(snap):
 
 
 def names(data):
-    return sorted(im["file_name"].rsplit("/", 1)[1] for im in data["images"])
+    return sorted(Path(im["file_name"]).name for im in data["images"])
 
 
 def test_boxes_of_two_datasets(store, tmp_path):
