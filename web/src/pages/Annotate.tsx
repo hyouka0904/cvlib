@@ -11,6 +11,7 @@ import { Modal } from "../components/Modal";
 import { ItemPeople } from "../components/PeoplePanel";
 import { Button, ErrorBox, Loading, Tag, compactCls } from "../components/ui";
 import { about, ann, chooseClass, imageClass, oneClass, queueOf, rejectPendingClass, STATUS_TONE, type Ann, type AssistShape, type Item, type ItemStatus, type Label, type TagDef } from "../lib/annotate";
+import { adopt, inConflict, Superseded } from "../lib/conflict";
 import {
   accept, commit, fromCorners, handlePoint, HANDLES, hitTest, initHistory, insertVertex, isShape, midpoints, MIN_BOX, moveBox, movePolygon,
   GOOD_TAG, markGood, moveRotated, newBox, newPolygon, newShape, normAngle, polygonArea, redo, rejectAll, rejected, removeVertex, resizeBox, resizeRotated, rotatedCorners,
@@ -111,15 +112,18 @@ function ShapeAnnotate() {
     return next;
   });
   const loadedFor = useRef<number | null>(null);
+  const [again, setAgain] = useState(0); // the item was loaded a second time, with the labels of somebody else
 
   // load the item into the editor (once per item)
   useEffect(() => {
-    if (data.data && loadedFor.current !== data.data.item.id) {
+    const d = data.data;
+    if (d && loadedFor.current !== d.item.id) {
       // another item opened without go() (browser back / forward): save the edit of the one it replaces
       if (pendingSave.current) void flushRef.current();
-      loadedFor.current = data.data.item.id;
-      setHist(initHistory(data.data.annotations));
-      setItem(data.data.item);
+      adopt(d.item.id, d.version);
+      loadedFor.current = d.item.id;
+      setHist(initHistory(d.annotations));
+      setItem(d.item);
       setSelKey(null);
       setFrame(0);
       setPlaying(false);
@@ -128,7 +132,7 @@ function ShapeAnnotate() {
       setSave("saved");
       setMessage("");
     }
-  }, [data.data]);
+  }, [data.data, again]);
   useEffect(() => {
     // also when the label in use was removed from the project meanwhile
     if (labels.length && (current == null || !labels.some((l) => l.id === current))) setCurrent(labels[0].id);
@@ -155,6 +159,14 @@ function ShapeAnnotate() {
         void qc.invalidateQueries({ queryKey: ["ann", "items"] });
         return true;
       } catch (e) {
+        if (e instanceof Superseded) {
+          if (loadedFor.current === job.id) { // else its page is gone
+            await reload.current();
+            loadedFor.current = null;
+            setAgain((n) => n + 1);
+          }
+          return false;
+        }
         // keep the unsaved edit queued (unless a newer one replaced it) so leaving warns and the next save retries
         pendingSave.current ??= { id: job.id, anns: job.anns, status: statusChange ?? job.status };
         setSave("error");
@@ -180,6 +192,8 @@ function ShapeAnnotate() {
       return commit(h, next);
     });
   }, []);
+  const reload = useRef<() => Promise<unknown>>(data.refetch);
+  reload.current = data.refetch;
   const flushRef = useRef(flush);
   flushRef.current = flush;
   useEffect(() => () => { void flushRef.current(); }, []);
@@ -542,7 +556,7 @@ function ShapeAnnotate() {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (asking) return; // the question has the keys
+      if (asking || inConflict()) return; // the question has the keys
       const k = e.key;
       if (typesText(e.target)) return;
       if ((e.target as HTMLInputElement).type === "range" && /^(Arrow|Page|Home|End)/.test(k)) return; // the slider moves itself
@@ -618,7 +632,7 @@ function ShapeAnnotate() {
     const onKeyUp = (e: KeyboardEvent) => {
       if (e.key !== " " || !space.current) return;
       space.current = false;
-      if (video && !spaceUsed.current && !asking) setPlaying((v) => !v); // held with the mouse it moves the view
+      if (video && !spaceUsed.current && !asking && !inConflict()) setPlaying((v) => !v); // held with the mouse it moves the view
     };
     window.addEventListener("keydown", onKey);
     window.addEventListener("keyup", onKeyUp);

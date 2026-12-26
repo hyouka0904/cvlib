@@ -10,6 +10,7 @@ import { FrameBar, neighbourFrame, TracksPanel, type TrackScope } from "../compo
 import { ItemPeople } from "../components/PeoplePanel";
 import { Button, ErrorBox, Loading, Tag } from "../components/ui";
 import { ann, STATUS_TONE, type Ann, type DatasetInfo, type Item, type ItemStatus } from "../lib/annotate";
+import { adopt, inConflict, Superseded } from "../lib/conflict";
 import {
   acceptPoint, asPending, attrsOf, blankAttrs, clearPoint, kpColor, nextFree, pendingPoints, points, rejectPoint, resolveAll, setPoint, toggleVisibility,
   usable, type KpAttrs,
@@ -85,6 +86,9 @@ export function KeypointAnnotate({ id, walk, dataset }: { id: number; walk?: str
 
   /** Saves run one at a time, in order; each saves the instances as they were when it was asked for. */
   const queue = useRef<Promise<unknown>>(Promise.resolve());
+  const [again, setAgain] = useState(0); // loaded a second time, with the labels of somebody else
+  const reload = useRef<() => Promise<unknown>>(data.refetch);
+  reload.current = data.refetch;
   const flush = useCallback((statusChange?: ItemStatus): Promise<boolean> => {
     const snap = latest.current;
     const run = async (): Promise<boolean> => {
@@ -105,6 +109,10 @@ export function KeypointAnnotate({ id, walk, dataset }: { id: number; walk?: str
         void qc.invalidateQueries({ queryKey: ["ann", "stats"] });
         return true;
       } catch (e) {
+        if (e instanceof Superseded) {
+          if (open()) { latest.current.dirty = false; setDirty(false); await reload.current(); setAgain((n) => n + 1); }
+          return false;
+        }
         if (open()) setSave("error");
         setMessage(e instanceof Error ? e.message : String(e));
         return false;
@@ -118,6 +126,7 @@ export function KeypointAnnotate({ id, walk, dataset }: { id: number; walk?: str
   useEffect(() => {
     if (!data.data) return;
     const it = data.data.item;
+    adopt(it.id, data.data.version, it.kind === "video" ? wanted : undefined);
     if (latest.current.item && (latest.current.item.id !== it.id || latest.current.frame !== wanted)) void flush();
     const kp = data.data.annotations.filter((a) => a.shape_type === "keypoints");
     const list = kp.map((a) => ({ ann: a, attrs: attrsOf(a, K) }));
@@ -130,7 +139,7 @@ export function KeypointAnnotate({ id, walk, dataset }: { id: number; walk?: str
     if (same < 0) setActive(first >= 0 ? nextFree(list[first].attrs) ?? 0 : 0); // following a track: keep the point
     setMode(list.length ? "point" : "box");
     setMessage("");
-  }, [data.data]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [data.data, again]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (!dirty) return;
@@ -334,6 +343,7 @@ export function KeypointAnnotate({ id, walk, dataset }: { id: number; walk?: str
   // ------------------------------------------------------------------ keys
   const keyRef = useRef<(e: KeyboardEvent) => void>(() => {});
   keyRef.current = (e: KeyboardEvent) => {
+    if (inConflict()) return;
     if (typesText(e.target)) return;
     const k = e.key.toLowerCase();
     if ((e.ctrlKey || e.metaKey) && k === "z") { e.preventDefault(); if (e.shiftKey) redo(); else undo(); return; }

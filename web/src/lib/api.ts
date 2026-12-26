@@ -205,7 +205,8 @@ export interface KptPoint { name: string; x: number; y: number; score: number }
 export interface KptInstance { index: number; box: [number, number, number, number]; keypoints: KptPoint[]; score: number }
 
 export class ApiError extends Error {
-  constructor(public status: number, message: string) {
+  /** ``by``: who changed what a save was refused for (409). */
+  constructor(public status: number, message: string, public by = "") {
     super(message);
   }
 }

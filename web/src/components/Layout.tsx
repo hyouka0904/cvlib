@@ -6,6 +6,7 @@ import { NavLink, Outlet, useLocation } from "react-router-dom";
 import { useAppWindow } from "../lib/desktop";
 import { useLive } from "../lib/live";
 import { CommandPalette, usePalette } from "./CommandPalette";
+import { ConflictDialog } from "./ConflictDialog";
 import { ErrorBoundary } from "./ErrorBoundary";
 import { IconSearch, IconSettings, IconSwitch } from "./icons";
 import { NAV } from "./nav";
@@ -75,6 +76,7 @@ export function Layout({ full = false }: { full?: boolean }) {
         </NavLink>
       </nav>
       <CommandPalette />
+      <ConflictDialog />
       <Tour auto={!full} />
     </div>
   );

@@ -10,6 +10,7 @@ import { Choice, Layer, MAX_BRUSH, MaskStage, SHAPE_KEYS, SHAPES, typesText, use
 import { ItemPeople } from "../components/PeoplePanel";
 import { Button, ErrorBox, Loading, Tag } from "../components/ui";
 import { ann, STATUS_TONE, type DatasetInfo, type Item, type ItemStatus } from "../lib/annotate";
+import { adopt, inConflict, Superseded } from "../lib/conflict";
 import { classPixels, isStuff, mergeStuff, segmentColor, targetSegment, type SegmentTable } from "../lib/segments";
 import {
   acceptPending, fillChanges, fillRegion, histogram, maskRgba, proposeRegion, rejectPending, UNLABELLED, visiblePending,
@@ -71,6 +72,9 @@ export function MaskAnnotate({ id, walk, dataset }: { id: number; walk?: string;
    * in order (the server never gets an older mask after a newer one), and each saves the layers as they were when
    * it was asked for; an edit made while it runs stays unsaved and is saved next. */
   const queue = useRef<Promise<unknown>>(Promise.resolve());
+  const [again, setAgain] = useState(0); // loaded a second time, with the labels of somebody else
+  const reload = useRef<() => Promise<unknown>>(data.refetch);
+  reload.current = data.refetch;
   const flush = useCallback((statusChange?: ItemStatus): Promise<boolean> => {
     const snap = latest.current;
     const run = async (): Promise<boolean> => {
@@ -92,6 +96,10 @@ export function MaskAnnotate({ id, walk, dataset }: { id: number; walk?: string;
         void qc.invalidateQueries({ queryKey: ["ann", "dataset"] });
         return true;
       } catch (e) {
+        if (e instanceof Superseded) {
+          if (latest.current.item?.id === it.id) { await reload.current(); setAgain((n) => n + 1); }
+          return false;
+        }
         if (latest.current.item?.id === it.id) setSave("error");
         setMessage(e instanceof Error ? e.message : String(e));
         return false;
@@ -107,6 +115,7 @@ export function MaskAnnotate({ id, walk, dataset }: { id: number; walk?: string;
     if (!data.data) return;
     let live = true;
     const it = data.data.item;
+    adopt(it.id, data.data.version);
     // another image opened without go() (browser back / forward): save the edits of the one it replaces
     if (latest.current.item && latest.current.item.id !== it.id) void flush();
     latest.current = { layers: null, dirty: { label: false, pending: false }, item: it }; // before that save runs
@@ -122,7 +131,7 @@ export function MaskAnnotate({ id, walk, dataset }: { id: number; walk?: string;
       setLayers({ label: l.data, pending: p.data, table });
     }).catch((e) => live && setLoadError(e));
     return () => { live = false; };
-  }, [data.data]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [data.data, again]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // autosave a moment after the last edit, and when leaving the page
   useEffect(() => {
@@ -240,6 +249,7 @@ export function MaskAnnotate({ id, walk, dataset }: { id: number; walk?: string;
   // ------------------------------------------------------------------ keys
   const keyRef = useRef<(e: KeyboardEvent) => void>(() => {});
   keyRef.current = (e: KeyboardEvent) => {
+    if (inConflict()) return;
     if (typesText(e.target)) return;
     const k = e.key.toLowerCase();
     if ((e.ctrlKey || e.metaKey) && k === "z") { e.preventDefault(); if (e.shiftKey) redo(); else undo(); return; }

@@ -1,4 +1,5 @@
 // Client for the annotation API (cvlib/server/annotate_api.py).
+import { careful } from "./conflict";
 import { annotatorHeader } from "./people";
 import type { ActionOverview, LabelSegment, PoseSource } from "./actions";
 import { ApiError, type Job } from "./api";
@@ -176,13 +177,16 @@ async function req<T>(path: string, init?: RequestInit): Promise<T> {
     } catch {
       /* not JSON */
     }
-    throw new ApiError(res.status, msg);
+    throw new ApiError(res.status, msg, decodeURIComponent(res.headers.get("x-changed-by") ?? ""));
   }
   if (res.status === 204) return undefined as T;
   return res.json() as Promise<T>;
 }
-const send = <T>(method: string, path: string, body: unknown) =>
-  req<T>(path, { method, headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+const send = <T>(method: string, path: string, body: unknown, headers: Record<string, string> = {}) =>
+  req<T>(path, { method, headers: { "content-type": "application/json", ...headers }, body: JSON.stringify(body) });
+/** A mask as the body of a save. */
+const bytes = async (data: Uint8Array) => ({ type: { "content-type": "application/octet-stream" }, body: (await deflate(data)) as BodyInit });
+type Versioned = { version?: string };
 
 type SegmentBody = Pick<LabelSegment, "track_id" | "start_frame" | "end_frame" | "label_id">;
 
@@ -241,10 +245,10 @@ export const ann = {
   /** ``frame``: only the annotations of that video frame (an image's are all on frame 0). */
   item: (id: number, queue?: string, frame?: number) => {
     const q = new URLSearchParams({ ...queueParts(queue), ...(frame != null ? { frame: String(frame) } : {}) }).toString();
-    return req<{ item: Item; annotations: Ann[]; prev: number | null; next: number | null }>(`/items/${id}${q ? `?${q}` : ""}`);
+    return req<{ item: Item; annotations: Ann[]; version?: string; prev: number | null; next: number | null }>(`/items/${id}${q ? `?${q}` : ""}`);
   },
   save: (id: number, annotations: Ann[], status?: ItemStatus, frame?: number) =>
-    send<{ item: Item; annotations: Ann[] }>("PUT", `/items/${id}/annotations${frame != null ? `?frame=${frame}` : ""}`, { annotations, status }),
+    careful(id, frame, (h) => send<{ item: Item; annotations: Ann[] } & Versioned>("PUT", `/items/${id}/annotations${frame != null ? `?frame=${frame}` : ""}`, { annotations, status }, h)),
   keypointFrames: (id: number) => req<KeypointFrames>(`/items/${id}/keypoint-frames`),
   /** Give a track another ID on a frame range; the track that has that ID there gets the old one. */
   changeTrack: (id: number, body: { track_id: number; to: number; start?: number; end?: number }) => send<{ changed: number }>("POST", `/items/${id}/tracks`, body),
@@ -271,25 +275,29 @@ export const ann = {
   },
   saveMask: async (id: number, data: Uint8Array, layer: MaskLayerName = "label", status?: ItemStatus) => {
     const q = new URLSearchParams({ layer, ...(status ? { status } : {}) });
-    return req<Item>(`/items/${id}/mask?${q}`, { method: "PUT", headers: { "content-type": "application/octet-stream" }, body: (await deflate(data)) as BodyInit });
+    const { type, body } = await bytes(data);
+    return careful(id, undefined, (h) => req<Item & Versioned>(`/items/${id}/mask?${q}`, { method: "PUT", headers: { ...type, ...h }, body }));
   },
   /** Both layers and the classes of the segments of a panoptic image. */
   saveSegments: async (id: number, label: Uint8Array, pending: Uint8Array, table: Record<number, number>, status?: ItemStatus) => {
     const both = new Uint8Array(label.length + pending.length);
     both.set(label); both.set(pending, label.length);
     const q = new URLSearchParams({ segments: JSON.stringify(table), ...(status ? { status } : {}) });
-    return req<Item>(`/items/${id}/segments?${q}`, { method: "PUT", headers: { "content-type": "application/octet-stream" }, body: (await deflate(both)) as BodyInit });
+    const { type, body } = await bytes(both);
+    return careful(id, undefined, (h) => req<Item & Versioned>(`/items/${id}/segments?${q}`, { method: "PUT", headers: { ...type, ...h }, body }));
   },
   // masks of objects in videos
   maskFrames: (id: number) => req<MaskFrames>(`/items/${id}/mask-frames`),
   resolveFrames: (id: number, body: { accept: boolean; start?: number; end?: number }) => send<{ changed: number }>("POST", `/items/${id}/mask-frames`, body),
-  frameMask: async (id: number, frame: number): Promise<{ data: Uint8Array; state: "confirmed" | "propagated" | "" }> => {
+  frameMask: async (id: number, frame: number): Promise<{ data: Uint8Array; state: "confirmed" | "propagated" | ""; version?: string }> => {
     const res = await fetch(`${BASE}/items/${id}/frame/${frame}/mask`);
     if (!res.ok) throw new ApiError(res.status, (await res.json().catch(() => ({}))).detail ?? res.statusText);
-    return { data: await inflate(new Uint8Array(await res.arrayBuffer())), state: (res.headers.get("x-state") ?? "") as "confirmed" | "propagated" | "" };
+    return { data: await inflate(new Uint8Array(await res.arrayBuffer())), state: (res.headers.get("x-state") ?? "") as "confirmed" | "propagated" | "", version: res.headers.get("x-version") ?? "" };
   },
-  saveFrameMask: async (id: number, frame: number, data: Uint8Array) =>
-    req<Item>(`/items/${id}/frame/${frame}/mask`, { method: "PUT", headers: { "content-type": "application/octet-stream" }, body: (await deflate(data)) as BodyInit }),
+  saveFrameMask: async (id: number, frame: number, data: Uint8Array) => {
+    const { type, body } = await bytes(data);
+    return careful(id, frame, (h) => req<Item & Versioned>(`/items/${id}/frame/${frame}/mask`, { method: "PUT", headers: { ...type, ...h }, body }));
+  },
   deleteFrameMask: (id: number, frame: number) => req<Item>(`/items/${id}/frame/${frame}/mask`, { method: "DELETE" }),
   /** The same as an editable shape; null when nothing is found. */
   assistShape: async (id: number, points: [number, number, number][], box: number[] | null, shape: AssistShape, frame = 0): Promise<number[] | null> =>

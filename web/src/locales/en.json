@@ -132,6 +132,14 @@
     "pre_seconds": "Judge pieces of (seconds)",
     "pre_hint": "Neighbouring pieces of the same class become one suggested segment. Raise the confidence to leave out the parts where nothing of yours happens."
   },
+  "conflict": {
+    "by": "{{name}} changed these labels after you opened them.",
+    "by_unknown": "These labels were changed after you opened them, by somebody else, in another window or by a job.",
+    "text": "Only one version can stay. Loading theirs drops the edits you have not saved yet.",
+    "mine": "Keep mine",
+    "theirs": "Load theirs",
+    "title": "Changed by somebody else"
+  },
   "people": {
     "me": "Your name",
     "me_placeholder": "optional",

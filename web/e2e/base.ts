@@ -1,11 +1,12 @@
 import { expect, test as playwright, type Page } from "@playwright/test";
 
-// every page starts in English without the guided tour, and must not log an error
+// every page starts in English without the guided tour, and must not log an error (a refused save, 409, is one
+// the browser reports by itself)
 export const test = playwright.extend<{ page: Page }>({
   page: async ({ page }, use) => {
     const errors: string[] = [];
     page.on("pageerror", (e) => errors.push(e.message));
-    page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
+    page.on("console", (m) => { if (m.type() === "error" && !m.text().includes("status of 409")) errors.push(m.text()); });
     await page.addInitScript(() => { localStorage.setItem("cvlib.lang", "en"); localStorage.setItem("cvlib.tour.done", "1"); });
     await use(page);
     expect(errors, "errors in the browser").toEqual([]);

@@ -10,6 +10,7 @@ import { Choice, Layer, MAX_BRUSH, MaskStage, SHAPE_KEYS, SHAPES, typesText, use
 import { ItemPeople } from "../components/PeoplePanel";
 import { Button, compactCls, ErrorBox, Loading, Tag } from "../components/ui";
 import { ann, STATUS_TONE, type DatasetInfo, type Item, type ItemStatus } from "../lib/annotate";
+import { adopt, inConflict, Superseded } from "../lib/conflict";
 import { api } from "../lib/api";
 import { fillChanges, fillRegion, histogram, maskRgba, UNLABELLED, type OverlapRule } from "../lib/semseg";
 import { fmtTime } from "../lib/video";
@@ -76,9 +77,17 @@ export function VideoMaskAnnotate({ id, walk, dataset }: { id: number; walk?: st
       if (!jobs.length) return true;
       setSave("saving");
       const touched = new Set<number>();
+      let lost = false;
       try {
         for (const [key, job] of jobs) {
-          const next = await ann.saveFrameMask(job.id, job.frame, job.data);
+          let next: Item;
+          try { next = await ann.saveFrameMask(job.id, job.frame, job.data); } catch (e) {
+            if (!(e instanceof Superseded)) throw e;
+            unsaved.current.delete(key); // the frame is shown as the other person left it
+            if (current.current === job.id) setTurn((n) => n + 1);
+            lost = true;
+            continue;
+          }
           if (unsaved.current.get(key) === job) unsaved.current.delete(key); // else it was drawn on again meanwhile
           touched.add(job.id);
           if (current.current === job.id) {
@@ -87,7 +96,7 @@ export function VideoMaskAnnotate({ id, walk, dataset }: { id: number; walk?: st
           }
         }
         setSave(unsaved.current.size ? "dirty" : "saved");
-        return true;
+        return !lost;
       } catch (e) { // what is left is tried again with the next save
         setSave("error");
         setMessage(e instanceof Error ? e.message : String(e));
@@ -128,6 +137,7 @@ export function VideoMaskAnnotate({ id, walk, dataset }: { id: number; walk?: st
     const picture = new Promise<void>((done) => { const img = new Image(); img.onload = img.onerror = () => done(); img.src = url; });
     queue.current.then(() => Promise.all([ann.frameMask(item.id, frame), picture])).then(([m]) => { // after the save of an edit on it
       const mine = waiting(frame); // not on the server yet
+      if (!mine) adopt(item.id, m.version, frame);
       if (live) setShown({ frame, url, ...(mine ? { data: mine.data, state: "" as const } : m) });
     }).catch((e) => live && setLoadError(e));
     if (frame + 1 < frames) new Image().src = ann.frameUrl(item.id, frame + 1);
@@ -244,7 +254,7 @@ export function VideoMaskAnnotate({ id, walk, dataset }: { id: number; walk?: st
   const next = data.data?.next, prev = data.data?.prev;
   const keyRef = useRef<(e: KeyboardEvent) => void>(() => {});
   keyRef.current = (e) => {
-    if (typesText(e.target)) return;
+    if (typesText(e.target) || inConflict()) return;
     const k = e.key.toLowerCase();
     if ((e.ctrlKey || e.metaKey) && k === "z") { e.preventDefault(); if (e.shiftKey) redo(); else undo(); return; }
     if ((e.ctrlKey || e.metaKey) && k === "y") { e.preventDefault(); redo(); return; }
