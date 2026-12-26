@@ -108,6 +108,7 @@ def test_segments_are_saved_checked_and_reopened(client, tmp_path):
     assert after[-1]["id"] > max(ids["shrink"], ids["grow"])
     over = client.get(f"/api/annotate/datasets/{ds}/actions").json()
     assert {"kind": "unknown_label", "count": 3} in over["warnings"]
+    assert all(w["seconds"] == 1.6 for w in over["warnings"] if w["kind"] == "short")
 
 
 def test_action_projects_take_no_files_and_other_jobs_are_refused(client, tmp_path):

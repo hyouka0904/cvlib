@@ -82,6 +82,8 @@ def choose_validation(classes_of: dict[int, Counter[int]], val_fraction: float, 
     assert best is not None
     return best[1]
 
+WINDOW_SECONDS = 1.6  # what the built-in skeleton models look at; from a shorter segment they may learn nothing
+
 
 class ActionStore:
     """The action part of :class:`~cvlib.annotate.store.AnnotationStore`."""
@@ -325,6 +327,9 @@ class ActionStore:
         unknown = sum(v for k, v in n_seg.items() if k not in labels)
         if unknown:
             warnings.append({"kind": "unknown_label", "count": unknown})
+        short = sum(1 for g in segs if (g["end_frame"] - g["start_frame"] + 1) / fps[g["source_id"]] < WINDOW_SECONDS)
+        if short:
+            warnings.append({"kind": "short", "count": short, "seconds": WINDOW_SECONDS})
         by_name: dict[str, set[int]] = {}
         for x in sources:
             by_name.setdefault(Path(x["video_path"]).stem, set()).add(x["recording"])

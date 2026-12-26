@@ -70,6 +70,7 @@ In the GUI:
   changes, track IDs may mean other objects: the source is marked *changed*, takes no new labels and blocks snapshots
   until its labels were checked and the new result is accepted, or the source is removed. Accepting is refused when a
   labelled track or frame range is not in the new result.
+- A segment under 1.6 s, the time the built-in skeleton models look at, gives a warning (`short`): it may leave no window.
 - All sources of a dataset need the same skeleton (names and order).
 
 ## Snapshots and the split

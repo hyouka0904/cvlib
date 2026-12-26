@@ -77,7 +77,8 @@ def format_report(report: dict[str, Any]) -> str:
 def skipped_text(ds: ActionDataset) -> str:
     return (f"left out {ds.skipped['no_keypoints']} segments without keypoints, {ds.skipped['too_little_data']} "
             f"with less than {ds.cfg.min_valid:.0%} valid points in every window ({ds.cfg.window} samples at "
-            f"{ds.cfg.fps:g} per second)")
+            f"{ds.cfg.fps:g} per second); segments of {ds.cfg.window / ds.cfg.fps:g} s or more, with the whole "
+            "body in view, give the most")
 
 
 def check_model(what: str, actual_what: str, skeletons: tuple[Any, Any], sequences: tuple[Any, Any] | None,
