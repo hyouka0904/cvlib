@@ -45,7 +45,7 @@ export interface Snapshot {
 }
 /** Readiness of a classification dataset (store.classification_stats). */
 export interface ClassificationStats {
-  counts: { total: number; labeled: number; unlabeled: number; pending: number; multiple: number; not_done: number; videos: number };
+  counts: { total: number; labeled: number; segments?: number; unlabeled: number; pending: number; multiple: number; not_done: number; videos: number };
   examples: Record<"unlabeled" | "pending" | "multiple" | "not_done" | "videos", number[]>;
   per_class: { label_id: number; name: string; count: number }[];
   empty_classes: string[];
@@ -88,7 +88,7 @@ export interface Item {
   updated_at: number;
   split?: SplitPart | ""; // fixed for this part; else snapshots decide
   group?: string;
-  tags?: { accepted: number[]; pending: number[] }; // image-level tags (a classification image's class)
+  tags?: { accepted: number[]; pending: number[]; segments?: number }; // image-level tags (a classification image's class)
 }
 export interface Ann {
   id?: number;
@@ -211,7 +211,7 @@ export const ann = {
   snapshot: (id: number, body: { name?: string; val_fraction: number; seed?: number; frame_step?: number; include_partial?: boolean; test_fraction?: number; group_by?: GroupBy }) => send<Snapshot>("POST", `/datasets/${id}/snapshots`, body),
   train: (snapshotId: number, body: { recipe: string; name?: string; overrides: string[]; weights?: string; gpus?: number | null }) =>
     send<Job & { warnings?: string[] }>("POST", `/snapshots/${snapshotId}/train`, body),
-  prelabel: (id: number, body: { recipe?: string; weights?: string; job_id?: number; conf?: number; mode?: string; video_step?: number; item_id?: number; frame?: number; direction?: string }) =>
+  prelabel: (id: number, body: { recipe?: string; weights?: string; job_id?: number; conf?: number; mode?: string; stretch?: number; video_step?: number; item_id?: number; frame?: number; direction?: string }) =>
     send<Job>("POST", `/datasets/${id}/prelabel`, body),
   /** ``frame``: only the annotations of that video frame (an image's are all on frame 0). */
   item: (id: number, queue?: string, frame?: number) => {
@@ -291,10 +291,10 @@ export function parseNames(text: string): string[] {
 }
 
 /** The single class an image has (classification projects): accepted class, pending prediction, conflict.
- * With ``classes``, tags of a class removed from the project are left out, as the server does. */
+ * Labelled stretches of a video (lib/cuts) are not meant. With ``classes``, tags of a class removed from the project are left out, as the server does. */
 export function imageClass(anns: Ann[], classes?: { id: number }[]): { accepted: Ann[]; pending: Ann[] } {
   const known = classes ? new Set(classes.map((c) => c.id)) : null;
-  const tags = anns.filter((a) => a.shape_type === "tag" && (!known || known.has(a.label_id)));
+  const tags = anns.filter((a) => a.shape_type === "tag" && a.geometry.length !== 2 && (!known || known.has(a.label_id)));
   return { accepted: tags.filter((a) => a.status === "accepted"), pending: tags.filter((a) => a.status === "pending") };
 }
 

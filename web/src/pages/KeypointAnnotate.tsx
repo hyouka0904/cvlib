@@ -149,7 +149,7 @@ export function KeypointAnnotate({ id, walk, dataset }: { id: number; walk?: str
     if (target != null) wantTrack.current = null;
     if (target != null) navigate(`/annotate/${target}${walk ? `?${walk}` : ""}`);
     else if (statusChange) setMessage(t("annotate.end"));
-  }, [flush, navigate, status, t]);
+  }, [flush, navigate, walk, t]);
 
   /** Commit a new list of instances (``record`` false: a drag in progress, recorded once at its start). */
   const edit = useCallback((next: Inst[], record = true) => {

@@ -18,6 +18,50 @@ const dataset = {
   project: { id: 1, name: "p", task: "detect", tags: [], labels: [{ id: 1, name: "car", color: "#f00", attributes: [] }] },
 } as unknown as DatasetInfo;
 
+describe("segments of a long video", () => {
+  afterEach(() => vi.restoreAllMocks());
+  it("marks one with I, a move and a class, changes it, and refuses to go over it", async () => {
+    setLang("en");
+    const film = { ...item, kind: "video", frames: 1000, fps: 10, name: "1.mp4" } as Item;
+    const tags = [{ id: 1, name: "run", color: "#f00" }, { id: 2, name: "jump", color: "#0f0" }];
+    vi.spyOn(ann, "dataset").mockResolvedValue({ ...dataset, project: { ...dataset.project, task: "video", labels: [], tags } } as never);
+    vi.spyOn(ann, "items").mockResolvedValue({ items: [film], next: null, total: 1 } as never);
+    vi.spyOn(ann, "item").mockResolvedValue({ item: film, annotations: [], prev: null, next: null } as never);
+    const save = vi.spyOn(ann, "save").mockImplementation(async (_id, anns) => ({ item: film, annotations: anns }));
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <MemoryRouter initialEntries={["/annotate/1"]}><Routes><Route path="/annotate/:id" element={<Annotate />} /></Routes></MemoryRouter>
+      </QueryClientProvider>,
+    );
+    await screen.findByTestId("cuts-panel");
+    const key = (k: string, more = {}) => fireEvent.keyDown(window, { key: k, ...more });
+    const saved = async (want: unknown) => { key("s", { ctrlKey: true }); await waitFor(() => expect(save.mock.lastCall?.[1].map((a) => [a.geometry, a.label_id])).toEqual(want)); };
+    key("Enter"); // nothing to finish yet
+    key("ArrowRight", { shiftKey: true }); // one second on
+    key("i");
+    for (let i = 0; i < 3; i++) key("ArrowRight", { shiftKey: true });
+    key("2");
+    await saved([[[10, 40], 2]]);
+    key("1"); // no whole class next to a segment
+    expect(await screen.findByText(/no class of its own/)).toBeTruthy();
+    key("i"); key(","); key("1");
+    expect(await screen.findByText(/11–41 already have a segment/)).toBeTruthy();
+    key("Escape");
+    fireEvent.click(screen.getByRole("button", { name: "jump 11–41" }));
+    key("1");
+    key("o"); // the click went to the start of the lane
+    await saved([[[10, 10], 1]]);
+    fireEvent.change(screen.getByLabelText("Frame"), { target: { value: "20" } });
+    screen.getByLabelText("Frame").focus(); // the slider keeps the focus: the keys work on
+    fireEvent.keyDown(screen.getByLabelText("Frame"), { key: "o" });
+    await saved([[[10, 20], 1]]);
+    key("Delete");
+    await saved([]);
+    key("1"); // now the whole video has the class
+    await saved([[[], 1]]);
+  });
+});
+
 describe("shape editor saving", () => {
   afterEach(() => vi.restoreAllMocks());
   globalThis.ResizeObserver ??= class { observe() {} unobserve() {} disconnect() {} } as unknown as typeof ResizeObserver;

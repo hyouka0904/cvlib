@@ -142,7 +142,7 @@ export function MaskAnnotate({ id, walk, dataset }: { id: number; walk?: string;
     if (!ok) return;
     if (target != null) navigate(`/annotate/${target}${walk ? `?${walk}` : ""}`);
     else if (statusChange) setMessage(t("annotate.end"));
-  }, [flush, navigate, status, t]);
+  }, [flush, navigate, walk, t]);
 
   const edit = useCallback((next: Layers, what: { label?: boolean; pending?: boolean }) => {
     setLayers((cur) => {

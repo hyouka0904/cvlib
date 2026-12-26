@@ -1,22 +1,25 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import clsx from "clsx";
-import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as RPointerEvent, type Ref } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as RPointerEvent, type ReactNode, type Ref } from "react";
 import { flushSync } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 
 import { usePageCommands, type PaletteItem } from "../components/CommandPalette";
+import { CutsLane, CutsPanel, type Mark } from "../components/Cuts";
 import { Modal } from "../components/Modal";
 import { Button, ErrorBox, Loading, Tag, compactCls } from "../components/ui";
-import { about, ann, chooseClass, classReady, imageClass, oneClass, queueOf, rejectPendingClass, STATUS_TONE, type Ann, type AssistShape, type Item, type ItemStatus, type Label, type TagDef } from "../lib/annotate";
+import { about, ann, chooseClass, imageClass, oneClass, queueOf, rejectPendingClass, STATUS_TONE, type Ann, type AssistShape, type Item, type ItemStatus, type Label, type TagDef } from "../lib/annotate";
 import {
   accept, commit, fromCorners, handlePoint, HANDLES, hitTest, initHistory, insertVertex, isShape, midpoints, MIN_BOX, moveBox, movePolygon,
   GOOD_TAG, markGood, moveRotated, newBox, newPolygon, newShape, normAngle, polygonArea, redo, rejectAll, rejected, removeVertex, resizeBox, resizeRotated, rotatedCorners,
   rotatedHandle, setVertex, shapeBox, toggleTag, turnHandle, turnTo, undo, withDefect,
   type Box, type Handle, type History,
 } from "../lib/editor";
+import { acceptCuts, addCut, canFinish, cutsOf, isCut, labelCut, moveCut, nextEdge, rejectCuts, removeCut } from "../lib/cuts";
 import { trackColor } from "../lib/tracking";
 import { Strip } from "../components/ItemStrip";
+import { typesText } from "../components/MaskStage";
 import { KeypointAnnotate } from "./KeypointAnnotate";
 import { MaskAnnotate } from "./MaskAnnotate";
 import { VideoMaskAnnotate } from "./VideoMaskAnnotate";
@@ -93,6 +96,8 @@ function ShapeAnnotate() {
   const [selKey, setSelKey] = useState<string | null>(null);
   const [frame, setFrame] = useState(0);
   const [playing, setPlaying] = useState(false);
+  const [mark, setMark] = useState<Mark | null>(null); // video classification: the stretch being marked,
+  const [cut, setCut] = useState<number | null>(null); // and the first frame of the chosen one
   const [current, setCurrent] = useState<number | null>(null); // label for new boxes
   const [showPending, setShowPending] = useState(true);
   const [save, setSave] = useState<SaveState>("saved");
@@ -117,6 +122,8 @@ function ShapeAnnotate() {
       setSelKey(null);
       setFrame(0);
       setPlaying(false);
+      setMark(null);
+      setCut(null);
       setSave("saved");
       setMessage("");
     }
@@ -201,12 +208,12 @@ function ShapeAnnotate() {
     if (!ok) return;
     if (target) navigate(`/annotate/${target}${walk ? `?${walk}` : ""}`);
     else if (statusChange) setMessage(t("annotate.end"));
-  }, [flush, navigate, status, t]);
+  }, [flush, navigate, walk, t]);
   const prev = data.data?.prev, next = data.data?.next;
   // predictions nobody accepted or rejected are not trained on: finishing over them asks what they are (an error analysis
   // leaves its false positives, flagged ``fp``, on finished images: they are no question)
   const [asking, setAsking] = useState<ItemStatus | null>(null);
-  const waiting = classify ? 0 : hist.present.filter((a) => a.status === "pending" && a.flag !== "fp").length;
+  const waiting = classify && !hist.present.some(isCut) ? 0 : hist.present.filter((a) => a.status === "pending" && a.flag !== "fp").length;
   const finish = (s: ItemStatus) => { if (waiting) setAsking(s); else void go(next, s); };
   const finishWith = (settle: () => void) => {
     const s = asking;
@@ -493,6 +500,30 @@ function ShapeAnnotate() {
     const f = dir > 0 ? ks.find((k) => k > frame) : [...ks].reverse().find((k) => k < frame);
     if (f !== undefined) seek(f);
   };
+  const chosenCut = cut != null ? cutsOf(anns).find((c) => c.geometry[0] === cut) : undefined;
+  /** I and O: the start and end of the chosen stretch, or of a new one. */
+  const markAt = (side: 0 | 1) => {
+    setMessage("");
+    if (chosenCut && (side || frame <= chosenCut.geometry[1])) {
+      const k = cutsOf(anns).indexOf(chosenCut), next = moveCut(anns, chosenCut.geometry[0], side, frame);
+      update(() => next);
+      setCut(cutsOf(next)[k].geometry[0]);
+    } else if (!side) { setCut(null); setMark({ first: frame, last: null }); } // past its end: a new one begins
+    else if (mark) { setMark({ ...mark, last: frame }); setPlaying(false); }
+  };
+  /** A class was picked: for the chosen or marked stretch, else for the whole video. */
+  const pickClass = (labelId: number) => {
+    setMessage("");
+    if (chosenCut) update((a) => labelCut(a, chosenCut.geometry[0], labelId));
+    else if (mark) {
+      const res = addCut(anns, mark.first, mark.last ?? frame, labelId);
+      if ("inTheWay" in res) { const [a, b] = res.inTheWay.geometry; setMessage(t("cuts.in_the_way", { from: a + 1, to: b + 1 })); return; }
+      update(() => res.anns);
+      setMark(null);
+    } else if (anns.some(isCut)) setMessage(t("cuts.first_mark"));
+    else update((a) => chooseClass(a, labelId));
+  };
+  const dropCut = (start: number) => { update((a) => removeCut(a, start)); setCut(null); };
   const endSelected = () => { if (sel >= 0 && trackOf(sel) != null) { const x = shown[sel]; update((a) => endTrack(a, x.ann.track_id!, frame, x.ann)); setSelKey(null); } };
   const frameUrl = useCallback((f: number) => ann.frameUrl(id, f), [id]);
   const loaded = useLoadedImage(video ? frameUrl(frame) : "");
@@ -511,9 +542,9 @@ function ShapeAnnotate() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (asking) return; // the question has the keys
-      const tag = (e.target as HTMLElement).tagName;
-      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || (e.target as HTMLElement).isContentEditable) return;
       const k = e.key;
+      if (typesText(e.target)) return;
+      if ((e.target as HTMLInputElement).type === "range" && /^(Arrow|Page|Home|End)/.test(k)) return; // the slider moves itself
       const mod = e.ctrlKey || e.metaKey;
       if (k === " ") { if (!space.current) spaceUsed.current = false; space.current = true; e.preventDefault(); return; }
       if (mod && k.toLowerCase() === "z") { e.preventDefault(); history(e.shiftKey ? redo : undo); return; }
@@ -522,7 +553,16 @@ function ShapeAnnotate() {
       if (mod) return;
       if (classify) { // classification project: one class per image, no drawing
         const pend = imageClass(anns, tags).pending;
-        if (/^[1-9]$/.test(k) && tags[Number(k) - 1]) update((a) => chooseClass(a, tags[Number(k) - 1].id));
+        const guess = anns.some((a) => isCut(a) && a.status === "pending");
+        if (/^[1-9]$/.test(k) && tags[Number(k) - 1]) pickClass(tags[Number(k) - 1].id);
+        else if (video && (k === "i" || k === "I")) markAt(0);
+        else if (video && (k === "o" || k === "O")) markAt(1);
+        else if (video && k === "Escape") { setCut(null); setMark(null); }
+        else if (chosenCut && (k === "Delete" || k === "Backspace")) { e.preventDefault(); dropCut(chosenCut.geometry[0]); }
+        else if ((k === "a" || k === "A") && guess) update((a) => (chosenCut ? labelCut(a, chosenCut.geometry[0], chosenCut.label_id) : acceptCuts(a)));
+        else if ((k === "x" || k === "X") && guess) { if (chosenCut?.status === "pending") dropCut(chosenCut.geometry[0]); else if (!chosenCut) update(rejectCuts); }
+        else if (video && (k === "[" || k === "]")) { const f = nextEdge(anns, frame, k === "]" ? 1 : -1); if (f != null) { setPlaying(false); seek(f); } }
+        else if (video && e.shiftKey && (k === "ArrowLeft" || k === "ArrowRight")) { e.preventDefault(); setPlaying(false); seek(frame + (k === "ArrowLeft" ? -1 : 1) * Math.round(item?.fps || 25)); }
         else if ((k === "a" || k === "A") && pend.length) update((a) => chooseClass(a, pend[0].label_id));
         else if ((k === "x" || k === "X") && pend.length) update(rejectPendingClass);
         else if (k === "h" || k === "H") setShowPending((v) => !v);
@@ -530,7 +570,7 @@ function ShapeAnnotate() {
         else if (video && (k === "," || k === ".")) { setPlaying(false); seek(frame + (k === "," ? -1 : 1)); }
         else if (k === "ArrowRight" || k === "PageDown") void go(next);
         else if (k === "ArrowLeft" || k === "PageUp") void go(prev);
-        else if (k === "Enter" && classReady(anns, tags)) finish(e.shiftKey ? "reviewed" : "done"); // like the button
+        else if (k === "Enter" && canFinish(anns, tags)) { e.preventDefault(); finish(e.shiftKey ? "reviewed" : "done"); } // like the button
         return;
       }
       if (poly) { // placing polygon points
@@ -610,7 +650,7 @@ function ShapeAnnotate() {
   return (
     <div className="flex h-full flex-col">
       <Modal open={asking != null} onOpenChange={(o) => { if (!o) setAsking(null); }} title={t(video ? "annotate.ask_title_video" : "annotate.ask_title")}>
-        <p className="mt-0 text-sm">{t("annotate.ask_text", { count: waiting })}</p>
+        <p className="mt-0 text-sm">{classify ? t("cuts.ask", { n: waiting }) : t("annotate.ask_text", { count: waiting })}</p>
         <div className="flex flex-wrap justify-end gap-2">
           <Button variant="ghost" onClick={() => setAsking(null)}>{t("common.cancel")}</Button>
           <Button onClick={() => finishWith(rejectPending)}>{t("annotate.ask_reject")}</Button>
@@ -621,7 +661,7 @@ function ShapeAnnotate() {
       <header className="flex h-14 shrink-0 items-center gap-2 border-b border-line bg-panel px-3">
         <Link to={`/data/${item.dataset_id}`} onClick={() => void flush()} className="shrink-0 text-sm no-underline">← {ds.data.name}</Link>
         <span className="min-w-0 truncate text-sm" title={item.path}>{item.name}</span>
-        <Tag tone={STATUS_TONE[item.status]}>{item.status === "done" && !item.n_ann && !anomaly ? t("data.negative") : t(`data.s_${item.status}`)}</Tag>
+        <Tag tone={STATUS_TONE[item.status]}>{item.status === "done" && !item.n_ann && !anomaly && !classify ? t("data.negative") : t(`data.s_${item.status}`)}</Tag>
         <span className={clsx("text-xs", save === "error" ? "text-red" : "text-muted")} role="status">{t(`annotate.${save}`)}</span>
         <div className="flex-1" />
         {!classify && <div role="group" aria-label={t("annotate.tool")} className="flex overflow-hidden rounded-lg border border-line2">
@@ -755,14 +795,19 @@ function ShapeAnnotate() {
         </div>
         {video && (
           <Timeline frames={frames} fps={item.fps} frame={frame} playing={playing} anns={anns} track={selTrack}
-            onSeek={(f) => { setPlaying(false); seek(f); }} onPlay={() => setPlaying((v) => !v)} onKey={(d) => { setPlaying(false); jumpKey(d); }}
-            onFlag={() => { const f = nextFlag(anns, frame); if (f != null) { setPlaying(false); seek(f); } }} />
+            onSeek={(f) => { setPlaying(false); seek(f); }} onPlay={() => setPlaying((v) => !v)} onKey={(d) => { setPlaying(false); if (classify) { const f = nextEdge(anns, frame, d); if (f != null) seek(f); } else jumpKey(d); }}
+            onFlag={() => { const f = nextFlag(anns, frame); if (f != null) { setPlaying(false); seek(f); } }}
+            lane={classify ? <CutsLane anns={showPending ? anns : rejectCuts(anns)} classes={tags} frames={frames} frame={frame} mark={mark} selected={chosenCut ? cut : null}
+              onSelect={(c) => { setCut(c); setMessage(""); if (c != null) setMark(null); }} onSeek={(f) => { setPlaying(false); seek(f); }} onEdit={update} /> : undefined} />
         )}
         </div>
 
         {/* side panel */}
         <aside className="flex w-72 shrink-0 flex-col overflow-y-auto border-l border-line bg-panel">
-          {classify && <ClassPanel classes={tags} anns={anns} showPending={showPending} datasetId={item.dataset_id} task={task} onEdit={update} onDone={() => finish("done")} />}
+          {classify && <ClassPanel classes={tags} anns={anns} showPending={showPending} datasetId={item.dataset_id} task={task} onEdit={update} onPick={pickClass} picked={chosenCut?.label_id} onDone={() => finish("done")} />}
+          {classify && video && <CutsPanel anns={showPending ? anns : rejectCuts(anns)} classes={tags} fps={item.fps} mark={mark} selected={chosenCut ? cut : null} onMark={markAt}
+            onSelect={(c) => { setCut(c); setMessage(""); setMark(null); }} onSeek={(f) => { setPlaying(false); seek(f); }}
+            onAccept={(c) => update((a) => labelCut(a, c, a.find((x) => isCut(x) && x.geometry[0] === c)!.label_id))} onRemove={dropCut} />}
           {anomaly && <AnomalyPanel tags={tags} anns={anns} onEdit={(fn) => { update(fn); setSelKey(null); }} />}
           {!classify && (!ocr || labels.length > 1) && <section className="border-b border-line p-3">
             <h2 className="mt-0 mb-2 text-[13px] font-bold text-muted">{t(anomaly ? "annotate.defects" : "annotate.labels")}</h2>
@@ -957,9 +1002,9 @@ function useLoadedImage(url: string): string {
   return ready;
 }
 
-function Timeline({ frames, fps, frame, playing, anns, track, onSeek, onPlay, onKey, onFlag }: {
+function Timeline({ frames, fps, frame, playing, anns, track, onSeek, onPlay, onKey, onFlag, lane: own }: {
   frames: number; fps: number; frame: number; playing: boolean; anns: Ann[]; track: number | null;
-  onSeek: (f: number) => void; onPlay: () => void; onKey: (dir: 1 | -1) => void; onFlag: () => void;
+  onSeek: (f: number) => void; onPlay: () => void; onKey: (dir: 1 | -1) => void; onFlag: () => void; lane?: ReactNode;
 }) {
   const { t } = useTranslation();
   const last = Math.max(frames - 1, 1);
@@ -984,7 +1029,7 @@ function Timeline({ frames, fps, frame, playing, anns, track, onSeek, onPlay, on
         <input type="range" min={0} max={last} value={frame} onChange={(e) => onSeek(Number(e.target.value))} aria-label={t("annotate.frame")} className="mx-2 min-w-0 flex-1 accent-[var(--accent)]" />
         <span className="num w-40 shrink-0 text-right text-xs text-muted">{t("annotate.frame")} {frame + 1} / {frames} · {fmtTime(frame, fps)}</span>
       </div>
-      <div className="relative h-4 cursor-pointer rounded bg-inner" role="presentation"
+      {own ?? <div className="relative h-4 cursor-pointer rounded bg-inner" role="presentation"
         onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); onSeek(((e.clientX - r.left) / r.width) * last); }}>
         {lane ? (
           <>
@@ -994,7 +1039,7 @@ function Timeline({ frames, fps, frame, playing, anns, track, onSeek, onPlay, on
         ) : allKeys.map((k) => <div key={k} className="absolute top-1 h-2 w-px bg-muted" style={{ left: pct(k) }} />)}
         {flags.map((f) => <div key={`f${f}`} className="pointer-events-none absolute -top-1 h-1.5 w-1.5 -translate-x-1/2 rounded-full bg-red" style={{ left: pct(f) }} />)}
         <div className="pointer-events-none absolute -top-0.5 h-5 w-0.5 -translate-x-1/2 bg-text" style={{ left: pct(frame) }} />
-      </div>
+      </div>}
     </div>
   );
 }
@@ -1119,14 +1164,14 @@ function TrackList({ anns, frame, frames, labelById, selected, onPick, onReview 
 
 /** Classification projects: the image's single class. A model's pending suggestion is shown with its
  * confidence and top classes and can be accepted (A), rejected (X) or replaced by picking a class (1-9). */
-function ClassPanel({ classes, anns, showPending, datasetId, task, onEdit, onDone }: {
+function ClassPanel({ classes, anns, showPending, datasetId, task, onEdit, onPick, picked, onDone }: {
   classes: TagDef[]; anns: Ann[]; showPending: boolean; datasetId: number; task: string;
-  onEdit: (fn: (a: Ann[]) => Ann[]) => void; onDone: () => void;
+  onEdit: (fn: (a: Ann[]) => Ann[]) => void; onPick: (label: number) => void; picked?: number; onDone: () => void; // ``picked``: the class of a chosen stretch
 }) {
   const { t } = useTranslation();
   const { accepted, pending } = imageClass(anns, classes);
   const byId = new Map(classes.map((c) => [c.id, c]));
-  const chosen = new Set(accepted.map((a) => a.label_id));
+  const chosen = new Set(picked != null ? [picked] : accepted.map((a) => a.label_id));
   const suggestion = showPending ? pending[0] : undefined;
   const top = (suggestion?.attributes?._top as [number, number][] | undefined) ?? [];
   const name = (id: number) => byId.get(id)?.name ?? `#${id}`;
@@ -1156,7 +1201,7 @@ function ClassPanel({ classes, anns, showPending, datasetId, task, onEdit, onDon
       {accepted.length > 1 && <p role="alert" className="mt-0 mb-2 rounded-lg bg-gold-soft px-2.5 py-1.5 text-[13px] text-gold">{t("annotate.multiple_classes", { count: accepted.length, ...about(task) })}</p>}
       <div role="radiogroup" aria-label={t("annotate.image_class", about(task))} className="flex flex-col gap-0.5">
         {classes.map((c, i) => (
-          <button key={c.id} type="button" role="radio" aria-checked={chosen.has(c.id)} onClick={() => onEdit((a) => chooseClass(a, c.id))}
+          <button key={c.id} type="button" role="radio" aria-checked={chosen.has(c.id)} onClick={() => onPick(c.id)}
             className={clsx("flex h-9 w-full items-center gap-2 rounded-md border px-2 text-left text-sm",
               chosen.has(c.id) ? "border-accent bg-accent-soft text-text" : "border-transparent text-text hover:bg-hover")}>
             <span className="num w-4 text-xs text-muted">{i < 9 ? i + 1 : ""}</span>
@@ -1166,7 +1211,7 @@ function ClassPanel({ classes, anns, showPending, datasetId, task, onEdit, onDon
           </button>
         ))}
       </div>
-      <button type="button" onClick={onDone} disabled={accepted.length !== 1}
+      <button type="button" onClick={onDone} disabled={!canFinish(anns, classes)}
         className="mt-3 h-9 w-full rounded-md border border-line2 text-sm text-text hover:bg-hover disabled:opacity-40">{t("annotate.done_next")} <span className="text-xs text-muted">Enter</span></button>
     </section>
   );

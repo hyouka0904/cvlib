@@ -191,7 +191,8 @@ function Thumb({ item, onOpen, classes, seg = false, normal = false, doubt = fal
           {item.fp + item.fn > 0 && <Tag tone="red">{t("data.err", { fp: item.fp, fn: item.fn })}</Tag>}
           {classes ? (
             <>
-              {accepted.map((c, i) => <Tag key={i} tone={accepted.length > 1 ? "red" : "accent"}>{name(c)}</Tag>)}
+              {!!item.tags?.segments && <Tag tone="muted">{t("cuts.n", { n: item.tags.segments })}</Tag>}
+              {accepted.map((c, i) => <Tag key={i} tone={accepted.length > 1 && !item.tags?.segments ? "red" : "accent"}>{name(c)}</Tag>)}
               {!accepted.length && pending.map((c, i) => <Tag key={i} tone="blue">{name(c)}?</Tag>)}
               {item.status !== "done" && <Tag tone={STATUS_TONE[item.status]}>{t(`data.s_${item.status}`)}</Tag>}
             </>
@@ -303,6 +304,7 @@ export function ClassReadiness({ c, task, compact = false }: { c: Classification
       <p className="m-0 text-sm">
         <span className="num text-lg font-bold text-accent">{c.counts.labeled}</span>{" "}
         {t("data.ready_used", { total: c.counts.total, ...about(task) })}
+        {!!c.counts.segments && <span className="block text-xs text-muted">{t("cuts.ready", { n: c.counts.segments })}</span>}
       </p>
       <ul className="m-0 flex list-none flex-col gap-1 p-0 text-[13px]">
         {READINESS_KEYS.filter((k) => c.counts[k] > 0).map((k) => (
@@ -678,13 +680,16 @@ function PrelabelDialog({ open, onClose, d }: { open: boolean; onClose: () => vo
   const [conf, setConf] = useState(classify ? 0 : seg ? 0.5 : kpt ? 0.2 : 0.3);
   const [videoStep, setVideoStep] = useState(5);
   const [mode, setMode] = useState("unlabeled");
+  const [pieces, setPieces] = useState(false); // of a long video, instead of the whole
+  const [seconds, setSeconds] = useState("2");
+  const stretch = d.project.task === "video" && pieces ? Number(seconds) || 0 : undefined;
   const useJob = source === "job" && trainJobs.length > 0;
   const fitting = (recipes.data ?? []).filter((r) => fitsProject(r.task, d.project.task));
   useEffect(() => {
     if (open && imageLevel && fitting.length && !fitting.some((r) => r.id === recipe)) { const first = (vos && fitting.find((r) => r.id.endsWith("stcn_davis.yaml"))) || publishedFirst(fitting)[0]; setRecipe(first.id); setWeights(vos ? "" : first.weights ?? ""); }
   }, [open, imageLevel, fitting, recipe, vos]);
   const run = useMutation({
-    mutationFn: () => ann.prelabel(d.id, useJob ? { job_id: jobId ?? trainJobs[0].id, conf, mode, video_step: videoStep } : { recipe, weights: weights || undefined, conf, mode, video_step: videoStep }),
+    mutationFn: () => ann.prelabel(d.id, useJob ? { job_id: jobId ?? trainJobs[0].id, conf, mode, video_step: videoStep, stretch } : { recipe, weights: weights || undefined, conf, mode, video_step: videoStep, stretch }),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["jobs"] }),
   });
   return (
@@ -725,6 +730,14 @@ function PrelabelDialog({ open, onClose, d }: { open: boolean; onClose: () => vo
             {(imageLevel ? ["unlabeled", "all"] : ["unlabeled", "all", "analyze"]).map((m) => <option key={m} value={m}>{t(`data.mode_${m}`, about(d.project.task))}</option>)}
           </select>
         </Field>}
+        {d.project.task === "video" && (
+          <div className="flex flex-col gap-2">
+            <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={pieces} onChange={(e) => setPieces(e.target.checked)} />{t("cuts.pre")}</label>
+            {pieces && <Field label={t("cuts.pre_seconds")} htmlFor="pl-stretch" hint={t("cuts.pre_hint")}>
+              <input id="pl-stretch" type="number" min={0.1} max={3600} step="any" required value={seconds} onChange={(e) => setSeconds(e.target.value)} className={inputCls} />
+            </Field>}
+          </div>
+        )}
         {mode !== "analyze" && !imageLevel && !!d.videos && <FrameStep id="pl-step" value={videoStep} onChange={setVideoStep} hint={t("data.video_step_hint")} />}
         {run.data && <p role="status" className="m-0 text-sm text-accent">{t("data.queued")} <Link to={`/experiments/${run.data.id}`}>#{run.data.id}</Link></p>}
         {run.error && <ErrorBox error={run.error} />}

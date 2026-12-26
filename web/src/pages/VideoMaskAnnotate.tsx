@@ -154,7 +154,7 @@ export function VideoMaskAnnotate({ id, walk, dataset }: { id: number; walk?: st
     }
     if (target != null) navigate(`/annotate/${target}${walk ? `?${walk}` : ""}`);
     else if (statusChange) setMessage(t("annotate.end"));
-  }, [flush, id, navigate, refresh, status, t]);
+  }, [flush, id, navigate, refresh, walk, t]);
 
   // ------------------------------------------------------------------ editing
   const ready = shown && shown.frame === frame && size && shown.data.length === size.w * size.h ? shown : null;
