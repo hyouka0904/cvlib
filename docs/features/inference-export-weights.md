@@ -44,6 +44,8 @@ flowchart LR
   [DINO and DINOv2](fine-tuning.md#vit-backbones), and semantic segmenters. Each entry records URL, SHA-256 (or a torchvision file-name prefix of at
   least 8 hex digits), converter and licence. Add an entry only after checking the licence.
 - A checkpoint trained with [LoRA](fine-tuning.md#lora) is read with its additions merged; `cvlib weights merge` writes such a file.
+- `GET /api/recipes` gives `weights`, the published weights of a built-in recipe (`published_weights` in
+  [`cvlib/catalog.py`](../../cvlib/catalog.py)); the GUI fills them in when the recipe is chosen.
 - `fetch(name)` downloads into `$CVLIB_HOME/weights` (default `~/.cvlib/weights`) through a `.part` file and
   keeps it only if the hash matches. Without internet access the error names the file, its address and this folder: put the file
   there by hand.

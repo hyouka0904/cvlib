@@ -351,7 +351,7 @@ function Inspector({ id, spec, types, issues, edit, onRenamed, onDelete }: {
   const ty = types.get(node.type);
   const [name, setName] = useState(id);
   const [nameErr, setNameErr] = useState("");
-  const published = useQuery({ queryKey: ["leaderboard"], queryFn: api.leaderboard, enabled: types.get(node?.type)?.category === "model" }).data ?? [];
+  const published = useQuery({ queryKey: ["recipes"], queryFn: api.recipes, enabled: types.get(node?.type)?.category === "model" }).data ?? [];
   const siblings = [...types.values()].filter((n) => n.category === ty?.category
     && (n.category !== "tracker" || Object.keys(n.inputs).join() === Object.keys(ty.inputs).join())); // a tracker of keypoints cannot take detections
   const fieldErrors: Record<string, string[]> = {};
@@ -395,7 +395,7 @@ function Inspector({ id, spec, types, issues, edit, onRenamed, onDelete }: {
               const next = setParam(s, id, k, v);
               // the published weights go with their recipe; a file of one's own stays
               if (k !== "recipe" || (node.params?.weights && !published.some((r) => r.weights === node.params?.weights))) return next;
-              return setParam(next, id, "weights", published.find((r) => r.recipe_id === v)?.weights || undefined);
+              return setParam(next, id, "weights", published.find((r) => r.id === v)?.weights || undefined);
             })} />
             : null)} />
       )}

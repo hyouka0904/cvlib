@@ -49,7 +49,7 @@ export function Live() {
   });
   const onRecipe = (id: string) => {
     setRecipe(id);
-    setWeights(board.data?.find((r) => r.recipe_id === id)?.weights ?? "");
+    setWeights(recipes.data?.find((r) => r.id === id)?.weights ?? "");
   };
 
   return (

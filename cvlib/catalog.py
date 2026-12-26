@@ -426,6 +426,18 @@ def published(paper_file: Path) -> list[dict[str, Any]]:
     return _paper(paper_file)[1]
 
 
+# published weights of whole models that have no line in the leaderboard, as cvlib knows no score of theirs that a paper
+# reports under the same conditions
+OTHER_WEIGHTS = {"crnn_english": "crnn_english_g2", "midas_small_nyu": "midas_v21_small", "raft_things": "raft_things",
+                 "r2plus1d_r18_k400": "r2plus1d_r18_k400", "stcn_davis": "stcn"}
+
+
+def published_weights(paper_file: Path | None) -> dict[str, str]:
+    """The weights that make a built-in recipe the published model, by recipe id."""
+    known = {**OTHER_WEIGHTS, **{m["recipe"]: m["weights"] for m in _paper(paper_file)[1] if m.get("weights")}}
+    return {f"builtin/recipes/{r}.yaml": w for r, w in known.items()}
+
+
 def leaderboard(results_dir: Path | None, paper_file: Path | None,
                 jobs: list[dict[str, Any]] | None = None) -> list[dict[str, Any]]:
     """Published numbers per model and task, joined with cvlib's own records: those in ``results_dir`` and the ones of

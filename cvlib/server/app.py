@@ -347,7 +347,8 @@ def create_app(cfg: ServerConfig | None = None) -> FastAPI:
 
     @api.get("/recipes")
     def recipes() -> list[dict[str, Any]]:
-        return catalog.list_recipes()
+        weights = catalog.published_weights(paper_file)
+        return [{**r, "weights": weights.get(r["id"])} for r in catalog.list_recipes()]
 
     @api.get("/recipes/{ref:path}", response_class=PlainTextResponse)
     def recipe_text(ref: str) -> str:

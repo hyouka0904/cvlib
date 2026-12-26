@@ -70,8 +70,7 @@ export function Inference() {
     if (id.startsWith("job:")) { setParams({ job: id.slice(4) }, { replace: true }); return; }
     if (jobId) { setParams({}, { replace: true }); used.current = null; setOverrides(""); }
     setRecipe(id);
-    const row = board.data?.find((r) => r.recipe_id === id);
-    setWeights(row?.weights ?? "");
+    setWeights(recipes.data?.find((r) => r.id === id)?.weights ?? "");
     setSecond(null);
     const kind = tasks.data?.find((x) => x.name === recipes.data?.find((r) => r.id === id)?.task)?.inputs;
     if (kind === "video" || kind === "video_mask") setMode("video");
@@ -146,7 +145,7 @@ export function Inference() {
           {!weights && <p className="m-0 text-xs text-gold">{t("inf.random")}</p>}
           {run.data && (
             <div className="text-xs text-muted">
-              <div>{run.data.output ? t("report.output") : run.data.classification ? t("inf.classification") : run.data.segmentation ? t("inf.seg_done") : run.data.keypoints ? t("inf.kpt_done", { n: run.data.keypoints.length }) : t("inf.detections", { n: dets.length })} · {t("inf.time", { ms: run.data.time_ms, device: run.data.device })}</div>
+              <div>{run.data.output ? t("report.output") : run.data.classification ? t("inf.classification") : run.data.segmentation ? t("inf.seg_done") : run.data.keypoints ? t("inf.kpt_done", { count: run.data.keypoints.length }) : t("inf.detections", { n: dets.length })} · {t("inf.time", { ms: run.data.time_ms, device: run.data.device })}</div>
               {run.data.task === "instance_seg" && <div className="mt-1">{t("inf.masks")}</div>}
               <div className="mt-1 break-all">{run.data.weights}</div>
             </div>

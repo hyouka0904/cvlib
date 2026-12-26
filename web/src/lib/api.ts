@@ -50,6 +50,7 @@ export interface Recipe {
   train_set?: string | null;
   val_set?: string | null;
   epochs?: number | null;
+  weights?: string | null; // the published weights of this very model
   pretrained?: { source?: string; path?: string } | null; // weights that the recipe itself starts from
   schedule?: string | null;
   augment?: string | null;

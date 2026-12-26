@@ -37,6 +37,10 @@ def client(tmp_path, monkeypatch):
 def test_catalog(client):
     assert client.get("/api/health").json()["ok"]
     recipes = {r["id"]: r for r in client.get("/api/recipes").json()}
+    # a published model brings its weights, a recipe that only starts from a backbone does not
+    weights = {k.split("/")[-1][:-5]: r["weights"] for k, r in recipes.items()}
+    assert weights["yolox_s_coco"] == "yolox_s" and weights["raft_things"] == "raft_things"
+    assert weights["rotated_fcos_r50_dota"] is None
     r = recipes["builtin/recipes/yolox_s_coco.yaml"]
     assert r["model"] == "builtin/models/yolox.yaml" and r["scale"] == "s" and r["num_classes"] == 80
     assert "model:" in client.get(f"/api/recipes/{SMOKE}").text
