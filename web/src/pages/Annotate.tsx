@@ -8,7 +8,7 @@ import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom"
 import { usePageCommands, type PaletteItem } from "../components/CommandPalette";
 import { Modal } from "../components/Modal";
 import { Button, ErrorBox, Loading, Tag, compactCls } from "../components/ui";
-import { ann, chooseClass, classReady, imageClass, rejectPendingClass, STATUS_TONE, type Ann, type AssistShape, type Item, type ItemStatus, type Label, type TagDef } from "../lib/annotate";
+import { about, ann, chooseClass, classReady, imageClass, oneClass, rejectPendingClass, STATUS_TONE, type Ann, type AssistShape, type Item, type ItemStatus, type Label, type TagDef } from "../lib/annotate";
 import {
   accept, commit, fromCorners, handlePoint, HANDLES, hitTest, initHistory, insertVertex, isShape, midpoints, MIN_BOX, moveBox, movePolygon,
   GOOD_TAG, markGood, moveRotated, newBox, newPolygon, newShape, normAngle, polygonArea, redo, rejectAll, rejected, removeVertex, resizeBox, resizeRotated, rotatedCorners,
@@ -86,7 +86,7 @@ function ShapeAnnotate() {
   const tags = useMemo(() => ds.data?.project.tags ?? [], [ds.data]);
   const labelById = useMemo(() => new Map(labels.map((l) => [l.id, l])), [labels]);
   const task = ds.data?.project.task ?? "detect";
-  const classify = task === "classify", ocr = task === "ocr", anomaly = task === "anomaly";
+  const classify = oneClass(task), ocr = task === "ocr", anomaly = task === "anomaly";
 
   const [hist, setHist] = useState<History>(initHistory([]));
   const [item, setItem] = useState<Item | null>(null);
@@ -527,6 +527,7 @@ function ShapeAnnotate() {
         else if ((k === "x" || k === "X") && pend.length) update(rejectPendingClass);
         else if (k === "h" || k === "H") setShowPending((v) => !v);
         else if (k === "f" || k === "F") fit();
+        else if (video && (k === "," || k === ".")) { setPlaying(false); seek(frame + (k === "," ? -1 : 1)); }
         else if (k === "ArrowRight" || k === "PageDown") void go(next);
         else if (k === "ArrowLeft" || k === "PageUp") void go(prev);
         else if (k === "Enter" && classReady(anns, tags)) finish(e.shiftKey ? "reviewed" : "done"); // like the button
@@ -761,7 +762,7 @@ function ShapeAnnotate() {
 
         {/* side panel */}
         <aside className="flex w-72 shrink-0 flex-col overflow-y-auto border-l border-line bg-panel">
-          {classify && <ClassPanel classes={tags} anns={anns} showPending={showPending} datasetId={item.dataset_id} onEdit={update} onDone={() => finish("done")} />}
+          {classify && <ClassPanel classes={tags} anns={anns} showPending={showPending} datasetId={item.dataset_id} task={task} onEdit={update} onDone={() => finish("done")} />}
           {anomaly && <AnomalyPanel tags={tags} anns={anns} onEdit={(fn) => { update(fn); setSelKey(null); }} />}
           {!classify && (!ocr || labels.length > 1) && <section className="border-b border-line p-3">
             <h2 className="mt-0 mb-2 text-[13px] font-bold text-muted">{t(anomaly ? "annotate.defects" : "annotate.labels")}</h2>
@@ -864,12 +865,12 @@ function ShapeAnnotate() {
           </section>}
           <details className="border-t border-line p-3 text-xs text-muted">
             <summary className="cursor-pointer">{t("annotate.shortcuts")}</summary>
-            <p className="mb-0 whitespace-pre-line leading-5">{t("annotate.shortcut_list")}</p>
+            <p className="mb-0 whitespace-pre-line leading-5">{t(classify ? "annotate.shortcut_list_class" : "annotate.shortcut_list")}</p>
             {tools.includes("polygon") && <p className="mb-0 whitespace-pre-line leading-5">{t("annotate.polygon_shortcuts")}</p>}
             {tools.includes("rotated") && <p className="mb-0 whitespace-pre-line leading-5">{t("annotate.rotated_shortcuts")}</p>}
             {tools.includes("smart") && <p className="mb-0 whitespace-pre-line leading-5">{t("annotate.smart_shortcuts")}</p>}
             {(ocr || anomaly) && <p className="mb-0 whitespace-pre-line leading-5">{t(`annotate.${task}_shortcuts`)}</p>}
-            {video && <p className="mb-0 whitespace-pre-line leading-5">{t("annotate.video_shortcuts")}</p>}
+            {video && <p className="mb-0 whitespace-pre-line leading-5">{t(classify ? "annotate.video_shortcuts_class" : "annotate.video_shortcuts")}</p>}
           </details>
         </aside>
       </div>
@@ -1118,8 +1119,8 @@ function TrackList({ anns, frame, frames, labelById, selected, onPick, onReview 
 
 /** Classification projects: the image's single class. A model's pending suggestion is shown with its
  * confidence and top classes and can be accepted (A), rejected (X) or replaced by picking a class (1-9). */
-function ClassPanel({ classes, anns, showPending, datasetId, onEdit, onDone }: {
-  classes: TagDef[]; anns: Ann[]; showPending: boolean; datasetId: number;
+function ClassPanel({ classes, anns, showPending, datasetId, task, onEdit, onDone }: {
+  classes: TagDef[]; anns: Ann[]; showPending: boolean; datasetId: number; task: string;
   onEdit: (fn: (a: Ann[]) => Ann[]) => void; onDone: () => void;
 }) {
   const { t } = useTranslation();
@@ -1131,7 +1132,7 @@ function ClassPanel({ classes, anns, showPending, datasetId, onEdit, onDone }: {
   const name = (id: number) => byId.get(id)?.name ?? `#${id}`;
   return (
     <section className="border-b border-line p-3" data-testid="class-panel">
-      <h2 className="mt-0 mb-2 text-[13px] font-bold text-muted">{t("annotate.image_class")}</h2>
+      <h2 className="mt-0 mb-2 text-[13px] font-bold text-muted">{t("annotate.image_class", about(task))}</h2>
       {!classes.length && <p className="m-0 text-[13px] text-gold">{t("annotate.no_classes")} <Link to={`/data/${datasetId}`}>{t("data.edit_classes")}</Link></p>}
       {suggestion && (
         <div className="mb-3 rounded-lg border border-dashed border-blue p-2.5" data-testid="class-suggestion" role="status">
@@ -1152,8 +1153,8 @@ function ClassPanel({ classes, anns, showPending, datasetId, onEdit, onDone }: {
           <div className="mt-1.5 text-[11px] text-muted">{t("annotate.change_hint")}</div>
         </div>
       )}
-      {accepted.length > 1 && <p role="alert" className="mt-0 mb-2 rounded-lg bg-gold-soft px-2.5 py-1.5 text-[13px] text-gold">{t("annotate.multiple_classes", { count: accepted.length })}</p>}
-      <div role="radiogroup" aria-label={t("annotate.image_class")} className="flex flex-col gap-0.5">
+      {accepted.length > 1 && <p role="alert" className="mt-0 mb-2 rounded-lg bg-gold-soft px-2.5 py-1.5 text-[13px] text-gold">{t("annotate.multiple_classes", { count: accepted.length, ...about(task) })}</p>}
+      <div role="radiogroup" aria-label={t("annotate.image_class", about(task))} className="flex flex-col gap-0.5">
         {classes.map((c, i) => (
           <button key={c.id} type="button" role="radio" aria-checked={chosen.has(c.id)} onClick={() => onEdit((a) => chooseClass(a, c.id))}
             className={clsx("flex h-9 w-full items-center gap-2 rounded-md border px-2 text-left text-sm",

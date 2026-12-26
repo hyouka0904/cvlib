@@ -11,7 +11,7 @@ export type AttrType = "bool" | "select" | "text";
 export interface AttrDef { name: string; type: AttrType; options?: string[] }
 export interface Label { id: number; name: string; color: string; attributes: AttrDef[]; skeleton?: Skeleton; isthing?: boolean }
 export interface TagDef { id: number; name: string; color?: string }
-export type ProjectTask = "detect" | "classify" | "semantic_seg" | "keypoint" | "action" | "rotated" | "ocr" | "anomaly" | "panoptic" | "vos";
+export type ProjectTask = "detect" | "classify" | "semantic_seg" | "keypoint" | "action" | "rotated" | "ocr" | "anomaly" | "panoptic" | "vos" | "video";
 /** What these projects label pixel by pixel or per image is counted by the server in one form. */
 export interface Readiness {
   unit: "texts" | "images" | "videos"; used: number; total: number; frames?: number; characters?: string; warnings?: string[];
@@ -303,3 +303,8 @@ export function chooseClass(anns: Ann[], labelId: number): Ann[] {
 export function rejectPendingClass(anns: Ann[]): Ann[] {
   return anns.filter((a) => !(a.shape_type === "tag" && a.status === "pending"));
 }
+
+/** Projects with one class per file, which are the tags: whole images, or whole videos. */
+export const oneClass = (task: string | undefined): boolean => task === "classify" || task === "video";
+/** For ``t(key, about(task))``: the text about videos (``key_video``) where there is one. */
+export const about = (task: string | undefined): { context?: string } => (task === "video" ? { context: "video" } : {});

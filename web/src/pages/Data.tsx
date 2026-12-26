@@ -8,7 +8,7 @@ import { IconX } from "../components/icons";
 import { Button, Card, Empty, ErrorBox, Field, Loading, PageHeader, inputCls, textareaCls } from "../components/ui";
 import { SceneList } from "../components/SceneList";
 import { SkeletonEditor } from "../components/SkeletonEditor";
-import { ann, parseNames, type ProjectTask } from "../lib/annotate";
+import { about, ann, oneClass, parseNames, type ProjectTask } from "../lib/annotate";
 import type { Skeleton } from "../lib/keypoints";
 
 export function Data() {
@@ -35,19 +35,19 @@ export function Data() {
               </div>
             )}
             <div className="mb-3 flex flex-wrap gap-1.5">
-              {p.task === "classify" && p.tags.slice(0, 12).map((c) => (
+              {oneClass(p.task) && p.tags.slice(0, 12).map((c) => (
                 <span key={c.id} className="inline-flex items-center gap-1.5 rounded-md bg-inner px-2 py-0.5 text-xs">
                   <span className="h-2 w-2 rounded-full" style={{ background: c.color }} />{c.name}
                 </span>
               ))}
-              {p.task === "classify" && !p.tags.length && <span className="text-xs text-muted">{t("data.no_classes")}</span>}
-              {p.task !== "classify" && p.labels.slice(0, 12).map((lb) => (
+              {oneClass(p.task) && !p.tags.length && <span className="text-xs text-muted">{t("data.no_classes")}</span>}
+              {!oneClass(p.task) && p.labels.slice(0, 12).map((lb) => (
                 <span key={lb.id} className="inline-flex items-center gap-1.5 rounded-md bg-inner px-2 py-0.5 text-xs">
                   <span className="h-2 w-2 rounded-full" style={{ background: lb.color }} />{lb.name}
                 </span>
               ))}
-              {p.task !== "classify" && p.labels.length > 12 && <span className="text-xs text-muted">+{p.labels.length - 12}</span>}
-              {p.task !== "classify" && p.task !== "vos" && !p.labels.length && <span className="text-xs text-muted">{t("data.no_labels")}</span>}
+              {!oneClass(p.task) && p.labels.length > 12 && <span className="text-xs text-muted">+{p.labels.length - 12}</span>}
+              {!oneClass(p.task) && p.task !== "vos" && !p.labels.length && <span className="text-xs text-muted">{t("data.no_labels")}</span>}
             </div>
             <ul className="m-0 flex list-none flex-col gap-1 p-0">
               {p.datasets?.map((d) => (
@@ -107,7 +107,7 @@ function NewProjectDialog({ open, onOpenChange }: { open: boolean; onOpenChange:
   const named = task !== "ocr" && task !== "vos"; // texts have one label, objects in videos have numbers
   const things = parseNames(labels), stuffNames = parseNames(stuff).filter((n) => !things.includes(n));
   const create = useMutation({
-    mutationFn: () => ann.createProject(task === "classify"
+    mutationFn: () => ann.createProject(oneClass(task)
       ? { name: name.trim(), labels: [], tags: parseNames(labels), task, dataset: "default" }
       : task === "semantic_seg"
         ? { name: name.trim(), labels: parseNames(labels), tags: [], task, dataset: "default" }
@@ -138,7 +138,7 @@ function NewProjectDialog({ open, onOpenChange }: { open: boolean; onOpenChange:
             </Field>
             <fieldset className="m-0 grid grid-cols-1 gap-2 border-0 p-0 sm:grid-cols-2">
               <legend className="mb-1.5 text-sm font-semibold">{t("data.task")}</legend>
-              {(["detect", "rotated", "classify", "semantic_seg", "panoptic", "keypoint", "ocr", "anomaly", "vos", "action"] as const).map((k) => (
+              {(["detect", "rotated", "classify", "semantic_seg", "panoptic", "keypoint", "ocr", "anomaly", "video", "vos", "action"] as const).map((k) => (
                 <label key={k} className="flex cursor-pointer items-start gap-2 rounded-lg border border-line p-2.5 text-sm has-[:checked]:border-accent">
                   <input type="radio" name="pj-task" value={k} checked={task === k} onChange={() => pickTask(k)} className="mt-0.5" />
                   <span><span className="font-semibold">{t(`data.task_${k}`)}</span><span className="block text-xs text-muted">{t(`data.task_${k}_hint`)}</span></span>
@@ -154,8 +154,8 @@ function NewProjectDialog({ open, onOpenChange }: { open: boolean; onOpenChange:
                 {skErrors.length > 0 && <ul role="alert" className="m-0 list-disc pl-5 text-xs text-red">{skErrors.map((e) => <li key={e}>{e}</li>)}</ul>}
               </>
             ) : named && (
-              <Field label={t(task === "detect" || task === "rotated" ? "data.labels" : task === "anomaly" ? "data.defects" : task === "panoptic" ? "data.things" : "data.classes")} hint={t(task === "anomaly" ? "data.defects_hint" : task === "panoptic" ? "data.things_hint" : task === "action" ? "act.classes_hint" : task === "classify" ? "data.classes_hint" : task === "semantic_seg" ? "data.seg_classes_hint" : "data.labels_hint")} htmlFor="pj-labels">
-                <textarea id="pj-labels" value={labels} onChange={(e) => setLabels(e.target.value)} placeholder={task === "action" ? "wave, sit_down, stand_up" : task === "classify" ? "cat, dog, bird" : task === "semantic_seg" ? "background, road, car" : task === "anomaly" ? "scratch, dent" : task === "rotated" ? "plane, ship" : "car, person, bike"} className={textareaCls} />
+              <Field label={t(task === "detect" || task === "rotated" ? "data.labels" : task === "anomaly" ? "data.defects" : task === "panoptic" ? "data.things" : "data.classes")} hint={t(task === "anomaly" ? "data.defects_hint" : task === "panoptic" ? "data.things_hint" : task === "action" ? "act.classes_hint" : oneClass(task) ? "data.classes_hint" : task === "semantic_seg" ? "data.seg_classes_hint" : "data.labels_hint", about(task))} htmlFor="pj-labels">
+                <textarea id="pj-labels" value={labels} onChange={(e) => setLabels(e.target.value)} placeholder={task === "action" ? "wave, sit_down, stand_up" : task === "video" ? "run, jump, sit" : task === "classify" ? "cat, dog, bird" : task === "semantic_seg" ? "background, road, car" : task === "anomaly" ? "scratch, dent" : task === "rotated" ? "plane, ship" : "car, person, bike"} className={textareaCls} />
               </Field>
             )}
             {task === "semantic_seg" && things.length > 0 && !things.some((n) => /^(background|背景)$/i.test(n)) && (

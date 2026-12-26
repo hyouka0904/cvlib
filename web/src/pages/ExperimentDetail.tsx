@@ -12,6 +12,7 @@ import { SegmentationReportView } from "../components/SegmentationReport";
 import { TaskReportView } from "../components/TaskReport";
 import { Bar, Button, Card, Empty, ErrorBox, Loading, PageHeader, StatusBadge, Tag } from "../components/ui";
 import { is3d, viewerUrl } from "../lib/scenes";
+import { about } from "../lib/annotate";
 import { api, ACTIVE, type Job } from "../lib/api";
 import { eta, fmtDuration, fmtTime } from "../lib/format";
 import { HIDDEN_METRICS, seriesOf, useJobMetrics } from "../lib/useJobMetrics";
@@ -322,7 +323,7 @@ export function NextSteps({ job }: { job: Job }) {
     const text = kpt && !r.instances ? "prelabel_no_boxes" : r.predicted_pixels ? "prelabel_masks" : n ? (kpt ? "prelabel_points" : "prelabel_found") : "prelabel_none";
     return (
       <Card title={t("exp.next")}>
-        <p className="mt-0 text-sm">{t(`exp.${text}`, { n, items: r.items ?? 0 })}</p>
+        <p className="mt-0 text-sm">{t(`exp.${text}`, { n, items: r.items ?? 0, ...about(r.task) })}</p>
         <Link to={`/data/${ds}`}>{t("exp.to_dataset")} →</Link>
       </Card>
     );
@@ -332,7 +333,7 @@ export function NextSteps({ job }: { job: Job }) {
     <Card title={t("exp.next")}>
       <div className="flex flex-wrap gap-x-6 gap-y-2 text-sm">
         <Link to={`/compare?jobs=${job.id}`}>{t("exp.next_compare")} →</Link>
-        {job.recipe_id && job.task !== "action" && job.task !== "own" && <Link to={`/inference?job=${job.id}`}>{t("exp.next_try")} →</Link>}
+        {job.recipe_id && job.task !== "action" && job.task !== "own" && <Link to={`/inference?job=${job.id}`}>{t("exp.next_try", about(job.task ?? undefined))} →</Link>}
       </div>
     </Card>
   );

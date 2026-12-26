@@ -12,7 +12,7 @@ import { VirtualGrid } from "../components/VirtualGrid";
 import { ExploreDialog } from "../components/ExploreDialog";
 import { Bar, Button, Card, Empty, ErrorBox, Field, Loading, PageHeader, StatusBadge, Tag, WarningList, compactCls, inputCls } from "../components/ui";
 import { api, type Job, type Recipe } from "../lib/api";
-import { ann, ITEM_STATUSES, parseNames, STATUS_TONE, type AttrDef, type ClassificationStats, type DatasetInfo, type Item, type ItemOrder, type KeypointStats, type Readiness, type KptIssueKey, type Label, type SegmentationStats, type Snapshot, type SnapshotSplit, type TagDef } from "../lib/annotate";
+import { about, ann, ITEM_STATUSES, oneClass, parseNames, STATUS_TONE, type AttrDef, type ClassificationStats, type DatasetInfo, type Item, type ItemOrder, type KeypointStats, type Readiness, type KptIssueKey, type Label, type SegmentationStats, type Snapshot, type SnapshotSplit, type TagDef } from "../lib/annotate";
 import type { Skeleton } from "../lib/keypoints";
 import { useLive } from "../lib/live";
 import { ActionDataset } from "./ActionDataset";
@@ -83,7 +83,7 @@ function MediaDataset({ id }: { id: number }) {
 
   const g = t("data.dataset");
   const open = (d: DialogName) => () => setDialog(d);
-  const canExplore = info.data != null && info.data.items >= 2 && !["vos", "action", "interaction"].includes(info.data.project.task);
+  const canExplore = info.data != null && info.data.items >= 2 && !["vos", "video", "action", "interaction"].includes(info.data.project.task);
   const commands: PaletteItem[] = [
     { id: "ds:add", group: g, label: t("data.add_images"), run: open("add") },
     { id: "ds:import", group: g, label: t("data.import"), run: open("import") },
@@ -105,9 +105,9 @@ function MediaDataset({ id }: { id: number }) {
   return (
     <>
       <Link to="/data" className="text-sm no-underline">← {t("data.title")}</Link>
-      <PageHeader title={`${d.project.name} / ${d.name}`} subtitle={t(d.videos ? "data.summary_files" : "data.summary", { items: d.items, done, pending: d.pending })}>
+      <PageHeader title={`${d.project.name} / ${d.name}`} subtitle={t(d.videos || d.project.task === "video" ? "data.summary_files" : "data.summary", { items: d.items, done, pending: d.pending })}>
         <Button onClick={() => setDialog("add")}>{t("data.add_images")}</Button>
-        {!["vos", "action", "interaction"].includes(d.project.task) && <Button onClick={() => setDialog("explore")} disabled={!canExplore}>{t("ex.open")}</Button>}
+        {!["vos", "video", "action", "interaction"].includes(d.project.task) && <Button onClick={() => setDialog("explore")} disabled={!canExplore}>{t("ex.open")}</Button>}
         <Button onClick={() => setDialog("prelabel")} disabled={!d.items}>{t("data.prelabel")}</Button>
         <Button onClick={() => setDialog("train")} disabled={!done && d.project.task !== "semantic_seg"}>{t("data.snapshot_train")}</Button>
         <Button variant="primary" onClick={() => annotateFrom()} disabled={!all.length}>{t("data.annotate")}</Button>
@@ -136,7 +136,7 @@ function MediaDataset({ id }: { id: number }) {
           {items.error && <ErrorBox error={items.error} />}
           {items.data && !all.length && (
             <Empty>
-              {d.items ? t("data.no_match") : <><div className="mb-3 text-text">{t("data.no_items")}</div><Button variant="primary" onClick={() => setDialog("add")}>{t("data.add_images")}</Button></>}
+              {d.items ? t("data.no_match") : <><div className="mb-3 text-text">{t("data.no_items", about(d.project.task))}</div><Button variant="primary" onClick={() => setDialog("add")}>{t("data.add_images")}</Button></>}
             </Empty>
           )}
           {all.length > 0 && (
@@ -145,20 +145,20 @@ function MediaDataset({ id }: { id: number }) {
               height="calc(100vh - 300px)"
               label={t("data.items")}
               onEnd={() => { if (items.hasNextPage && !items.isFetchingNextPage) void items.fetchNextPage(); }}
-              render={(it) => <Thumb item={it} onOpen={() => annotateFrom(it)} classes={d.project.task === "classify" ? d.project.tags : undefined} seg={d.project.task === "semantic_seg" || d.project.task === "panoptic"} normal={d.project.task === "anomaly"} />}
+              render={(it) => <Thumb item={it} onOpen={() => annotateFrom(it)} classes={oneClass(d.project.task) ? d.project.tags : undefined} seg={d.project.task === "semantic_seg" || d.project.task === "panoptic"} normal={d.project.task === "anomaly"} />}
             />
           )}
         </Card>
         <div className="flex min-w-0 flex-col gap-5">
           <ProgressCard d={d} />
           {mine.length > 0 && <JobsCard jobs={mine} />}
-          {d.project.task === "classify" ? <ClassReadinessCard id={id} d={d} /> : d.project.task === "semantic_seg" ? <SegReadinessCard id={id} d={d} /> : d.project.task === "keypoint" ? <KptReadinessCard id={id} d={d} /> : READY_TASKS.includes(d.project.task) ? <ReadinessCard id={id} d={d} /> : <StatsCard id={id} items={d.items} />}
+          {oneClass(d.project.task) ? <ClassReadinessCard id={id} d={d} /> : d.project.task === "semantic_seg" ? <SegReadinessCard id={id} d={d} /> : d.project.task === "keypoint" ? <KptReadinessCard id={id} d={d} /> : READY_TASKS.includes(d.project.task) ? <ReadinessCard id={id} d={d} /> : <StatsCard id={id} items={d.items} />}
           {!["semantic_seg", "panoptic", "vos"].includes(d.project.task) && <ChecksCard id={id} />}
           <SnapshotsCard d={d} onTrain={(s) => { setSnapshot(s); setDialog("train"); }} />
         </div>
       </div>
 
-      <AddImagesDialog open={dialog === "add"} onClose={() => { setDialog(null); refresh(); }} id={id} classify={d.project.task === "classify"} />
+      <AddImagesDialog open={dialog === "add"} onClose={() => { setDialog(null); refresh(); }} id={id} task={d.project.task} />
       <ImportDialog open={dialog === "import"} onClose={() => { setDialog(null); refresh(); }} id={id} task={d.project.task} />
       <ExportDialog open={dialog === "export"} onClose={() => setDialog(null)} id={id} task={d.project.task} />
       {dialog === "explore" && <ExploreDialog source={{ dataset: id }} name={d.name} onClose={() => setDialog(null)} />}
@@ -290,14 +290,14 @@ function StatsCard({ id, items }: { id: number; items: number }) {
 export const READINESS_KEYS = ["unlabeled", "pending", "not_done", "multiple", "videos"] as const;
 
 /** Classification readiness: how many images a snapshot will use, which are left out and why. */
-export function ClassReadiness({ c, compact = false }: { c: ClassificationStats; compact?: boolean }) {
+export function ClassReadiness({ c, task, compact = false }: { c: ClassificationStats; task?: string; compact?: boolean }) {
   const { t } = useTranslation();
   const max = Math.max(1, ...c.per_class.map((x) => x.count));
   return (
     <div className="flex flex-col gap-3" data-testid="class-readiness">
       <p className="m-0 text-sm">
         <span className="num text-lg font-bold text-accent">{c.counts.labeled}</span>{" "}
-        {t("data.ready_used", { total: c.counts.total })}
+        {t("data.ready_used", { total: c.counts.total, ...about(task) })}
       </p>
       <ul className="m-0 flex list-none flex-col gap-1 p-0 text-[13px]">
         {READINESS_KEYS.filter((k) => c.counts[k] > 0).map((k) => (
@@ -321,7 +321,7 @@ export function ClassReadiness({ c, compact = false }: { c: ClassificationStats;
         </ul>
       )}
       {c.empty_classes.length > 0 && (
-        <p role="status" className="m-0 rounded-lg bg-gold-soft px-3 py-2 text-[13px] text-gold">{t("data.empty_classes", { names: c.empty_classes.join(", ") })}</p>
+        <p role="status" className="m-0 rounded-lg bg-gold-soft px-3 py-2 text-[13px] text-gold">{t("data.empty_classes", { names: c.empty_classes.join(", "), ...about(task) })}</p>
       )}
     </div>
   );
@@ -333,7 +333,7 @@ function ClassReadinessCard({ id, d }: { id: number; d: DatasetInfo }) {
   const c = stats.data?.classification;
   return (
     <Card title={t("data.readiness")}>
-      {!c ? <Loading /> : <ClassReadiness c={c} />}
+      {!c ? <Loading /> : <ClassReadiness c={c} task={d.project.task} />}
       <p className="mt-3 mb-0 text-xs text-muted">{t("data.ready_rule")}</p>
     </Card>
   );
@@ -518,8 +518,9 @@ function ChecksCard({ id }: { id: number }) {
 }
 
 // ---------------------------------------------------------------------- dialogs
-function AddImagesDialog({ open, onClose, id, classify }: { open: boolean; onClose: () => void; id: number; classify: boolean }) {
+function AddImagesDialog({ open, onClose, id, task }: { open: boolean; onClose: () => void; id: number; task: string }) {
   const { t } = useTranslation();
+  const classify = oneClass(task);
   const [folder, setFolder] = useState("");
   const [sorted, setSorted] = useState(false); // one folder per class
   const input = useRef<HTMLInputElement>(null);
@@ -532,7 +533,7 @@ function AddImagesDialog({ open, onClose, id, classify }: { open: boolean; onClo
         <div>
           <h3 className="mt-0 mb-2 text-sm font-bold">{t("data.from_browser")}</h3>
           <input ref={input} type="file" accept="image/*,video/*,.mp4,.avi,.mov,.mkv,.webm" multiple hidden onChange={(e) => { const f = [...(e.target.files ?? [])]; e.target.value = ""; if (f.length) { fromFolder.reset(); upload.mutate(f); } }} />
-          <Button variant="primary" onClick={() => input.current?.click()} disabled={upload.isPending}>{upload.isPending ? t("inf.uploading") : t("data.choose_files")}</Button>
+          <Button variant="primary" onClick={() => input.current?.click()} disabled={upload.isPending}>{upload.isPending ? t("inf.uploading") : t("data.choose_files", about(task))}</Button>
           <p className="mb-0 text-xs text-muted">{t("data.from_browser_hint")}</p>
         </div>
         <form onSubmit={(e) => { e.preventDefault(); if (folder.trim()) { upload.reset(); fromFolder.mutate(); } }}>
@@ -543,10 +544,10 @@ function AddImagesDialog({ open, onClose, id, classify }: { open: boolean; onClo
             <Button type="submit" disabled={!folder.trim() || fromFolder.isPending}>{t("data.register")}</Button>
           </div>
           <p className="mb-0 text-xs text-muted">{t("data.from_server_hint")}</p>
-          {classify && <label className="mt-2 flex items-center gap-2 text-sm"><input type="checkbox" checked={sorted} onChange={(e) => setSorted(e.target.checked)} />{t("data.folder_classes")}</label>}
+          {classify && <label className="mt-2 flex items-center gap-2 text-sm"><input type="checkbox" checked={sorted} onChange={(e) => setSorted(e.target.checked)} />{t("data.folder_classes", about(task))}</label>}
         </form>
-        {classify && <p className="m-0 text-xs text-muted">{t("data.folder_classes_zip")}</p>}
-        {res && <p role="status" className="m-0 text-sm text-accent">{t("data.added", { count: res.added })}{"classed" in res && res.classed ? ` ${t("data.classed", { count: res.classed })}` : ""}</p>}
+        {classify && <p className="m-0 text-xs text-muted">{t("data.folder_classes_zip", about(task))}</p>}
+        {res && <p role="status" className="m-0 text-sm text-accent">{t("data.added", { count: res.added })}{"classed" in res && res.classed ? ` ${t("data.classed", { count: res.classed, ...about(task) })}` : ""}</p>}
         {(upload.error || fromFolder.error) && <ErrorBox error={upload.error ?? fromFolder.error} />}
       </div>
     </Modal>
@@ -555,14 +556,14 @@ function AddImagesDialog({ open, onClose, id, classify }: { open: boolean; onClo
 
 const FORMATS = ["coco", "yolo", "voc", "mot"] as const;
 /** Formats a project can exchange: image classes travel only in COCO-style classification files. */
-const TASK_FORMATS: Record<string, readonly string[]> = { rotated: ["coco", "dota", "yolo"], ocr: ["icdar", "coco"], anomaly: ["mvtec", "coco"], panoptic: ["coco"], vos: ["davis"], classify: ["folders", "coco"], semantic_seg: ["masks", "coco"] };
+const TASK_FORMATS: Record<string, readonly string[]> = { rotated: ["coco", "dota", "yolo"], ocr: ["icdar", "coco"], anomaly: ["mvtec", "coco"], panoptic: ["coco"], vos: ["davis"], classify: ["folders", "coco"], video: ["folders", "coco"], semantic_seg: ["masks", "coco"] };
 const formatsFor = (task: string): readonly string[] => TASK_FORMATS[task] ?? (task === "keypoint" ? (["coco"] as const) : FORMATS);
-const exportFormatsFor = (task: string): readonly string[] => (task === "keypoint" ? (["coco", "pose"] as const) : task === "semantic_seg" ? (["masks"] as const) : formatsFor(task));
-const formatHint = (task: string, format: string) => (format === "folders" ? "data.format_hint_folders" : task === "classify" ? "data.format_hint_classes" : task === "keypoint" ? "data.format_hint_keypoints" : task === "semantic_seg" ? (format === "coco" ? "data.format_hint_outlines" : "data.format_hint_masks") : TASK_FORMATS[task] ? `data.format_hint_${task}_${format}` : `data.format_hint_${format}`);
+const exportFormatsFor = (task: string): readonly string[] => (task === "keypoint" ? (["coco", "pose"] as const) : task === "semantic_seg" ? (["masks"] as const) : task === "video" ? (["coco"] as const) : formatsFor(task));
+const formatHint = (task: string, format: string) => (format === "folders" ? "data.format_hint_folders" : oneClass(task) ? "data.format_hint_classes" : task === "keypoint" ? "data.format_hint_keypoints" : task === "semantic_seg" ? (format === "coco" ? "data.format_hint_outlines" : "data.format_hint_masks") : TASK_FORMATS[task] ? `data.format_hint_${task}_${format}` : `data.format_hint_${format}`);
 
 function ImportDialog({ open, onClose, id, task }: { open: boolean; onClose: () => void; id: number; task: string }) {
   const { t } = useTranslation();
-  const classify = task === "classify";
+  const classify = oneClass(task);
   const [format, setFormat] = useState<string>(formatsFor(task)[0]);
   const [mode, setMode] = useState<"replace" | "append">("replace");
   const [file, setFile] = useState<File | null>(null);
@@ -571,7 +572,7 @@ function ImportDialog({ open, onClose, id, task }: { open: boolean; onClose: () 
   return (
     <Modal open={open} onOpenChange={(o) => { if (!o) { run.reset(); onClose(); } }} title={t("data.import")}>
       <form className="flex flex-col gap-4" onSubmit={(e) => { e.preventDefault(); if (file) run.mutate(); }}>
-        <Field label={t("data.format")} htmlFor="im-format" hint={t(formatHint(task, format))}>
+        <Field label={t("data.format")} htmlFor="im-format" hint={t(formatHint(task, format), about(task))}>
           <select id="im-format" value={format} onChange={(e) => setFormat(e.target.value)} className={inputCls}>
             {formatsFor(task).map((f) => <option key={f} value={f}>{t(`data.fmt_${f}`)}</option>)}
           </select>
@@ -584,7 +585,7 @@ function ImportDialog({ open, onClose, id, task }: { open: boolean; onClose: () 
         {format === "coco" && task === "detect" && <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={polygons} onChange={(e) => setPolygons(e.target.checked)} />{t("data.keep_polygons")}</label>}
         {run.data && (
           <p role="status" className="m-0 text-sm text-accent">
-            {task === "semantic_seg" ? t("data.imported_masks", { count: run.data.items }) : t(classify ? "data.imported_classes" : task === "keypoint" ? "data.imported_kpt" : task === "vos" ? "data.imported_vos" : task === "panoptic" ? "data.imported_panoptic" : "data.imported", { items: run.data.items, boxes: run.data.annotations })}
+            {task === "semantic_seg" ? t("data.imported_masks", { count: run.data.items }) : t(classify ? "data.imported_classes" : task === "keypoint" ? "data.imported_kpt" : task === "vos" ? "data.imported_vos" : task === "panoptic" ? "data.imported_panoptic" : "data.imported", { items: run.data.items, boxes: run.data.annotations, ...about(task) })}
             {!!run.data.added && <> {t("data.added", { count: run.data.added })}</>}
             {run.data.unmatched_count > 0 && <span className="text-gold"> {t("data.unmatched", { count: run.data.unmatched_count })}</span>}
           </p>
@@ -598,7 +599,7 @@ function ImportDialog({ open, onClose, id, task }: { open: boolean; onClose: () 
 
 function ExportDialog({ open, onClose, id, task }: { open: boolean; onClose: () => void; id: number; task: string }) {
   const { t } = useTranslation();
-  const [format, setFormat] = useState<string>(formatsFor(task)[0]);
+  const [format, setFormat] = useState<string>(exportFormatsFor(task)[0]);
   const [allItems, setAll] = useState(false);
   const [step, setStep] = useState(1);
   const [pending, setPending] = useState(false);
@@ -612,7 +613,7 @@ function ExportDialog({ open, onClose, id, task }: { open: boolean; onClose: () 
         </Field>
         <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={allItems} onChange={(e) => setAll(e.target.checked)} />{t("data.export_all")}</label>
         {task === "keypoint" && <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={pending} onChange={(e) => setPending(e.target.checked)} />{t("data.export_pending")}</label>}
-        {task === "detect" || !task ? <FrameStep id="ex-step" value={step} onChange={setStep} /> : <p className="m-0 text-[13px] text-muted">{t(format === "pose" ? "data.format_hint_pose" : formatHint(task, format))}</p>}
+        {task === "detect" || !task ? <FrameStep id="ex-step" value={step} onChange={setStep} /> : <p className="m-0 text-[13px] text-muted">{t(format === "pose" ? "data.format_hint_pose" : formatHint(task, format), about(task))}</p>}
         <div className="flex justify-end">
           <a href={ann.exportUrl(id, format, allItems, step, pending)} download className="inline-flex h-10 items-center rounded-[10px] bg-accent px-4 text-sm font-bold text-accent-ink no-underline hover:bg-accent-hi">{t("data.download")}</a>
         </div>
@@ -653,7 +654,7 @@ function PrelabelDialog({ open, onClose, d }: { open: boolean; onClose: () => vo
   const [jobId, setJobId] = useState<number | null>(null);
   const [recipe, setRecipe] = useState("builtin/recipes/yolox_s_coco.yaml");
   const [weights, setWeights] = useState("yolox_s");
-  const classify = d.project.task === "classify";
+  const classify = oneClass(d.project.task);
   const seg = d.project.task === "semantic_seg";
   const kpt = d.project.task === "keypoint";
   const kit = KIT_TASKS.includes(d.project.task), vos = d.project.task === "vos";
@@ -684,7 +685,7 @@ function PrelabelDialog({ open, onClose, d }: { open: boolean; onClose: () => vo
   return (
     <Modal open={open} onOpenChange={(o) => { if (!o) { run.reset(); onClose(); } }} title={t("data.prelabel")}>
       <form className="flex flex-col gap-4" onSubmit={(e) => { e.preventDefault(); run.mutate(); }}>
-        <p className="m-0 text-[13px] text-muted">{t(classify ? "data.prelabel_hint_classify" : kit ? `data.prelabel_hint_${d.project.task}` : seg ? "data.prelabel_hint_seg" : kpt ? "data.prelabel_hint_kpt" : "data.prelabel_hint")}</p>
+        <p className="m-0 text-[13px] text-muted">{t(classify ? "data.prelabel_hint_classify" : kit ? `data.prelabel_hint_${d.project.task}` : seg ? "data.prelabel_hint_seg" : kpt ? "data.prelabel_hint_kpt" : "data.prelabel_hint", about(d.project.task))}</p>
         <div role="radiogroup" className="flex gap-1 rounded-[10px] bg-inner p-1">
           {(["job", "recipe"] as const).map((m) => (
             <button key={m} type="button" role="radio" aria-checked={source === m} onClick={() => setSource(m)}
@@ -698,7 +699,7 @@ function PrelabelDialog({ open, onClose, d }: { open: boolean; onClose: () => vo
                 {trainJobs.map((j) => <option key={j.id} value={j.id}>#{j.id} {j.name}</option>)}
               </select>
             </Field>
-          ) : <p className="m-0 text-sm text-gold">{t(ownOnly ? "data.no_trained_own" : "data.no_trained")}</p>
+          ) : <p className="m-0 text-sm text-gold">{t(ownOnly ? "data.no_trained_own" : "data.no_trained", about(d.project.task))}</p>
         ) : (
           <>
             <Field label={t("inf.recipe")} htmlFor="pl-recipe">
@@ -714,9 +715,9 @@ function PrelabelDialog({ open, onClose, d }: { open: boolean; onClose: () => vo
         {!vos && d.project.task !== "anomaly" && <Field label={`${t("inf.conf")} ${conf.toFixed(2)}`} htmlFor="pl-conf" hint={seg ? t("data.seg_conf_hint") : kpt ? t("data.kpt_conf_hint") : undefined}>
           <input id="pl-conf" type="range" min={0} max={0.95} step={0.05} value={conf} onChange={(e) => setConf(Number(e.target.value))} />
         </Field>}
-        {!vos && <Field label={t("data.mode")} htmlFor="pl-mode" hint={t(kit ? `data.kit_mode_hint_${mode}` : seg ? `data.seg_mode_hint_${mode}` : kpt ? `data.kpt_mode_hint_${mode}` : `data.mode_hint_${mode}`)}>
+        {!vos && <Field label={t("data.mode", about(d.project.task))} htmlFor="pl-mode" hint={t(kit ? `data.kit_mode_hint_${mode}` : seg ? `data.seg_mode_hint_${mode}` : kpt ? `data.kpt_mode_hint_${mode}` : `data.mode_hint_${mode}`, about(d.project.task))}>
           <select id="pl-mode" value={mode} onChange={(e) => setMode(e.target.value)} className={inputCls}>
-            {(imageLevel ? ["unlabeled", "all"] : ["unlabeled", "all", "analyze"]).map((m) => <option key={m} value={m}>{t(`data.mode_${m}`)}</option>)}
+            {(imageLevel ? ["unlabeled", "all"] : ["unlabeled", "all", "analyze"]).map((m) => <option key={m} value={m}>{t(`data.mode_${m}`, about(d.project.task))}</option>)}
           </select>
         </Field>}
         {mode !== "analyze" && !imageLevel && !!d.videos && <FrameStep id="pl-step" value={videoStep} onChange={setVideoStep} hint={t("data.video_step_hint")} />}
@@ -733,7 +734,7 @@ const PRACTICE = "Practice shapes";
 const PRACTICE_RECIPE = "builtin/recipes/yolox_synthetic_smoke.yaml";
 
 /** Small recipes made for own data, the first choice of their tasks (detection: see TrainDialog). */
-const START_WITH: Record<string, string> = { classify: "builtin/recipes/resnet18_cls.yaml", semantic_seg: "builtin/recipes/resnet18_seg.yaml", keypoint: "builtin/recipes/resnet18_kpt.yaml" };
+const START_WITH: Record<string, string> = { classify: "builtin/recipes/resnet18_cls.yaml", video: "builtin/recipes/r2plus1d_r18_video.yaml", semantic_seg: "builtin/recipes/resnet18_seg.yaml", keypoint: "builtin/recipes/resnet18_kpt.yaml" };
 
 /** Published weights of another model that fit all but the new parts of a recipe without weights of its own. */
 const CLOSE_WEIGHTS: Record<string, string> = { "builtin/recipes/yolox_s_seg_coco.yaml": "yolox_s" };
@@ -748,7 +749,7 @@ export function TrainDialog({ open, onClose, d, snapshot }: { open: boolean; onC
   const [typed, setWeights] = useState<string | null>(null); // null: what is known for the recipe
   const [epochs, setEpochs] = useState("");
   const [size, setSize] = useState(""); // of a batch
-  const classify = d.project.task === "classify";
+  const classify = oneClass(d.project.task);
   const seg = d.project.task === "semantic_seg";
   const kpt = d.project.task === "keypoint";
   const action = d.project.task === "action";
@@ -785,8 +786,8 @@ export function TrainDialog({ open, onClose, d, snapshot }: { open: boolean; onC
   return (
     <Modal open={open} onOpenChange={(o) => { if (!o) { run.reset(); onClose(); } }} title={t("data.snapshot_train")}>
       <form className="flex flex-col gap-4" onSubmit={(e) => { e.preventDefault(); run.mutate(); }}>
-        <p className="m-0 text-[13px] text-muted">{snapshot ? t("data.train_existing", { name: snapshot.name }) : classify ? t("data.snapshot_hint_classify") : seg ? t("data.snapshot_hint_seg") : kpt ? t("data.snapshot_hint_kpt") : action ? t("act.snapshot_hint") : counted ? t(`data.r_${d.project.task}_rule`) : t("data.snapshot_hint", { count: done })}</p>
-        {classify && !snapshot && (readiness ? <div className="rounded-lg border border-line p-3"><ClassReadiness c={readiness} compact /></div> : <Loading />)}
+        <p className="m-0 text-[13px] text-muted">{snapshot ? t("data.train_existing", { name: snapshot.name }) : classify ? t("data.snapshot_hint_classify", about(d.project.task)) : seg ? t("data.snapshot_hint_seg") : kpt ? t("data.snapshot_hint_kpt") : action ? t("act.snapshot_hint") : counted ? t(`data.r_${d.project.task}_rule`) : t("data.snapshot_hint", { count: done })}</p>
+        {classify && !snapshot && (readiness ? <div className="rounded-lg border border-line p-3"><ClassReadiness c={readiness} task={d.project.task} compact /></div> : <Loading />)}
         {counted && !snapshot && (ready ? <div className="rounded-lg border border-line p-3"><ReadinessList c={ready} task={d.project.task} compact /></div> : <Loading />)}
         {kpt && !snapshot && (kptReady ? <div className="rounded-lg border border-line p-3"><KptReadiness c={kptReady} compact /></div> : <Loading />)}
         {seg && !snapshot && (segReady ? <div className="rounded-lg border border-line p-3"><SegReadiness c={segReady} compact /></div> : <Loading />)}
@@ -881,7 +882,7 @@ function LabelsDialog({ open, onClose, d }: { open: boolean; onClose: () => void
     onSuccess: onClose,
   });
   const set = (i: number, patch: Partial<Label> & { attrText?: string }) => setRows((rs) => rs.map((r, j) => (j === i ? { ...r, ...patch } : r)));
-  if (["classify", "semantic_seg", "panoptic", "anomaly"].includes(d.project.task)) return <ClassesDialog open={open} onClose={onClose} d={d} />;
+  if (["classify", "video", "semantic_seg", "panoptic", "anomaly"].includes(d.project.task)) return <ClassesDialog open={open} onClose={onClose} d={d} />;
   if (d.project.task === "keypoint") return <SkeletonDialog open={open} onClose={onClose} d={d} />;
   return (
     <Modal open={open} onOpenChange={(o) => !o && onClose()} title={t("data.edit_labels")} wide>

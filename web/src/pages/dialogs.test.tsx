@@ -26,6 +26,7 @@ function open(path: string) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(<QueryClientProvider client={client}><MemoryRouter initialEntries={[path]}><AppRoutes /></MemoryRouter></QueryClientProvider>);
 }
+const recipe = (name: string, task: string, more = {}) => ({ id: `builtin/recipes/${name}.yaml`, name, task, ...more });
 const dialog = async () => within(await screen.findByRole("dialog"));
 
 describe("choosing a file", () => {
@@ -181,7 +182,6 @@ describe("classes of a project", () => {
   });
 
   it("trains a keypoint project on a keypoint model, and warns about a single finished file", async () => {
-    const recipe = (name: string, task: string, more = {}) => ({ id: `builtin/recipes/${name}.yaml`, name, task, ...more });
     routes["GET /api/recipes"] = () => ({ body: [recipe("yolox_s_voc", "detect"), recipe("resnet18_kpt", "keypoint"), recipe("simplepose_r18_coco", "keypoint", { weights: "simplepose_r18_coco" })] });
     routes["GET /api/annotate/datasets/3"] = () => ({ body: { ...info("keypoint"), status_counts: { ...counts, done: 1 } } });
     routes["GET /api/annotate/datasets/3/items"] = () => ({ body: { items: [], next: null } });
@@ -196,6 +196,31 @@ describe("classes of a project", () => {
     fireEvent.change(d.getByLabelText("Model recipe"), { target: { value: "builtin/recipes/simplepose_r18_coco.yaml" } });
     expect(d.getByLabelText("Initial weights")).toHaveValue("simplepose_r18_coco");
     expect(d.getByRole("alert")).toHaveTextContent(/single finished file/i);
+  });
+
+  it("takes the classes of videos from their folders and trains a video model", async () => {
+    const ready = { counts: { total: 4, labeled: 4, unlabeled: 0, multiple: 0, pending: 0, not_done: 0, videos: 0 }, per_class: [], empty_classes: [], examples: {} };
+    routes["GET /api/recipes"] = () => ({ body: [recipe("r2plus1d_r18_k400", "video"), recipe("r2plus1d_r18_video", "video"), recipe("resnet18_cls", "classify")] });
+    routes["GET /api/annotate/datasets/3"] = () => ({ body: { ...info("video"), items: 4, status_counts: { ...counts, done: 4 } } });
+    routes["GET /api/annotate/datasets/3/items"] = () => ({ body: { items: [], next: null } });
+    routes["GET /api/jobs"] = () => ({ body: { jobs: [], next: null } });
+    routes["GET /api/system"] = () => ({ body: { scheduler: { gpus: [] }, gpus: [] } });
+    routes["GET /api/annotate/datasets/3/stats"] = () => ({ body: { labels: [], tags: [], boxes: 0, sizes: { small: 0, medium: 0, large: 0 }, size_hist: [], imbalance: null, status_counts: counts, classification: ready } });
+    routes["POST /api/annotate/datasets/3/folder"] = () => ({ body: { added: 4, classed: 4 } });
+    open("/data/3");
+    fireEvent.click((await screen.findAllByRole("button", { name: "Add images or videos" }))[0]);
+    let d = await dialog();
+    fireEvent.change(d.getByRole("textbox"), { target: { value: "/set" } });
+    fireEvent.click(d.getByRole("checkbox", { name: /sub-folders are the classes \(run/ }));
+    fireEvent.click(d.getByRole("button", { name: "Add folder" }));
+    expect(await d.findByRole("status")).toHaveTextContent("4 videos got their class.");
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
+    fireEvent.click(await screen.findByRole("button", { name: "Train on it" }));
+    d = await dialog();
+    await d.findByRole("option", { name: /r2plus1d_r18_video/ });
+    expect((d.getByLabelText("Model recipe") as HTMLSelectElement).value).toBe("builtin/recipes/r2plus1d_r18_video.yaml");
+    expect(d.queryByRole("option", { name: /resnet18_cls/ })).toBeNull();
+    expect(d.getByText(/of 4 videos will be used/)).toBeInTheDocument();
   });
 
   it("takes the classes from the folders", async () => {
