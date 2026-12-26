@@ -69,6 +69,8 @@ class Item(Base):
     status: Mapped[str] = mapped_column(String(20), default="unlabeled")
     n_ann: Mapped[int] = mapped_column(Integer, default=0)  # accepted annotations
     n_pending: Mapped[int] = mapped_column(Integer, default=0)  # model predictions waiting for review
+    # how unsure the model is of these predictions, 0 to 1; NULL when none waits or they carry no confidence
+    doubt: Mapped[float | None] = mapped_column(Float, nullable=True, default=None)
     fp: Mapped[int] = mapped_column(Integer, default=0)  # from the last error analysis
     fn: Mapped[int] = mapped_column(Integer, default=0)
     split: Mapped[str] = mapped_column(String(10), default="")  # train | val | test: fixed; "": snapshots decide

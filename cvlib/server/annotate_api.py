@@ -20,7 +20,7 @@ from cvlib.annotate.formats import FORMATS, bundle_from_bytes, export, import_an
 from cvlib.annotate.prelabel import MODES
 from cvlib.annotate.prelabel_kits import KIT_TASKS, check_kit_model
 from cvlib.annotate.shapes import mask_shape
-from cvlib.annotate.store import CLASS_TASKS, cache_key
+from cvlib.annotate.store import CLASS_TASKS, ORDERS, cache_key
 from cvlib.annotate.video import READER
 from cvlib.engine.predictor import check_weights
 
@@ -391,8 +391,8 @@ def annotate_router(store: AnnotationStore, scheduler: Any, recipe_path: Callabl
     def items(dataset_id: int, status: str | None = None, after: int | None = None,
               limit: Annotated[int, Query(ge=1, le=1000)] = 200, order: str = "id",
               q: str | None = None, split: str | None = None) -> dict[str, Any]:
-        if order not in ("id", "errors", "pending"):
-            raise HTTPException(422, "order must be id, errors or pending")
+        if order != "id" and order not in ORDERS:
+            raise HTTPException(422, f"order must be id, {', '.join(ORDERS)}")
         return guard(lambda: store.list_items(dataset_id, status, after, limit, order, q, split))
 
     @r.get("/datasets/{dataset_id}/split")
@@ -554,12 +554,15 @@ def annotate_router(store: AnnotationStore, scheduler: Any, recipe_path: Callabl
 
     # ------------------------------------------------------------------ items
     @r.get("/items/{item_id}")
-    def item(item_id: int, status: str | None = None,
+    def item(item_id: int, status: str | None = None, order: str = "id",
              frame: Annotated[int | None, Query(ge=0)] = None) -> dict[str, Any]:
         """The item, its annotations (``frame``: only a video frame's) and its neighbours (among items with ``status``,
-        if given)."""
+        if given, in the ``order`` of the list)."""
+        if order != "id" and order not in ORDERS:
+            raise HTTPException(422, f"order must be id, {', '.join(ORDERS)}")
         it = guard(lambda: store.get_item(item_id))
-        return {"item": it, "annotations": store.get_annotations(item_id, frame), **store.neighbours(item_id, status)}
+        return {"item": it, "annotations": store.get_annotations(item_id, frame),
+                **store.neighbours(item_id, status, order)}
 
     @r.put("/items/{item_id}/annotations")
     def save(item_id: int, body: SaveIn, frame: Annotated[int | None, Query(ge=0)] = None) -> dict[str, Any]:

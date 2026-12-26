@@ -82,6 +82,7 @@ export interface Item {
   status: ItemStatus;
   n_ann: number;
   n_pending: number;
+  doubt?: number | null; // how unsure the model is of the predictions waiting for review, 0 to 1
   fp: number;
   fn: number;
   updated_at: number;
@@ -134,7 +135,14 @@ export interface KeypointFrames {
 export interface PoseImport { videos: { item_id: number; name: string; frames: number }[]; skipped: { sequence: string; reason: string }[] }
 export interface Issue { kind: string; item_id: number; item: string; annotation_id: number | null; [k: string]: unknown }
 export interface Checks { totals: Record<string, number>; issues: Issue[]; truncated: boolean }
-export type ItemOrder = "id" | "errors" | "pending";
+export type ItemOrder = "id" | "errors" | "pending" | "unsure";
+/** The items the annotation page walks through, as in its address: ``status=unlabeled&order=unsure``. */
+export const queueOf = (from: URLSearchParams | { status?: string; order?: string }): string | undefined => {
+  const get = (k: string) => (from instanceof URLSearchParams ? from.get(k) : (from as Record<string, string | undefined>)[k]);
+  return new URLSearchParams(QUEUE.flatMap((k) => { const v = get(k); return v && v !== "id" ? [[k, v]] : []; })).toString() || undefined;
+};
+export const queueParts = (queue?: string): { status?: string; order?: ItemOrder } => Object.fromEntries(new URLSearchParams(queue));
+const QUEUE = ["status", "order"];
 
 const BASE = "/api/annotate";
 
@@ -206,8 +214,8 @@ export const ann = {
   prelabel: (id: number, body: { recipe?: string; weights?: string; job_id?: number; conf?: number; mode?: string; video_step?: number; item_id?: number; frame?: number; direction?: string }) =>
     send<Job>("POST", `/datasets/${id}/prelabel`, body),
   /** ``frame``: only the annotations of that video frame (an image's are all on frame 0). */
-  item: (id: number, status?: string, frame?: number) => {
-    const q = new URLSearchParams({ ...(status ? { status } : {}), ...(frame != null ? { frame: String(frame) } : {}) }).toString();
+  item: (id: number, queue?: string, frame?: number) => {
+    const q = new URLSearchParams({ ...queueParts(queue), ...(frame != null ? { frame: String(frame) } : {}) }).toString();
     return req<{ item: Item; annotations: Ann[]; prev: number | null; next: number | null }>(`/items/${id}${q ? `?${q}` : ""}`);
   },
   save: (id: number, annotations: Ann[], status?: ItemStatus, frame?: number) =>

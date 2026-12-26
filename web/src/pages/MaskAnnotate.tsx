@@ -28,7 +28,7 @@ export const RULE_KEY = "cvlib.mask.rule", OPACITY_KEY = "cvlib.mask.opacity";
 
 /** The pixel annotator. In a semantic segmentation project a pixel has a class; in a panoptic project it belongs to a segment,
  * and the segment has a class: a stuff class is one segment per image, every object of a thing class its own. */
-export function MaskAnnotate({ id, status, dataset }: { id: number; status?: string; dataset: DatasetInfo }) {
+export function MaskAnnotate({ id, walk, dataset }: { id: number; walk?: string; dataset: DatasetInfo }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const qc = useQueryClient();
@@ -37,7 +37,7 @@ export function MaskAnnotate({ id, status, dataset }: { id: number; status?: str
   const byId = useMemo(() => new Map(classes.map((c) => [c.id, c])), [classes]);
   const classTable = useMemo<SegmentTable>(() => Object.fromEntries(classes.map((c) => [c.id, c.id])), [classes]); // semantic: a value is its class
 
-  const data = useQuery({ queryKey: ["ann", "item", id, status], queryFn: () => ann.item(id, status), staleTime: 0, gcTime: 0, refetchOnReconnect: false });
+  const data = useQuery({ queryKey: ["ann", "item", id, walk], queryFn: () => ann.item(id, walk), staleTime: 0, gcTime: 0, refetchOnReconnect: false });
   const [item, setItem] = useState<Item | null>(null);
   const [size, setSize] = useState<Size | null>(null);
   const [layers, setLayers] = useState<Layers | null>(null);
@@ -140,7 +140,7 @@ export function MaskAnnotate({ id, status, dataset }: { id: number; status?: str
     if (statusChange && !latest.current.layers) return; // still loading: moving on now would not set the status
     const ok = await flush(statusChange);
     if (!ok) return;
-    if (target != null) navigate(`/annotate/${target}${status ? `?status=${status}` : ""}`);
+    if (target != null) navigate(`/annotate/${target}${walk ? `?${walk}` : ""}`);
     else if (statusChange) setMessage(t("annotate.end"));
   }, [flush, navigate, status, t]);
 
@@ -321,7 +321,7 @@ export function MaskAnnotate({ id, status, dataset }: { id: number; status?: str
         <button type="button" onClick={() => void go(data.data?.next, "done")} title="Enter" className="h-9 rounded-lg bg-accent px-3 text-sm font-bold text-accent-ink hover:bg-accent-hi">{t("annotate.mark_done")}</button>
       </header>
       <div className="flex min-h-0 flex-1">
-        {strip && <Strip datasetId={item.dataset_id} status={status} current={item.id} onPick={(target) => void go(target)} />}
+        {strip && <Strip datasetId={item.dataset_id} walk={walk} current={item.id} onPick={(target) => void go(target)} />}
         {item.kind === "video" || loadError || !size || !layers ? (
           <div className="min-w-0 flex-1 p-6">{item.kind === "video" ? <p className="text-sm text-muted">{t("mask.video")}</p> : loadError ? <ErrorBox error={loadError} /> : <Loading />}</div>
         ) : (

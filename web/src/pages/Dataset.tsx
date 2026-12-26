@@ -13,7 +13,7 @@ import { VirtualGrid } from "../components/VirtualGrid";
 import { ExploreDialog } from "../components/ExploreDialog";
 import { Bar, Button, Card, Empty, ErrorBox, Field, Loading, PageHeader, StatusBadge, Tag, WarningList, compactCls, inputCls } from "../components/ui";
 import { api, type Job, type Recipe } from "../lib/api";
-import { about, ann, ITEM_STATUSES, oneClass, parseNames, STATUS_TONE, type AttrDef, type ClassificationStats, type DatasetInfo, type Item, type ItemOrder, type KeypointStats, type GroupBy, type Readiness, type KptIssueKey, type Label, type SegmentationStats, type Snapshot, type SnapshotSplit, type TagDef } from "../lib/annotate";
+import { about, ann, ITEM_STATUSES, oneClass, parseNames, queueOf, STATUS_TONE, type AttrDef, type ClassificationStats, type DatasetInfo, type Item, type ItemOrder, type KeypointStats, type GroupBy, type Readiness, type KptIssueKey, type Label, type SegmentationStats, type Snapshot, type SnapshotSplit, type TagDef } from "../lib/annotate";
 import type { Skeleton } from "../lib/keypoints";
 import { useLive } from "../lib/live";
 import { ActionDataset } from "./ActionDataset";
@@ -45,7 +45,7 @@ function MediaDataset({ id }: { id: number }) {
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
 
   const status = (ITEM_STATUSES as string[]).includes(filter) ? filter : undefined;
-  const order: ItemOrder = filter === "errors" || filter === "pending" ? filter : "id";
+  const order: ItemOrder = filter === "errors" || filter === "pending" || filter === "unsure" ? filter : "id";
   const items = useInfiniteQuery({
     queryKey: ["ann", "items", id, filter, q],
     queryFn: ({ pageParam }) => ann.items(id, { status, order, q: q || undefined, after: pageParam, limit: 300 }),
@@ -77,9 +77,10 @@ function MediaDataset({ id }: { id: number }) {
     if (fresh) void refresh();
   }, [mine, jobs.data]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const queue = queueOf({ status, order });
   const annotateFrom = (it?: Item) => {
     const target = it ?? all.find((x) => x.status === "unlabeled" || x.status === "in_progress") ?? all[0];
-    if (target) navigate(`/annotate/${target.id}${status ? `?status=${status}` : ""}`);
+    if (target) navigate(`/annotate/${target.id}${queue ? `?${queue}` : ""}`);
   };
 
   const g = t("data.dataset");
@@ -124,8 +125,8 @@ function MediaDataset({ id }: { id: number }) {
         <Card>
           <div className="mb-3 flex flex-wrap items-center gap-2">
             <div role="radiogroup" aria-label={t("data.filter")} className="flex flex-wrap gap-1">
-              {(["all", ...ITEM_STATUSES, "pending", "errors"] as Filter[]).map((f) => (
-                <button key={f} type="button" role="radio" aria-checked={filter === f} onClick={() => setFilter(f)}
+              {(["all", ...ITEM_STATUSES, "pending", "unsure", "errors"] as Filter[]).map((f) => (
+                <button key={f} type="button" role="radio" aria-checked={filter === f} title={f === "unsure" ? t("data.unsure_hint") : undefined} onClick={() => setFilter(f)}
                   className={clsx("h-8 rounded-lg px-3 text-[13px]", filter === f ? "bg-hover text-text" : "text-muted hover:text-text")}>
                   {t(`data.f_${f}`)}{f === "pending" && d.pending ? ` ${d.pending}` : ""}{f === "errors" && d.errors ? ` ${d.errors}` : ""}
                 </button>
@@ -137,7 +138,7 @@ function MediaDataset({ id }: { id: number }) {
           {items.error && <ErrorBox error={items.error} />}
           {items.data && !all.length && (
             <Empty>
-              {d.items ? t("data.no_match") : <><div className="mb-3 text-text">{t("data.no_items", about(d.project.task))}</div><Button variant="primary" onClick={() => setDialog("add")}>{t("data.add_images")}</Button></>}
+              {d.items ? t(filter === "unsure" && !q ? "data.no_unsure" : "data.no_match") : <><div className="mb-3 text-text">{t("data.no_items", about(d.project.task))}</div><Button variant="primary" onClick={() => setDialog("add")}>{t("data.add_images")}</Button></>}
             </Empty>
           )}
           {all.length > 0 && (
@@ -146,7 +147,7 @@ function MediaDataset({ id }: { id: number }) {
               height="calc(100vh - 300px)"
               label={t("data.items")}
               onEnd={() => { if (items.hasNextPage && !items.isFetchingNextPage) void items.fetchNextPage(); }}
-              render={(it) => <Thumb item={it} onOpen={() => annotateFrom(it)} classes={oneClass(d.project.task) ? d.project.tags : undefined} seg={d.project.task === "semantic_seg" || d.project.task === "panoptic"} normal={d.project.task === "anomaly"} />}
+              render={(it) => <Thumb item={it} onOpen={() => annotateFrom(it)} classes={oneClass(d.project.task) ? d.project.tags : undefined} seg={d.project.task === "semantic_seg" || d.project.task === "panoptic"} normal={d.project.task === "anomaly"} doubt={filter === "unsure"} />}
             />
           )}
         </Card>
@@ -171,7 +172,7 @@ function MediaDataset({ id }: { id: number }) {
   );
 }
 
-function Thumb({ item, onOpen, classes, seg = false, normal = false }: { item: Item; onOpen: () => void; classes?: TagDef[]; seg?: boolean; normal?: boolean }) {
+function Thumb({ item, onOpen, classes, seg = false, normal = false, doubt = false }: { item: Item; onOpen: () => void; classes?: TagDef[]; seg?: boolean; normal?: boolean; doubt?: boolean }) {
   const { t } = useTranslation();
   const name = (id: number) => classes?.find((c) => c.id === id)?.name ?? `#${id}`;
   const known = (id: number) => !classes || classes.some((c) => c.id === id); // a removed class no longer counts
@@ -186,6 +187,7 @@ function Thumb({ item, onOpen, classes, seg = false, normal = false }: { item: I
         <span className="truncate">{item.name.split("/").pop()}</span>
         <span className="ml-auto flex gap-1">
           {!classes && item.n_pending > 0 && <Tag tone="blue">{item.n_pending}?</Tag>}
+          {doubt && item.doubt != null && <Tag tone="gold">{t("data.doubt", { n: Math.round(item.doubt * 100) })}</Tag>}
           {item.fp + item.fn > 0 && <Tag tone="red">{t("data.err", { fp: item.fp, fn: item.fn })}</Tag>}
           {classes ? (
             <>

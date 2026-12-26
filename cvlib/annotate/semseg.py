@@ -115,10 +115,11 @@ class SegmentationStore:
             remove_file(tmp)
 
     def save_item_mask(self, item_id: int, mask: np.ndarray, layer: str = "label",
-                       status: str | None = None) -> dict[str, Any]:
+                       status: str | None = None, doubt: float | None = None) -> dict[str, Any]:
         """Store a mask layer of an image. Values must be 0 or class ids of the project (values already in
         the stored layer stay allowed, so an image that still holds a deleted class can be saved). Saving
-        labels drops the pending pixels they cover. Returns the updated item."""
+        labels drops the pending pixels they cover. ``doubt`` (0 to 1) says how unsure the model is of a
+        pending layer. Returns the updated item."""
         from cvlib.annotate.db import ITEM_STATUSES
 
         if status is not None and status not in ITEM_STATUSES:
@@ -135,10 +136,10 @@ class SegmentationStore:
                              f"{it['width']}x{it['height']}")
         allowed = _class_ids(project) | {IGNORE_VALUE}
         with _LOCK:
-            return self._store_mask(item_id, project, mask, layer, status, allowed)
+            return self._store_mask(item_id, project, mask, layer, status, allowed, doubt)
 
     def _store_mask(self, item_id: int, project: dict[str, Any], mask: np.ndarray, layer: str, status: str | None,
-                    allowed: set[int]) -> dict[str, Any]:
+                    allowed: set[int], doubt: float | None = None) -> dict[str, Any]:
         from cvlib.annotate.db import Item
 
         old = self.read_item_mask(item_id, layer)
@@ -165,6 +166,8 @@ class SegmentationStore:
             n_classes = 0 if label is None else int(np.count_nonzero(np.bincount(label.ravel(), minlength=256)[1:]))
             row.n_ann = n_classes
             row.n_pending = int(pending is not None and bool(pending.any()))
+            if layer == "pending" or not row.n_pending:
+                row.doubt = doubt if row.n_pending else None
             if status is not None:
                 row.status = status
             elif row.status == "unlabeled" and n_classes:

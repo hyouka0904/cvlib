@@ -27,11 +27,11 @@ interface Shown { frame: number; url: string; data: Uint8Array; state: FrameStat
 
 /** Masks of objects in a video: draw them on one frame, let a model carry them through the video, correct frames and go on
  * from there. What a person draws or confirms is never overwritten by the model. */
-export function VideoMaskAnnotate({ id, status, dataset }: { id: number; status?: string; dataset: DatasetInfo }) {
+export function VideoMaskAnnotate({ id, walk, dataset }: { id: number; walk?: string; dataset: DatasetInfo }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const qc = useQueryClient();
-  const data = useQuery({ queryKey: ["ann", "item", id, status], queryFn: () => ann.item(id, status, 0), staleTime: 0, gcTime: 0, refetchOnReconnect: false });
+  const data = useQuery({ queryKey: ["ann", "item", id, walk], queryFn: () => ann.item(id, walk, 0), staleTime: 0, gcTime: 0, refetchOnReconnect: false });
   const [item, setItem] = useState<Item | null>(null);
   const marks = useQuery({ queryKey: ["ann", "mask-frames", id], queryFn: () => ann.maskFrames(id), staleTime: 0 });
   const rows = useMemo(() => marks.data?.frames ?? [], [marks.data]);
@@ -152,7 +152,7 @@ export function VideoMaskAnnotate({ id, status, dataset }: { id: number; status?
       setItem((it) => (it && it.id === id ? { ...it, status: statusChange } : it));
       refresh(id);
     }
-    if (target != null) navigate(`/annotate/${target}${status ? `?status=${status}` : ""}`);
+    if (target != null) navigate(`/annotate/${target}${walk ? `?${walk}` : ""}`);
     else if (statusChange) setMessage(t("annotate.end"));
   }, [flush, id, navigate, refresh, status, t]);
 
@@ -303,7 +303,7 @@ export function VideoMaskAnnotate({ id, status, dataset }: { id: number; status?
         <button type="button" onClick={() => void go(next, "done")} className="h-9 rounded-lg bg-accent px-3 text-sm font-bold text-accent-ink hover:bg-accent-hi">{t("vmask.video_done")}</button>
       </header>
       <div className="flex min-h-0 flex-1">
-        {strip && <Strip datasetId={item.dataset_id} status={status} current={item.id} onPick={(target) => void go(target)} />}
+        {strip && <Strip datasetId={item.dataset_id} walk={walk} current={item.id} onPick={(target) => void go(target)} />}
         <div className="flex min-w-0 flex-1 flex-col">
           {item.kind !== "video" || !size || loadError || !shown ? (
             <div className="min-h-0 flex-1 p-6">{item.kind !== "video" ? <p className="text-sm text-muted">{t("vmask.not_video")}</p> : loadError ? <ErrorBox error={loadError} onRetry={() => setTurn((n) => n + 1)} /> : !size ? <p className="text-sm text-muted">{t("mask.no_size", { name: item.name })}</p> : <Loading />}</div>

@@ -423,7 +423,8 @@ def prelabel_segment(store: AnnotationStore, dataset_id: int, recipe: str | Path
                 totals["predicted_pixels"] += int(np.count_nonzero(pending))
                 totals["kept_pixels"] += int((~free).sum())
                 totals["low_confidence_pixels"] += int((free & low).sum())
-                store.save_item_mask(it["id"], pending, layer="pending", status=now["status"])
+                store.save_item_mask(it["id"], pending, layer="pending", status=now["status"],
+                                     doubt=float(1 - confidence[free].mean()) if free.any() else None)
     totals.update(mode=mode, conf=conf, seconds=round(time.time() - t0, 1), weights=weights, total=len(todo),
                   mapped_classes=len(mapping), task="semantic_seg")
     return totals

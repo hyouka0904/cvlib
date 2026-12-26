@@ -10,7 +10,7 @@ from collections.abc import Callable, Iterable, Iterator, Sequence
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import and_, delete, func, or_, select, update
+from sqlalchemy import and_, delete, func, not_, or_, select, update
 from sqlalchemy.orm import Session, sessionmaker
 
 from cvlib.annotate.actions import ActionStore
@@ -38,6 +38,7 @@ from cvlib.scheduler.db import open_db
 IMAGE_SUFFIXES = (".jpg", ".jpeg", ".png", ".bmp", ".webp", ".tif", ".tiff")
 PALETTE = ("#4fd1c5", "#f6ad55", "#63b3ed", "#fc8181", "#b794f4", "#68d391", "#f687b3", "#faf089",
            "#76e4f7", "#fbb6ce", "#9ae6b4", "#d6bcfa")
+ORDERS = {"errors": Item.fp + Item.fn, "pending": Item.n_pending, "unsure": Item.doubt}  # largest first, 0 left out
 DONE = ("done", "reviewed")
 # annotation project kinds: "detect" (boxes and polygons, also used for instance segmentation and tracking),
 # "classify" (one image-level class per image; the classes are the project's tags) and "semantic_seg" (a class
@@ -154,6 +155,21 @@ def _with_ids(entries: Iterable[dict[str, Any]], colours: bool, floor: int = 0) 
     return out
 
 
+def _doubt(rows: Iterable[Annotation]) -> float | None:
+    """Mean over the predictions waiting for review of what the model leaves open: ``1 - confidence``, and for a class
+    with its rivals (``_top``) how close the second one comes. Findings of an error analysis do not count."""
+    out: list[float] = []
+    for r in rows:
+        attrs = r.attributes or {}
+        if has_pending(attrs):
+            conf = attrs.get("kp_conf") or []
+            out += [1 - c for c, state in zip(conf, attrs["kp_state"]) if state == "pending" and c is not None]
+        elif r.status == "pending" and r.confidence is not None and not r.flag:
+            top = attrs.get("_top") or []
+            out.append(1 - (top[0][1] - top[1][1]) if len(top) > 1 else 1 - r.confidence)
+    return min(1.0, max(0.0, sum(out) / len(out))) if out else None
+
+
 def _count(it: Item, rows: Iterable[Annotation]) -> None:
     """Refresh an item's counters from its annotations: boxes (outside markers of tracks do not count),
     pending predictions, and the fp / fn flags of the last error analysis that are still there."""
@@ -161,6 +177,7 @@ def _count(it: Item, rows: Iterable[Annotation]) -> None:
     it.n_ann = sum(1 for r in rows if r.status == "accepted" and r.shape_type != "tag"
                    and not is_outside({"attributes": r.attributes}))
     it.n_pending = sum(1 for r in rows if r.status == "pending" or has_pending(r.attributes or {}))
+    it.doubt = _doubt(rows)
     it.fp = sum(1 for r in rows if r.flag == "fp")
     it.fn = sum(1 for r in rows if r.flag == "fn")
 
@@ -472,9 +489,23 @@ class AnnotationStore(SegmentationStore, KeypointStore, PoseVideoStore, ActionSt
         return self.add_files(dataset_id, sorted(f for f in files if f.suffix.lower() in MEDIA_SUFFIXES),
                               root=folder)
 
+    def _fill_doubt(self, dataset_id: int) -> None:
+        """Work out ``doubt`` for predictions made before items had it."""
+        with self.Session.begin() as s:
+            rows = s.scalars(select(Annotation).join(Item, Item.id == Annotation.item_id).where(
+                Item.dataset_id == dataset_id, Item.n_pending > 0, Item.doubt.is_(None),
+                Annotation.shape_type != "mask", Annotation.flag == "")).all()
+            by_item: dict[int, list[Annotation]] = {}
+            for a in rows:
+                by_item.setdefault(a.item_id, []).append(a)
+            for i, anns in by_item.items():
+                if (doubt := _doubt(anns)) is not None:
+                    s.execute(update(Item).where(Item.id == i).values(doubt=doubt))
+
     def list_items(self, dataset_id: int, status: str | None = None, after: int | None = None, limit: int = 200,
                    order: str = "id", q: str | None = None, split: str | None = None) -> dict[str, Any]:
-        """One page of items. ``order``: id (cursor = last id), errors / pending (cursor = offset)."""
+        """One page of items. ``order``: id (cursor = last id), or what comes first and what is left out: errors,
+        pending (most predictions to review), unsure (where the model is least sure). Their cursor is an offset."""
         limit = max(1, min(int(limit), 1000))
         with self.Session() as s:
             stmt = select(Item).where(self._chosen(dataset_id, q, status, split))
@@ -486,7 +517,9 @@ class AnnotationStore(SegmentationStore, KeypointStore, PoseVideoStore, ActionSt
                 rows = rows[:limit]
                 nxt = rows[-1].id if more and rows else None
             else:
-                key = (Item.fp + Item.fn) if order == "errors" else Item.n_pending
+                if order == "unsure" and not after:
+                    self._fill_doubt(dataset_id)
+                key = ORDERS[order]
                 stmt = stmt.where(key > 0).order_by(key.desc(), Item.id)
                 offset = int(after or 0)
                 rows = list(s.scalars(stmt.offset(offset).limit(limit + 1)))
@@ -510,13 +543,22 @@ class AnnotationStore(SegmentationStore, KeypointStore, PoseVideoStore, ActionSt
         with self.Session() as s:
             return self._item(s, item_id).to_dict()
 
-    def neighbours(self, item_id: int, status: str | None = None) -> dict[str, int | None]:
-        """Previous / next item ids in id order, optionally among items with the given statuses."""
+    def neighbours(self, item_id: int, status: str | None = None, order: str = "id") -> dict[str, int | None]:
+        """Previous / next item ids in the order of :meth:`list_items`, optionally among items with the given statuses.
+        An item that the order leaves out (it was just reviewed) is followed by the first one."""
         with self.Session() as s:
             it = self._item(s, item_id)
-            base = select(Item.id).where(Item.dataset_id == it.dataset_id)
-            if status:
-                base = base.where(Item.status.in_(status.split(",")))
+            base = select(Item.id).where(self._chosen(it.dataset_id, None, status, None))
+            if order != "id":
+                key = ORDERS[order]
+                mine = s.scalar(select(key).where(Item.id == item_id)) or 0
+                base = base.where(key > 0, Item.id != item_id)
+                first = base.order_by(key.desc(), Item.id)
+                if not mine:
+                    return {"prev": None, "next": s.scalar(first.limit(1))}
+                after = or_(key < mine, and_(key == mine, Item.id > item_id))
+                return {"prev": s.scalar(base.where(not_(after)).order_by(key, Item.id.desc()).limit(1)),
+                        "next": s.scalar(first.where(after).limit(1))}
             prev = s.scalar(base.where(Item.id < item_id).order_by(Item.id.desc()).limit(1))
             nxt = s.scalar(base.where(Item.id > item_id).order_by(Item.id).limit(1))
             return {"prev": prev, "next": nxt}

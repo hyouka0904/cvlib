@@ -8,8 +8,10 @@ from io import BytesIO
 from pathlib import Path
 
 import pytest
+from sqlalchemy import update
 
 from cvlib.annotate import AnnotationStore
+from cvlib.annotate.db import Item
 from cvlib.annotate.formats import bundle_from_bytes, export, import_annotations, read_bundle
 from cvlib.annotate.prelabel import class_mapping, match, prelabel, progress_writer
 from cvlib.cli.main import main
@@ -300,6 +302,33 @@ def test_non_finite_geometry_is_refused(store, ds):
     with pytest.raises(ValueError):
         store.save_annotations(it["id"], [box(1, float("nan"), 1, 9, 9)])
     assert store.get_annotations(it["id"]) == []
+
+
+def test_least_sure_first(store, ds):
+    ids = [it["id"] for it in store.list_items(ds)["items"]][:4]
+
+    def guess(conf, **more):
+        return {"shape_type": "bbox", "geometry": [1, 1, 9, 9], "label_id": 1, "confidence": conf, "source": "model",
+                "status": "pending", **more}
+
+    store.save_annotations(ids[0], [guess(0.9), guess(0.7)])
+    store.save_annotations(ids[1], [guess(0.4), guess(0.99, status="accepted")])
+    store.save_annotations(ids[2], [guess(0.6)])
+    store.save_annotations(ids[3], [guess(0.1, flag="fp")])  # an error analysis asks nothing about doubt
+    page = store.list_items(ds, order="unsure")["items"]
+    assert [it["id"] for it in page] == [ids[1], ids[2], ids[0]]
+    assert [round(it["doubt"], 3) for it in page] == [0.6, 0.4, 0.2]
+    first = store.list_items(ds, order="unsure", limit=1)
+    assert [it["id"] for it in store.list_items(ds, order="unsure", limit=1, after=first["next"])["items"]] == [ids[2]]
+    assert store.neighbours(ids[2], order="unsure") == {"prev": ids[1], "next": ids[0]}
+    assert store.neighbours(ids[1], order="unsure") == {"prev": None, "next": ids[2]}
+    assert store.neighbours(ids[2], "done", "unsure") == {"prev": None, "next": None}
+    store.save_annotations(ids[1], [], status="done")  # reviewed: it leaves the list, the least sure one is next
+    assert store.get_item(ids[1])["doubt"] is None
+    assert store.neighbours(ids[1], order="unsure") == {"prev": None, "next": ids[2]}
+    with store.Session.begin() as s:  # a database from before the column
+        s.execute(update(Item).values(doubt=None))
+    assert [it["id"] for it in store.list_items(ds, order="unsure")["items"]] == [ids[2], ids[0]]
 
 
 def test_prelabel_leaves_items_finished_during_the_run(store, ds, monkeypatch):

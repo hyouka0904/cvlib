@@ -41,7 +41,7 @@ const NO_FRAMES = { frames: [], tracks: [] };
  * visibility (visible / occluded / unlabelled) and per-point review of predicted (pending) points. A video is
  * edited frame by frame (``?frame=`` in the address): each frame is loaded and saved on its own, and an instance
  * belongs to a track by its Track ID. */
-export function KeypointAnnotate({ id, status, dataset }: { id: number; status?: string; dataset: DatasetInfo }) {
+export function KeypointAnnotate({ id, walk, dataset }: { id: number; walk?: string; dataset: DatasetInfo }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const qc = useQueryClient();
@@ -51,7 +51,7 @@ export function KeypointAnnotate({ id, status, dataset }: { id: number; status?:
 
   const [params, setParams] = useSearchParams();
   const wanted = Math.max(0, Math.floor(Number(params.get("frame")) || 0));
-  const data = useQuery({ queryKey: ["ann", "item", id, status, wanted], queryFn: () => ann.item(id, status, wanted), staleTime: 0, gcTime: 0, refetchOnReconnect: false });
+  const data = useQuery({ queryKey: ["ann", "item", id, walk, wanted], queryFn: () => ann.item(id, walk, wanted), staleTime: 0, gcTime: 0, refetchOnReconnect: false });
   const [frame, setFrame] = useState(0); // the frame the shown instances belong to
   const [item, setItem] = useState<Item | null>(null);
   const [insts, setInsts] = useState<Inst[]>([]);
@@ -147,7 +147,7 @@ export function KeypointAnnotate({ id, status, dataset }: { id: number; status?:
     const ok = await flush(statusChange);
     if (!ok) return;
     if (target != null) wantTrack.current = null;
-    if (target != null) navigate(`/annotate/${target}${status ? `?status=${status}` : ""}`);
+    if (target != null) navigate(`/annotate/${target}${walk ? `?${walk}` : ""}`);
     else if (statusChange) setMessage(t("annotate.end"));
   }, [flush, navigate, status, t]);
 
@@ -412,7 +412,7 @@ export function KeypointAnnotate({ id, status, dataset }: { id: number; status?:
         <button type="button" onClick={() => void go(data.data?.next, "done")} title="Enter" className="h-9 rounded-lg bg-accent px-3 text-sm font-bold text-accent-ink hover:bg-accent-hi">{t("annotate.mark_done")}</button>
       </header>
       <div className="flex min-h-0 flex-1">
-        {strip && <Strip datasetId={item.dataset_id} status={status} current={item.id} onPick={(target) => void go(target)} />}
+        {strip && <Strip datasetId={item.dataset_id} walk={walk} current={item.id} onPick={(target) => void go(target)} />}
         <div className="flex min-w-0 flex-1 flex-col">
         <div ref={wrap} className="relative min-h-0 flex-1 overflow-auto bg-[#0b0d10]" data-testid="kpt-stage">
             <div className="relative m-3" style={{ width: W * s, height: H * s }}>

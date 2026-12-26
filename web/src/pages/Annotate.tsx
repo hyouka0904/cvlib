@@ -8,7 +8,7 @@ import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom"
 import { usePageCommands, type PaletteItem } from "../components/CommandPalette";
 import { Modal } from "../components/Modal";
 import { Button, ErrorBox, Loading, Tag, compactCls } from "../components/ui";
-import { about, ann, chooseClass, classReady, imageClass, oneClass, rejectPendingClass, STATUS_TONE, type Ann, type AssistShape, type Item, type ItemStatus, type Label, type TagDef } from "../lib/annotate";
+import { about, ann, chooseClass, classReady, imageClass, oneClass, queueOf, rejectPendingClass, STATUS_TONE, type Ann, type AssistShape, type Item, type ItemStatus, type Label, type TagDef } from "../lib/annotate";
 import {
   accept, commit, fromCorners, handlePoint, HANDLES, hitTest, initHistory, insertVertex, isShape, midpoints, MIN_BOX, moveBox, movePolygon,
   GOOD_TAG, markGood, moveRotated, newBox, newPolygon, newShape, normAngle, polygonArea, redo, rejectAll, rejected, removeVertex, resizeBox, resizeRotated, rotatedCorners,
@@ -57,7 +57,7 @@ function loadTrackView(): TrackView {
 export function Annotate() {
   const id = Number(useParams().id);
   const [params] = useSearchParams();
-  const status = params.get("status") ?? undefined;
+  const walk = queueOf(params);
   // only to learn the dataset: frame 0 alone, as a video can hold thousands of annotations
   const data = useQuery({ queryKey: ["ann", "item-dataset", id], queryFn: () => ann.item(id, undefined, 0) });
   const dsId = data.data?.item.dataset_id;
@@ -65,9 +65,9 @@ export function Annotate() {
   if (data.error) return <div className="p-6"><ErrorBox error={data.error} onRetry={() => data.refetch()} /></div>;
   if (ds.error) return <div className="p-6"><ErrorBox error={ds.error} onRetry={() => ds.refetch()} /></div>;
   if (!ds.data) return <div className="p-6"><Loading /></div>;
-  if (ds.data.project.task === "semantic_seg" || ds.data.project.task === "panoptic") return <MaskAnnotate id={id} status={status} dataset={ds.data} />;
-  if (ds.data.project.task === "vos") return <VideoMaskAnnotate id={id} status={status} dataset={ds.data} />;
-  if (ds.data.project.task === "keypoint") return <KeypointAnnotate id={id} status={status} dataset={ds.data} />;
+  if (ds.data.project.task === "semantic_seg" || ds.data.project.task === "panoptic") return <MaskAnnotate id={id} walk={walk} dataset={ds.data} />;
+  if (ds.data.project.task === "vos") return <VideoMaskAnnotate id={id} walk={walk} dataset={ds.data} />;
+  if (ds.data.project.task === "keypoint") return <KeypointAnnotate id={id} walk={walk} dataset={ds.data} />;
   return <ShapeAnnotate />;
 }
 
@@ -75,11 +75,11 @@ function ShapeAnnotate() {
   const { t } = useTranslation();
   const id = Number(useParams().id);
   const [params] = useSearchParams();
-  const status = params.get("status") ?? undefined;
+  const walk = queueOf(params);
   const navigate = useNavigate();
   const qc = useQueryClient();
 
-  const data = useQuery({ queryKey: ["ann", "item", id, status], queryFn: () => ann.item(id, status), staleTime: 0, gcTime: 0, refetchOnReconnect: false });
+  const data = useQuery({ queryKey: ["ann", "item", id, walk], queryFn: () => ann.item(id, walk), staleTime: 0, gcTime: 0, refetchOnReconnect: false });
   const dsId = data.data?.item.dataset_id;
   const ds = useQuery({ queryKey: ["ann", "dataset", dsId], queryFn: () => ann.dataset(dsId!), enabled: dsId != null });
   const labels = useMemo(() => ds.data?.project.labels ?? [], [ds.data]);
@@ -199,7 +199,7 @@ function ShapeAnnotate() {
   const go = useCallback(async (target: number | null | undefined, statusChange?: ItemStatus) => {
     const ok = await flush(statusChange);
     if (!ok) return;
-    if (target) navigate(`/annotate/${target}${status ? `?status=${status}` : ""}`);
+    if (target) navigate(`/annotate/${target}${walk ? `?${walk}` : ""}`);
     else if (statusChange) setMessage(t("annotate.end"));
   }, [flush, navigate, status, t]);
   const prev = data.data?.prev, next = data.data?.next;
@@ -650,7 +650,7 @@ function ShapeAnnotate() {
 
       <div className="flex min-h-0 flex-1">
         {/* thumbnails */}
-        {strip && <Strip datasetId={item.dataset_id} status={status} current={item.id} onPick={(i) => void go(i)} />}
+        {strip && <Strip datasetId={item.dataset_id} walk={walk} current={item.id} onPick={(i) => void go(i)} />}
         <button type="button" onClick={() => setStrip((v) => !v)} aria-label={t("annotate.toggle_strip")} className="w-3 shrink-0 border-r border-line text-[10px] text-muted hover:bg-hover">{strip ? "‹" : "›"}</button>
 
         {/* canvas */}

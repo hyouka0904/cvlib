@@ -158,7 +158,10 @@ def test_prelabel_keeps_reviewed_and_manual_labels(project, cls_trained):
     anns = store.get_annotations(items["val_00001.jpg"]["id"])
     assert len(anns) == 1 and anns[0]["status"] == "pending" and anns[0]["source"] == "model"
     assert anns[0]["label_id"] in ids.values() and 0 < anns[0]["confidence"] <= 1
-    assert len(anns[0]["attributes"]["_top"]) == 3
+    top = anns[0]["attributes"]["_top"]
+    assert len(top) == 3
+    now = store.get_item(items["val_00001.jpg"]["id"])
+    assert now["doubt"] == pytest.approx(1 - top[0][1] + top[1][1], abs=1e-3)  # how close the second class comes
     # accept one, change another to a manual class; re-running keeps both and replaces only model predictions
     a2 = items["val_00002.jpg"]["id"]
     store.save_annotations(a2, [dict(store.get_annotations(a2)[0], status="accepted")], status="done")

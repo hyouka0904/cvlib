@@ -104,6 +104,8 @@ class PanopticStore:
                 s.add_all(rows)
                 row = s.get(Item, item_id)
                 row.n_ann, row.n_pending = len(used), len(waiting)
+                open_ = [1 - r.confidence for r in rows if r.status == "pending" and r.confidence is not None]
+                row.doubt = sum(open_) / len(open_) if open_ else None
                 if status is not None:
                     row.status = status
                 elif row.status == "unlabeled" and used:

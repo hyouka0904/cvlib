@@ -606,6 +606,10 @@
     "tour_start": "Start the tour"
   },
   "data": {
+    "f_unsure": "Least sure",
+    "unsure_hint": "Predictions the model is least sure of come first: reviewing these teaches it the most.",
+    "no_unsure": "No prediction with a confidence waits for review. Pre-label with a model first; what it is least sure of then comes first here.",
+    "doubt": "{{n}}% unsure",
     "title": "Data & labels",
     "subtitle": "Projects hold the label set; datasets hold the images.",
     "new_project": "New project",

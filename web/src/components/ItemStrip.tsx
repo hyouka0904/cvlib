@@ -3,14 +3,14 @@ import clsx from "clsx";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import { ann } from "../lib/annotate";
+import { ann, queueParts } from "../lib/annotate";
 
 /** The annotation page's column of thumbnails (virtualised), the current item highlighted. */
-export function Strip({ datasetId, status, current, onPick }: { datasetId: number; status?: string; current: number; onPick: (id: number) => void }) {
+export function Strip({ datasetId, walk, current, onPick }: { datasetId: number; walk?: string; current: number; onPick: (id: number) => void }) {
   const { t } = useTranslation();
   const items = useInfiniteQuery({
-    queryKey: ["ann", "items", datasetId, status ?? "all", "strip"],
-    queryFn: ({ pageParam }) => ann.items(datasetId, { status, after: pageParam, limit: 200 }),
+    queryKey: ["ann", "items", datasetId, walk ?? "all", "strip"],
+    queryFn: ({ pageParam }) => ann.items(datasetId, { ...queueParts(walk), after: pageParam, limit: 200 }),
     initialPageParam: null as number | null,
     getNextPageParam: (last) => last.next,
   });
