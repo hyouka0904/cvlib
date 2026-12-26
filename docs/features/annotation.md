@@ -36,7 +36,8 @@ keyframes, import and export, model pre-labelling, error analysis and snapshots 
 | [`texts.py`](../../cvlib/annotate/texts.py), [`anomaly.py`](../../cvlib/annotate/anomaly.py), [`panoptic.py`](../../cvlib/annotate/panoptic.py), [`videomask.py`](../../cvlib/annotate/videomask.py) | Texts, normal and defective images, segments, object masks of video frames: storage, readiness, snapshots, formats |
 | [`cvlib/annotate/prelabel_kits.py`](../../cvlib/annotate/prelabel_kits.py) | Pre-labelling of these projects |
 | [`cvlib/annotate/folders.py`](../../cvlib/annotate/folders.py) | One folder per class, in and out |
-| [`cvlib/annotate/snapshot.py`](../../cvlib/annotate/snapshot.py) | `split_val`, `write_snapshot`: train / val split and files of a snapshot, shared by every task |
+| [`cvlib/annotate/snapshot.py`](../../cvlib/annotate/snapshot.py) | `SplitPlan`, `divide`, `write_snapshot`: who lands in training, validation and test, and the files of a snapshot, shared by every task |
+| [`cvlib/annotate/holdout.py`](../../cvlib/annotate/holdout.py) | Scoring a finished training on the test part of its snapshot |
 | [`cvlib/annotate/prelabel.py`](../../cvlib/annotate/prelabel.py) | `prelabel` (modes `unlabeled`, `all`, `analyze`), `class_mapping`, `match` |
 | [`cvlib/annotate/video.py`](../../cvlib/annotate/video.py) | Keyframe track model, `FrameReader`, `link_tracks` |
 | [`cvlib/server/annotate_api.py`](../../cvlib/server/annotate_api.py) | REST routes |
@@ -172,9 +173,44 @@ dataset with videos gets none. MVTec AD pictures are compared by content, as eve
 *Explore data* on the page of a data set finds copies, odd pictures and the pictures without labels that add most to those that have some;
 nothing is changed ([data exploration](data-exploration.md)).
 
+## Training, validation and test
+
+Validation chooses `best.pt`, so its score is a little too good. A snapshot can hold out a third part that no training reads
+(`test_fraction`, the slider *Held out for the test*); it goes into `test.json`. When the training is done, *Score it on the
+test part* on its page queues the evaluation. Who lands where is decided in this order (`divide`):
+
+1. **Fixed parts.** *Split → Change…* on the dataset page fixes every item whose name contains a text for training, validation or
+   test. A folder or archive that already comes divided (`train/`, `val/`, `test/`, also `images/train2017`) is taken over when it
+   has a training part and another one. If it has no validation part, only the test is fixed and the training images give one.
+2. **The last snapshot with the same shares, seed and grouping.** Its items stay where they were, new ones fill up what is
+   missing. Models trained before and after new data came in are so measured on a set that only grows. Other shares divide anew.
+3. **Chance**, by `seed`. Classes give their share each in classification projects.
+
+What belongs to one **group** is never cut: frames of one video, items given the same group name by hand, and with `group_by` the
+files of one folder (`folder`) or names that differ only in the number at the end (`name`: `cam1_001.jpg`, `cam1_002.jpg`). A
+part fixed for one member counts for its whole group, unless another member is fixed elsewhere. Groups of unequal size meet the
+shares only roughly; `counts` has the real numbers.
+
+Two tasks differ. Anomaly projects have no third part: their validation part is the test, with all defective images. Action
+projects are divided by [recording](action-recognition.md#snapshots-and-the-split); they know the test share, but neither fixed
+parts nor step 2.
+
+```bash
+cvlib annotate split 1 test --name cam3        # items with cam3 in their name are for the test; "auto" frees them
+cvlib annotate split 1 --group-by name         # what is fixed, and the groups this would make
+cvlib annotate train 1 yolox_s_voc --val 0.2 --test 0.1 --group-by name
+cvlib annotate test 12                         # score job 12 on the test part
+```
+
+| Call | |
+|---|---|
+| `GET /api/annotate/datasets/{id}/split?group_by=name` | `train`, `val`, `test`, `auto` (items), `groups`, `largest` |
+| `POST /api/annotate/datasets/{id}/split` | `split` and / or `group` for the items of `q`, `status` or `ids` |
+| `POST /api/jobs/{id}/test` | the evaluation job; 422 without a test part or a finished model |
+
 ## Snapshots and training
 
-`AnnotationStore.snapshot(dataset_id, val_fraction=0.2, seed=0, frame_step=5)` writes `train.json` and
+`AnnotationStore.snapshot(dataset_id, val_fraction=0.2, seed=0, frame_step=5, test_fraction=0.0, group_by="")` writes `train.json` and
 `val.json` with absolute image paths. Frames of one video stay in the same split, and at least one image
 always stays in training. With a single finished file (one video) nothing can be held out: `val.json` repeats the training
 data, and the training dialog and `cvlib annotate train` say so. A snapshot never writes into the folder of an earlier one. Classification snapshots

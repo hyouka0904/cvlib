@@ -59,8 +59,9 @@ cvlib annotate import 1 clips/ --format folders
 cvlib annotate train 1 configs/recipes/r2plus1d_r18_video.yaml
 ```
 
-The split knows nothing of where a video was cut from: pieces of one recording can land on both sides and make the result look
-better than it is. Classes go out as a COCO-style file (`"task": "video"`, `images` lists the videos); videos are not
+Pieces of one recording on both sides make the result look better than it is. Name them alike (`gym1_01.mp4`, `gym1_02.mp4`) and
+choose *Keep together: names that differ only in the number*, or give them a group
+([details](annotation.md#training-validation-and-test)). Classes go out as a COCO-style file (`"task": "video"`, `images` lists the videos); videos are not
 packed into an archive.
 
 ## Actions per track

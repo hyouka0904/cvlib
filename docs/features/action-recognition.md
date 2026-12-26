@@ -75,7 +75,7 @@ In the GUI:
 
 ## Snapshots and the split
 
-A snapshot holds `train.json`, `val.json` and a copy of every labelled track (`poses/<source>.json`), so a training job
+A snapshot holds `train.json`, `val.json`, with a test share `test.json` (from three recordings on), and a copy of every labelled track (`poses/<source>.json`), so a training job
 reads the same data again even after the pose job was deleted or repeated.
 
 ```json

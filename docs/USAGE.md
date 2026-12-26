@@ -234,7 +234,8 @@ cvlib annotate import 2 photos/ --format folders       # classification: one fol
 cvlib annotate import 3 clips/ --format folders        # videos of a project made with --task video (run/0001.mp4)
 cvlib prelabel configs/recipes/yolox_s_coco.yaml --dataset 1 --weights yolox_s --conf 0.4
 cvlib prelabel ... --mode analyze                       # mark false positives and missed boxes
-cvlib annotate snapshot 1 --val 0.2                     # freeze finished items into train / val
+cvlib annotate snapshot 1 --val 0.2 --test 0.1          # freeze finished items into train / val / test
+cvlib annotate test 12                                  # score training job 12 on the test part
 cvlib annotate export 1 out.json --format coco
 cvlib annotate export 1 out.zip --format coco --frame-step 5   # videos: frames go into the zip
 cvlib annotate export 1 mot.zip --format mot                    # video tracks as MOTChallenge ground truth
@@ -251,7 +252,8 @@ cvlib annotate export 1 mot.zip --format mot                    # video tracks a
   snapshots take the keyframes plus every Nth frame a track covers.
 - **Polygons** train detectors through their box; COCO export also writes the
   polygon as segmentation.
-- **Snapshots** keep the frames of one video in one split.
+- **Snapshots** keep the frames of one video in one split. They can hold out a test part, keep recordings together and take
+  over a split the files came with ([details](features/annotation.md#training-validation-and-test)).
 - **More project types**: rotated boxes, texts, anomalies, panoptic segments and object masks in videos, each with its
   own tools, formats, training and pre-labelling: see [Annotation](features/annotation.md#rotated-boxes-texts-anomalies-segments-and-video-objects).
 

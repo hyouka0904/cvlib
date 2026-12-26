@@ -551,5 +551,17 @@ Add a new record at the end when a choice is made or changed; keep superseded re
   file says `"task": "video"`, so that neither kind of model takes the other's data.
 - **Alternatives**: videos inside `classify` projects (a dataset of both kinds fits no model); labelled time ranges without a track
   (needs a new annotation shape and an editor; an action project covers people).
-- **Trade-offs**: long videos have to be cut before they are added. The split does not keep pieces of one recording together, which the
-  training dialog says. There is no export of the videos as an archive.
+- **Trade-offs**: long videos have to be cut before they are added. There is no export of the videos as an archive.
+
+## D47. A split is a plan, fixed parts and the last snapshot
+
+- **Background**: snapshots held out a random validation part, anew each time. The score of the chosen checkpoint was the score of the data
+  that had chosen it, a dataset that came divided was shuffled, pictures of one recording landed on both sides, and two models trained
+  before and after new images were measured on different images.
+- **Decision**: one function, `divide`, for all tasks but actions: parts fixed on the items, then the division of the last snapshot with
+  the same plan (kept in its `split.json`), then chance, with whole groups. The test part is a file no training is told about; scoring on
+  it is a job of its own, so that it is a decision and not something seen after each epoch.
+- **Alternatives**: a permanent part for every item, given when it is added (a changed share would then need its own command); a hash of the
+  file name (stable without memory, but it can neither balance classes nor meet a share on few images); cross-validation (several trainings
+  for one number; studies with seeds exist).
+- **Trade-offs**: with the same plan a bad draw stays; another seed or share draws anew. Large groups make the shares inexact.
