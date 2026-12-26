@@ -22,6 +22,7 @@ from cvlib.annotate.prelabel_kits import KIT_TASKS, check_kit_model
 from cvlib.annotate.shapes import mask_shape
 from cvlib.annotate.store import cache_key
 from cvlib.annotate.video import READER
+from cvlib.engine.predictor import check_weights
 
 THUMB_SIZES = (128, 256, 512)
 
@@ -158,6 +159,17 @@ class PrelabelIn(BaseModel):
 
 def _safe_name(name: str | None) -> str:
     return re.sub(r"[^A-Za-z0-9_.-]+", "_", Path(name or "file").name)[-80:] or "file"
+
+
+def _check_outlines(counts: dict[str, Any], recipe: Path) -> None:
+    """An instance segmentation model learns nothing about masks from boxes."""
+    from cvlib.core.config import load_recipe
+    from cvlib.tasks import recipe_task
+
+    parts = [p for p in counts.values() if isinstance(p, dict) and "polygons" in p]
+    if parts and not any(p["polygons"] for p in parts) and recipe_task(load_recipe(recipe)).name == "instance_seg":
+        raise ValueError(f"'{recipe.stem}' learns the outlines of objects, and this snapshot has only boxes: draw "
+                         "polygons, or import the labels again and keep their outlines")
 
 
 def _check_prelabel_model(project: dict[str, Any], recipe: Path, overrides: list[str], weights: str | None) -> None:
@@ -449,7 +461,10 @@ def annotate_router(store: AnnotationStore, scheduler: Any, recipe_path: Callabl
     def train(snapshot_id: int, body: TrainIn) -> dict[str, Any]:
         """Queue a training job on a snapshot: the recipe's data paths and num_classes are overridden."""
         overrides = guard(lambda: store.snapshot_overrides(snapshot_id)) + body.overrides
+        if body.weights:
+            guard(lambda: check_weights(body.weights))
         extra = ["--weights", body.weights] if body.weights else []
+        guard(lambda: _check_outlines(store.snapshot_counts(snapshot_id), recipe_path(body.recipe)))
         name = body.name or guard(lambda: store.training_name(snapshot_id, body.recipe))
         job = guard(lambda: scheduler.add(recipe_path(body.recipe), kind="train", name=name, gpus=body.gpus,
                                           overrides=overrides, extra_args=extra))

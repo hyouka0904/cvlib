@@ -44,14 +44,14 @@ def cmd_graph(args: argparse.Namespace) -> int:
 
 def cmd_train(args: argparse.Namespace) -> int:
     from cvlib.core.config import load_recipe
-    from cvlib.engine.predictor import weights_spec
+    from cvlib.engine.predictor import check_weights
     from cvlib.engine.trial import trainer_class
 
     recipe = load_recipe(args.recipe, args.set, args.resume)
     if not args.resume and os.environ.get("CVLIB_CODE"):  # own modules as they were when the job was queued
         recipe["_code"] = os.environ["CVLIB_CODE"]
     if args.weights:  # fine-tune from these instead of the recipe's pretrained weights
-        recipe["pretrained"] = weights_spec(args.weights)
+        recipe["pretrained"] = check_weights(args.weights)
     work_dir = Path(args.work_dir or Path("runs") / Path(args.recipe).stem)
     trainer = trainer_class(recipe)(recipe, work_dir, device=args.device, resume=args.resume)
     metrics = trainer.train()
@@ -2201,7 +2201,7 @@ def build_parser() -> argparse.ArgumentParser:
         else:
             a.add_argument("--grid", nargs="+", required=True, help="key=v1,v2 ... (cartesian product)")
     ls = qs.add_parser("ls", help="list jobs (active ones unless --all)")
-    ls.add_argument("--all", action="store_true")
+    ls.add_argument("--all", action="store_true", help="finished jobs too, not only waiting and running ones")
     for name in ("show", "log", "cancel", "pause", "resume"):
         a = qs.add_parser(name)
         a.add_argument("job", type=int)

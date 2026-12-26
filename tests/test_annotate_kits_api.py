@@ -47,6 +47,21 @@ def pictures(tmp_path):
     return out
 
 
+def test_boxes_alone_do_not_train_outlines_and_unknown_weights_are_refused(client, pictures):
+    _, ds, items = new(client, "detect", ["a"], pictures)
+    for it in items:
+        client.put(f"{A}/items/{it['id']}/annotations", json={"annotations": [
+            {"shape_type": "bbox", "geometry": [5, 5, 20, 20], "label_id": 1}], "status": "done"})
+    snap = client.post(f"{A}/datasets/{ds}/snapshots", json={"val_fraction": 0.5}).json()
+    train = f"{A}/snapshots/{snap['id']}/train"
+    r = client.post(train, json={"recipe": "builtin/recipes/yolox_seg_synthetic_smoke.yaml"})
+    assert r.status_code == 422 and "only boxes" in r.json()["detail"]
+    r = client.post(train, json={"recipe": "builtin/recipes/yolox_synthetic_smoke.yaml", "weights": "yolox_ss"})
+    assert r.status_code == 422 and "yolox_s" in r.json()["detail"]
+    r = client.post(train, json={"recipe": "builtin/recipes/yolox_synthetic_smoke.yaml"})
+    assert r.status_code == 201, r.text
+
+
 @pytest.fixture
 def film(tmp_path):
     import cv2

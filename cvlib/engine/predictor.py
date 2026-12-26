@@ -7,6 +7,7 @@ remembered (keyed by path, size and modification time) in ``$CVLIB_HOME/cache/ha
 
 from __future__ import annotations
 
+import difflib
 import hashlib
 import json
 import os
@@ -74,6 +75,18 @@ def weights_spec(value: str) -> dict[str, Any]:
     if path and converter in CONVERTERS and not Path(value).exists():
         return {"path": path, "converter": converter}
     return {"path": value}
+
+
+def check_weights(value: str) -> dict[str, Any]:
+    """:func:`weights_spec` of weights that exist, else an error that says what was meant."""
+    from cvlib.weights.download import SOURCES
+
+    spec = weights_spec(value)
+    if "path" in spec and not Path(spec["path"]).exists():
+        close = difflib.get_close_matches(value, SOURCES, n=3)
+        raise ValueError(f"no weights '{value}': neither a file nor a published name (cvlib weights list)"
+                         + (f"; did you mean {' or '.join(close)}?" if close else ""))
+    return spec
 
 
 def weights_identity(value: str) -> dict[str, Any]:
