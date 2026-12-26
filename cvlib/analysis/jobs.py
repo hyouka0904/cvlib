@@ -168,6 +168,8 @@ def queue(sch: Any, spec: AnySpec, gpus: int | None = None, priority: int | None
     """Keep the description under ``$CVLIB_HOME/analysis`` and queue it."""
     from cvlib.home import cvlib_home
 
+    if isinstance(spec, ExploreSpec) and spec.dataset is not None:
+        spec.db = sch.Session.kw["bind"].url.render_as_string(hide_password=False)
     folder = cvlib_home() / "analysis"
     folder.mkdir(parents=True, exist_ok=True)
     base = re.sub(r"[^\w.-]+", "-", spec.title()).strip("-.")[:60] or spec.analysis

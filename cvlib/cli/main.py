@@ -2128,7 +2128,7 @@ def build_parser() -> argparse.ArgumentParser:
     pl.add_argument("--dataset", type=int, required=True)
     pl.add_argument("--db", help="database file or SQLAlchemy URL (default $CVLIB_HOME/cvlib.db)")
     pl.add_argument("--files-dir", help="the annotation files folder (masks, uploads) of the server that queued the "
-                                        "job (default $CVLIB_HOME/annotate)")
+                                        "job (default: the one of the database)")
     pl.add_argument("--weights")
     pl.add_argument("--conf", type=float, default=0.3)
     pl.add_argument("--mode", default="unlabeled", choices=["unlabeled", "all", "analyze"],

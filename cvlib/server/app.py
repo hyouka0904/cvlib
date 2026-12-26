@@ -71,7 +71,7 @@ class ServerConfig:
     token: str | None = None  # key every request must show (cvlib.server.auth); None: no check, for embedding and tests
     sam_variant: str = "sam_vit_b"  # smart selection in the mask editor (cvlib.assist.sam)
     sam_weights: str | None = None  # its checkpoint file; default: the official ViT-B, fetched on first use
-    annotate_dir: Path | None = None  # uploads, thumbnails, snapshots; default $CVLIB_HOME/annotate
+    annotate_dir: Path | None = None  # uploads, thumbnails, snapshots; default: the store's choice
 
 
 # ---------------------------------------------------------------------------- auth hook

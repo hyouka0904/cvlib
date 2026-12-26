@@ -120,7 +120,7 @@ def explore_spec(args: argparse.Namespace, sch: Scheduler | None = None) -> Any:
     data.update({"analysis": "explore", "name": args.name or ""})
     first = args.source[0]
     if len(args.source) == 1 and first.startswith("dataset:") and first[8:].isdigit():
-        data["dataset"] = int(first[8:])
+        data.update(dataset=int(first[8:]), db=getattr(args, "db", None))
     elif len(args.source) == 1 and Path(first).suffix in (".yaml", ".yml"):
         data["recipe"] = str(Path(first).resolve())
     else:

@@ -110,7 +110,7 @@ def analysis_router(sch: Any, infer: Any, recipe_path: Callable[[str], Path], jo
         path, data = Path(job.work_dir) / FILES[spec.analysis], None
         if path.is_file():
             data = json.loads(path.read_text(encoding="utf-8"))
-        return {"spec": spec.model_dump(exclude_defaults=True), "data": data}
+        return {"spec": spec.model_dump(exclude_defaults=True, exclude={"db"}), "data": data}
 
     @api.post("/analysis/{job_id}/figure")
     def figure(job_id: int, body: FigureIn) -> Response:

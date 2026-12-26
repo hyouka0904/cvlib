@@ -32,6 +32,7 @@ from cvlib.annotate.semseg import SegmentationStore, check_class_ids
 from cvlib.annotate.shapes import box_corners, normal_box
 from cvlib.annotate.snapshot import PARTS, SplitPlan, coco_part, divide, group_key, part_of_path, write_snapshot
 from cvlib.annotate.texts import TextStore, shape_text
+from cvlib.annotate.versions import VersionStore
 from cvlib.annotate.video import READER, VIDEO_SUFFIXES, annotated_frames, is_outside, shapes_at, tracks, video_info
 from cvlib.annotate.videomask import VideoMaskStore
 from cvlib.scheduler.db import open_db
@@ -228,14 +229,30 @@ def _task_labels(task: str, labels: list[dict[str, Any]]) -> list[dict[str, Any]
 
 
 class AnnotationStore(SegmentationStore, KeypointStore, PoseVideoStore, ActionStore, TextStore, AnomalyStore,
-                      PanopticStore, VideoMaskStore, PeopleStore):
+                      PanopticStore, VideoMaskStore, PeopleStore, VersionStore):
     def __init__(self, db: sessionmaker | str | Path | None = None, files_dir: str | Path | None = None) -> None:
         self.Session = db if isinstance(db, sessionmaker) else open_db(db)
-        if files_dir is None:
-            from cvlib.home import cvlib_home
+        self.files_dir = Path(files_dir) if files_dir is not None else self._own_files()
 
-            files_dir = cvlib_home() / "annotate"
-        self.files_dir = Path(files_dir)
+    def _own_files(self) -> Path:
+        """Where masks, uploads and snapshots of this database lie: ``$CVLIB_HOME/annotate`` for the default one,
+        ``<database>.files`` for another, because their items have the same numbers. A database that was used before it
+        had a folder of its own stays with the shared one."""
+        from cvlib.home import cvlib_home
+
+        shared, url = cvlib_home() / "annotate", self.Session.kw["bind"].url
+        if url.get_backend_name() != "sqlite" or not url.database or url.database == ":memory:":
+            return shared
+        db = Path(url.database).resolve()
+        own = db.with_name(db.name + ".files")
+        if db == (cvlib_home() / "cvlib.db").resolve():
+            return shared
+        if not own.is_dir():
+            with self.Session() as s:
+                if s.scalar(select(Item.id).limit(1)) is not None:
+                    return shared
+            own.mkdir(mode=0o700, exist_ok=True)
+        return own
 
     # ------------------------------------------------------------------ projects
     def create_project(self, name: str, labels: Iterable[dict[str, Any] | str] = (),

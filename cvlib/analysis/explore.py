@@ -73,6 +73,7 @@ class ExploreSpec(BaseModel):
     set: list[str] = Field(default_factory=list)
     folders: list[str] = Field(default_factory=list)
     dataset: int | None = None
+    db: str | None = None  # the database the data set is in; default: that of this user
     pool: str | None = None
     features: Literal["pixels", "dinov2"] = PIXELS
     model: ModelIn | None = None  # instead of ``features``
@@ -138,7 +139,7 @@ def check(spec: ExploreSpec) -> list[str]:
         from cvlib.annotate import AnnotationStore
 
         try:
-            AnnotationStore().get_dataset(spec.dataset)
+            AnnotationStore(spec.db).get_dataset(spec.dataset)
         except KeyError:
             raise AnalysisError(f"there is no data set {spec.dataset}") from None
     if spec.like and not Path(spec.like).is_file():
@@ -271,10 +272,10 @@ def pictures_in(folder: str, split: str) -> list[tuple[str, str, str, int | None
     return [(p.relative_to(root).as_posix(), split, str(p), None) for p in files]
 
 
-def dataset_rows(dataset_id: int) -> tuple[list[tuple[str, str, str, int | None]], list[str]]:
+def dataset_rows(dataset_id: int, db: str | None = None) -> tuple[list[tuple[str, str, str, int | None]], list[str]]:
     from cvlib.annotate import AnnotationStore
 
-    store, rows, videos, after = AnnotationStore(), [], 0, None
+    store, rows, videos, after = AnnotationStore(db), [], 0, None
     while True:
         page = store.list_items(dataset_id, after=after, limit=1000)
         for it in page["items"]:
@@ -617,7 +618,7 @@ def run(spec: ExploreSpec, out: Path, device: str | None = None,
     if spec.recipe:
         found = from_recipe(load_recipe(spec.recipe, spec.set), reader, limit, spec.workers, reading)
     else:
-        rows, notes = dataset_rows(spec.dataset) if spec.dataset is not None else ([], [])
+        rows, notes = dataset_rows(spec.dataset, spec.db) if spec.dataset is not None else ([], [])
         names = [Path(f).resolve().name or f for f in spec.folders]
         names = [n if names.count(n) == 1 else str(Path(f)) for n, f in zip(names, spec.folders)]
         for f, n in zip(spec.folders, names):

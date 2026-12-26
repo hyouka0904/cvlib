@@ -9,7 +9,7 @@ import uuid
 from collections.abc import Callable
 from pathlib import Path
 from typing import Annotated, Any, Literal
-from urllib.parse import unquote
+from urllib.parse import quote, unquote
 
 from fastapi import APIRouter, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.responses import FileResponse, JSONResponse, Response
@@ -24,6 +24,7 @@ from cvlib.annotate.prelabel import MODES
 from cvlib.annotate.prelabel_kits import KIT_TASKS, check_kit_model
 from cvlib.annotate.shapes import mask_shape
 from cvlib.annotate.store import CLASS_TASKS, ORDERS, cache_key
+from cvlib.annotate.versions import Conflict, Watch
 from cvlib.annotate.video import READER
 from cvlib.engine.predictor import check_weights
 
@@ -304,6 +305,21 @@ def annotate_router(store: AnnotationStore, scheduler: Any, recipe_path: Callabl
     def named(request: Request) -> str:
         """The name of the person who labels: the header ``X-Annotator``, percent-encoded UTF-8."""
         return guard(lambda: person(unquote(request.headers.get("x-annotator", ""))))
+
+    watch = Watch(store)
+
+    def saved(item_id: int, frame: int | None, request: Request, fn: Callable[[], Any]) -> Any:
+        """Run a save that replaces the labels of an item, or of a ``frame``. With the header ``X-Base``, the version
+        the labels had when they were loaded, it is refused (409) if they are others by now. The answer has the new
+        ``version``."""
+        who = named(request)
+        with watch.lock:
+            try:
+                guard(lambda: watch.check(item_id, frame, request.headers.get("x-base", "")))
+            except Conflict as e:
+                raise HTTPException(409, str(e), {"X-Changed-By": quote(e.by)}) from None
+            out = signed([item_id], who, fn)
+            return {**out, "version": watch.note(item_id, frame, who)}
 
     def signed(ids: list[int], who: str, fn: Callable[[], Any]) -> Any:
         """Run a save of items, then note who did it."""
@@ -629,15 +645,16 @@ def annotate_router(store: AnnotationStore, scheduler: Any, recipe_path: Callabl
         if order != "id" and order not in ORDERS:
             raise HTTPException(422, f"order must be id, {', '.join(ORDERS)}")
         it = guard(lambda: store.get_item(item_id))
-        return {"item": it, "annotations": store.get_annotations(item_id, frame),
+        version = store.version(item_id, frame)  # first: a change in between is then found, not missed
+        return {"item": it, "annotations": store.get_annotations(item_id, frame), "version": version,
                 **store.neighbours(item_id, status, order, who)}
 
     @r.put("/items/{item_id}/annotations")
     def save(item_id: int, body: SaveIn, request: Request,
              frame: Annotated[int | None, Query(ge=0)] = None) -> dict[str, Any]:
         """Replace the annotations of an item, or with ``frame`` those of one video frame."""
-        return signed([item_id], named(request),
-                      lambda: store.save_annotations(item_id, body.annotations, body.status, frame))
+        return saved(item_id, frame, request,
+                     lambda: store.save_annotations(item_id, body.annotations, body.status, frame))
 
     # ------------------------------------------------------------------ keypoints of tracked objects in videos
     @r.get("/items/{item_id}/keypoint-frames")
@@ -703,7 +720,7 @@ def annotate_router(store: AnnotationStore, scheduler: Any, recipe_path: Callabl
         """Store a mask sent like :func:`get_mask` returns it (zlib-compressed ``uint8`` of the image's size)."""
         it = guard(lambda: store.get_item(item_id))
         m = (await unpacked(request, it))[0]
-        return signed([item_id], named(request), lambda: store.save_item_mask(item_id, m, layer, status or None))
+        return saved(item_id, None, request, lambda: store.save_item_mask(item_id, m, layer, status or None))
 
     @r.put("/items/{item_id}/segments")
     async def put_segments(item_id: int, request: Request, segments: str, status: str | None = None) -> dict[str, Any]:
@@ -715,8 +732,8 @@ def annotate_router(store: AnnotationStore, scheduler: Any, recipe_path: Callabl
         except (ValueError, TypeError, AttributeError):
             raise HTTPException(422, "segments is a JSON object {segment number: label id}") from None
         label, waiting = await unpacked(request, it, 2)
-        return signed([item_id], named(request),
-                      lambda: store.save_segments(item_id, label, waiting, table, status or None))
+        return saved(item_id, None, request,
+                     lambda: store.save_segments(item_id, label, waiting, table, status or None))
 
     # ------------------------------------------------------------------ masks of objects in videos
     @r.get("/items/{item_id}/mask-frames")
@@ -733,26 +750,34 @@ def annotate_router(store: AnnotationStore, scheduler: Any, recipe_path: Callabl
     @r.get("/items/{item_id}/frame/{frame}/mask")
     def get_frame_mask(item_id: int, frame: int) -> Response:
         """Object numbers of a frame, in the format of the masks of images; ``X-State`` is confirmed, propagated or
-        empty (no mask)."""
+        empty (no mask), ``X-Version`` is what a save of the frame gives as ``X-Base``."""
         import numpy as np
 
         it = guard(lambda: store.get_item(item_id))
+        version = guard(lambda: store.version(item_id, frame))
         m, state = guard(lambda: store.read_frame_mask(item_id, frame))
-        return packed(np.zeros((it["height"], it["width"]), np.uint8) if m is None else m, **{"X-State": state})
+        return packed(np.zeros((it["height"], it["width"]), np.uint8) if m is None else m,
+                      **{"X-State": state, "X-Version": version})
 
     @r.put("/items/{item_id}/frame/{frame}/mask")
     async def put_frame_mask(item_id: int, frame: int, request: Request) -> dict[str, Any]:
         """Store the mask of a frame as confirmed."""
         it = guard(lambda: store.get_item(item_id))
         m = (await unpacked(request, it))[0]
-        signed([item_id], named(request), lambda: store.save_frame_mask(item_id, frame, m))
-        return guard(lambda: store.get_item(item_id))
+        def write() -> dict[str, Any]:
+            store.save_frame_mask(item_id, frame, m)
+            return store.get_item(item_id)
+
+        return saved(item_id, frame, request, write)
 
     @r.delete("/items/{item_id}/frame/{frame}/mask")
     def delete_frame_mask(item_id: int, frame: int, request: Request) -> dict[str, Any]:
         """Remove the mask of a frame, confirmed or propagated."""
-        signed([item_id], named(request), lambda: store.save_frame_mask(item_id, frame, None))
-        return guard(lambda: store.get_item(item_id))
+        def write() -> dict[str, Any]:
+            store.save_frame_mask(item_id, frame, None)
+            return store.get_item(item_id)
+
+        return saved(item_id, frame, request, write)
 
     @r.get("/items/{item_id}/mask.png")
     def mask_png(item_id: int, layer: str = "label", color: bool = False) -> Response:
