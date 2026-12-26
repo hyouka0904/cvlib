@@ -27,6 +27,7 @@ the windows are joined into time segments. The video itself is not read by the m
 | [`cvlib/modules/temporal.py`](../../cvlib/modules/temporal.py) | graph components `SkeletonEmbed` and `TemporalConv` |
 | [`cvlib/engine/action.py`](../../cvlib/engine/action.py) | `ActionTrainer`, `evaluate_actions`, the report |
 | [`cvlib/annotate/actions.py`](../../cvlib/annotate/actions.py) | segments, sources, recordings, readiness and snapshots of action projects |
+| [`cvlib/annotate/action_people.py`](../../cvlib/annotate/action_people.py) | assignment, second opinions and settling for videos ([several people](annotation.md#several-people)) |
 | [`cvlib/pipeline/action_nodes.py`](../../cvlib/pipeline/action_nodes.py) | `pose_input`, `action_model`, `action_output`, `merge_windows`, `read_actions` |
 | [`cvlib/pipeline/person_nodes.py`](../../cvlib/pipeline/person_nodes.py) | The nodes for [actions from pixels](video-classification.md) and [two-person interactions](interaction.md), which use the same projects and results |
 | [`cvlib/pipeline/action_eval.py`](../../cvlib/pipeline/action_eval.py), [`scripts/real_action.py`](../../scripts/real_action.py) | end-to-end score against labels by person; the check on real footage |
@@ -228,8 +229,9 @@ If the pose job's file changes after a recognition run, the page says that the t
 | `GET /api/pose-jobs` | finished jobs with keypoints of tracks, and their sequences |
 | `GET /api/annotate/datasets/{id}/actions` | sources with state and recording, counts per class, warnings |
 | `GET`, `POST /api/annotate/datasets/{id}/actions/segments` | segments of one video (`job_id`, `sequence`, `node`); add one |
+| `POST /api/annotate/datasets/{id}/actions/sources` | take videos of a pose job in without labels (`job_id`, `node`, `sequences`; none: all) |
 | `PUT`, `DELETE /api/annotate/actions/segments/{id}` | change or delete a segment |
-| `PATCH`, `DELETE /api/annotate/actions/sources/{id}` | `group`, `accept` a changed result (also takes over the video's new content, frame rate and frame count); remove a source with its labels |
+| `PATCH`, `DELETE /api/annotate/actions/sources/{id}` | `group`, `finished`, `accept` a changed result (also takes over the video's new content, frame rate and frame count); remove a source with its labels |
 | `GET /api/jobs/{pose job}/tracking/actions` | recognition runs on this job, with files and `stale` |
 | `GET /api/jobs/{action job}/actions` | segments per track (`sequence`, `node`, `windows=false`) |
 

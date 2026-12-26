@@ -9,7 +9,8 @@ keyframes, import and export, model pre-labelling, error analysis and snapshots 
   into COCO files that a recipe can use.
 - The same store serves the GUI (`/api/annotate/...`) and the CLI (`cvlib annotate`, `cvlib prelabel`).
 - Media files stay where they are; the database stores paths. Uploads, thumbnails, extracted frames and
-  snapshots go under `$CVLIB_HOME/annotate`.
+  snapshots go under `$CVLIB_HOME/annotate`; those of another database file (`--db lab.db`) under `lab.db.files` beside it, as the
+  item numbers of two databases are the same. A database that was used before this rule keeps the shared folder.
 - Projects have a task: `detect` (boxes and polygons, the default) or `classify` (one class per image; the
   classes are the project's image tags). Classification projects are described in
   [Image classification](classification.md). A third task, `semantic_seg`, stores one class-id mask per image
@@ -39,6 +40,7 @@ keyframes, import and export, model pre-labelling, error analysis and snapshots 
 | [`cvlib/annotate/snapshot.py`](../../cvlib/annotate/snapshot.py) | `SplitPlan`, `divide`, `write_snapshot`: who lands in training, validation and test, and the files of a snapshot, shared by every task |
 | [`cvlib/annotate/holdout.py`](../../cvlib/annotate/holdout.py) | Scoring a finished training on the test part of its snapshot |
 | [`cvlib/annotate/people.py`](../../cvlib/annotate/people.py), [`agreement.py`](../../cvlib/annotate/agreement.py) | Who labels what, second opinions, and how well two people agree |
+| [`cvlib/annotate/settle.py`](../../cvlib/annotate/settle.py), [`versions.py`](../../cvlib/annotate/versions.py) | One version out of two people's labels; saves over labels that changed meanwhile |
 | [`cvlib/annotate/prelabel.py`](../../cvlib/annotate/prelabel.py) | `prelabel` (modes `unlabeled`, `all`, `analyze`), `class_mapping`, `match` |
 | [`cvlib/annotate/video.py`](../../cvlib/annotate/video.py) | Keyframe track model, `FrameReader`, `link_tracks` |
 | [`cvlib/server/annotate_api.py`](../../cvlib/server/annotate_api.py) | REST routes |
@@ -185,8 +187,11 @@ nothing is changed ([data exploration](data-exploration.md)).
 ## Several people
 
 A person is a **name, not an account**: it is typed under *People* on the dataset page, kept in the browser and sent with every save
-(`X-Annotator`, percent-encoded UTF-8). Whoever has the server's key can open everything under every name; there are no roles. Two
-people who edit the same item at the same time overwrite each other, so share out the work first.
+(`X-Annotator`, percent-encoded UTF-8). Whoever has the server's key can open everything under every name; there are no roles.
+
+When two people have the same item open, the second save is not written: the page says who changed the labels and asks whether to load
+theirs or keep yours. An item comes with a `version`, a save sends it back as `X-Base`, and `409` (`X-Changed-By`) means that the labels
+are others by now. A video whose frames are saved one by one has a version for each frame. A save without `X-Base` is not checked.
 
 - An item has `labeled_by`, the last person who saved it before it was finished, `reviewed_by`, who set it to *reviewed*, and
   `assignee`. A correction of a finished item does not change `labeled_by`; an item set back to *unlabeled* forgets both. Imports,
@@ -203,13 +208,23 @@ people who edit the same item at the same time overwrite each other, so share ou
 | Pixels (semantic, panoptic) | of the pixels both labelled: same class, kappa, mIoU; instances are not compared |
 
 Tracks are compared on keyframes and every tenth frame; of keypoints and objects in videos only frames that both labelled. The report
-lists what was mixed up and the files that differ most, with a link to either version. Neither is taken as the truth, and nothing is
-merged: correct the dataset you train on. Action projects have neither assignment nor comparison.
+lists what was mixed up and the files that differ most, with a link to either version. Neither is taken as the truth.
+
+**Decide whose labels count…** in the report shows both versions of each file that differs side by side. Shapes of images and segments of
+videos are decided one by one (`1`, `2`, `0` for neither, `Enter` to save); classes, masks, defects and videos with tracks or object masks
+are taken whole from one side, and what fits neither is corrected by hand. The decision is written into the **first** dataset and the
+item becomes *reviewed*. What its annotator had answered is kept: the agreement stays as measured, and *Take the decision back* restores it.
+
+In **action projects** the unit is a video of a pose-tracking job. *Add* takes videos in before they are labelled, so that they can be
+assigned, and *Finished* says that nothing is missing in one; only videos finished on both sides are compared, track by track. A video
+is left out when the pose job ran again between the two. Snapshots use the segments of unfinished videos too.
 
 ```bash
 cvlib annotate assign 1 Ann Bo --free          # share the items that nobody has; without names: who has what
 cvlib annotate second 1 --share 0.1 --to Bo    # a tenth of the files, unlabelled, as a new dataset
 cvlib annotate agree 1 2                       # --iou 0.7, --json
+cvlib annotate settle 1 2                      # files that differ and are not decided
+cvlib annotate settle 1 2 --take second --name cam3 --by Cy   # their labels count for these files
 ```
 
 | Call | |
@@ -218,6 +233,9 @@ cvlib annotate agree 1 2                       # --iou 0.7, --json
 | `POST /api/annotate/datasets/{id}/assign` | `names`, and `q`, `status`, `ids`, `only_free`; `[""]` takes items back |
 | `POST /api/annotate/datasets/{id}/second` | `share`, `assignee`, `name`, `status`, `seed`; returns the new dataset |
 | `GET /api/annotate/datasets/{id}/agreement?other=2&iou=0.5` | `classes`, `shapes`, `pixels` (null where not used), `pairs`, `files`, `waiting` |
+| `GET /api/annotate/items/{id}/differences?other=ITEM` | both answers and `rows`: which shapes are the same object, and whether they differ |
+| `POST`, `DELETE /api/annotate/items/{id}/settle` | `other` and `take`: `"first"`, `"second"` or `{"first": [ids], "second": [ids]}`; take it back |
+| the same under `/api/annotate/actions/sources/{id}/` | for the videos of action projects |
 
 ## Training, validation and test
 
@@ -256,7 +274,7 @@ cvlib annotate test 12                         # score job 12 on the test part
 
 ## Snapshots and training
 
-`AnnotationStore.snapshot(dataset_id, val_fraction=0.2, seed=0, frame_step=5, test_fraction=0.0, group_by="")` writes `train.json` and
+`AnnotationStore.snapshot(dataset_id, val_fraction=0.2, seed=0, frame_step=5, test_fraction=0.0, group_by="", also=())` writes `train.json` and
 `val.json` with absolute image paths. Frames of one video stay in the same split, and at least one image
 always stays in training. With a single finished file (one video) nothing can be held out: `val.json` repeats the training
 data, and the training dialog and `cvlib annotate train` say so. A snapshot never writes into the folder of an earlier one. Classification snapshots
@@ -266,7 +284,10 @@ Semantic segmentation snapshots write a mask per image and take finished images 
 keypoints with the skeleton category and take finished images' instances that have a box and a confirmed
 point. Action snapshots copy the labelled tracks and split them by source video
 ([details](action-recognition.md#snapshots-and-the-split)). `snapshot_overrides` gives the
-`--set` entries that point a recipe at the snapshot; `POST /api/annotate/snapshots/{id}/train` queues that
+`--set` entries that point a recipe at the snapshot. **Several datasets** of one project go into one snapshot with `also=[ids]`
+(`--also 2 3`, the list in the training dialog, `also` in the API; `counts.datasets` names them). A file that several of them have is
+used once: from the first one, in the order given, that has it finished. What one of them held out in its last snapshot of the same
+settings stays held out. The snapshot belongs to the dataset it was asked for; `POST /api/annotate/snapshots/{id}/train` queues that
 training job. `cvlib annotate train` prints the start weights and warns about a batch larger than the training images; in the
 GUI the dialog also sets the batch size.
 
@@ -295,7 +316,8 @@ cvlib prelabel configs/recipes/stcn_davis.yaml --dataset 4 --weights stcn --item
 [`tests/test_annotate_kits.py`](../../tests/test_annotate_kits.py) and [`tests/test_annotate_kits_api.py`](../../tests/test_annotate_kits_api.py)
 (each task-kit project from files to corrected predictions), [`tests/test_annotate_split.py`](../../tests/test_annotate_split.py),
 [`tests/test_annotate_segments.py`](../../tests/test_annotate_segments.py),
-[`tests/test_annotate_people.py`](../../tests/test_annotate_people.py); web: `web/e2e/labels.spec.ts` (every editor in a browser),
+[`tests/test_annotate_people.py`](../../tests/test_annotate_people.py), [`tests/test_annotate_settle.py`](../../tests/test_annotate_settle.py),
+[`tests/test_annotate_versions.py`](../../tests/test_annotate_versions.py), [`tests/test_annotate_across.py`](../../tests/test_annotate_across.py); web: `web/e2e/labels.spec.ts` (every editor in a browser), `web/e2e/together.spec.ts` (several people, splits),
 `web/src/lib/shapes.test.ts`, `video.test.ts`, `videoTracks.test.ts`, `videoTracks.property.test.ts`.
 
 ## Extending

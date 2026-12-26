@@ -46,7 +46,7 @@ cvlib daemon start                               # runs the queue
 cvlib compare 1 yolox_s_coco                     # when it is done: next to a published model
 ```
 
-Label with others: `annotate assign`, `annotate second` and `annotate agree` share the work and compare two people
+Label with others: `annotate assign`, `annotate second`, `annotate agree` and `annotate settle` share the work, compare two people and make one version of it
 ([several people](features/annotation.md#several-people)).
 
 `annotate train` works with every dataset and recipe that fit together. Update cvlib or add packages:
@@ -238,6 +238,7 @@ cvlib annotate import 3 clips/ --format folders        # videos of a project mad
 cvlib prelabel configs/recipes/yolox_s_coco.yaml --dataset 1 --weights yolox_s --conf 0.4
 cvlib prelabel ... --mode analyze                       # mark false positives and missed boxes
 cvlib annotate snapshot 1 --val 0.2 --test 0.1          # freeze finished items into train / val / test
+cvlib annotate train 1 yolox_s_voc --also 2 3            # train on datasets 1, 2 and 3 of a project together
 cvlib annotate test 12                                  # score training job 12 on the test part
 cvlib annotate export 1 out.json --format coco
 cvlib annotate export 1 out.zip --format coco --frame-step 5   # videos: frames go into the zip

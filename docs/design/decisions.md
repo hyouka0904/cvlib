@@ -588,5 +588,26 @@ Add a new record at the end when a choice is made or changed; keep superseded re
 - **Alternatives**: accounts with passwords and roles (much to administer for a laboratory that already shares one key; `owner_id` and
   `current_user` stay as the place for them); several sets of labels in one item (every editor, export and snapshot would have to ask
   whose labels it means); a name for every shape (who drew a box matters less than who answers for the image).
-- **Trade-offs**: names prove nothing, and a typing error makes a new person. The comparison does not merge the two versions. Chance is
+- **Trade-offs**: names prove nothing, and a typing error makes a new person. How the two versions become one: D50. Chance is
   taken off only for classes and pixels, as shapes have no answer that could be guessed.
+
+## D50. Two people's labels are settled into the first dataset, and the originals are kept
+
+- **Background**: the comparison of D49 showed where two people differ, but correcting that was handwork in two windows. It also changed
+  the labels that had been compared, so the agreement a paper reports would have grown with every correction.
+- **Decision**: a page shows both versions and writes the choice into the first dataset, the one that is trained on. Before the first
+  decision, the item keeps a copy of its labels and masks; the comparison reads that copy, and a decision can be taken back.
+- **Alternatives**: a third, settled dataset (the originals stay by themselves, but it has to follow every later change of the first one,
+  loses its fixed parts and splits, and is easily forgotten when training); a majority vote or a mean of the shapes (needs three people,
+  and no one answers for the result).
+- **Trade-offs**: settled items take their space twice. Masks, and videos with tracks, can only be taken whole.
+
+## D51. A save says which labels it was made from
+
+- **Background**: two windows with one item overwrote each other without a word, and the only advice was to share out the work.
+- **Decision**: the version of an item is a digest of its labels. A page sends the version it had loaded with its save; when it is not the
+  current one, the save is refused and the user chooses between the two.
+- **Alternatives**: locking an item while somebody has it open (a forgotten window blocks everybody); merging shape by shape (two people
+  who move the same box have no right answer); a counter in the table (every job, import and script would have to raise it).
+- **Trade-offs**: saves without a version, from scripts and jobs, are not checked. The other person's name is only known when the same
+  server saw the change.
