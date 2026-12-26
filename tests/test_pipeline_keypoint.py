@@ -110,3 +110,11 @@ def test_run_maps_every_detection_back_to_the_image(kpt_trained, synthetic_kpt, 
     assert res["nodes"]["keypoints"]["instances"] == hits
     prov = json.loads((tmp_path / "run" / "result.json").read_text())["provenance"]
     assert '"skeleton"' in json.dumps(prov) and '"keypoint_config"' in json.dumps(prov)
+
+
+def test_a_template_without_models_finds_the_skeletons_of_people():
+    nodes = template("track-keypoints", video="a.mp4").to_dict()["nodes"]
+    assert nodes["detector"]["params"]["classes"] == [0] and nodes["keypoints"]["params"]["weights"]
+    spec = template("track-keypoints", video="a.mp4", keypoint_recipe="k.yaml", keypoint_weights="k.pt")
+    nodes = spec.to_dict()["nodes"]
+    assert "classes" not in nodes["detector"]["params"] and nodes["keypoints"]["params"]["weights"] == "k.pt"

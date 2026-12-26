@@ -8,6 +8,8 @@ from typing import Any
 from cvlib.pipeline.spec import PipelineSpec
 
 DETECTOR = {"recipe": "builtin/recipes/yolox_s_coco.yaml", "weights": "yolox_s"}  # unless another model is given
+PERSON_POSE = {"recipe": "builtin/recipes/simplepose_r18_coco.yaml", "weights": "simplepose_r18_coco"}
+PERSON = 0  # its class in COCO
 TEMPLATES: dict[str, dict[str, Any]] = {
     "track-video": {
         "description": "Video → Detection Model → ByteTrack → Visualization → Video / MOT / JSON outputs",
@@ -188,7 +190,8 @@ def template(name: str, **params: Any) -> PipelineSpec:
     model; ``recipe=`` etc. fill the detector. ``recognize-actions`` takes ``pose_job=`` (a finished pose-tracking
     job) or ``pose_path=`` (its JSON Lines file), ``pose_node=``, ``pose_sequence=`` and ``action_recipe=``,
     ``action_weights=``, ``action_job=``, ``threshold=``; a video classification or interaction model puts its own node
-    in the place of the Action Model. Without a model, a detector is YOLOX-S with its published weights."""
+    in the place of the Action Model. Without a model, a detector is YOLOX-S and a keypoint model SimplePose-R18, both
+    with their published weights; without both, only people are detected, as the points are those of a person."""
     import copy
 
     if name not in TEMPLATES:
@@ -235,6 +238,10 @@ def template(name: str, **params: Any) -> PipelineSpec:
     if model and nodes[model]["type"] == "detection_model" and not any(
             params.get(k) for k in ("recipe", "weights", "job")):
         nodes[model]["params"].update(DETECTOR)
+        if kpt and not any(params.get(k) for k in ("keypoint_recipe", "keypoint_weights", "keypoint_job")):
+            nodes[model]["params"]["classes"] = [PERSON]
+    if kpt and not any(params.get(k) for k in ("keypoint_recipe", "keypoint_weights", "keypoint_job")):
+        nodes[kpt]["params"].update(PERSON_POSE)
     if name == "recognize-actions":
         nodes["action"]["type"] = _action_node(nodes["action"]["params"])
     return PipelineSpec.from_dict({"name": name, **t})
