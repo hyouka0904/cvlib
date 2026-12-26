@@ -138,3 +138,53 @@ test("boxes of two people are settled object by object", async ({ page }) => {
   const [it] = await items(page, id);
   expect(await classOf(page, it.id)).toEqual([1, 2]);
 });
+
+test("a fixed test part stays out of every training", async ({ page }) => {
+  const id = await project(page, "e2e split");
+  await label(page, id, [1, 2, 1, 2]);
+  const [kept] = await items(page, id);
+  await page.goto(`/data/${id}`);
+  await page.getByRole("button", { name: "Change…" }).click();
+  await page.getByLabel("Items whose name contains").fill(kept.name);
+  await expect(page.getByText("1 items", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Apply" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Changed 1 item" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("split")).toContainText("Test1Automatic3");
+  await page.route("**/snapshots/*/train", (r) => r.fulfill({ status: 201, json: { id: 999, name: "x", warnings: [] } }));
+  await page.getByRole("button", { name: "Train on it" }).click();
+  await expect(page.getByTestId("fixed")).toContainText("1 for the test");
+  await page.getByRole("dialog").getByRole("button", { name: /queue/i }).click();
+  await expect(page.getByRole("dialog").getByRole("status")).toContainText("#999");
+  const [snap] = (await json(page, `/api/annotate/datasets/${id}`)).snapshots;
+  expect([snap.counts.train.images + snap.counts.val.images, snap.counts.test.images]).toEqual([3, 1]);
+});
+
+test("what the model is least sure of comes first", async ({ page }) => {
+  const id = await project(page, "e2e unsure");
+  const list = await items(page, id);
+  for (const [i, confidence] of [0.9, 0.55, 0.7].entries()) {
+    const r = await page.request.put(`/api/annotate/items/${list[i].id}/annotations`, { data: { annotations: [{ shape_type: "tag", geometry: [], label_id: 1, status: "pending", source: "model", confidence }] } });
+    expect(r.ok(), await r.text()).toBeTruthy();
+  }
+  await page.goto(`/data/${id}`);
+  await page.getByRole("radio", { name: /least sure/i }).click();
+  await expect(page.getByText("45% unsure")).toBeVisible();
+  await page.getByText("45% unsure").click();
+  await expect(page).toHaveURL(new RegExp(`/annotate/${list[1].id}`));
+});
+
+test("a stretch of a video gets its class", async ({ page }) => {
+  const p = await post(page, "/api/annotate/projects", { name: "e2e cuts", task: "video", tags: ["run", "jump"], dataset: "default" });
+  const id = p.datasets[0].id;
+  await upload(page, id, [`${home}/datasets/synthetic_action/videos/action-000.mp4`]);
+  const [it] = await items(page, id);
+  await page.goto(`/annotate/${it.id}`);
+  await expect(page.getByTestId("cuts-lane")).toBeVisible();
+  await page.keyboard.press("i");
+  await expect(page.getByTestId("cut-mark")).toBeVisible();
+  for (let i = 0; i < 6; i++) await page.getByRole("button", { name: /next frame/i }).click();
+  await page.keyboard.press("2");
+  await expect(page.getByTestId("cuts-lane").getByRole("button", { name: "jump 1–7" })).toBeVisible();
+  await expect.poll(async () => (await json(page, `/api/annotate/items/${it.id}`)).annotations.map((a: { geometry: number[]; label_id: number }) => [a.geometry, a.label_id])).toEqual([[[0, 6], 2]]);
+});

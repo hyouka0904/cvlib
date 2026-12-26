@@ -122,6 +122,43 @@ test("track poses, and see the recognised actions as they are exported", async (
   }
 });
 
+test("two people label the actions of one video, and one version is settled", async ({ page }) => {
+  const post = async (url: string, data: unknown) => { const r = await page.request.post(`/api/annotate${url}`, { data }); expect(r.ok(), await r.text()).toBeTruthy(); return r.json(); };
+  const project = await post("/projects", { name: "e2e actions", task: "action", labels: ["wave", "jump"], dataset: "default" });
+  const id = project.datasets[0].id;
+  await page.goto(`/data/${id}`);
+  await page.getByTestId("act-pose-jobs").getByRole("button", { name: /^Add/ }).first().click();
+  const row = page.getByTestId("act-sources").locator("tbody tr").first();
+  await expect(row).toBeVisible();
+  await page.getByRole("button", { name: "Assign…" }).click();
+  await page.getByRole("textbox", { name: "Who", exact: true }).fill("Ann");
+  await page.getByRole("button", { name: "Assign", exact: true }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Ann: 1" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(row).toContainText("Ann");
+
+  const other = (await post(`/datasets/${id}/second`, { share: 1, assignee: "Bo" })).id;
+  const [source] = (await json(page, `/api/annotate/datasets/${id}/actions`)).sources;
+  const [first] = (await (await page.request.get(`/api/jobs/${source.job_id}/files/outputs/poses.jsonl`)).text()).trim().split("\n").map((l) => JSON.parse(l)).filter((r) => r.sequence === source.sequence && r.keypoints?.length);
+  const track = first.keypoints[0].track_id, from = first.frame;
+  for (const [d, label] of [[id, 1], [other, 2]]) await post(`/datasets/${d}/actions/segments`, { job_id: source.job_id, node: source.node, sequence: source.sequence, track_id: track, start_frame: from, end_frame: from + 5, label_id: label });
+  for (const d of [other, id]) {
+    await page.goto(`/data/${d}`);
+    await expect(page.getByTestId("people")).toContainText("0/1");
+    await page.getByRole("checkbox", { name: /is finished/ }).click(); // checked when the server says so
+    await expect(page.getByTestId("people")).toContainText("1/1");
+  }
+  await page.getByRole("button", { name: "Agreement…" }).click();
+  await page.getByRole("link", { name: /Decide whose labels count/ }).click();
+  await expect(page.getByTestId("answer-first")).toContainText("wave");
+  await expect(page.getByTestId("answer-second")).toContainText("jump");
+  await page.keyboard.press("2");
+  await page.keyboard.press("Enter");
+  await expect(page.getByText("1 of 1 decided")).toBeVisible();
+  const over = await json(page, `/api/annotate/datasets/${id}/actions`);
+  expect(over.classes.map((c: { segments: number }) => c.segments)).toEqual([0, 1]);
+});
+
 test("correct a point of a tracked object in the video", async ({ page }) => {
   await page.goto(`/tracking/${poseJob}`);
   await page.getByRole("button", { name: "Send to annotation" }).click();
