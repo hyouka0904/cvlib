@@ -258,6 +258,7 @@ cvlib queue add recipe.yaml --try        # queued only if it goes through
 `/try` in the terminal interface and *Try one batch* in the training dialog do the same. The dialog does it by itself when your own
 code takes part, and can queue a failing training anyway.
 
+- An experiment on [scenes](scenes.md) is evaluated on test photos scaled down to 96 pixels (`shrink`).
 - Works for every recipe. It runs on the CPU with 2 images (an own experiment: the recipe's batch), random weights and in a temporary
   folder.
 - Stops at: an error (with the line in your file and the shapes it was called with), a loss that is not one finite number, a loss
@@ -290,7 +291,7 @@ code takes part, and can queue a failing training anyway.
 | API | |
 |---|---|
 | `GET /api/modules` | each source also has `functions` (`{name, line, args, doc, collects, likely}`) and `experiments` (`{name, line, args, doc, metrics, data, optimizers}`) |
-| `POST /api/modules/recipes` `{experiment, name, overwrite?}` | writes a recipe for an experiment |
+| `POST /api/modules/recipes` `{experiment, name, overwrite?, scene?}` | writes a recipe for an experiment; one on [scenes](scenes.md) names `scene`, by default the one added last |
 | `POST /api/try` `{recipe, overrides}` | `{ok, steps, problems, notes, losses, metrics}`; a process of its own, ended after 5 minutes |
 
 ## Tests

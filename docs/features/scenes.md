@@ -103,7 +103,7 @@ class Mine(SceneExperiment):
 | `self.scene` | cameras, views, `points` and `colors` (a start for splatting) |
 | `render_rays(o, d)` or `render(view)` | to write: colours of rays, or a whole picture `[H, W, 3]` |
 
-The recipe names the scene twice: `data: {train: {scene: yard}, val: {scene: yard, lpips: vgg}}`. `ssim` and `lpips` are
+In the GUI, *Components* → *My modules* → *Make a recipe* asks for the scene and writes the recipe. It names the scene twice: `data: {train: {scene: yard}, val: {scene: yard, lpips: vgg}}`. `ssim` and `lpips` are
 the options of the [metrics](#metrics-of-new-views); `lpips` is off unless written. The experiment only gets the training
 photos through these members, and `evaluate` is cvlib's own, so the scores compare with imported results.
 Complete example: [`examples/scenes/nerf.py`](../../examples/scenes/nerf.py).

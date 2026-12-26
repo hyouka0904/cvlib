@@ -64,4 +64,5 @@ def describe_experiment(kind: str, cls: type, line: int) -> dict[str, Any]:
             "args": {k: v if isinstance(v, (int, float, str, bool, list)) or v is None else str(v)
                      for k, v in args.items()},
             "metrics": dict(metrics) if isinstance(metrics, dict) else {}, "data": has_data,
+            "scene": any(c.__module__ == "cvlib.scene.experiment" for c in cls.__mro__),
             "optimizers": getattr(cls, "optimizers", None) not in (None, Experiment.optimizers)}

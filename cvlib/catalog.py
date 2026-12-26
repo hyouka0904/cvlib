@@ -329,21 +329,41 @@ def derive_recipe(base_ref: str, graph_ref: str, name: str, overwrite: bool = Fa
     return recipe_summary(rid, path)
 
 
-def experiment_recipe(kind: str, name: str | None = None, overwrite: bool = False) -> dict[str, Any]:
-    """Write ``user/recipes/<name>.yaml`` that trains the user's experiment ``kind``."""
+def experiment_recipe(kind: str, name: str | None = None, overwrite: bool = False,
+                      scene: str | None = None) -> dict[str, Any]:
+    """Write ``user/recipes/<name>.yaml`` that trains the user's experiment ``kind``. One that learns a scene
+    (:class:`cvlib.scene.experiment.SceneExperiment`) gets ``scene``, or the scene added last."""
     from cvlib.custom.helper import own_components
 
     found = next((e for s in own_components()["sources"] for e in s["experiments"] if e["name"] == kind), None)
     if found is None:
         raise ValueError(f"no experiment {kind} among your modules (a class with a training_step)")
+    if found.get("scene"):
+        from cvlib.scene.scene import list_scenes
+
+        rows = [s for s in list_scenes() if not s.get("error")]
+        scene = scene or (max(rows, key=lambda s: s["created"])["name"] if rows else None)
+        if scene is None:
+            raise ValueError(f"{kind} learns a scene, and there is none yet: add one (Data page, or cvlib scene)")
+        if scene not in [s["name"] for s in rows]:
+            raise ValueError(f"there is no scene {scene}")
+    elif scene:
+        raise ValueError(f"{kind} is no experiment on scenes")
     path = _user_file("recipes", name or kind.rsplit(".", 1)[-1], overwrite)
     needed = [k for k, v in found["args"].items() if v is None]
     text = f"# Trains {kind} (docs/features/own-training.md).\nexperiment: {kind}\n"
     args = {k: v for k, v in found["args"].items() if v is not None}
     text += yaml.safe_dump({"args": args}, sort_keys=False, allow_unicode=True) if args or not needed else "args:\n"
     text += "".join(f"  # {k}: ...\n" for k in needed)
-    text += "# data:                     # what the class's dataset() gets for each split\n#   train: {root: /path}\n"
-    if found["data"]:
+    if scene:
+        text += yaml.safe_dump({"data": {"train": {"scene": scene}, "val": {"scene": scene, "lpips": "none"}}},
+                               sort_keys=False, allow_unicode=True)
+        text += "# the example arguments near, far and radius are lengths of the scene: set them to fit it\n" \
+            if {"near", "far"} & set(found["args"]) else ""
+    else:
+        text += "# data:                     # what the class's dataset() gets for each split\n" \
+                "#   train: {root: /path}\n"
+    if found["data"] and not scene:
         text += "train: {batch: 16, seed: 0}\nschedule: {epochs: 10}      # {type: cosine, warmup_epochs: 1} scales " \
                 "the learning rate\n"
     else:

@@ -19,6 +19,7 @@ results from outside cvlib, so that the scores compare. See docs/features/scenes
 
 from __future__ import annotations
 
+import copy
 from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Any
@@ -123,6 +124,22 @@ class SceneExperiment(Experiment):
         return torch.cat(parts).reshape(c.height, c.width, 3)
 
     # ------------------------------------------------------------------ results
+    def shrink(self, longest: int = 96) -> None:
+        """Evaluate on small test photos from now on, for a trial of the code."""
+        full, _, how = self._val
+        small = copy.copy(full)
+        small.cameras = [c.resized(*(max(16, round(x * min(1.0, longest / max(c.width, c.height))))
+                                     for x in (c.width, c.height))) for c in full.cameras]
+
+        def image(v: View, background: float | None = 1.0) -> np.ndarray:
+            import cv2
+
+            c = small.camera(v)
+            return cv2.resize(full.image(v, background), (c.width, c.height), interpolation=cv2.INTER_AREA)
+
+        small.image = image  # type: ignore[method-assign]
+        self._val = (small, small.split("test"), how)
+
     def evaluate(self, loader: Iterable[Any]) -> dict[str, Any]:
         scene, views, how = self._val
         self.scene = scene

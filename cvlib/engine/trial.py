@@ -172,6 +172,8 @@ def trial(recipe: dict[str, Any], device: str = "cpu", batch: int | None = None)
                 trainer = trainer_class(recipe)(recipe, Path(tmp) / "run", device=device, logger=_Silent())
                 trainer._print = lambda msg: None
                 s.detail = f"{sum(p.numel() for p in trainer.detector.parameters()):,} parameters"
+            if own and hasattr(trainer.exp, "shrink"):
+                trainer.exp.shrink()  # whole photos take minutes without a GPU, and say no more about the code
             (_try_experiment if own else _try_model)(trainer, out)
     except _Failed:
         pass

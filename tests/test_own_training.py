@@ -547,6 +547,16 @@ def test_server_makes_and_tries_recipes(tmp_path):
         assert c.post("/api/modules/recipes", json=body).status_code == 409
         assert c.post("/api/modules/recipes", json={**body, "experiment": "curves.No"}).status_code == 422
         assert any(x["id"] == made.json()["id"] and x["task"] == "own" for x in c.get("/api/recipes").json())
+        nerf = {"experiment": "nerf.Nerf", "name": "n"}  # learns a scene, so its recipe names one
+        r = c.post("/api/modules", json={"path": str(EXAMPLES.parent / "scenes" / "nerf.py")}).json()
+        assert r["experiments"][0]["scene"]
+        assert "there is none yet" in c.post("/api/modules/recipes", json=nerf).json()["detail"]
+        assert c.post("/api/scenes/practice", json={}).status_code in (200, 201)
+        assert c.post("/api/modules/recipes", json={**nerf, "scene": "no"}).status_code == 422
+        n = c.post("/api/modules/recipes", json=nerf).json()
+        assert "scene: practice" in Path(n["path"]).read_text(encoding="utf-8")
+        t = c.post("/api/try", json={"recipe": n["id"], "overrides": []}).json()
+        assert t["ok"] and "PSNR" in t["metrics"], t
         t = c.post("/api/try", json={"recipe": made.json()["id"], "overrides": []}).json()
         assert t["ok"] and "psnr" in t["metrics"], t
         t = c.post("/api/try", json={"recipe": made.json()["id"], "overrides": ["args.blobs=0.5"]}).json()

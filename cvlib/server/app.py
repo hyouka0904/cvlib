@@ -150,6 +150,7 @@ class ExperimentRecipeIn(BaseModel):
     experiment: str = Field(min_length=1, max_length=300)
     name: str = Field(min_length=1, max_length=80)
     overwrite: bool = False
+    scene: str | None = None  # of an experiment on scenes; default: the one added last
 
 
 class TryIn(BaseModel):
@@ -428,7 +429,7 @@ def create_app(cfg: ServerConfig | None = None) -> FastAPI:
     def experiment_recipe(body: ExperimentRecipeIn) -> dict[str, Any]:
         """A recipe that trains an own experiment, saved under user/recipes."""
         try:
-            return _own(lambda: catalog.experiment_recipe(body.experiment, body.name, body.overwrite))
+            return _own(lambda: catalog.experiment_recipe(body.experiment, body.name, body.overwrite, body.scene))
         except FileExistsError as e:
             raise HTTPException(409, str(e)) from None
         except ValueError as e:
