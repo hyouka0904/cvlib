@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 import json
 import math
 import time
@@ -10,8 +11,8 @@ from collections.abc import Callable, Iterable, Iterator, Sequence
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import and_, delete, func, not_, or_, select, update
-from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy import and_, case, delete, func, not_, or_, select, update
+from sqlalchemy.orm import Session, aliased, sessionmaker
 
 from cvlib.annotate.actions import ActionStore
 from cvlib.annotate.anomaly import AnomalyStore, defect_tags
@@ -232,6 +233,7 @@ class AnnotationStore(SegmentationStore, KeypointStore, PoseVideoStore, ActionSt
                       PanopticStore, VideoMaskStore, PeopleStore, VersionStore):
     def __init__(self, db: sessionmaker | str | Path | None = None, files_dir: str | Path | None = None) -> None:
         self.Session = db if isinstance(db, sessionmaker) else open_db(db)
+        self._together: dict[int, list[int]] = {}
         self.files_dir = Path(files_dir) if files_dir is not None else self._own_files()
 
     def _own_files(self) -> Path:
@@ -782,6 +784,33 @@ class AnnotationStore(SegmentationStore, KeypointStore, PoseVideoStore, ActionSt
                 it.status = "in_progress"
             it.updated_at = time.time()
 
+    def across(self, dataset_id: int, also: Sequence[int]) -> AnnotationStore:
+        """This store, but reading ``dataset_id`` gives the items of the datasets ``also`` of the same project too. A
+        file that several of them have is taken once: from the first dataset, in the order given, that has it finished.
+        Only for reading labels: snapshots and their readiness."""
+        ids = list(dict.fromkeys([dataset_id, *also]))
+        with self.Session() as s:
+            projects = {self._dataset(s, i).project_id for i in ids}
+        if len(projects) > 1:
+            raise ValueError("only datasets of one project have the same classes and can be trained on together")
+        view = copy.copy(self)
+        view._together = {dataset_id: ids}
+        return view
+
+    def _in_dataset(self, dataset_id: int) -> Any:
+        """The condition of the items of a dataset, or of those that :meth:`across` put together under its number."""
+        ids = self._together.get(dataset_id, [dataset_id])
+        if len(ids) == 1:
+            return Item.dataset_id == dataset_id
+        other = aliased(Item)
+
+        def rank(it: Any) -> Any:  # finished ones first, then the order of the datasets
+            order = case({d: k for k, d in enumerate(ids)}, value=it.dataset_id)
+            return order + case((it.status.in_(DONE), 0), else_=len(ids))
+
+        better = select(other.id).where(other.dataset_id.in_(ids), other.path == Item.path, rank(other) < rank(Item))
+        return and_(Item.dataset_id.in_(ids), not_(better.exists()))
+
     def iter_annotations(self, dataset_id: int, statuses: Sequence[str] | None = None,
                          include_pending: bool = False,
                          batch: int = 500) -> Iterator[tuple[dict[str, Any], list[dict[str, Any]]]]:
@@ -790,7 +819,7 @@ class AnnotationStore(SegmentationStore, KeypointStore, PoseVideoStore, ActionSt
         after = 0
         while True:
             with self.Session() as s:
-                stmt = select(Item).where(Item.dataset_id == dataset_id, Item.id > after).order_by(Item.id).limit(batch)
+                stmt = select(Item).where(self._in_dataset(dataset_id), Item.id > after).order_by(Item.id).limit(batch)
                 if statuses:
                     stmt = stmt.where(Item.status.in_(list(statuses)))
                 items = [it.to_dict() for it in s.scalars(stmt)]
@@ -1033,13 +1062,21 @@ class AnnotationStore(SegmentationStore, KeypointStore, PoseVideoStore, ActionSt
 
     def snapshot(self, dataset_id: int, name: str | None = None, val_fraction: float = 0.2,
                  seed: int = 0, frame_step: int = 5, include_partial: bool = False, test_fraction: float = 0.0,
-                 group_by: str = "") -> dict[str, Any]:
+                 group_by: str = "", also: Sequence[int] = ()) -> dict[str, Any]:
         """Freeze the finished items into ``train.json`` / ``val.json`` (absolute paths; ``img_dir`` "/" keeps them).
 
         ``include_partial`` (semantic segmentation only) also takes images that are not marked done but have
         labelled pixels; their unlabelled pixels are ignored in training. With ``test_fraction``, or items
         fixed for the test, a ``test.json`` is written that no training reads. Who lands where:
-        :func:`~cvlib.annotate.snapshot.divide`."""
+        :func:`~cvlib.annotate.snapshot.divide`. The snapshot belongs to ``dataset_id``; ``also`` names further datasets
+        of the project that go into it (:meth:`across`)."""
+        if others := [i for i in dict.fromkeys(also) if i != dataset_id]:
+            snap = self.across(dataset_id, others).snapshot(dataset_id, name, val_fraction, seed, frame_step,
+                                                            include_partial, test_fraction, group_by)
+            with self.Session.begin() as s:
+                row = s.get(Snapshot, snap["id"])
+                row.counts = {**row.counts, "datasets": [dataset_id, *others]}
+                return row.to_dict()
         plan = SplitPlan(val_fraction, test_fraction, seed, group_by)
         task = self.get_dataset(dataset_id)["project"].get("task")
         if task in CLASS_TASKS:

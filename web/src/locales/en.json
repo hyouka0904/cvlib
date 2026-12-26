@@ -701,6 +701,10 @@
     "tour_start": "Start the tour"
   },
   "data": {
+    "also": "Train on these datasets too",
+    "also_done": "{{n}} finished",
+    "also_hint": "They have the same classes. A file that is in several of them is used once: this dataset's labels come first.",
+    "n_datasets": "{{n}} datasets",
     "f_unsure": "Least sure",
     "unsure_hint": "Predictions the model is least sure of come first: reviewing these teaches it the most.",
     "no_unsure": "No prediction with a confidence waits for review. Pre-label with a model first; what it is least sure of then comes first here.",

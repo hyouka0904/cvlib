@@ -82,11 +82,15 @@ def divide(session: Any, dataset_id: int, ids: Sequence[int], plan: SplitPlan,
            classes: dict[int, int] | None = None) -> Division:
     """Divide the items ``ids``. In this order: parts fixed on the items; where the last snapshot of the same plan had
     them, so that models trained before and after new items came in are measured on a set that only grows; chance.
+    The items can be of several datasets; the last snapshot of ``dataset_id`` counts before those of the others.
     Groups are never cut, except by fixed parts. With ``classes`` (``{item id: class}``) every class gives its share."""
     with session() as s:
-        rows = {r.id: r for r in s.scalars(select(Item).where(Item.dataset_id == dataset_id))}
-        snaps = [(x.path, x.val_fraction, x.test_fraction, x.seed) for x in s.scalars(
-            select(Snapshot).where(Snapshot.dataset_id == dataset_id).order_by(Snapshot.id.desc()))]
+        rows = {r.id: r for k in range(0, len(ids), 500)
+                for r in s.scalars(select(Item).where(Item.id.in_(ids[k:k + 500])))}
+        others = sorted({r.dataset_id for r in rows.values()} - {dataset_id})
+        snaps = [[(x.path, x.val_fraction, x.test_fraction, x.seed) for x in s.scalars(
+            select(Snapshot).where(Snapshot.dataset_id == d).order_by(Snapshot.id.desc()))]
+            for d in (*others, dataset_id)]
     groups: dict[Any, list[int]] = {}
     for i in ids:
         r = rows[i]
@@ -96,7 +100,7 @@ def divide(session: Any, dataset_id: int, ids: Sequence[int], plan: SplitPlan,
         raise ValueError(f"all {len(ids)} items belong to one group by {plan.group_by}, so nothing can be held out")
     out = Division()
     fixed = {i: rows[i].split for i in ids if rows[i].split}
-    before = _last(snaps, plan)
+    before = {i: part for one in snaps for i, part in _last(one, plan).items()}
     open_: list[Any] = []
     for key, members in groups.items():
         said = [fixed[i] for i in members if i in fixed] or [before[i] for i in members if i in before]

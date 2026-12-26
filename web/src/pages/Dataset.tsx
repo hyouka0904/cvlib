@@ -1,4 +1,4 @@
-import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import clsx from "clsx";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -246,7 +246,7 @@ export function SnapshotsCard({ d, onTrain }: { d: DatasetInfo; onTrain: (s: Sna
       <ul className="m-0 flex list-none flex-col gap-2 p-0 text-sm">
         {d.snapshots.slice(0, 5).map((s) => (
           <li key={s.id} className="flex items-center gap-2">
-            <span className="truncate">{s.name}</span>
+            <span className="truncate">{s.name}{s.counts.datasets ? ` (${t("data.n_datasets", { n: s.counts.datasets.length })})` : ""}</span>
             <span className="text-xs text-muted" title={t(d.project.task === "action" ? "act.train_val" : "data.train_val", { train: s.counts.train?.recordings, val: s.counts.val?.recordings })}>{size(s.counts.train)}/{size(s.counts.val)}{s.counts.test ? `/${size(s.counts.test)}` : ""}</span>
             <button type="button" className="ml-auto text-[13px] text-accent hover:underline" onClick={() => onTrain(s)}>{t("data.train")}</button>
           </li>
@@ -768,6 +768,13 @@ const START_WITH: Record<string, string> = { classify: "builtin/recipes/resnet18
 /** Published weights of another model that fit all but the new parts of a recipe without weights of its own. */
 const CLOSE_WEIGHTS: Record<string, string> = { "builtin/recipes/yolox_s_seg_coco.yaml": "yolox_s" };
 
+/** The other datasets of the project, with their counts. */
+function useSiblings(d: DatasetInfo, enabled: boolean): DatasetInfo[] {
+  const projects = useQuery({ queryKey: ["ann", "projects"], queryFn: ann.projects, enabled, staleTime: 0 });
+  const ids = (projects.data?.find((p) => p.id === d.project_id)?.datasets ?? []).filter((x) => x.id !== d.id).map((x) => x.id);
+  return useQueries({ queries: ids.map((id) => ({ queryKey: ["ann", "dataset", id], queryFn: () => ann.dataset(id), enabled })) }).flatMap((q) => (q.data ? [q.data] : []));
+}
+
 export function TrainDialog({ open, onClose, d, snapshot }: { open: boolean; onClose: () => void; d: DatasetInfo; snapshot: Snapshot | null }) {
   const { t } = useTranslation();
   const qc = useQueryClient();
@@ -776,6 +783,8 @@ export function TrainDialog({ open, onClose, d, snapshot }: { open: boolean; onC
   const [test, setTest] = useState(0);
   const [by, setBy] = useState<GroupBy>("");
   const [step, setStep] = useState(5);
+  const [also, setAlso] = useState<number[]>([]);
+  const more = useSiblings(d, open && !snapshot);
   const [recipe, setRecipe] = useState(d.project.name === PRACTICE ? PRACTICE_RECIPE : START_WITH[d.project.task] ?? "builtin/recipes/yolox_s_voc.yaml");
   const [typed, setWeights] = useState<string | null>(null); // null: what is known for the recipe
   const [epochs, setEpochs] = useState("");
@@ -798,7 +807,7 @@ export function TrainDialog({ open, onClose, d, snapshot }: { open: boolean; onC
   const official = chosen?.weights || CLOSE_WEIGHTS[recipe] || "";
   const weights = typed ?? official;
   const own = weights.trim() || start?.source || start?.path;
-  const stats = useQuery({ queryKey: ["ann", "stats", d.id, "train", open], queryFn: () => ann.stats(d.id), enabled: open && (classify || seg || kpt || counted) && !snapshot });
+  const stats = useQuery({ queryKey: ["ann", "stats", d.id, "train", open, also], queryFn: () => ann.stats(d.id, also), placeholderData: (p) => p, enabled: open && (classify || seg || kpt || counted) && !snapshot });
   const ready = stats.data?.readiness;
   const kptReady = stats.data?.keypoints;
   const readiness = stats.data?.classification;
@@ -806,18 +815,32 @@ export function TrainDialog({ open, onClose, d, snapshot }: { open: boolean; onC
   const segUsable = segReady ? segReady.counts.valid + (partial ? segReady.counts.partial : 0) : 0;
   const run = useMutation({
     mutationFn: async () => {
-      const snap = snapshot ?? (await ann.snapshot(d.id, { val_fraction: val, ...(test ? { test_fraction: test } : {}), ...(by ? { group_by: by } : {}), frame_step: step, ...(seg ? { include_partial: partial } : {}) }));
+      const snap = snapshot ?? (await ann.snapshot(d.id, { val_fraction: val, ...(test ? { test_fraction: test } : {}), ...(by ? { group_by: by } : {}), ...(also.length ? { also } : {}), frame_step: step, ...(seg ? { include_partial: partial } : {}) }));
       return ann.train(snap.id, { recipe, weights: weights.trim() || undefined, overrides: [...(epochs ? [`schedule.epochs=${epochs}`] : []), ...(size ? [`train.batch=${size}`] : [])] });
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: ["jobs"] }),
   });
-  const done = d.status_counts.done + d.status_counts.reviewed;
+  const all = [d, ...more.filter((x) => also.includes(x.id))];
+  const done = all.reduce((n, x) => n + x.status_counts.done + x.status_counts.reviewed, 0);
+  const pending = all.reduce((n, x) => n + (x.pending_done ?? 0), 0), videos = all.some((x) => x.videos);
   const trainImages = snapshot ? null : Math.round(done * (1 - val - test)); // of a project of still pictures
   const batch = Number(size) || chosen?.batch;
   return (
     <Modal open={open} onOpenChange={(o) => { if (!o) { run.reset(); onClose(); } }} title={t("data.snapshot_train")}>
       <form className="flex flex-col gap-4" onSubmit={(e) => { e.preventDefault(); run.mutate(); }}>
         <p className="m-0 text-[13px] text-muted">{snapshot ? t("data.train_existing", { name: snapshot.name }) : classify ? t("data.snapshot_hint_classify", about(d.project.task)) : seg ? t("data.snapshot_hint_seg") : kpt ? t("data.snapshot_hint_kpt") : action ? t("act.snapshot_hint") : counted ? t(`data.r_${d.project.task}_rule`) : t("data.snapshot_hint", { count: done })}</p>
+        {!snapshot && more.length > 0 && (
+          <fieldset className="m-0 flex flex-col gap-1.5 border-0 p-0 text-sm" data-testid="also">
+            <legend className="mb-1.5 p-0">{t("data.also")}</legend>
+            {more.map((x) => (
+              <label key={x.id} className="flex items-center gap-2">
+                <input type="checkbox" checked={also.includes(x.id)} onChange={(e) => setAlso((a) => (e.target.checked ? [...a, x.id] : a.filter((i) => i !== x.id)))} />
+                <span className="min-w-0 truncate">{x.name}</span>{x.project.task !== "action" && <span className="text-xs text-muted">{t("data.also_done", { n: x.status_counts.done + x.status_counts.reviewed })}</span>}
+              </label>
+            ))}
+            <p className="m-0 text-xs text-muted">{t("data.also_hint")}</p>
+          </fieldset>
+        )}
         {classify && !snapshot && (readiness ? <div className="rounded-lg border border-line p-3"><ClassReadiness c={readiness} task={d.project.task} compact /></div> : <Loading />)}
         {counted && !snapshot && (ready ? <div className="rounded-lg border border-line p-3"><ReadinessList c={ready} task={d.project.task} compact /></div> : <Loading />)}
         {kpt && !snapshot && (kptReady ? <div className="rounded-lg border border-line p-3"><KptReadiness c={kptReady} compact /></div> : <Loading />)}
@@ -835,8 +858,8 @@ export function TrainDialog({ open, onClose, d, snapshot }: { open: boolean; onC
             single={d.project.task === "anomaly"} groups={!action && d.project.task !== "interaction"} />
         )}
         {!snapshot && done > 0 && (val === 0 || done === 1) && <p role="alert" className="m-0 text-sm text-gold">{t(done === 1 ? "data.no_val_single" : "data.no_val")}</p>}
-        {d.project.task === "detect" && !snapshot && !!d.pending_done && <p role="alert" className="m-0 text-sm text-gold">{t("data.pending_done", { count: d.pending_done })}</p>}
-        {!snapshot && !classify && !seg && !kpt && !action && !kit && !!d.videos && <FrameStep id="tr-step" value={step} onChange={setStep} />}
+        {d.project.task === "detect" && !snapshot && pending > 0 && <p role="alert" className="m-0 text-sm text-gold">{t("data.pending_done", { count: pending })}</p>}
+        {!snapshot && !classify && !seg && !kpt && !action && !kit && videos && <FrameStep id="tr-step" value={step} onChange={setStep} />}
         <Field label={t("inf.recipe")} htmlFor="tr-recipe" hint={t(kpt ? "data.recipe_hint_kpt" : action ? "act.recipe_hint" : "data.recipe_hint")}>
           <select id="tr-recipe" value={recipe} onChange={(e) => { setRecipe(e.target.value); setWeights(null); }} className={inputCls}>
             {fitting.map((r) => <option key={r.id} value={r.id}>{r.name}{r.task && r.task !== "detect" ? ` · ${t(`task.${r.task}`)}` : ""}</option>)}
@@ -857,7 +880,7 @@ export function TrainDialog({ open, onClose, d, snapshot }: { open: boolean; onC
           </Field>
         </div>
         <p className="-mt-2 mb-0 text-xs text-muted">{t("data.batch_hint")}</p>
-        {batch != null && !d.videos && trainImages != null && trainImages > 0 && batch > trainImages && <p className="m-0 text-xs text-muted" data-testid="tr-batch">{t("data.big_batch", { batch, count: trainImages })}</p>}
+        {batch != null && !videos && trainImages != null && trainImages > 0 && batch > trainImages && <p className="m-0 text-xs text-muted" data-testid="tr-batch">{t("data.big_batch", { batch, count: trainImages })}</p>}
         {run.data && <p role="status" className="m-0 text-sm text-accent">{t("data.queued")} <Link to={`/experiments/${run.data.id}`}>#{run.data.id}</Link></p>}
         <WarningList items={run.data?.warnings} />
         {run.error && <ErrorBox error={run.error} />}

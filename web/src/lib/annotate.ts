@@ -42,7 +42,7 @@ export type GroupBy = "" | "folder" | "name";
 export interface SplitInfo { train: number; val: number; test: number; auto: number; groups: number; largest: { name: string; items: number }[] }
 export interface Snapshot {
   id: number; dataset_id: number; name: string; path: string; val_fraction: number; seed: number;
-  counts: { train?: SnapshotSplit; val?: SnapshotSplit; test?: SnapshotSplit; split?: { fixed: number; kept: number }; task?: string; skipped?: Record<string, number>; missing_classes?: { train: string[]; val: string[] } };
+  counts: { train?: SnapshotSplit; val?: SnapshotSplit; test?: SnapshotSplit; split?: { fixed: number; kept: number }; datasets?: number[]; task?: string; skipped?: Record<string, number>; missing_classes?: { train: string[]; val: string[] } };
   created_at: number;
 }
 /** Readiness of a classification dataset (store.classification_stats). */
@@ -227,7 +227,8 @@ export const ann = {
   },
   exportUrl: (id: number, format: string, all: boolean, frameStep = 1, pending = false) =>
     `${BASE}/datasets/${id}/export?format=${format}&all=${all}${frameStep > 1 ? `&frame_step=${frameStep}` : ""}${pending ? "&pending=true" : ""}`,
-  stats: (id: number) => req<Stats>(`/datasets/${id}/stats`),
+  /** ``also``: counted together with these datasets of the project, a file they share once. */
+  stats: (id: number, also: number[] = []) => req<Stats>(`/datasets/${id}/stats${also.length ? `?${also.map((x) => `also=${x}`).join("&")}` : ""}`),
   checks: (id: number) => req<Checks>(`/datasets/${id}/checks`),
   split: (id: number, groupBy: GroupBy = "") => req<SplitInfo>(`/datasets/${id}/split?group_by=${groupBy}`),
   setSplit: (id: number, body: { split?: SplitPart | ""; group?: string; q?: string }) => send<{ changed: number }>("POST", `/datasets/${id}/split`, body),
@@ -237,7 +238,7 @@ export const ann = {
   agreement: (id: number, other: number) => req<Agreement>(`/datasets/${id}/agreement?other=${other}`),
   pending: (id: number, accept: boolean, min_confidence = 0, label_ids?: number[], item_ids?: number[]) =>
     send<{ changed: number }>("POST", `/datasets/${id}/pending`, { accept, min_confidence, label_ids, item_ids }),
-  snapshot: (id: number, body: { name?: string; val_fraction: number; seed?: number; frame_step?: number; include_partial?: boolean; test_fraction?: number; group_by?: GroupBy }) => send<Snapshot>("POST", `/datasets/${id}/snapshots`, body),
+  snapshot: (id: number, body: { name?: string; val_fraction: number; seed?: number; frame_step?: number; include_partial?: boolean; test_fraction?: number; group_by?: GroupBy; also?: number[] }) => send<Snapshot>("POST", `/datasets/${id}/snapshots`, body),
   train: (snapshotId: number, body: { recipe: string; name?: string; overrides: string[]; weights?: string; gpus?: number | null }) =>
     send<Job & { warnings?: string[] }>("POST", `/snapshots/${snapshotId}/train`, body),
   prelabel: (id: number, body: { recipe?: string; weights?: string; job_id?: number; conf?: number; mode?: string; stretch?: number; video_step?: number; item_id?: number; frame?: number; direction?: string }) =>

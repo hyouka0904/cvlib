@@ -339,6 +339,25 @@ class ActionStore:
                              "seconds": round(seconds.get(k, 0.0), 2), "recordings": len(videos[k])}
                             for k, n in labels.items()], "warnings": warnings}
 
+    def _sources_of(self, s: Any, dataset_id: int) -> dict[int, PoseSource]:
+        """``{id: source}`` of a dataset, or of those put together (``AnnotationStore.across``): of tracks that several
+        of them have, the ones of the first dataset with segments."""
+        ids = self._together.get(dataset_id, [dataset_id])  # type: ignore[attr-defined]
+        rows = {r.id: r for r in s.scalars(select(PoseSource).where(PoseSource.dataset_id.in_(ids))
+                                           .order_by(PoseSource.id))}
+        if len(ids) == 1:
+            return rows
+        from cvlib.data.keypoints import check_skeleton
+
+        labelled = set(s.scalars(select(ActionSegment.source_id).where(ActionSegment.source_id.in_(list(rows)))))
+        best: dict[Any, PoseSource] = {}
+        for r in sorted(rows.values(), key=lambda r: (r.id not in labelled, ids.index(r.dataset_id))):
+            best.setdefault((r.job_id, r.node, r.sequence), r)
+        first = next(iter(best.values()), None)
+        for r in best.values():
+            check_skeleton(first.skeleton, r.skeleton, f"dataset {first.dataset_id}", f"dataset {r.dataset_id}")
+        return {i: r for i, r in rows.items() if best[r.job_id, r.node, r.sequence] is r}
+
     def _action_snapshot(self, dataset_id: int, name: str | None, plan: SplitPlan) -> dict[str, Any]:
         """``train.json`` / ``val.json`` plus the labelled tracks themselves (``poses/<source>.json``)."""
         from cvlib.data.action import dataset_json, write_tracks
@@ -349,7 +368,7 @@ class ActionStore:
         if len(labels) < 2:
             raise ValueError("an action classifier needs at least two classes")
         with self.Session() as s:
-            rows = {r.id: r for r in s.scalars(select(PoseSource).where(PoseSource.dataset_id == dataset_id))}
+            rows = self._sources_of(s, dataset_id)
             segs = [g for g in s.scalars(select(ActionSegment).where(ActionSegment.source_id.in_(list(rows)))
                                          .order_by(ActionSegment.source_id, ActionSegment.track_id,
                                                    ActionSegment.start_frame)) if g.label_id in labels]

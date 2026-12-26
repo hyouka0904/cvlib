@@ -287,3 +287,17 @@ def test_a_refused_first_segment_keeps_what_was_saved_meanwhile(client, tmp_path
     over = client.get(f"/api/annotate/datasets/{ds}/actions").json()
     client.app.state.annotations.drop_empty_source(over["sources"][0]["id"])
     assert client.get(f"/api/annotate/datasets/{ds}/actions").json()["segments"] == over["segments"] > 0
+
+
+def test_one_snapshot_of_two_datasets(client, tmp_path):
+    ds, ids = new_dataset(client)
+    jid, seqs = add_job(client, tmp_path, [300, 301, 302])
+    label_all(client, ds, ids, jid, seqs[:2])
+    project = client.get(f"/api/annotate/datasets/{ds}").json()["project_id"]
+    more = client.post(f"/api/annotate/projects/{project}/datasets", json={"name": "more"}).json()["id"]
+    label_all(client, more, ids, jid, seqs[1:])
+    snap = client.post(f"/api/annotate/datasets/{ds}/snapshots", json={"val_fraction": 0.3, "also": [more]}).json()
+    c = snap["counts"]
+    assert c["datasets"] == [ds, more]
+    assert c["train"]["sources"] + c["val"]["sources"] == 3  # the video in both is taken once
+    assert c["train"]["segments"] + c["val"]["segments"] == sum(len(q.segments()) for q in seqs)

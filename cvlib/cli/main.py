@@ -1059,7 +1059,7 @@ def cmd_annotate(args: argparse.Namespace) -> int:
         print(f"wrote {args.output}")
     elif args.action == "snapshot":
         snap = store.snapshot(args.dataset, args.name, args.val, args.seed, args.frame_step, test_fraction=args.test,
-                              group_by=args.group_by)
+                              group_by=args.group_by, also=args.also or ())
         print(json.dumps(snap, indent=2))
         print("train on it with: --set " + " ".join(store.snapshot_overrides(snap["id"])))
     elif args.action == "split":
@@ -1113,7 +1113,7 @@ def cmd_annotate(args: argparse.Namespace) -> int:
         if recipe is None:
             raise ValueError(f"no recipe {args.recipe}")
         snap = store.snapshot(args.dataset, args.name, args.val, args.seed, args.frame_step, test_fraction=args.test,
-                              group_by=args.group_by)
+                              group_by=args.group_by, also=args.also or ())
         job = Scheduler(args.db).add(recipe, name=args.name or store.training_name(snap["id"], recipe), overrides=[
             *store.snapshot_overrides(snap["id"]), *(args.set or [])],
             extra_args=["--weights", args.weights] if args.weights else [])
@@ -2190,6 +2190,7 @@ def build_parser() -> argparse.ArgumentParser:
     a.add_argument("--frame-step", type=int, default=1, help="videos: every n-th frame a track covers")
     a = ans.add_parser("snapshot", help="freeze finished items into train / val COCO files")
     a.add_argument("dataset", type=int)
+    a.add_argument("--also", type=int, nargs="+", metavar="DATASET", help="further datasets of the same project")
     a.add_argument("--name")
     a.add_argument("--val", type=float, default=0.2)
     a.add_argument("--seed", type=int, default=0)
@@ -2227,6 +2228,7 @@ def build_parser() -> argparse.ArgumentParser:
     a = ans.add_parser("train", help="freeze finished items and queue a training on them")
     a.add_argument("dataset", type=int)
     a.add_argument("recipe", help="name or file of a recipe; its data paths and classes are replaced")
+    a.add_argument("--also", type=int, nargs="+", metavar="DATASET", help="further datasets of the same project")
     a.add_argument("--name")
     a.add_argument("--val", type=float, default=0.2, help="share of the images kept for validation")
     a.add_argument("--test", type=float, default=0.0, help="share held out for the test; see 'annotate test'")

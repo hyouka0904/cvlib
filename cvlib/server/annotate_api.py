@@ -122,6 +122,7 @@ class SnapshotIn(BaseModel):
     include_partial: bool = False  # semantic segmentation: also images not done that have labelled pixels
     test_fraction: float = Field(0.0, ge=0.0, lt=1.0)  # held out from training and from the choice of best.pt
     group_by: str = ""  # "folder" | "name": what stays in one part
+    also: list[int] = Field(default_factory=list, description="further datasets of the project that go into it")
 
 
 class SplitIn(BaseModel):
@@ -532,8 +533,9 @@ def annotate_router(store: AnnotationStore, scheduler: Any, recipe_path: Callabl
         return Response(data, media_type=media, headers={"Content-Disposition": f'attachment; filename="{name}"'})
 
     @r.get("/datasets/{dataset_id}/stats")
-    def stats(dataset_id: int) -> dict[str, Any]:
-        return guard(lambda: store.stats(dataset_id))
+    def stats(dataset_id: int, also: Annotated[list[int] | None, Query()] = None) -> dict[str, Any]:
+        """Counts of labels and what a snapshot can use; ``also``: together with these datasets of the project."""
+        return guard(lambda: (store.across(dataset_id, also) if also else store).stats(dataset_id))
 
     @r.get("/datasets/{dataset_id}/checks")
     def checks(dataset_id: int, min_size: float = 4.0, dup_iou: float = 0.9) -> dict[str, Any]:
@@ -562,7 +564,7 @@ def annotate_router(store: AnnotationStore, scheduler: Any, recipe_path: Callabl
     @r.post("/datasets/{dataset_id}/snapshots", status_code=201)
     def snapshot(dataset_id: int, body: SnapshotIn) -> dict[str, Any]:
         return guard(lambda: store.snapshot(dataset_id, body.name, body.val_fraction, body.seed, body.frame_step,
-                                            body.include_partial, body.test_fraction, body.group_by))
+                                            body.include_partial, body.test_fraction, body.group_by, body.also))
 
     @r.post("/snapshots/{snapshot_id}/train", status_code=201)
     def train(snapshot_id: int, body: TrainIn) -> dict[str, Any]:
