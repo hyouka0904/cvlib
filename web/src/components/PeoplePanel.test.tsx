@@ -10,7 +10,7 @@ const rep: Agreement = {
   task: "detect", first: { id: 1, name: "default" }, second: { id: 2, name: "default (Bo)" }, items: 2, waiting: 3, unshared: 0,
   classes: null, pixels: null, shapes: { first: 3, second: 4, paired: 3, f1: 0.571, iou: 0.5, overlap: 0.93, texts: null, points: null },
   pairs: [{ first: "dog", second: "cat", count: 1 }, { first: "-", second: "dog", count: 1 }],
-  files: [{ first: 10, second: 20, name: "a.png", score: 0.4, by: ["Ann", ""] }, { first: 11, second: 21, name: "b.png", score: 1, by: ["", ""] }],
+  files: [{ first: 10, second: 20, name: "a.png", score: 0.4, by: ["Ann", ""], settled: false, differs: true }, { first: 11, second: 21, name: "b.png", score: 1, by: ["", ""], settled: false, differs: false }],
 };
 const show = (r: Agreement) => render(<MemoryRouter><AgreementReport rep={r} /></MemoryRouter>);
 

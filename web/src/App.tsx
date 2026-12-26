@@ -20,6 +20,7 @@ import { Study } from "./pages/Study";
 import { ScenePage } from "./pages/ScenePage";
 import { Shapes } from "./pages/Shapes";
 import { Settings } from "./pages/Settings";
+import { Settle } from "./pages/Settle";
 import { Tracking } from "./pages/Tracking";
 
 // React Flow is only needed by the editor, so it loads with that page
@@ -38,6 +39,7 @@ export function AppRoutes() {
         <Route index element={<Overview />} />
         <Route path="data" element={<Data />} />
         <Route path="data/:id" element={<Dataset />} />
+        <Route path="data/:id/settle/:other" element={<Settle />} />
         <Route path="scenes/:name" element={<ScenePage />} />
         <Route path="3d" element={<Shapes />} />
         <Route path="models" element={<Models />} />

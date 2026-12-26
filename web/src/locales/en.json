@@ -208,6 +208,27 @@
     "all_same": "Both say the same everywhere.",
     "title": "People"
   },
+  "settle": {
+    "title": "Whose labels count",
+    "subtitle": "“{{first}}” and “{{second}}” side by side. What you decide is written into “{{first}}”, the one to train on; the two answers are kept, so the agreement stays as measured.",
+    "nothing": "No file is finished in both datasets yet.",
+    "progress": "{{done}} of {{n}} decided",
+    "start": "Decide whose labels count… ({{n}} open)",
+    "look": "Look at the decisions",
+    "done": "Decided",
+    "undo": "Take the decision back",
+    "by_hand": "Correct by hand",
+    "use": "Use these labels",
+    "all": "Take all of these",
+    "objects": "Where the two differ",
+    "keys": "Press 1 or 2 to choose a side, 0 for neither, Enter to save.",
+    "same": "Same in both and kept: {{n}}.",
+    "neither": "Neither",
+    "leave": "Leave out",
+    "frames": "frames {{a}}–{{b}}",
+    "in_video": "{{objects}} objects, marked on {{frames}} frames",
+    "save": "Save and next"
+  },
   "split": {
     "edit": "Change…",
     "train": "Training",

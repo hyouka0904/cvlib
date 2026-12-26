@@ -154,8 +154,15 @@ export interface Agreement {
   shapes: { first: number; second: number; paired: number; f1: number; iou: number; overlap: number | null; texts: number | null; points: number | null } | null;
   pixels: { same: number; kappa: number | null; miou: number } | null;
   pairs: { first: string; second: string; count: number }[];
-  files: { first: number; second: number; name: string; score: number; by: string[] }[];
+  files: { first: number; second: number; name: string; score: number; by: string[]; settled: boolean; differs: boolean }[];
 }
+type Side = { item: Item; annotations: (Ann & { id: number })[] };
+/** What two people answered for one file; ``rows``: which shapes are the same object (``null``: only the other has it). */
+export interface Differences {
+  task: string; whole: boolean; settled: boolean; version: string; first: Side; second: Side;
+  rows: { first: number | null; second: number | null; iou: number; differs: boolean }[];
+}
+export type Take = "first" | "second" | { first: number[]; second: number[] };
 export type ItemOrder = "id" | "errors" | "pending" | "unsure";
 /** The items the annotation page walks through, as in its address: ``status=unlabeled&order=unsure``. */
 export const queueOf = (from: URLSearchParams | { status?: string; order?: string; who?: string }): string | undefined => {
@@ -235,6 +242,9 @@ export const ann = {
   people: (id: number) => req<Person[]>(`/datasets/${id}/people`),
   assign: (id: number, body: { names: string[]; q?: string; status?: string; only_free?: boolean }) => send<{ assigned: Record<string, number> }>("POST", `/datasets/${id}/assign`, body),
   second: (id: number, body: { share: number; assignee: string }) => send<DatasetInfo>("POST", `/datasets/${id}/second`, body),
+  differences: (id: number, other: number) => req<Differences>(`/items/${id}/differences?other=${other}`),
+  settle: (id: number, other: number, take: Take) => careful(id, undefined, (h) => send<{ item: Item; version: string }>("POST", `/items/${id}/settle`, { other, take }, h)),
+  unsettle: (id: number) => send<{ item: Item; version: string }>("DELETE", `/items/${id}/settle`, undefined),
   agreement: (id: number, other: number) => req<Agreement>(`/datasets/${id}/agreement?other=${other}`),
   pending: (id: number, accept: boolean, min_confidence = 0, label_ids?: number[], item_ids?: number[]) =>
     send<{ changed: number }>("POST", `/datasets/${id}/pending`, { accept, min_confidence, label_ids, item_ids }),
@@ -311,6 +321,8 @@ export const ann = {
   },
   maskPngUrl: (id: number, layer: MaskLayerName = "label", color = false) => `${BASE}/items/${id}/mask.png?layer=${layer}${color ? "&color=true" : ""}`,
   imageUrl: (id: number, thumb?: 128 | 256 | 512) => `${BASE}/items/${id}/image${thumb ? `?thumb=${thumb}` : ""}`,
+  /** The mask its annotator had made, also after the item was settled. */
+  answerMaskUrl: (id: number) => `${BASE}/items/${id}/mask.png?color=true&original=true`,
   frameUrl: (id: number, frame: number) => `${BASE}/items/${id}/frame/${frame}`,
   skeletonTemplates: () => req<{ templates: Record<string, Skeleton>; coordinates: string; visibility: Record<string, string> }>("/skeleton-templates"),
 };

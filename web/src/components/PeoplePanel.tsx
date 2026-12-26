@@ -145,7 +145,7 @@ export function AgreementReport({ rep }: { rep: Agreement }) {
     ...(s?.texts != null ? [["texts", pct(s.texts)]] as [string, string][] : []),
     ...(s?.points != null ? [["points", pct(s.points)]] as [string, string][] : []),
   ];
-  const differ = rep.files.filter((f) => f.score < 1);
+  const differ = rep.files.filter((f) => f.differs), open = differ.filter((f) => !f.settled).length;
   return (
     <section data-testid="agreement" className="flex flex-col gap-4">
       <p className="m-0 text-sm">
@@ -174,12 +174,15 @@ export function AgreementReport({ rep }: { rep: Agreement }) {
       )}
       {differ.length > 0 ? (
         <div>
-          <h4 className="m-0 mb-1 text-sm">{t("people.files", { n: differ.length })}</h4>
+          <div className="mb-1 flex items-center gap-3">
+            <h4 className="m-0 text-sm">{t("people.files", { n: differ.length })}</h4>
+            <Link to={`/data/${rep.first.id}/settle/${rep.second.id}`} className="ml-auto text-sm">{t(open ? "settle.start" : "settle.look", { n: open })}</Link>
+          </div>
           <ul className="m-0 max-h-56 list-none overflow-y-auto p-0 text-sm">
             {differ.slice(0, 100).map((f) => (
               <li key={f.first} className="flex items-center gap-3 py-0.5">
                 <span className="w-14 text-right font-mono text-muted">{pct(f.score)}</span>
-                <span className="min-w-0 flex-1 truncate" title={f.name}>{f.name}</span>
+                <span className="min-w-0 flex-1 truncate" title={f.name}>{f.name}</span>{f.settled && <span className="text-xs text-accent">{t("settle.done")}</span>}
                 <Link to={`/annotate/${f.first}`}>{f.by[0] || rep.first.name}</Link>
                 <Link to={`/annotate/${f.second}`}>{f.by[1] || rep.second.name}</Link>
               </li>
