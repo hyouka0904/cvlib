@@ -38,6 +38,7 @@ keyframes, import and export, model pre-labelling, error analysis and snapshots 
 | [`cvlib/annotate/folders.py`](../../cvlib/annotate/folders.py) | One folder per class, in and out |
 | [`cvlib/annotate/snapshot.py`](../../cvlib/annotate/snapshot.py) | `SplitPlan`, `divide`, `write_snapshot`: who lands in training, validation and test, and the files of a snapshot, shared by every task |
 | [`cvlib/annotate/holdout.py`](../../cvlib/annotate/holdout.py) | Scoring a finished training on the test part of its snapshot |
+| [`cvlib/annotate/people.py`](../../cvlib/annotate/people.py), [`agreement.py`](../../cvlib/annotate/agreement.py) | Who labels what, second opinions, and how well two people agree |
 | [`cvlib/annotate/prelabel.py`](../../cvlib/annotate/prelabel.py) | `prelabel` (modes `unlabeled`, `all`, `analyze`), `class_mapping`, `match` |
 | [`cvlib/annotate/video.py`](../../cvlib/annotate/video.py) | Keyframe track model, `FrameReader`, `link_tracks` |
 | [`cvlib/server/annotate_api.py`](../../cvlib/server/annotate_api.py) | REST routes |
@@ -181,6 +182,43 @@ prediction is not in the list (*Unlabeled* shows those). Masks carried through a
 *Explore data* on the page of a data set finds copies, odd pictures and the pictures without labels that add most to those that have some;
 nothing is changed ([data exploration](data-exploration.md)).
 
+## Several people
+
+A person is a **name, not an account**: it is typed under *People* on the dataset page, kept in the browser and sent with every save
+(`X-Annotator`, percent-encoded UTF-8). Whoever has the server's key can open everything under every name; there are no roles. Two
+people who edit the same item at the same time overwrite each other, so share out the work first.
+
+- An item has `labeled_by`, the last person who saved it before it was finished, `reviewed_by`, who set it to *reviewed*, and
+  `assignee`. A correction of a finished item does not change `labeled_by`; an item set back to *unlabeled* forgets both. Imports,
+  pre-labelling and *Accept all* for a whole dataset sign nothing.
+- **Assign…** gives items to people; several names get equal runs of neighbouring files. The list above the images then shows the
+  items of one person, and the annotation page stays among them (`who=NAME`; `-` = assigned to nobody).
+- **Agreement…** makes a second dataset in the same project with a random share of the files and **without labels**, for somebody else.
+  Snapshots of the first dataset do not change. The files finished in both are then compared:
+
+| Labels | Measured |
+|---|---|
+| Classes (images, whole videos, anomaly state) | same answers, Cohen's kappa |
+| Shapes (boxes, polygons, rotated boxes, texts, keypoint instances, video segments and objects) | shapes paired one to one at IoU 0.5 or more: F1 of pairs with one class, mean IoU; also same texts, and keypoints within a tenth of the object's size |
+| Pixels (semantic, panoptic) | of the pixels both labelled: same class, kappa, mIoU; instances are not compared |
+
+Tracks are compared on keyframes and every tenth frame; of keypoints and objects in videos only frames that both labelled. The report
+lists what was mixed up and the files that differ most, with a link to either version. Neither is taken as the truth, and nothing is
+merged: correct the dataset you train on. Action projects have neither assignment nor comparison.
+
+```bash
+cvlib annotate assign 1 Ann Bo --free          # share the items that nobody has; without names: who has what
+cvlib annotate second 1 --share 0.1 --to Bo    # a tenth of the files, unlabelled, as a new dataset
+cvlib annotate agree 1 2                       # --iou 0.7, --json
+```
+
+| Call | |
+|---|---|
+| `GET /api/annotate/datasets/{id}/people` | per name: `assigned`, `finished`, `labeled`, `reviewed`; the name `""` counts free items |
+| `POST /api/annotate/datasets/{id}/assign` | `names`, and `q`, `status`, `ids`, `only_free`; `[""]` takes items back |
+| `POST /api/annotate/datasets/{id}/second` | `share`, `assignee`, `name`, `status`, `seed`; returns the new dataset |
+| `GET /api/annotate/datasets/{id}/agreement?other=2&iou=0.5` | `classes`, `shapes`, `pixels` (null where not used), `pairs`, `files`, `waiting` |
+
 ## Training, validation and test
 
 Validation chooses `best.pt`, so its score is a little too good. A snapshot can hold out a third part that no training reads
@@ -255,7 +293,9 @@ cvlib prelabel configs/recipes/stcn_davis.yaml --dataset 4 --weights stcn --item
 [`tests/test_annotate_polygon.py`](../../tests/test_annotate_polygon.py), [`tests/test_annotate_video.py`](../../tests/test_annotate_video.py),
 [`tests/test_tracking_annotation.py`](../../tests/test_tracking_annotation.py),
 [`tests/test_annotate_kits.py`](../../tests/test_annotate_kits.py) and [`tests/test_annotate_kits_api.py`](../../tests/test_annotate_kits_api.py)
-(each task-kit project from files to corrected predictions); web: `web/e2e/labels.spec.ts` (every editor in a browser),
+(each task-kit project from files to corrected predictions), [`tests/test_annotate_split.py`](../../tests/test_annotate_split.py),
+[`tests/test_annotate_segments.py`](../../tests/test_annotate_segments.py),
+[`tests/test_annotate_people.py`](../../tests/test_annotate_people.py); web: `web/e2e/labels.spec.ts` (every editor in a browser),
 `web/src/lib/shapes.test.ts`, `video.test.ts`, `videoTracks.test.ts`, `videoTracks.property.test.ts`.
 
 ## Extending

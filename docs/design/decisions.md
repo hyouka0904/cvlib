@@ -551,7 +551,7 @@ Add a new record at the end when a choice is made or changed; keep superseded re
   file says `"task": "video"`, so that neither kind of model takes the other's data.
 - **Alternatives**: videos inside `classify` projects (a dataset of both kinds fits no model); labelled time ranges without a track
   (needs a new annotation shape and an editor; an action project covers people).
-- **Trade-offs**: long videos have to be cut before they are added. There is no export of the videos as an archive.
+- **Trade-offs**: long videos had to be cut before they are added (no longer: D48). There is no export of the videos as an archive.
 
 ## D47. A split is a plan, fixed parts and the last snapshot
 
@@ -578,3 +578,15 @@ Add a new record at the end when a choice is made or changed; keep superseded re
 - **Trade-offs**: training decodes the source video, so its speed depends on the distance between key frames. Seeks are checked once per
   file, against decoding from the start. The suggestions come from a classifier run on pieces, not from a model that learned where
   actions begin: their ends are as coarse as the pieces.
+
+## D49. Annotators are names, and a second opinion is a second dataset
+
+- **Background**: nobody could tell who had labelled an image, two people had no way to share a dataset, and nothing said how reliable the
+  labels are, which papers on new datasets have to report.
+- **Decision**: a name typed in the browser goes with every save; items keep who shall label, who labelled and who reviewed them. For
+  agreement, some files are put without labels into another dataset of the project, and the two datasets are compared by file.
+- **Alternatives**: accounts with passwords and roles (much to administer for a laboratory that already shares one key; `owner_id` and
+  `current_user` stay as the place for them); several sets of labels in one item (every editor, export and snapshot would have to ask
+  whose labels it means); a name for every shape (who drew a box matters less than who answers for the image).
+- **Trade-offs**: names prove nothing, and a typing error makes a new person. The comparison does not merge the two versions. Chance is
+  taken off only for classes and pixels, as shapes have no answer that could be guessed.

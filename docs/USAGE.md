@@ -46,6 +46,9 @@ cvlib daemon start                               # runs the queue
 cvlib compare 1 yolox_s_coco                     # when it is done: next to a published model
 ```
 
+Label with others: `annotate assign`, `annotate second` and `annotate agree` share the work and compare two people
+([several people](features/annotation.md#several-people)).
+
 `annotate train` works with every dataset and recipe that fit together. Update cvlib or add packages:
 [Installing cvlib](guides/install.md).
 
