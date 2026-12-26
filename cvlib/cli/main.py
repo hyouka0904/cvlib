@@ -1092,6 +1092,19 @@ def cmd_annotate(args: argparse.Namespace) -> int:
             print(json.dumps(rep, indent=2))
         else:
             _print_agreement(rep)
+    elif args.action == "settle":
+        from cvlib.annotate.agreement import agreement
+
+        files = [f for f in agreement(store, args.first, args.second)["files"]
+                 if f["differs"] and not f["settled"] and (args.name or "") in f["name"]]
+        for f in files:
+            if args.take:
+                before = store.unfinished([f["first"]])
+                store.settle(f["first"], f["second"], args.take)
+                store.sign([f["first"]], args.by, before)
+            print(f"  {f['score']:6.1%}  {f['name']}")
+        print(f"{len(files)} files settled with the labels of the {args.take}" if args.take else
+              f"{len(files)} files are open; decide them one by one on the dataset page, or all with --take")
     elif args.action == "test":
         from cvlib.annotate.holdout import queue_test
         from cvlib.scheduler import Scheduler
@@ -2222,6 +2235,12 @@ def build_parser() -> argparse.ArgumentParser:
     a.add_argument("second", type=int)
     a.add_argument("--iou", type=float, default=0.5, help="overlap from which two shapes are the same object")
     a.add_argument("--json", action="store_true")
+    a = ans.add_parser("settle", help="one version out of two people's labels, written into the first dataset")
+    a.add_argument("first", type=int)
+    a.add_argument("second", type=int)
+    a.add_argument("--take", choices=["first", "second"], help="whose labels count for all files that differ")
+    a.add_argument("--name", help="only files whose name contains this")
+    a.add_argument("--by", help="your name, written down as the reviewer")
     a = ans.add_parser("test", help="score a finished training on the test part of its snapshot")
     a.add_argument("job", type=int)
     ans.add_parser("practice", help="make a small labelled dataset of coloured shapes to try things with")

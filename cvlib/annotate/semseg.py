@@ -60,7 +60,7 @@ class SegmentationStore:
     def mask_path(self, item_id: int, layer: str = "label") -> Path:
         if layer not in LAYERS:
             raise ValueError(f"mask layer must be label or pending, not {layer!r}")
-        return self.files_dir / "masks" / (f"{item_id}.png" if layer == "label" else f"{item_id}.pending.png")
+        return self._masks_of(item_id) / (f"{item_id}.png" if layer == "label" else f"{item_id}.pending.png")
 
     def _mask_max_value(self, s: Any, project: Any) -> int:
         """The largest class id still in a mask file (label or pending) of ``project``, so a new class never takes

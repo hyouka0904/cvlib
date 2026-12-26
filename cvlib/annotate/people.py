@@ -97,7 +97,7 @@ class PeopleStore:
         who, ids = person(name), list(item_ids)
         with self.Session.begin() as s:
             s.execute(update(Item).where(Item.id.in_(ids), Item.status == "unlabeled")
-                      .values(labeled_by="", reviewed_by=""))
+                      .values(labeled_by="", reviewed_by="", settled_with=None))
             s.execute(update(Item).where(Item.id.in_(ids), Item.status != "reviewed").values(reviewed_by=""))
             if not who:
                 return

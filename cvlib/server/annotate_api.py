@@ -125,6 +125,13 @@ class SnapshotIn(BaseModel):
     also: list[int] = Field(default_factory=list, description="further datasets of the project that go into it")
 
 
+class SettleIn(BaseModel):
+    """Whose labels count for a file: all of one side, or the shapes with these ids of each."""
+
+    other: int  # the item of the same file in the other dataset
+    take: Literal["first", "second"] | dict[Literal["first", "second"], list[int]]
+
+
 class SplitIn(BaseModel):
     """What to fix, for the items whose name contains ``q`` (or those of ``ids``)."""
 
@@ -659,6 +666,22 @@ def annotate_router(store: AnnotationStore, scheduler: Any, recipe_path: Callabl
                      lambda: store.save_annotations(item_id, body.annotations, body.status, frame))
 
     # ------------------------------------------------------------------ keypoints of tracked objects in videos
+    @r.get("/items/{item_id}/differences")
+    def differences(item_id: int, other: int) -> dict[str, Any]:
+        """What the annotator of this item and the one of the same file in another dataset (item ``other``) answered,
+        before anybody settled it, and which shapes are the same object."""
+        return {**guard(lambda: store.differences(item_id, other)), "version": store.version(item_id)}
+
+    @r.post("/items/{item_id}/settle")
+    def settle(item_id: int, body: SettleIn, request: Request) -> dict[str, Any]:
+        """Write into this item whose labels count, and set it to *reviewed*."""
+        return saved(item_id, None, request, lambda: {"item": store.settle(item_id, body.other, body.take)})
+
+    @r.delete("/items/{item_id}/settle")
+    def unsettle(item_id: int, request: Request) -> dict[str, Any]:
+        """Give a settled item the labels back that it had before."""
+        return saved(item_id, None, request, lambda: {"item": store.unsettle(item_id)})
+
     @r.get("/items/{item_id}/keypoint-frames")
     def keypoint_frames(item_id: int) -> dict[str, Any]:
         """The labelled frames and the tracks of a video in a keypoint project."""
@@ -782,22 +805,24 @@ def annotate_router(store: AnnotationStore, scheduler: Any, recipe_path: Callabl
         return saved(item_id, frame, request, write)
 
     @r.get("/items/{item_id}/mask.png")
-    def mask_png(item_id: int, layer: str = "label", color: bool = False) -> Response:
-        """The mask as a PNG: class ids (default) or the colour preview."""
+    def mask_png(item_id: int, layer: str = "label", color: bool = False, original: bool = False) -> Response:
+        """The mask as a PNG: class ids (default) or the colour preview; ``original``: as it was before the item was
+        settled with a second opinion."""
         import cv2
         import numpy as np
 
         from cvlib.data.segmentation import colorize
 
         it = guard(lambda: store.get_item(item_id))
-        m = guard(lambda: store.read_item_mask(item_id, layer))
+        view = store.original() if original else store
+        m = guard(lambda: view.read_item_mask(item_id, layer))
         if m is None:
             if not it["width"] or not it["height"]:
                 raise HTTPException(422, f"the size of {it['name']} is unknown, so it has no mask")
             m = np.zeros((it["height"], it["width"]), np.uint8)
         if color:
             project = store.get_dataset(it["dataset_id"])["project"]
-            m = colorize(m, store.segment_colors(it) if project["task"] == "panoptic" else project["labels"])
+            m = colorize(m, view.segment_colors(it) if project["task"] == "panoptic" else project["labels"])
         ok, png = cv2.imencode(".png", m)
         return Response(png.tobytes(), media_type="image/png", headers={"Cache-Control": "no-store"})
 

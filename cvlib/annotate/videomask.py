@@ -66,7 +66,7 @@ class VideoMaskStore:
         return it
 
     def frame_mask_path(self, item_id: int, frame: int, confirmed: bool = True) -> Path:
-        return self.files_dir / "masks" / f"v{item_id}" / f"{frame:06d}{'' if confirmed else '.auto'}.png"
+        return self._masks_of(item_id) / f"v{item_id}" / f"{frame:06d}{'' if confirmed else '.auto'}.png"
 
     def drop_frame_masks(self, item_ids: list[int]) -> None:
         for i in item_ids:

@@ -79,10 +79,13 @@ class Item(Base):
     assignee: Mapped[str] = mapped_column(String(60), default="")
     labeled_by: Mapped[str] = mapped_column(String(60), default="")
     reviewed_by: Mapped[str] = mapped_column(String(60), default="")
+    # the dataset with the second opinion this item was settled with, and what it was before (cvlib.annotate.settle)
+    settled_with: Mapped[int | None] = mapped_column(Integer, nullable=True, default=None)
+    before: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True, default=None, deferred=True)
     updated_at: Mapped[float] = mapped_column(Float, default=time.time)
 
     def to_dict(self) -> dict[str, Any]:
-        return {c.name: getattr(self, c.name) for c in self.__table__.columns}
+        return {c.name: getattr(self, c.name) for c in self.__table__.columns if c.name != "before"}
 
 
 class Annotation(Base):

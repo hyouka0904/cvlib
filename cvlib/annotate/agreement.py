@@ -104,6 +104,15 @@ def _points(a: dict[str, Any], b: dict[str, Any]) -> tuple[int, int]:
     return int(both.sum()), int((np.hypot(*(ka - kb)[both, :2].T) <= 0.1 * size).sum())
 
 
+def same_answer(a: dict[str, Any], b: dict[str, Any]) -> bool:
+    """Whether two paired shapes say the same: class, text and place of the keypoints."""
+    ta, tb = ((x.get("attributes") or {}).get("text", "") for x in (a, b))
+    if a["label_id"] != b["label_id"] or ta != tb:
+        return False
+    n, close = _points(a, b) if a["shape_type"] == b["shape_type"] == "keypoints" else (0, 0)
+    return n == close
+
+
 def _frames(task: str, item: dict[str, Any], anns: list[dict[str, Any]]) -> dict[int, list[dict[str, Any]]]:
     """``{frame: shapes}`` of an item; a frame that is missing was not labelled."""
     shapes = [a for a in anns if a["shape_type"] != "tag" or task == "video"]
@@ -149,7 +158,8 @@ def agreement(store: Any, first: int, second: int, iou: float = 0.5,
               progress: Callable[[int, int], None] | None = None) -> dict[str, Any]:
     """Compare two datasets of one project. ``items``: files compared; ``waiting``: files in both that one side has not
     finished. ``pairs`` counts the answers that differ (:data:`NONE`: only one side has something there), ``files``
-    lists every file with its score, the worst first."""
+    lists every file with its score, the worst first; ``differs``: also those whose shapes agree, but not their texts
+    or keypoints."""
     if first == second:
         raise ValueError("choose two different datasets")
     if not 0 < iou <= 1:
@@ -160,6 +170,7 @@ def agreement(store: Any, first: int, second: int, iou: float = 0.5,
     project, task = a["project"], a["project"]["task"]
     if task == "action":
         raise ValueError("the tracks of action projects cannot be compared")
+    store = store.original()  # settled files count with what their first annotator had answered
     ours, theirs = store.item_paths(first), store.item_paths(second)
     shared = [(ours[p], theirs[p]) for p in ours if p in theirs]
     names = {("tag" if tags else "box", int(lb["id"])): lb["name"]
@@ -175,14 +186,17 @@ def agreement(store: Any, first: int, second: int, iou: float = 0.5,
     ious: list[float] = []
     texts, points = [0, 0], [0, 0]
     files, waiting, unshared = [], 0, 0
+    odd = False  # paired shapes of the current file that do not say the same
 
     def compare(xs: list[dict[str, Any]], ys: list[dict[str, Any]]) -> tuple[int, int]:
         """Count the shapes of one frame; returns how many agree and how many there are."""
+        nonlocal odd
         pairs, good = pair_up(xs, ys, iou), 0
         for i, j, v in pairs:
             x, y = xs[i], ys[j]
             shapes[name(x), name(y)] += 1
             good += x["label_id"] == y["label_id"]
+            odd |= not same_answer(x, y)
             ious.append(v)
             if task == "ocr":
                 texts[0] += 1
@@ -207,7 +221,8 @@ def agreement(store: Any, first: int, second: int, iou: float = 0.5,
         if any(it["status"] not in DONE for it in items):
             waiting += 1
             continue
-        score: float | None
+        score: float
+        odd = False
         if task in ("semantic_seg", "panoptic"):
             ma, mb = (_classes(store, project, it) for it in items)
             both = (ma > 0) & (mb > 0) if ma.shape == mb.shape else None
@@ -255,7 +270,8 @@ def agreement(store: Any, first: int, second: int, iou: float = 0.5,
                 total = sum(n for _, n in got)
                 score = sum(g for g, _ in got) / total if total else 1.0
         files.append({"first": ia, "second": ib, "name": items[0]["name"], "score": score,
-                      "by": [it["labeled_by"] for it in items]})
+                      "by": [it["labeled_by"] for it in items], "settled": items[0]["settled_with"] == second,
+                      "differs": odd or score < 1})
 
     out: dict[str, Any] = {"task": task, "first": {"id": first, "name": a["name"]},
                            "second": {"id": second, "name": b["name"]}, "items": len(files), "waiting": waiting,

@@ -30,6 +30,7 @@ from cvlib.annotate.panoptic import PanopticStore, panoptic_labels
 from cvlib.annotate.people import NOBODY, PeopleStore
 from cvlib.annotate.posevideo import PoseVideoStore
 from cvlib.annotate.semseg import SegmentationStore, check_class_ids
+from cvlib.annotate.settle import SettleStore
 from cvlib.annotate.shapes import box_corners, normal_box
 from cvlib.annotate.snapshot import PARTS, SplitPlan, coco_part, divide, group_key, part_of_path, write_snapshot
 from cvlib.annotate.texts import TextStore, shape_text
@@ -230,7 +231,7 @@ def _task_labels(task: str, labels: list[dict[str, Any]]) -> list[dict[str, Any]
 
 
 class AnnotationStore(SegmentationStore, KeypointStore, PoseVideoStore, ActionStore, TextStore, AnomalyStore,
-                      PanopticStore, VideoMaskStore, PeopleStore, VersionStore):
+                      PanopticStore, VideoMaskStore, PeopleStore, SettleStore, VersionStore):
     def __init__(self, db: sessionmaker | str | Path | None = None, files_dir: str | Path | None = None) -> None:
         self.Session = db if isinstance(db, sessionmaker) else open_db(db)
         self._together: dict[int, list[int]] = {}
@@ -647,6 +648,8 @@ class AnnotationStore(SegmentationStore, KeypointStore, PoseVideoStore, ActionSt
 
     # ------------------------------------------------------------------ annotations
     def get_annotations(self, item_id: int, frame: int | None = None) -> list[dict[str, Any]]:
+        if self._original and (before := self._answers(item_id)) is not None:
+            return [a for a in before if frame is None or a["frame"] == frame]
         with self.Session() as s:
             self._item(s, item_id)
             stmt = select(Annotation).where(Annotation.item_id == item_id)
@@ -1212,6 +1215,7 @@ class AnnotationStore(SegmentationStore, KeypointStore, PoseVideoStore, ActionSt
     def _drop_files(self, item_ids: list[int]) -> None:
         self.drop_masks(item_ids)
         self.drop_frame_masks(item_ids)
+        self.drop_answers(item_ids)
 
     @staticmethod
     def _project(s: Session, project_id: int) -> Project:
