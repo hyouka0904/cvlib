@@ -35,6 +35,7 @@ export interface Job {
   restarts: number;
   latest?: { epoch?: number; progress?: number };
   command?: string[];
+  has_test?: boolean; // of a training job (single-job view): its snapshot has a test part
   checkpoint?: string | null; // of a training job (single-job view)
   task?: string | null; // model task of the job's recipe (single-job view); null when unknown
   artifacts?: string[]; // report files the job has written (single-job view): result.json, errors.json, classification.json, segmentation.json
@@ -418,6 +419,7 @@ export const api = {
     metrics.forEach((m) => q.append("metrics", m));
     return `/api/studies/${id}/export?${q}`;
   },
+  scoreTest: (id: number) => post<Job>(`/jobs/${id}/test`, {}),
   action: (id: number, action: "pause" | "resume" | "cancel") => post<Job>(`/jobs/${id}/${action}`, {}),
   metrics: (id: number, after = 0) =>
     request<{ names: string[]; last: number; points: MetricPoint[] }>(`/jobs/${id}/metrics?after=${after}`),

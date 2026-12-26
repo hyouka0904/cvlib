@@ -106,7 +106,7 @@ export function Empty({ children }: { children: ReactNode }) {
   return <div className="rounded-xl border-[1.5px] border-dashed border-dash px-4 py-8 text-center text-sm text-muted">{children}</div>;
 }
 
-export function Field({ label, hint, htmlFor, children }: { label: string; hint?: string; htmlFor: string; children: ReactNode }) {
+export function Field({ label, hint, htmlFor, children }: { label: string; hint?: ReactNode; htmlFor: string; children: ReactNode }) {
   return (
     <div className="flex flex-col gap-1.5">
       <label htmlFor={htmlFor} className="text-[13px] text-muted">{label}</label>

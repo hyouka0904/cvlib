@@ -8,11 +8,12 @@ import { Browse } from "../components/Browse";
 import { usePageCommands, type PaletteItem } from "../components/CommandPalette";
 import { Modal } from "../components/Modal";
 import { SkeletonEditor } from "../components/SkeletonEditor";
+import { SplitCard, SplitFields } from "../components/SplitPanel";
 import { VirtualGrid } from "../components/VirtualGrid";
 import { ExploreDialog } from "../components/ExploreDialog";
 import { Bar, Button, Card, Empty, ErrorBox, Field, Loading, PageHeader, StatusBadge, Tag, WarningList, compactCls, inputCls } from "../components/ui";
 import { api, type Job, type Recipe } from "../lib/api";
-import { about, ann, ITEM_STATUSES, oneClass, parseNames, STATUS_TONE, type AttrDef, type ClassificationStats, type DatasetInfo, type Item, type ItemOrder, type KeypointStats, type Readiness, type KptIssueKey, type Label, type SegmentationStats, type Snapshot, type SnapshotSplit, type TagDef } from "../lib/annotate";
+import { about, ann, ITEM_STATUSES, oneClass, parseNames, STATUS_TONE, type AttrDef, type ClassificationStats, type DatasetInfo, type Item, type ItemOrder, type KeypointStats, type GroupBy, type Readiness, type KptIssueKey, type Label, type SegmentationStats, type Snapshot, type SnapshotSplit, type TagDef } from "../lib/annotate";
 import type { Skeleton } from "../lib/keypoints";
 import { useLive } from "../lib/live";
 import { ActionDataset } from "./ActionDataset";
@@ -154,6 +155,7 @@ function MediaDataset({ id }: { id: number }) {
           {mine.length > 0 && <JobsCard jobs={mine} />}
           {oneClass(d.project.task) ? <ClassReadinessCard id={id} d={d} /> : d.project.task === "semantic_seg" ? <SegReadinessCard id={id} d={d} /> : d.project.task === "keypoint" ? <KptReadinessCard id={id} d={d} /> : READY_TASKS.includes(d.project.task) ? <ReadinessCard id={id} d={d} /> : <StatsCard id={id} items={d.items} />}
           {!["semantic_seg", "panoptic", "vos"].includes(d.project.task) && <ChecksCard id={id} />}
+          {d.items > 0 && d.project.task !== "anomaly" && <SplitCard id={id} />}
           <SnapshotsCard d={d} onTrain={(s) => { setSnapshot(s); setDialog("train"); }} />
         </div>
       </div>
@@ -179,6 +181,7 @@ function Thumb({ item, onOpen, classes, seg = false, normal = false }: { item: I
       <img src={ann.imageUrl(item.id, 256)} alt={item.name} loading="lazy" className="h-full w-full object-cover opacity-90 group-hover:opacity-100" />
       {seg && item.n_ann > 0 && <img src={`${ann.maskPngUrl(item.id, "label", true)}&v=${item.updated_at}`} alt="" loading="lazy" className="pointer-events-none absolute inset-0 h-full w-full object-cover opacity-45 [image-rendering:pixelated]" data-testid="thumb-mask" />}
       {item.kind === "video" && <span className="absolute left-1.5 top-1.5 rounded bg-black/70 px-1.5 text-[11px] text-white">▶ {t("data.n_frames", { count: item.frames })}</span>}
+      {item.split && <span className="absolute right-1.5 top-1.5 rounded bg-black/70 px-1.5 text-[11px] text-white">{t(`split.short_${item.split}`)}</span>}
       <div className="absolute inset-x-0 bottom-0 flex items-center gap-1 bg-gradient-to-t from-black/80 to-transparent px-1.5 pt-4 pb-1 text-[11px] text-white">
         <span className="truncate">{item.name.split("/").pop()}</span>
         <span className="ml-auto flex gap-1">
@@ -230,7 +233,7 @@ export function SnapshotsCard({ d, onTrain }: { d: DatasetInfo; onTrain: (s: Sna
         {d.snapshots.slice(0, 5).map((s) => (
           <li key={s.id} className="flex items-center gap-2">
             <span className="truncate">{s.name}</span>
-            <span className="text-xs text-muted" title={t(d.project.task === "action" ? "act.train_val" : "data.train_val", { train: s.counts.train?.recordings, val: s.counts.val?.recordings })}>{size(s.counts.train)}/{size(s.counts.val)}</span>
+            <span className="text-xs text-muted" title={t(d.project.task === "action" ? "act.train_val" : "data.train_val", { train: s.counts.train?.recordings, val: s.counts.val?.recordings })}>{size(s.counts.train)}/{size(s.counts.val)}{s.counts.test ? `/${size(s.counts.test)}` : ""}</span>
             <button type="button" className="ml-auto text-[13px] text-accent hover:underline" onClick={() => onTrain(s)}>{t("data.train")}</button>
           </li>
         ))}
@@ -744,6 +747,8 @@ export function TrainDialog({ open, onClose, d, snapshot }: { open: boolean; onC
   const qc = useQueryClient();
   const recipes = useRecipes(open);
   const [val, setVal] = useState(0.2);
+  const [test, setTest] = useState(0);
+  const [by, setBy] = useState<GroupBy>("");
   const [step, setStep] = useState(5);
   const [recipe, setRecipe] = useState(d.project.name === PRACTICE ? PRACTICE_RECIPE : START_WITH[d.project.task] ?? "builtin/recipes/yolox_s_voc.yaml");
   const [typed, setWeights] = useState<string | null>(null); // null: what is known for the recipe
@@ -775,13 +780,13 @@ export function TrainDialog({ open, onClose, d, snapshot }: { open: boolean; onC
   const segUsable = segReady ? segReady.counts.valid + (partial ? segReady.counts.partial : 0) : 0;
   const run = useMutation({
     mutationFn: async () => {
-      const snap = snapshot ?? (await ann.snapshot(d.id, { val_fraction: val, frame_step: step, ...(seg ? { include_partial: partial } : {}) }));
+      const snap = snapshot ?? (await ann.snapshot(d.id, { val_fraction: val, ...(test ? { test_fraction: test } : {}), ...(by ? { group_by: by } : {}), frame_step: step, ...(seg ? { include_partial: partial } : {}) }));
       return ann.train(snap.id, { recipe, weights: weights.trim() || undefined, overrides: [...(epochs ? [`schedule.epochs=${epochs}`] : []), ...(size ? [`train.batch=${size}`] : [])] });
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: ["jobs"] }),
   });
   const done = d.status_counts.done + d.status_counts.reviewed;
-  const trainImages = snapshot ? null : Math.round(done * (1 - val)); // of a project of still pictures
+  const trainImages = snapshot ? null : Math.round(done * (1 - val - test)); // of a project of still pictures
   const batch = Number(size) || chosen?.batch;
   return (
     <Modal open={open} onOpenChange={(o) => { if (!o) { run.reset(); onClose(); } }} title={t("data.snapshot_train")}>
@@ -800,9 +805,8 @@ export function TrainDialog({ open, onClose, d, snapshot }: { open: boolean; onC
           <p className="m-0 text-[13px] text-muted">{t("data.snapshot_skipped", { list: Object.entries(snapshot.counts.skipped).filter(([, n]) => n > 0).map(([k, n]) => `${t(`data.ready_short_${k}`)} ${n}`).join(", ") || "—" })}</p>
         )}
         {!snapshot && (
-          <Field label={`${t("data.val_fraction")} ${Math.round(val * 100)}%`} htmlFor="tr-val">
-            <input id="tr-val" type="range" min={action ? 0.05 : 0} max={0.5} step={0.05} value={val} onChange={(e) => setVal(Number(e.target.value))} />
-          </Field>
+          <SplitFields id={d.id} val={val} onVal={setVal} test={test} onTest={setTest} by={by} onBy={setBy} min={action ? 0.05 : 0}
+            single={d.project.task === "anomaly"} groups={!action && d.project.task !== "interaction"} />
         )}
         {!snapshot && done > 0 && (val === 0 || done === 1) && <p role="alert" className="m-0 text-sm text-gold">{t(done === 1 ? "data.no_val_single" : "data.no_val")}</p>}
         {d.project.task === "detect" && !snapshot && !!d.pending_done && <p role="alert" className="m-0 text-sm text-gold">{t("data.pending_done", { count: d.pending_done })}</p>}

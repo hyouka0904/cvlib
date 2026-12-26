@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useParams } from "react-router-dom";
@@ -313,6 +313,7 @@ function SpaceView({ job }: { job: Job }) {
 export function NextSteps({ job }: { job: Job }) {
   const { t } = useTranslation();
   const labels = job.kind === "prelabel";
+  const test = useMutation({ mutationFn: () => api.scoreTest(job.id) });
   const res = useQuery({ queryKey: ["result", job.id], queryFn: () => api.result(job.id), enabled: job.status === "done" && labels, retry: false });
   if (job.status !== "done") return null;
   if (labels) {
@@ -334,7 +335,11 @@ export function NextSteps({ job }: { job: Job }) {
       <div className="flex flex-wrap gap-x-6 gap-y-2 text-sm">
         <Link to={`/compare?jobs=${job.id}`}>{t("exp.next_compare")} →</Link>
         {job.recipe_id && job.task !== "action" && job.task !== "own" && <Link to={`/inference?job=${job.id}`}>{t("exp.next_try", about(job.task ?? undefined))} →</Link>}
+        {job.has_test && !test.data && <button type="button" className="text-accent hover:underline" disabled={test.isPending} onClick={() => test.mutate()}>{t("exp.next_test")} →</button>}
+        {test.data && <span role="status">{t("exp.test_queued")} <Link to={`/experiments/${test.data.id}`}>#{test.data.id}</Link></span>}
       </div>
+      {job.has_test && <p className="mb-0 mt-2 text-xs text-muted">{t("exp.next_test_hint")}</p>}
+      {test.error && <ErrorBox error={test.error} />}
     </Card>
   );
 }
