@@ -1,4 +1,5 @@
 // Client for the annotation API (cvlib/server/annotate_api.py).
+import { annotatorHeader } from "./people";
 import type { ActionOverview, LabelSegment, PoseSource } from "./actions";
 import { ApiError, type Job } from "./api";
 import type { Skeleton } from "./keypoints";
@@ -88,6 +89,9 @@ export interface Item {
   updated_at: number;
   split?: SplitPart | ""; // fixed for this part; else snapshots decide
   group?: string;
+  assignee?: string;
+  labeled_by?: string;
+  reviewed_by?: string;
   tags?: { accepted: number[]; pending: number[]; segments?: number }; // image-level tags (a classification image's class)
 }
 export interface Ann {
@@ -135,19 +139,35 @@ export interface KeypointFrames {
 export interface PoseImport { videos: { item_id: number; name: string; frames: number }[]; skipped: { sequence: string; reason: string }[] }
 export interface Issue { kind: string; item_id: number; item: string; annotation_id: number | null; [k: string]: unknown }
 export interface Checks { totals: Record<string, number>; issues: Issue[]; truncated: boolean }
+/** What one person has to do and did in a dataset; the name "" counts the items assigned to nobody. */
+export interface Person { name: string; assigned: number; finished: number; labeled: number; reviewed: number }
+/** Two datasets with the same files compared (cvlib.annotate.agreement). */
+export interface Agreement {
+  task: string;
+  first: { id: number; name: string };
+  second: { id: number; name: string };
+  items: number;
+  waiting: number;
+  unshared: number;
+  classes: { same: number; kappa: number | null } | null;
+  shapes: { first: number; second: number; paired: number; f1: number; iou: number; overlap: number | null; texts: number | null; points: number | null } | null;
+  pixels: { same: number; kappa: number | null; miou: number } | null;
+  pairs: { first: string; second: string; count: number }[];
+  files: { first: number; second: number; name: string; score: number; by: string[] }[];
+}
 export type ItemOrder = "id" | "errors" | "pending" | "unsure";
 /** The items the annotation page walks through, as in its address: ``status=unlabeled&order=unsure``. */
-export const queueOf = (from: URLSearchParams | { status?: string; order?: string }): string | undefined => {
+export const queueOf = (from: URLSearchParams | { status?: string; order?: string; who?: string }): string | undefined => {
   const get = (k: string) => (from instanceof URLSearchParams ? from.get(k) : (from as Record<string, string | undefined>)[k]);
   return new URLSearchParams(QUEUE.flatMap((k) => { const v = get(k); return v && v !== "id" ? [[k, v]] : []; })).toString() || undefined;
 };
-export const queueParts = (queue?: string): { status?: string; order?: ItemOrder } => Object.fromEntries(new URLSearchParams(queue));
-const QUEUE = ["status", "order"];
+export const queueParts = (queue?: string): { status?: string; order?: ItemOrder; who?: string } => Object.fromEntries(new URLSearchParams(queue));
+const QUEUE = ["status", "order", "who"];
 
 const BASE = "/api/annotate";
 
 async function req<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(BASE + path, init);
+  const res = await fetch(BASE + path, { ...init, headers: { ...init?.headers, ...annotatorHeader() } });
   if (!res.ok) {
     let msg = res.statusText;
     try {
@@ -177,13 +197,14 @@ export const ann = {
   createDataset: (projectId: number, name: string) => send<DatasetRow>("POST", `/projects/${projectId}/datasets`, { name }),
   dataset: (id: number) => req<DatasetInfo>(`/datasets/${id}`),
   deleteDataset: (id: number) => req<void>(`/datasets/${id}`, { method: "DELETE" }),
-  items: (id: number, opts: { status?: string; after?: number | null; limit?: number; order?: ItemOrder; q?: string } = {}) => {
+  items: (id: number, opts: { status?: string; after?: number | null; limit?: number; order?: ItemOrder; q?: string; who?: string } = {}) => {
     const p = new URLSearchParams();
     if (opts.status) p.set("status", opts.status);
     if (opts.after != null) p.set("after", String(opts.after));
     if (opts.limit) p.set("limit", String(opts.limit));
     if (opts.order && opts.order !== "id") p.set("order", opts.order);
     if (opts.q) p.set("q", opts.q);
+    if (opts.who) p.set("who", opts.who);
     return req<{ items: Item[]; next: number | null }>(`/datasets/${id}/items?${p}`);
   },
   importFolder: (id: number, path: string, classes = false) => send<{ added: number; classed?: number }>("POST", `/datasets/${id}/folder`, { path, recursive: true, classes }),
@@ -206,6 +227,10 @@ export const ann = {
   checks: (id: number) => req<Checks>(`/datasets/${id}/checks`),
   split: (id: number, groupBy: GroupBy = "") => req<SplitInfo>(`/datasets/${id}/split?group_by=${groupBy}`),
   setSplit: (id: number, body: { split?: SplitPart | ""; group?: string; q?: string }) => send<{ changed: number }>("POST", `/datasets/${id}/split`, body),
+  people: (id: number) => req<Person[]>(`/datasets/${id}/people`),
+  assign: (id: number, body: { names: string[]; q?: string; status?: string; only_free?: boolean }) => send<{ assigned: Record<string, number> }>("POST", `/datasets/${id}/assign`, body),
+  second: (id: number, body: { share: number; assignee: string }) => send<DatasetInfo>("POST", `/datasets/${id}/second`, body),
+  agreement: (id: number, other: number) => req<Agreement>(`/datasets/${id}/agreement?other=${other}`),
   pending: (id: number, accept: boolean, min_confidence = 0, label_ids?: number[], item_ids?: number[]) =>
     send<{ changed: number }>("POST", `/datasets/${id}/pending`, { accept, min_confidence, label_ids, item_ids }),
   snapshot: (id: number, body: { name?: string; val_fraction: number; seed?: number; frame_step?: number; include_partial?: boolean; test_fraction?: number; group_by?: GroupBy }) => send<Snapshot>("POST", `/datasets/${id}/snapshots`, body),

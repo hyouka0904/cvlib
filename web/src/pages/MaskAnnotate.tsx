@@ -7,6 +7,7 @@ import { Link, useNavigate } from "react-router-dom";
 import { usePageCommands, type PaletteItem } from "../components/CommandPalette";
 import { Strip } from "../components/ItemStrip";
 import { Choice, Layer, MAX_BRUSH, MaskStage, SHAPE_KEYS, SHAPES, typesText, useRegion, type Size } from "../components/MaskStage";
+import { ItemPeople } from "../components/PeoplePanel";
 import { Button, ErrorBox, Loading, Tag } from "../components/ui";
 import { ann, STATUS_TONE, type DatasetInfo, type Item, type ItemStatus } from "../lib/annotate";
 import { classPixels, isStuff, mergeStuff, segmentColor, targetSegment, type SegmentTable } from "../lib/segments";
@@ -311,6 +312,7 @@ export function MaskAnnotate({ id, walk, dataset }: { id: number; walk?: string;
         <Link to={`/data/${dataset.id}`} onClick={() => void flush()} className="shrink-0 text-sm no-underline">← {dataset.name}</Link>
         <span className="min-w-0 truncate text-sm" title={item.path}>{item.name}</span>
         <Tag tone={STATUS_TONE[item.status]}>{t(`data.s_${item.status}`)}</Tag>
+        <ItemPeople item={item} />
         <span className={clsx("text-xs", save === "error" ? "text-red" : "text-muted")} role="status" data-testid="mask-save">{t(`annotate.${save}`)}</span>
         <div className="flex-1" />
         <Choice label={t("mask.shape")} value={shape} options={SHAPES} onChange={r.setShape} text={(x) => t(`mask.shape_${x}`)} title={(x) => `${t(`mask.shape_${x}_hint`)} (${SHAPE_KEYS[x].toUpperCase()})`} />

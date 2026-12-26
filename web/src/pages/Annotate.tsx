@@ -8,6 +8,7 @@ import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom"
 import { usePageCommands, type PaletteItem } from "../components/CommandPalette";
 import { CutsLane, CutsPanel, type Mark } from "../components/Cuts";
 import { Modal } from "../components/Modal";
+import { ItemPeople } from "../components/PeoplePanel";
 import { Button, ErrorBox, Loading, Tag, compactCls } from "../components/ui";
 import { about, ann, chooseClass, imageClass, oneClass, queueOf, rejectPendingClass, STATUS_TONE, type Ann, type AssistShape, type Item, type ItemStatus, type Label, type TagDef } from "../lib/annotate";
 import {
@@ -662,6 +663,7 @@ function ShapeAnnotate() {
         <Link to={`/data/${item.dataset_id}`} onClick={() => void flush()} className="shrink-0 text-sm no-underline">← {ds.data.name}</Link>
         <span className="min-w-0 truncate text-sm" title={item.path}>{item.name}</span>
         <Tag tone={STATUS_TONE[item.status]}>{item.status === "done" && !item.n_ann && !anomaly && !classify ? t("data.negative") : t(`data.s_${item.status}`)}</Tag>
+        <ItemPeople item={item} />
         <span className={clsx("text-xs", save === "error" ? "text-red" : "text-muted")} role="status">{t(`annotate.${save}`)}</span>
         <div className="flex-1" />
         {!classify && <div role="group" aria-label={t("annotate.tool")} className="flex overflow-hidden rounded-lg border border-line2">

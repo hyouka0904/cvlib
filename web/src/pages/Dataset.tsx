@@ -8,6 +8,7 @@ import { Browse } from "../components/Browse";
 import { usePageCommands, type PaletteItem } from "../components/CommandPalette";
 import { Modal } from "../components/Modal";
 import { SkeletonEditor } from "../components/SkeletonEditor";
+import { PeopleCard, usePeople } from "../components/PeoplePanel";
 import { SplitCard, SplitFields } from "../components/SplitPanel";
 import { VirtualGrid } from "../components/VirtualGrid";
 import { ExploreDialog } from "../components/ExploreDialog";
@@ -16,6 +17,7 @@ import { api, type Job, type Recipe } from "../lib/api";
 import { about, ann, ITEM_STATUSES, oneClass, parseNames, queueOf, STATUS_TONE, type AttrDef, type ClassificationStats, type DatasetInfo, type Item, type ItemOrder, type KeypointStats, type GroupBy, type Readiness, type KptIssueKey, type Label, type SegmentationStats, type Snapshot, type SnapshotSplit, type TagDef } from "../lib/annotate";
 import type { Skeleton } from "../lib/keypoints";
 import { useLive } from "../lib/live";
+import { annotator, NOBODY } from "../lib/people";
 import { ActionDataset } from "./ActionDataset";
 
 type Filter = "all" | ItemOrder | (typeof ITEM_STATUSES)[number];
@@ -41,14 +43,16 @@ function MediaDataset({ id }: { id: number }) {
   const info = useQuery({ queryKey: ["ann", "dataset", id], queryFn: () => ann.dataset(id), staleTime: 0 }); // labelling changed it a moment ago
   const [filter, setFilter] = useState<Filter>("all");
   const [q, setQ] = useState("");
+  const [who, setWho] = useState("");
+  const people = usePeople(id).data ?? [];
   const [dialog, setDialog] = useState<DialogName>(null);
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
 
   const status = (ITEM_STATUSES as string[]).includes(filter) ? filter : undefined;
   const order: ItemOrder = filter === "errors" || filter === "pending" || filter === "unsure" ? filter : "id";
   const items = useInfiniteQuery({
-    queryKey: ["ann", "items", id, filter, q],
-    queryFn: ({ pageParam }) => ann.items(id, { status, order, q: q || undefined, after: pageParam, limit: 300 }),
+    queryKey: ["ann", "items", id, filter, q, who],
+    queryFn: ({ pageParam }) => ann.items(id, { status, order, q: q || undefined, who: who || undefined, after: pageParam, limit: 300 }),
     initialPageParam: null as number | null,
     getNextPageParam: (last) => last.next,
   });
@@ -77,7 +81,7 @@ function MediaDataset({ id }: { id: number }) {
     if (fresh) void refresh();
   }, [mine, jobs.data]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const queue = queueOf({ status, order });
+  const queue = queueOf({ status, order, who });
   const annotateFrom = (it?: Item) => {
     const target = it ?? all.find((x) => x.status === "unlabeled" || x.status === "in_progress") ?? all[0];
     if (target) navigate(`/annotate/${target.id}${queue ? `?${queue}` : ""}`);
@@ -132,7 +136,13 @@ function MediaDataset({ id }: { id: number }) {
                 </button>
               ))}
             </div>
-            <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={t("data.search")} aria-label={t("data.search")} className={clsx(compactCls, "ml-auto w-44")} />
+            {people.some((p) => p.name && p.assigned) && (
+              <select value={who} onChange={(e) => setWho(e.target.value)} aria-label={t("people.filter")} className={clsx(compactCls, "ml-auto max-w-40")}>
+                <option value="">{t("people.everyone")}</option>
+                {people.filter((p) => p.assigned).map((p) => <option key={p.name} value={p.name || NOBODY}>{p.name ? (p.name === annotator() ? t("people.mine", { name: p.name }) : p.name) : t("people.nobody")}</option>)}
+              </select>
+            )}
+            <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={t("data.search")} aria-label={t("data.search")} className={clsx(compactCls, "w-44", !people.some((p) => p.name && p.assigned) && "ml-auto")} />
           </div>
           {items.isLoading && <Loading />}
           {items.error && <ErrorBox error={items.error} />}
@@ -157,6 +167,7 @@ function MediaDataset({ id }: { id: number }) {
           {oneClass(d.project.task) ? <ClassReadinessCard id={id} d={d} /> : d.project.task === "semantic_seg" ? <SegReadinessCard id={id} d={d} /> : d.project.task === "keypoint" ? <KptReadinessCard id={id} d={d} /> : READY_TASKS.includes(d.project.task) ? <ReadinessCard id={id} d={d} /> : <StatsCard id={id} items={d.items} />}
           {!["semantic_seg", "panoptic", "vos"].includes(d.project.task) && <ChecksCard id={id} />}
           {d.items > 0 && d.project.task !== "anomaly" && <SplitCard id={id} />}
+          {d.items > 0 && <PeopleCard d={d} />}
           <SnapshotsCard d={d} onTrain={(s) => { setSnapshot(s); setDialog("train"); }} />
         </div>
       </div>
@@ -178,7 +189,7 @@ function Thumb({ item, onOpen, classes, seg = false, normal = false, doubt = fal
   const known = (id: number) => !classes || classes.some((c) => c.id === id); // a removed class no longer counts
   const accepted = (item.tags?.accepted ?? []).filter(known), pending = (item.tags?.pending ?? []).filter(known);
   return (
-    <button type="button" onClick={onOpen} title={item.name} className="group relative h-full w-full overflow-hidden rounded-lg border border-line bg-inner p-0 text-left">
+    <button type="button" onClick={onOpen} title={[item.name, item.assignee && t("people.for", { name: item.assignee }), item.labeled_by && t("people.by", { name: item.labeled_by }), item.reviewed_by && t("people.reviewer", { name: item.reviewed_by })].filter(Boolean).join("\n")} className="group relative h-full w-full overflow-hidden rounded-lg border border-line bg-inner p-0 text-left">
       <img src={ann.imageUrl(item.id, 256)} alt={item.name} loading="lazy" className="h-full w-full object-cover opacity-90 group-hover:opacity-100" />
       {seg && item.n_ann > 0 && <img src={`${ann.maskPngUrl(item.id, "label", true)}&v=${item.updated_at}`} alt="" loading="lazy" className="pointer-events-none absolute inset-0 h-full w-full object-cover opacity-45 [image-rendering:pixelated]" data-testid="thumb-mask" />}
       {item.kind === "video" && <span className="absolute left-1.5 top-1.5 rounded bg-black/70 px-1.5 text-[11px] text-white">▶ {t("data.n_frames", { count: item.frames })}</span>}

@@ -7,6 +7,7 @@ import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { usePageCommands, type PaletteItem } from "../components/CommandPalette";
 import { Strip } from "../components/ItemStrip";
 import { FrameBar, neighbourFrame, TracksPanel, type TrackScope } from "../components/KeypointVideo";
+import { ItemPeople } from "../components/PeoplePanel";
 import { Button, ErrorBox, Loading, Tag } from "../components/ui";
 import { ann, STATUS_TONE, type Ann, type DatasetInfo, type Item, type ItemStatus } from "../lib/annotate";
 import {
@@ -398,6 +399,7 @@ export function KeypointAnnotate({ id, walk, dataset }: { id: number; walk?: str
         <Link to={`/data/${dataset.id}`} onClick={() => void flush()} className="shrink-0 text-sm no-underline">← {dataset.name}</Link>
         <span className="min-w-0 truncate text-sm" title={item.path}>{item.name}</span>
         <Tag tone={STATUS_TONE[item.status]}>{t(`data.s_${item.status}`)}</Tag>
+        <ItemPeople item={item} />
         <span className={clsx("text-xs", save === "error" ? "text-red" : "text-muted")} role="status" data-testid="kpt-save">{t(`annotate.${save}`)}</span>
         <div className="flex-1" />
         <div role="radiogroup" aria-label={t("annotate.tool")} className="flex overflow-hidden rounded-lg border border-line2">
