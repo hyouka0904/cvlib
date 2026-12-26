@@ -46,8 +46,16 @@ After each milestone: a round of debugging, repeated until it finds nothing new.
   it and a fixed-camera clip. Fixed: pictures inside an archive were ignored (MVTec AD imported nothing); class names in `data.yaml` were ignored, so
   classes could be swapped; outlines were dropped by default and objects in several parts always; published depth, text, flow, video and
   video-object models ran with random numbers on the inference page; a keypoint project started with a detector; misspelt weights are refused at once;
-  reports come before the curves. `rotated_fcos_r50_dota` was cancelled (too slow on the CPU), the small recipe was used. Not walked
-  with real data: action recognition in this round, 3D, retrieval, video classification.
+  reports come before the curves. `rotated_fcos_r50_dota` was cancelled (too slow on the CPU), the small recipe was used.
+- **Fifth walk done** (2026-12-26; pre-labelling of keypoints, retrieval, video classification, action recognition, two-person interaction, 3-D
+  scenes) with COCO, Intel sample videos and COLMAP's South Building, 1 to 3 epochs on the CPU. Fixed: retrieval and ImageNet recipes could
+  not train on an own dataset; keypoint pre-labelling skipped every image with a box, which it needs; its result and that of
+  semantic segmentation read "nothing found"; skeleton templates had no keypoint model; a recipe made for a 3-D experiment named no scene;
+  its trial rendered whole photos (over 90 s, now 6 s); 3-D pose could not read a picture; short action segments are warned of; the
+  profile split reading and preparing wrongly when other threads ran (Python 3.12). Checks: every test passed (pytest in two parts: the
+  whole suite but one timing test, then `tests/test_profile.py` after its fix), 307 vitest, 19 Playwright. 3-D pose
+  was trained on made-up figures only (Human3.6M needs a licence). Not possible in the GUI: training a video classifier on folders of
+  videos without editing a recipe.
 - **M8 done** (installer, updates, first steps): decision D38, [install.md](docs/guides/install.md). `release.yml` installs the
   built files on a clean Ubuntu image and on Windows (into a folder with Chinese characters), trains the practice dataset and
   removes everything again. Left for the user:
