@@ -1030,9 +1030,25 @@ def cmd_annotate(args: argparse.Namespace) -> int:
         Path(args.output).write_bytes(data)
         print(f"wrote {args.output}")
     elif args.action == "snapshot":
-        snap = store.snapshot(args.dataset, args.name, args.val, args.seed, args.frame_step)
+        snap = store.snapshot(args.dataset, args.name, args.val, args.seed, args.frame_step, test_fraction=args.test,
+                              group_by=args.group_by)
         print(json.dumps(snap, indent=2))
         print("train on it with: --set " + " ".join(store.snapshot_overrides(snap["id"])))
+    elif args.action == "split":
+        if args.part is not None or args.group is not None:
+            part = "" if args.part == "auto" else args.part
+            print(f"set {store.set_split(args.dataset, part, args.group, args.name)} items")
+        info = store.split_info(args.dataset, args.group_by)
+        print(", ".join(f"{k} {info[k]}" for k in ("train", "val", "test", "auto")) + f"; {info['groups']} groups")
+        for g in info["largest"]:
+            print(f"  {g['name']}: {g['items']} items")
+    elif args.action == "test":
+        from cvlib.annotate.holdout import queue_test
+        from cvlib.scheduler import Scheduler
+
+        sch = Scheduler(args.db)
+        job = queue_test(sch, sch.get(args.job))
+        print(f"queued job {job.id}: {job.name}")
     elif args.action == "practice":
         from cvlib.annotate.practice import RECIPE, practice_dataset
 
@@ -1046,7 +1062,8 @@ def cmd_annotate(args: argparse.Namespace) -> int:
         recipe = find_recipe(args.recipe)
         if recipe is None:
             raise ValueError(f"no recipe {args.recipe}")
-        snap = store.snapshot(args.dataset, args.name, args.val, frame_step=args.frame_step)
+        snap = store.snapshot(args.dataset, args.name, args.val, args.seed, args.frame_step, test_fraction=args.test,
+                              group_by=args.group_by)
         job = Scheduler(args.db).add(recipe, name=args.name or store.training_name(snap["id"], recipe), overrides=[
             *store.snapshot_overrides(snap["id"]), *(args.set or [])],
             extra_args=["--weights", args.weights] if args.weights else [])
@@ -2125,12 +2142,27 @@ def build_parser() -> argparse.ArgumentParser:
     a.add_argument("--val", type=float, default=0.2)
     a.add_argument("--seed", type=int, default=0)
     a.add_argument("--frame-step", type=int, default=5, help="videos: every n-th frame a track covers")
+    a.add_argument("--test", type=float, default=0.0, help="share held out for the test, which no training sees")
+    a.add_argument("--group-by", choices=["folder", "name"], default="",
+                   help="keep the files of a folder, or of names that differ only in the number at the end, together")
+    a = ans.add_parser("split", help="show or fix which items are for training, validation and test")
+    a.add_argument("dataset", type=int)
+    a.add_argument("part", nargs="?", choices=["train", "val", "test", "auto"], help="auto: snapshots decide")
+    a.add_argument("--name", help="only the items whose name contains this")
+    a.add_argument("--group", help="keep the items together under this name; '' takes them out of their group")
+    a.add_argument("--group-by", choices=["folder", "name"], default="", help="show the groups this makes")
+    a = ans.add_parser("test", help="score a finished training on the test part of its snapshot")
+    a.add_argument("job", type=int)
     ans.add_parser("practice", help="make a small labelled dataset of coloured shapes to try things with")
     a = ans.add_parser("train", help="freeze finished items and queue a training on them")
     a.add_argument("dataset", type=int)
     a.add_argument("recipe", help="name or file of a recipe; its data paths and classes are replaced")
     a.add_argument("--name")
     a.add_argument("--val", type=float, default=0.2, help="share of the images kept for validation")
+    a.add_argument("--test", type=float, default=0.0, help="share held out for the test; see 'annotate test'")
+    a.add_argument("--seed", type=int, default=0)
+    a.add_argument("--group-by", choices=["folder", "name"], default="",
+                   help="keep the files of a folder, or of names that differ only in the number at the end, together")
     a.add_argument("--weights", help="start weights")
     a.add_argument("--frame-step", type=int, default=5, help="videos: every n-th frame a track covers")
     a.add_argument("--set", nargs="*", help="override recipe values, e.g. schedule.epochs=20")

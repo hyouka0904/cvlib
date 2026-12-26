@@ -282,16 +282,6 @@ def test_counters_follow_bulk_accept_and_reject(store, ds):
 
 
 # ---------------------------------------------------------------------------- snapshots, edits during a run
-def test_split_keeps_an_image_for_training():
-    import random
-
-    from cvlib.annotate.snapshot import split_val
-
-    assert split_val([1], 0.5, random.Random(0)) == set() == split_val([1, 2], 0.0, random.Random(0))
-    assert len(split_val([1, 2], 0.99, random.Random(0))) == 1
-    assert len(split_val(range(10), 0.01, random.Random(0))) == 1
-
-
 def test_snapshot_never_writes_into_an_older_folder(store, ds):
     for it in store.list_items(ds, limit=4)["items"]:
         store.save_annotations(it["id"], [box(1, 1, 1, 9, 9)], status="done")

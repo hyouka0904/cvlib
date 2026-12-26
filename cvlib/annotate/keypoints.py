@@ -30,13 +30,12 @@ from __future__ import annotations
 
 import json
 import math
-import random
 import time
 from collections.abc import Callable, Iterator
 from pathlib import Path, PurePosixPath
 from typing import Any
 
-from cvlib.annotate.snapshot import coco_part, split_val, write_snapshot
+from cvlib.annotate.snapshot import SplitPlan, coco_part, divide, write_snapshot
 from cvlib.annotate.video import is_outside
 from cvlib.data.keypoints import TEMPLATES, Skeleton, SkeletonError, compare_skeletons
 
@@ -380,7 +379,7 @@ class KeypointStore:
                 "unmatched_count": len(unmatched), "skipped": skipped, "warnings": warnings}
 
     # ------------------------------------------------------------------ snapshot
-    def _keypoint_snapshot(self, dataset_id: int, name: str | None, val_fraction: float, seed: int) -> dict[str, Any]:
+    def _keypoint_snapshot(self, dataset_id: int, name: str | None, plan: SplitPlan) -> dict[str, Any]:
         stats = self.keypoint_stats(dataset_id)
         full = self.keypoint_coco(dataset_id)
         used_images = sorted({a["image_id"] for a in full["annotations"]})
@@ -394,7 +393,7 @@ class KeypointStore:
         used = set(used_images)
         full["images"] = [im for im in full["images"] if im["id"] in used]
 
-        def build(keep: Callable[[int], bool], _: Path) -> tuple[dict[str, Any], dict[str, Any]]:
+        def build(keep: Callable[[int], bool], _: Path, part_name: str) -> tuple[dict[str, Any], dict[str, Any]]:
             part = coco_part(full, keep)
             return part, {"images": len(part["images"]), "instances": len(part["annotations"]),
                           "keypoints": sum(a["num_keypoints"] for a in part["annotations"])}
@@ -402,9 +401,10 @@ class KeypointStore:
         counts = {"task": "keypoint", "skeleton": stats["skeleton"],
                   "skipped": {key: v for key, v in stats["instances"].items() if key not in ("total", "usable")},
                   "not_done": stats["items"]["not_done"], "videos": stats["items"]["videos"]}
-        val = split_val(list(dict.fromkeys(group[i] for i in used_images)), val_fraction, random.Random(seed))
-        return write_snapshot(self.Session, self.files_dir, dataset_id, name, val_fraction, seed,  # type: ignore
-                              {i for i in used_images if group[i] in val}, build, counts)
+        held = divide(self.Session, dataset_id, list(dict.fromkeys(group[i] for i in used_images)),  # type: ignore
+                      plan).of({i: group[i] for i in used_images})
+        return write_snapshot(self.Session, self.files_dir, dataset_id, name, plan, held, build,  # type: ignore
+                              counts)
 
     # ------------------------------------------------------------------ pending points
     def resolve_keypoint_pending(self, dataset_id: int, accept: bool, min_confidence: float = 0.0,

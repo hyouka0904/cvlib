@@ -16,7 +16,6 @@ propagated ones. Snapshots use confirmed frames only, in the DAVIS layout of :mo
 from __future__ import annotations
 
 import io
-import random
 import time
 from collections import Counter
 from collections.abc import Callable, Iterator
@@ -27,7 +26,7 @@ import numpy as np
 
 from cvlib.annotate.anomaly import place
 from cvlib.annotate.semseg import _LOCK
-from cvlib.annotate.snapshot import split_val, write_snapshot
+from cvlib.annotate.snapshot import SplitPlan, divide, write_snapshot
 from cvlib.annotate.video import READER
 from cvlib.core.files import remove_dir, remove_file
 from cvlib.data.segmentation import default_color, read_mask
@@ -213,16 +212,15 @@ class VideoMaskStore:
                 "rows": [{"key": k, "count": n[k], "example": first.get(k)}
                          for k in ("too_few_frames", "not_done", "frames_pending")], "classes": []}
 
-    def _vos_snapshot(self, dataset_id: int, name: str | None, val_fraction: float, seed: int) -> dict[str, Any]:
+    def _vos_snapshot(self, dataset_id: int, name: str | None, plan: SplitPlan) -> dict[str, Any]:
         chosen = [(it, f) for it, anns in self.iter_annotations(dataset_id, DONE)  # type: ignore[attr-defined]
                   if len(f := self._confirmed(anns)) >= MIN_FRAMES]
         if not chosen:
             raise ValueError(f"no video is ready: a finished video with at least {MIN_FRAMES} confirmed frames "
                              "is needed")
-        val_ids = split_val([it["id"] for it, _ in chosen], val_fraction, random.Random(seed))
-        lists = iter(("train.txt", "val.txt"))
+        held = divide(self.Session, dataset_id, [it["id"] for it, _ in chosen], plan)  # type: ignore[attr-defined]
 
-        def build(keep: Callable[[int], bool], out: Path) -> tuple[dict[str, Any], dict[str, Any]]:
+        def build(keep: Callable[[int], bool], out: Path, part: str) -> tuple[dict[str, Any], dict[str, Any]]:
             videos = []
             for it, frames in chosen:
                 if not keep(it["id"]):
@@ -234,12 +232,12 @@ class VideoMaskStore:
                 for f in frames:
                     place(self.frame_mask_path(it["id"], f), out / "masks" / folder / f"{f:06d}.png")
                 videos.append({"id": it["id"], "folder": folder, "file_name": it["path"], "frames": frames})
-            (out / next(lists)).write_text("".join(v["folder"] + "\n" for v in videos), encoding="utf-8")
+            (out / f"{part}.txt").write_text("".join(v["folder"] + "\n" for v in videos), encoding="utf-8")
             return {"task": "vos", "videos": videos}, {"videos": len(videos),
                                                        "frames": sum(len(v["frames"]) for v in videos)}
 
-        snap = write_snapshot(self.Session, self.files_dir, dataset_id, name, val_fraction,  # type: ignore
-                              seed, val_ids, build, {"task": "vos"})
+        snap = write_snapshot(self.Session, self.files_dir, dataset_id, name, plan, held, build,  # type: ignore
+                              {"task": "vos"})
         val = Path(snap["path"]) / "val.txt"
         if not val.is_file():  # nothing was held out
             val.write_bytes((Path(snap["path"]) / "train.txt").read_bytes())

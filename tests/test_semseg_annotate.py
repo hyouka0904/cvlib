@@ -130,6 +130,9 @@ def test_readiness_snapshot_and_partial_images(seg_project, synthetic_seg):
     c = snap["counts"]
     assert c["task"] == "semantic_seg" and c["train"]["images"] + c["val"]["images"] == 14
     assert c["skipped"]["partial"] == 1 and c["skipped"]["all_ignore"] == 3
+    three = store.snapshot(ds["id"], val_fraction=0.2, test_fraction=0.2)
+    test = json.loads((Path(three["path"]) / "test.json").read_text())
+    assert len(test["images"]) == 3 and all((Path(three["path"]) / im["mask_file"]).is_file() for im in test["images"])
     snap2 = store.snapshot(ds["id"], include_partial=True)
     assert snap2["counts"]["train"]["images"] + snap2["counts"]["val"]["images"] == 15
     train = json.loads((Path(snap["path"]) / "train.json").read_text())

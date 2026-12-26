@@ -11,18 +11,18 @@ every defective one for the test, and a mask per defective image with an outline
 from __future__ import annotations
 
 import os
-import random
 import re
 import shutil
 from collections import Counter
 from collections.abc import Callable
+from dataclasses import replace
 from pathlib import Path, PurePosixPath
 from typing import Any
 
 import numpy as np
 
 from cvlib.annotate.shapes import outline, shape_mask
-from cvlib.annotate.snapshot import split_val, write_snapshot
+from cvlib.annotate.snapshot import SplitPlan, divide, write_snapshot
 
 DONE = ("done", "reviewed")
 GOOD = 1  # the tag id of a normal image; the tag of a defect is its label id + 1
@@ -124,7 +124,7 @@ class AnomalyStore:
                 out.append((it, state, [a for a in anns if a["shape_type"] != "tag" and a["label_id"] in labels]))
         return out
 
-    def _anomaly_snapshot(self, dataset_id: int, name: str | None, val_fraction: float, seed: int) -> dict[str, Any]:
+    def _anomaly_snapshot(self, dataset_id: int, name: str | None, plan: SplitPlan) -> dict[str, Any]:
         from cvlib.imageio import imwrite
 
         rows = self._decided(dataset_id)
@@ -133,9 +133,16 @@ class AnomalyStore:
         if len(good) < 2 or not bad:
             raise ValueError("an anomaly model needs at least two normal images and a defective one, marked done; "
                              f"there are {len(good)} normal and {len(bad)} defective")
-        held = split_val(good, max(val_fraction, 1e-9), random.Random(seed))  # the test needs a normal image
+        if plan.test:
+            raise ValueError("the validation part of an anomaly dataset is its test: it has every defective "
+                             "image, which no training sees; a second test part is not made")
+        plan = replace(plan, val=max(plan.val, 1e-9))  # the test needs a normal image
+        chosen = divide(self.Session, dataset_id, good, plan)  # type: ignore[attr-defined]
+        held = chosen.val | chosen.test
+        if not held:
+            raise ValueError("every normal image is fixed for training; an anomaly model needs one to be tested on")
 
-        def build(keep: Callable[[int], bool], out: Path) -> tuple[dict[str, Any], dict[str, Any]]:
+        def build(keep: Callable[[int], bool], out: Path, _: str) -> tuple[dict[str, Any], dict[str, Any]]:
             images, per = [], Counter()
             for it, state, shapes in rows:
                 if not keep(it["id"]):
@@ -157,8 +164,8 @@ class AnomalyStore:
                 per[state] += 1
             return {"task": "anomaly", "images": images}, {"images": len(images), "per_class": dict(per)}
 
-        return write_snapshot(self.Session, self.files_dir, dataset_id, name, val_fraction,  # type: ignore
-                              seed, held | set(bad), build, {"task": "anomaly"})
+        return write_snapshot(self.Session, self.files_dir, dataset_id, name, plan,  # type: ignore
+                              replace(chosen, val=held | set(bad), test=set()), build, {"task": "anomaly"})
 
     def _anomaly_overrides(self, folder: Path) -> list[str]:
         return [f"data.train.root={folder.as_posix()}", "data.train.split=train",

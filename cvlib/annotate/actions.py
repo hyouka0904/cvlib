@@ -34,7 +34,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from cvlib.annotate.db import ActionSegment, Dataset, PoseSource
-from cvlib.annotate.snapshot import write_snapshot
+from cvlib.annotate.snapshot import Division, SplitPlan, write_snapshot
 
 if TYPE_CHECKING:
     from cvlib.pipeline.pose import PoseRun
@@ -339,7 +339,7 @@ class ActionStore:
                              "seconds": round(seconds.get(k, 0.0), 2), "recordings": len(videos[k])}
                             for k, n in labels.items()], "warnings": warnings}
 
-    def _action_snapshot(self, dataset_id: int, name: str | None, val_fraction: float, seed: int) -> dict[str, Any]:
+    def _action_snapshot(self, dataset_id: int, name: str | None, plan: SplitPlan) -> dict[str, Any]:
         """``train.json`` / ``val.json`` plus the labelled tracks themselves (``poses/<source>.json``)."""
         from cvlib.data.action import dataset_json, write_tracks
         from cvlib.pipeline.pose import read_pose_series
@@ -366,21 +366,30 @@ class ActionStore:
         per_rec: dict[int, Counter[int]] = {}
         for g in segs:
             per_rec.setdefault(rec[g.source_id], Counter())[g.label_id] += 1
-        if val_fraction <= 0:
+        if plan.val <= 0:
             raise ValueError("an action model is validated on other videos than it is trained on: hold out "
                              "more than 0 %")
         if len(per_rec) < 2:
             raise ValueError("the labelled segments come from one source video; training and validation need different "
                              "videos: label at least one more")
-        val = choose_validation(per_rec, val_fraction, seed)
-        val_ids = {i for i in used if rec[i] in val}
+        if plan.test and len(per_rec) < 3:
+            raise ValueError("a separate test part needs segments from at least three source videos")
+        test = choose_validation(per_rec, plan.test, plan.seed) if plan.test else set()
+        rest = {i: c for i, c in per_rec.items() if i not in test}
+        # one test video more or less must not take the last ones from training
+        while len(rest) < 2:
+            back = max(test)
+            test.remove(back)
+            rest[back] = per_rec[back]
+        val = choose_validation(rest, min(plan.val / (1 - plan.test), 1.0), plan.seed)
+        held = Division({i for i in used if rec[i] in val}, {i for i in used if rec[i] in test})
         tracks: dict[int, dict[int, Any]] = {}
         for i in used:
             want = {g.track_id for g in segs if g.source_id == i}
             tracks[i] = read_pose_series(rows[i].poses_path, rows[i].sequence, want).get(rows[i].sequence, {})
         cats = [{"id": k, "name": n} for k, n in labels.items()]
 
-        def build(keep: Callable[[int], bool], out: Path) -> tuple[dict[str, Any], dict[str, Any]]:
+        def build(keep: Callable[[int], bool], out: Path, _: str) -> tuple[dict[str, Any], dict[str, Any]]:
             ids = [i for i in used if keep(i)]
             sources = []
             for i in ids:
@@ -399,9 +408,11 @@ class ActionStore:
             return data, {"sources": len(ids), "recordings": len({rec[i] for i in ids}), "segments": len(part),
                           "per_class": {n: per.get(k, 0) for k, n in labels.items()}}
 
-        train_classes = {c for i, cs in per_rec.items() if i not in val for c in cs}
+        train_classes = {c for i, cs in per_rec.items() if i not in val | test for c in cs}
         val_classes = {c for i in val for c in per_rec[i]}
         missing = {"train": [n for k, n in labels.items() if k not in train_classes],
                    "val": [n for k, n in labels.items() if k not in val_classes]}
-        return write_snapshot(self.Session, self.files_dir, dataset_id, name, val_fraction, seed, val_ids, build,
+        if test:
+            missing["test"] = [n for k, n in labels.items() if k not in {c for i in test for c in per_rec[i]}]
+        return write_snapshot(self.Session, self.files_dir, dataset_id, name, plan, held, build,
                               {"task": "action", "missing_classes": missing})

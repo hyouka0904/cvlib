@@ -4,14 +4,13 @@ from __future__ import annotations
 
 import json
 import math
-import random
 import time
 from collections import Counter
 from collections.abc import Callable, Iterable, Iterator, Sequence
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import delete, func, or_, select, update
+from sqlalchemy import and_, delete, func, or_, select, update
 from sqlalchemy.orm import Session, sessionmaker
 
 from cvlib.annotate.actions import ActionStore
@@ -30,7 +29,7 @@ from cvlib.annotate.panoptic import PanopticStore, panoptic_labels
 from cvlib.annotate.posevideo import PoseVideoStore
 from cvlib.annotate.semseg import SegmentationStore, check_class_ids
 from cvlib.annotate.shapes import box_corners, normal_box
-from cvlib.annotate.snapshot import coco_part, split_val, write_snapshot
+from cvlib.annotate.snapshot import PARTS, SplitPlan, coco_part, divide, group_key, part_of_path, write_snapshot
 from cvlib.annotate.texts import TextStore, shape_text
 from cvlib.annotate.video import READER, VIDEO_SUFFIXES, annotated_frames, is_outside, shapes_at, tracks, video_info
 from cvlib.annotate.videomask import VideoMaskStore
@@ -340,6 +339,7 @@ class AnnotationStore(SegmentationStore, KeypointStore, PoseVideoStore, ActionSt
         Returns the number added."""
         root_p = Path(root).resolve() if root else None
         added = 0
+        parts: dict[str, str] = {}  # path -> the part its folders name
         with self.Session() as s:
             task = self._project(s, self._dataset(s, dataset_id).project_id).task
             if task == "action":
@@ -369,6 +369,8 @@ class AnnotationStore(SegmentationStore, KeypointStore, PoseVideoStore, ActionSt
                 name = p.relative_to(root_p).as_posix() if root_p else p.name
             except ValueError:
                 name = p.name
+            if part := part_of_path(name):
+                parts[key] = part
             if p.suffix.lower() in VIDEO_SUFFIXES:
                 w, h, n, fps = video_info(p)
                 chunk.append(Item(dataset_id=dataset_id, kind="video", path=key, name=name, width=w, height=h,
@@ -382,7 +384,68 @@ class AnnotationStore(SegmentationStore, KeypointStore, PoseVideoStore, ActionSt
         flush()
         if others and not added:
             raise ValueError(f"this project labels {only}s, and there is none among the {others} files")
+        if task != "anomaly":  # whose folders train/ and test/ say something else
+            self._keep_parts(dataset_id, parts)
         return added
+
+    def _keep_parts(self, dataset_id: int, parts: dict[str, str]) -> None:
+        """Take over the split of a dataset that comes divided into folders. One part alone says nothing (it may be a
+        class of trains), and without a validation part the training images stay free to give one."""
+        found = set(parts.values())
+        if "train" not in found or len(found) < 2:
+            return
+        with self.Session.begin() as s:
+            for it in s.scalars(select(Item).where(Item.dataset_id == dataset_id)):
+                part = parts.get(it.path, "")
+                if part and (part != "train" or "val" in found):
+                    it.split = part
+
+    def _chosen(self, dataset_id: int, q: str | None, status: str | None, split: str | None) -> Any:
+        """The condition of the items whose name contains ``q``, with one of the statuses, and fixed for ``split``
+        ("auto": not fixed)."""
+        cond = [Item.dataset_id == dataset_id]
+        if q:
+            cond.append(Item.name.contains(q, autoescape=True))  # "_" and "%" are literal
+        if status:
+            cond.append(Item.status.in_(status.split(",")))
+        if split:
+            cond.append(Item.split == ("" if split == "auto" else split))
+        return and_(*cond)
+
+    def set_split(self, dataset_id: int, split: str | None = None, group: str | None = None, q: str | None = None,
+                  status: str | None = None, ids: Sequence[int] | None = None) -> int:
+        """Fix the part (``train``, ``val``, ``test``, "" = snapshots decide) or the group of items: those of ``ids``,
+        or whose name contains ``q``. Snapshots taken before stay as they are. Returns how many items it was."""
+        if split not in (None, "", *PARTS):
+            raise ValueError(f"split must be one of {', '.join(PARTS)} or empty")
+        values = {k: v for k, v in (("split", split), ("group", None if group is None else group.strip()[:200]))
+                  if v is not None}
+        if not values:
+            raise ValueError("nothing to set: give a split or a group")
+        self.get_dataset(dataset_id)
+        cond = self._chosen(dataset_id, q, status, None)
+        if ids is not None:
+            cond = and_(cond, Item.id.in_(list(ids)))
+        with self.Session.begin() as s:
+            return int(s.execute(update(Item).where(cond).values(**values)).rowcount or 0)
+
+    def split_info(self, dataset_id: int, group_by: str = "") -> dict[str, Any]:
+        """How many items are fixed for each part, and which groups ``group_by`` makes."""
+        SplitPlan(group_by=group_by)
+        self.get_dataset(dataset_id)
+        parts: Counter[str] = Counter()
+        groups: Counter[str] = Counter()
+        alone = 0
+        with self.Session() as s:
+            for name, split, group in s.execute(select(Item.name, Item.split, Item.group)
+                                                .where(Item.dataset_id == dataset_id)):
+                parts[split or "auto"] += 1
+                if key := group or group_key(name, group_by):
+                    groups[key] += 1
+                else:
+                    alone += 1
+        return {**{p: parts[p] for p in (*PARTS, "auto")}, "groups": len(groups) + alone,
+                "largest": [{"name": k, "items": n} for k, n in groups.most_common(3)]}
 
     def find_item(self, dataset_id: int, path: str | Path) -> dict[str, Any] | None:
         """The item of a dataset registered for this file, if any."""
@@ -410,15 +473,11 @@ class AnnotationStore(SegmentationStore, KeypointStore, PoseVideoStore, ActionSt
                               root=folder)
 
     def list_items(self, dataset_id: int, status: str | None = None, after: int | None = None, limit: int = 200,
-                   order: str = "id", q: str | None = None) -> dict[str, Any]:
+                   order: str = "id", q: str | None = None, split: str | None = None) -> dict[str, Any]:
         """One page of items. ``order``: id (cursor = last id), errors / pending (cursor = offset)."""
         limit = max(1, min(int(limit), 1000))
         with self.Session() as s:
-            stmt = select(Item).where(Item.dataset_id == dataset_id)
-            if status:
-                stmt = stmt.where(Item.status.in_(status.split(",")))
-            if q:
-                stmt = stmt.where(Item.name.contains(q, autoescape=True))  # "_" and "%" are literal
+            stmt = select(Item).where(self._chosen(dataset_id, q, status, split))
             if order == "id":
                 if after is not None:
                     stmt = stmt.where(Item.id > after)
@@ -852,41 +911,42 @@ class AnnotationStore(SegmentationStore, KeypointStore, PoseVideoStore, ActionSt
                 "tags": project["tags"], "images": images, "annotations": annotations}
 
     def snapshot(self, dataset_id: int, name: str | None = None, val_fraction: float = 0.2,
-                 seed: int = 0, frame_step: int = 5, include_partial: bool = False) -> dict[str, Any]:
+                 seed: int = 0, frame_step: int = 5, include_partial: bool = False, test_fraction: float = 0.0,
+                 group_by: str = "") -> dict[str, Any]:
         """Freeze the finished items into ``train.json`` / ``val.json`` (absolute paths; ``img_dir`` "/" keeps them).
 
         ``include_partial`` (semantic segmentation only) also takes images that are not marked done but have
-        labelled pixels; their unlabelled pixels are ignored in training."""
-        if not 0.0 <= val_fraction < 1.0:
-            raise ValueError("val_fraction must be in [0, 1)")
+        labelled pixels; their unlabelled pixels are ignored in training. With ``test_fraction``, or items
+        fixed for the test, a ``test.json`` is written that no training reads. Who lands where:
+        :func:`~cvlib.annotate.snapshot.divide`."""
+        plan = SplitPlan(val_fraction, test_fraction, seed, group_by)
         task = self.get_dataset(dataset_id)["project"].get("task")
         if task in CLASS_TASKS:
-            return self._classification_snapshot(dataset_id, name, val_fraction, seed)
+            return self._classification_snapshot(dataset_id, name, plan)
         if task == "semantic_seg":
-            return self._segmentation_snapshot(dataset_id, name, val_fraction, seed, include_partial)
+            return self._segmentation_snapshot(dataset_id, name, plan, include_partial)
         if task == "keypoint":
-            return self._keypoint_snapshot(dataset_id, name, val_fraction, seed)
+            return self._keypoint_snapshot(dataset_id, name, plan)
         if task == "action":
-            return self._action_snapshot(dataset_id, name, val_fraction, seed)
+            return self._action_snapshot(dataset_id, name, plan)
         other = {"ocr": self._text_snapshot, "anomaly": self._anomaly_snapshot, "panoptic": self._panoptic_snapshot,
                  "vos": self._vos_snapshot}.get(task)
         if other:
-            return other(dataset_id, name, val_fraction, seed)
+            return other(dataset_id, name, plan)
         full = self.coco(dataset_id, frame_step=frame_step)
         # frames of one video stay in the same split, or val would hold near-copies of training frames
-        group = {im["id"]: (im["video"] if "video" in im else im["id"]) for im in full["images"]}
+        group = {im["id"]: im.get("item_id", im["id"]) for im in full["images"]}
         groups = list(dict.fromkeys(group.values()))
         if not groups:
             raise ValueError("no finished items: mark images as done before taking a snapshot")
-        val_groups = split_val(groups, val_fraction, random.Random(seed))
+        held = divide(self.Session, dataset_id, groups, plan).of(group)
 
-        def build(keep: Callable[[int], bool], _: Path) -> tuple[dict[str, Any], dict[str, Any]]:
+        def build(keep: Callable[[int], bool], _: Path, part_name: str) -> tuple[dict[str, Any], dict[str, Any]]:
             part = coco_part(full, keep)
             return part, {"images": len(part["images"]), "boxes": len(part["annotations"]),
                           "polygons": sum(1 for a in part["annotations"] if a.get("segmentation"))}
 
-        return write_snapshot(self.Session, self.files_dir, dataset_id, name, val_fraction, seed,
-                              {i for i, g in group.items() if g in val_groups}, build)
+        return write_snapshot(self.Session, self.files_dir, dataset_id, name, plan, held, build)
 
     def classification_coco(self, dataset_id: int) -> dict[str, Any]:
         """The usable images of a classification dataset (see :meth:`classification_stats`) as a classification
@@ -908,8 +968,7 @@ class AnnotationStore(SegmentationStore, KeypointStore, PoseVideoStore, ActionSt
                 "categories": [{"id": c["id"], "name": c["name"]} for c in classes],
                 "images": images, "annotations": annotations}
 
-    def _classification_snapshot(self, dataset_id: int, name: str | None, val_fraction: float,
-                                 seed: int) -> dict[str, Any]:
+    def _classification_snapshot(self, dataset_id: int, name: str | None, plan: SplitPlan) -> dict[str, Any]:
         """Stratified split: each class gives ``val_fraction`` of its images (at least one when it has two)."""
         stats = self.classification_stats(dataset_id)
         full = self.classification_coco(dataset_id)
@@ -922,24 +981,18 @@ class AnnotationStore(SegmentationStore, KeypointStore, PoseVideoStore, ActionSt
             raise ValueError(f"no {FILE_KIND.get(full['task'], 'image')} is ready: {c['unlabeled']} have no accepted "
                              f"class ({c['pending']} with pending predictions), {c['not_done']} are not marked done, "
                              f"{c['multiple']} have several classes")
-        by_class: dict[int, list[int]] = {}
-        for a in full["annotations"]:
-            by_class.setdefault(a["category_id"], []).append(a["image_id"])
-        rng = random.Random(seed)
-        val_ids: set[int] = set()
-        for cid in sorted(by_class):
-            val_ids |= split_val(sorted(by_class[cid]), val_fraction, rng)
+        of = {a["image_id"]: a["category_id"] for a in full["annotations"]}
+        held = divide(self.Session, dataset_id, sorted(of), plan, of)
         names = {c["id"]: c["name"] for c in full["categories"]}
 
-        def build(keep: Callable[[int], bool], _: Path) -> tuple[dict[str, Any], dict[str, Any]]:
+        def build(keep: Callable[[int], bool], _: Path, part_name: str) -> tuple[dict[str, Any], dict[str, Any]]:
             part = coco_part(full, keep)
             per = Counter(a["category_id"] for a in part["annotations"])
             return part, {"images": len(part["images"]), "per_class": {n: per.get(c, 0) for c, n in names.items()}}
 
         counts = {"task": full["task"], "skipped": {k: v for k, v in stats["counts"].items()
                                                   if k not in ("total", "labeled")}}
-        return write_snapshot(self.Session, self.files_dir, dataset_id, name, val_fraction, seed, val_ids, build,
-                              counts)
+        return write_snapshot(self.Session, self.files_dir, dataset_id, name, plan, held, build, counts)
 
     def training_name(self, snapshot_id: int, recipe: str | Path) -> str:
         """Name of a training job on a snapshot that got none: the project and the recipe."""

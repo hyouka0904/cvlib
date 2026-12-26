@@ -22,7 +22,6 @@ not classes of the project (for example a deleted class): those pixels are writt
 from __future__ import annotations
 
 import json
-import random
 import threading
 import time
 from collections.abc import Callable
@@ -31,7 +30,7 @@ from typing import Any
 
 import numpy as np
 
-from cvlib.annotate.snapshot import split_val, write_snapshot
+from cvlib.annotate.snapshot import SplitPlan, divide, write_snapshot
 from cvlib.core.files import remove_file, replace_file
 from cvlib.data.segmentation import IGNORE_VALUE, MAX_CLASS_ID, colorize, decode_mask, read_mask, write_mask
 
@@ -265,7 +264,7 @@ class SegmentationStore:
                 "empty_classes": [c["name"] for c in per_class if not c["pixels"]]}
 
     # ------------------------------------------------------------------ snapshot
-    def _segmentation_snapshot(self, dataset_id: int, name: str | None, val_fraction: float, seed: int,
+    def _segmentation_snapshot(self, dataset_id: int, name: str | None, plan: SplitPlan,
                                include_partial: bool = False) -> dict[str, Any]:
         ds = self.get_dataset(dataset_id)  # type: ignore[attr-defined]
         classes = ds["project"]["labels"]
@@ -291,10 +290,10 @@ class SegmentationStore:
             raise ValueError(f"no image is ready: {c['all_ignore']} finished images have no labelled pixel, "
                              f"{c['partial']} are partly labelled but not done (take the snapshot with partial "
                              f"images to use them), {c['unlabeled']} are not labelled")
-        val_ids = split_val([it["id"] for it, _ in usable], val_fraction, random.Random(seed))
+        held = divide(self.Session, dataset_id, [it["id"] for it, _ in usable], plan)  # type: ignore[attr-defined]
         cats = [{"id": int(c["id"]), "name": c["name"], "color": c.get("color")} for c in classes]
 
-        def build(keep: Callable[[int], bool], out: Path) -> tuple[dict[str, Any], dict[str, Any]]:
+        def build(keep: Callable[[int], bool], out: Path, _: str) -> tuple[dict[str, Any], dict[str, Any]]:
             images, hist = [], np.zeros(256, np.int64)
             for it, m in usable:
                 if not keep(it["id"]):
@@ -311,8 +310,8 @@ class SegmentationStore:
 
         counts = {"task": "semantic_seg", "include_partial": include_partial,
                   "skipped": {k: v for k, v in stats["counts"].items() if k not in ("total", "valid")}}
-        return write_snapshot(self.Session, self.files_dir, dataset_id, name, val_fraction,  # type: ignore
-                              seed, val_ids, build, counts)
+        return write_snapshot(self.Session, self.files_dir, dataset_id, name, plan, held, build,  # type: ignore
+                              counts)
 
     # ------------------------------------------------------------------ export / import
     def mask_name(self, item: dict[str, Any]) -> str:

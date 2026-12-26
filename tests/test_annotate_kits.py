@@ -63,6 +63,19 @@ def train(recipe, sets, wd, *more):
     return json.loads((wd / "report.json").read_text(encoding="utf-8")), str(wd / "best.pt")
 
 
+def score_test_part(store, ds, recipe, best, tmp_path):
+    """A snapshot with a test part, on which ``cvlib eval`` scores the model."""
+    from cvlib.annotate.holdout import holdout_overrides
+
+    snap = store.snapshot(ds, None, 0.2, test_fraction=0.2)
+    assert snap["counts"]["test"]
+    assert main(["eval", str(RECIPES / f"{recipe}_synthetic_smoke.yaml"), "--weights", best, "--device", "cpu",
+                 "--save", str(tmp_path / "test.json"),
+                 "--set", *holdout_overrides(store.snapshot_overrides(snap["id"]))]) == 0
+    record = json.loads((tmp_path / "test.json").read_text(encoding="utf-8"))
+    return snap["counts"]["test"], record
+
+
 def everything(store, ds):
     """``{item name: shapes}`` without what differs between two datasets."""
     return {it["name"]: sorted((a["shape_type"], tuple(np.round(a["geometry"], 0)), a["label_id"],
@@ -224,6 +237,8 @@ def test_texts(store, data, signs, tmp_path):
     assert sorted(t for _, t in lines) == sorted(t for f in truth.values() for _, t in f)
     report, best = train("crnn", [*store.snapshot_overrides(snap["id"]), "schedule.epochs=1"], tmp_path / "run")
     assert report["task"] == "ocr"
+    n, record = score_test_part(store, ds, "crnn", best, tmp_path)
+    assert record["images"] == n["texts"]
 
     # a model reads the boxes somebody drew; rejecting keeps the boxes
     new = second(store, p, folder)
@@ -290,6 +305,9 @@ def test_anomalies(store, data, tmp_path):
     blob, name = F.export(store, ds, "coco")
     assert json.loads(blob)["tags"][0]["name"] == "good"
 
+    with pytest.raises(ValueError, match="is its test"):
+        store.snapshot(ds, test_fraction=0.2)
+    assert store.split_info(ds)["auto"] == store.get_dataset(ds)["items"]  # MVTec's folders are no split of ours
     snap = store.snapshot(ds, "s", 0.25, 0)
     out = Path(snap["path"])
     truth = next((out / "ground_truth").rglob("*.png"))
@@ -349,6 +367,8 @@ def test_panoptic(store, data, tmp_path):
     report, best = train("panoptic_deeplab", [*store.snapshot_overrides(snap["id"]), "schedule.epochs=1"],
                          tmp_path / "run")
     assert report["task"] == "panoptic"
+    n, record = score_test_part(store, ds, "panoptic_deeplab", best, tmp_path)
+    assert record["images"] == n["images"]
 
     new = second(store, p, data / "panoptic/images")
     it = store.list_items(new)["items"][0]
@@ -466,8 +486,9 @@ def test_video_objects(store, data, tmp_path):
     store.delete_dataset(other)
     assert not folder.exists()
     snap = store.snapshot(ds, "s", 0.34, 0)
-    report, _ = train("stcn", [*store.snapshot_overrides(snap["id"]), "schedule.epochs=1"], tmp_path / "run")
+    report, best = train("stcn", [*store.snapshot_overrides(snap["id"]), "schedule.epochs=1"], tmp_path / "run")
     assert report["task"] == "vos"
+    assert score_test_part(store, ds, "stcn", best, tmp_path)[0]["videos"] == 1
 
 
 def test_every_video_with_a_frame_is_propagated(store, data, tmp_path):

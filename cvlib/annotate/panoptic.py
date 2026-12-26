@@ -11,7 +11,6 @@ Snapshots and exports have the COCO panoptic format (:mod:`cvlib.kits.panoptic`)
 from __future__ import annotations
 
 import json
-import random
 import time
 from collections import Counter
 from collections.abc import Callable
@@ -21,7 +20,7 @@ from typing import Any
 import numpy as np
 
 from cvlib.annotate.semseg import _LOCK
-from cvlib.annotate.snapshot import coco_part, split_val, write_snapshot
+from cvlib.annotate.snapshot import SplitPlan, coco_part, divide, write_snapshot
 from cvlib.core.files import remove_file
 from cvlib.data.segmentation import read_mask
 
@@ -216,7 +215,7 @@ class PanopticStore:
                                 "color": lb.get("color")} for lb in labels],
                 "images": images, "annotations": annotations}
 
-    def _panoptic_snapshot(self, dataset_id: int, name: str | None, val_fraction: float, seed: int) -> dict[str, Any]:
+    def _panoptic_snapshot(self, dataset_id: int, name: str | None, plan: SplitPlan) -> dict[str, Any]:
         from cvlib.imageio import imwrite
 
         r = self.panoptic_readiness(dataset_id)
@@ -226,10 +225,10 @@ class PanopticStore:
                              f"{missing['unlabeled'] + missing['empty']} have none")
         masks: dict[int, tuple[str, np.ndarray]] = {}
         full = self.panoptic_coco(dataset_id, DONE, True, lambda n, m: masks.__setitem__(int(Path(n).stem), (n, m)))
-        val_ids = split_val([im["id"] for im in full["images"]], val_fraction, random.Random(seed))
+        held = divide(self.Session, dataset_id, [im["id"] for im in full["images"]], plan)  # type: ignore[attr-defined]
         names = {c["id"]: c["name"] for c in full["categories"]}
 
-        def build(keep: Callable[[int], bool], out: Path) -> tuple[dict[str, Any], dict[str, Any]]:
+        def build(keep: Callable[[int], bool], out: Path, _: str) -> tuple[dict[str, Any], dict[str, Any]]:
             part = coco_part(full, keep)
             (out / "panoptic").mkdir(exist_ok=True)
             for im in part["images"]:
@@ -239,8 +238,8 @@ class PanopticStore:
             per = Counter(names[s["category_id"]] for a in part["annotations"] for s in a["segments_info"])
             return part, {"images": len(part["images"]), "segments": sum(per.values()), "per_class": dict(per)}
 
-        return write_snapshot(self.Session, self.files_dir, dataset_id, name, val_fraction,  # type: ignore
-                              seed, val_ids, build, {"task": "panoptic"})
+        return write_snapshot(self.Session, self.files_dir, dataset_id, name, plan, held, build,  # type: ignore
+                              {"task": "panoptic"})
 
     def _panoptic_overrides(self, folder: Path) -> list[str]:
         n = len(json.loads((folder / "train.json").read_text(encoding="utf-8"))["categories"])

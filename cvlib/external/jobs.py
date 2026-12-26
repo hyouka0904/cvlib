@@ -79,11 +79,12 @@ def data_sets(session: sessionmaker) -> list[dict[str, Any]]:
         rows = s.execute(select(Snapshot, Dataset.name, Project.task).join(Dataset, Snapshot.dataset_id == Dataset.id)
                          .join(Project, Dataset.project_id == Project.id).order_by(Snapshot.id.desc())).all()
     for snap, name, task in rows:
-        data = {"ann_file": (Path(snap.path) / "val.json").as_posix(), "img_dir": "/"}
-        if (snap.counts or {}).get("val", 1):
-            tasks = ("detect", "instance_seg") if task in ("detect", "instance_seg") else (task,)
-            for t in tasks:
-                add(f"{name} / {snap.name}", t, data, "snapshot")
+        for part in ("test", "val"):
+            data = {"ann_file": (Path(snap.path) / f"{part}.json").as_posix(), "img_dir": "/"}
+            if (snap.counts or {}).get(part, part == "val"):
+                tasks = ("detect", "instance_seg") if task in ("detect", "instance_seg") else (task,)
+                for t in tasks:
+                    add(f"{name} / {snap.name}" + (" (test)" if part == "test" else ""), t, data, "snapshot")
     from cvlib.scene.scene import list_scenes
 
     for scene in list_scenes():

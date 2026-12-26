@@ -71,6 +71,8 @@ class Item(Base):
     n_pending: Mapped[int] = mapped_column(Integer, default=0)  # model predictions waiting for review
     fp: Mapped[int] = mapped_column(Integer, default=0)  # from the last error analysis
     fn: Mapped[int] = mapped_column(Integer, default=0)
+    split: Mapped[str] = mapped_column(String(10), default="")  # train | val | test: fixed; "": snapshots decide
+    group: Mapped[str] = mapped_column(String(200), default="")  # same text = kept in one part of a split
     updated_at: Mapped[float] = mapped_column(Float, default=time.time)
 
     def to_dict(self) -> dict[str, Any]:
@@ -153,8 +155,9 @@ class Snapshot(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     dataset_id: Mapped[int] = mapped_column(ForeignKey("ann_datasets.id", ondelete="CASCADE"), index=True)
     name: Mapped[str] = mapped_column(String(200))
-    path: Mapped[str] = mapped_column(Text)  # directory holding train.json / val.json
+    path: Mapped[str] = mapped_column(Text)  # directory holding train.json / val.json (/ test.json)
     val_fraction: Mapped[float] = mapped_column(Float, default=0.2)
+    test_fraction: Mapped[float] = mapped_column(Float, default=0.0)
     seed: Mapped[int] = mapped_column(Integer, default=0)
     counts: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
     created_at: Mapped[float] = mapped_column(Float, default=time.time)

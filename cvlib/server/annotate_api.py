@@ -116,6 +116,18 @@ class SnapshotIn(BaseModel):
     seed: int = 0
     frame_step: int = Field(5, ge=1, le=10000)  # videos: every n-th frame a track covers
     include_partial: bool = False  # semantic segmentation: also images not done that have labelled pixels
+    test_fraction: float = Field(0.0, ge=0.0, lt=1.0)  # held out from training and from the choice of best.pt
+    group_by: str = ""  # "folder" | "name": what stays in one part
+
+
+class SplitIn(BaseModel):
+    """What to fix, for the items whose name contains ``q`` (or those of ``ids``)."""
+
+    split: str | None = None  # train | val | test | "" (snapshots decide)
+    group: str | None = None  # "" takes them out of their group
+    q: str | None = None
+    status: str | None = None
+    ids: list[int] | None = None
 
 
 class TrainIn(BaseModel):
@@ -378,10 +390,20 @@ def annotate_router(store: AnnotationStore, scheduler: Any, recipe_path: Callabl
     @r.get("/datasets/{dataset_id}/items")
     def items(dataset_id: int, status: str | None = None, after: int | None = None,
               limit: Annotated[int, Query(ge=1, le=1000)] = 200, order: str = "id",
-              q: str | None = None) -> dict[str, Any]:
+              q: str | None = None, split: str | None = None) -> dict[str, Any]:
         if order not in ("id", "errors", "pending"):
             raise HTTPException(422, "order must be id, errors or pending")
-        return guard(lambda: store.list_items(dataset_id, status, after, limit, order, q))
+        return guard(lambda: store.list_items(dataset_id, status, after, limit, order, q, split))
+
+    @r.get("/datasets/{dataset_id}/split")
+    def split_info(dataset_id: int, group_by: str = "") -> dict[str, Any]:
+        """Items fixed for training, validation and test, and the groups that stay together."""
+        return guard(lambda: store.split_info(dataset_id, group_by))
+
+    @r.post("/datasets/{dataset_id}/split")
+    def set_split(dataset_id: int, body: SplitIn) -> dict[str, Any]:
+        n = guard(lambda: store.set_split(dataset_id, body.split, body.group, body.q, body.status, body.ids))
+        return {"changed": n}
 
     @r.post("/datasets/{dataset_id}/folder")
     def import_folder(dataset_id: int, body: FolderIn) -> dict[str, Any]:
@@ -460,7 +482,7 @@ def annotate_router(store: AnnotationStore, scheduler: Any, recipe_path: Callabl
     @r.post("/datasets/{dataset_id}/snapshots", status_code=201)
     def snapshot(dataset_id: int, body: SnapshotIn) -> dict[str, Any]:
         return guard(lambda: store.snapshot(dataset_id, body.name, body.val_fraction, body.seed, body.frame_step,
-                                            body.include_partial))
+                                            body.include_partial, body.test_fraction, body.group_by))
 
     @r.post("/snapshots/{snapshot_id}/train", status_code=201)
     def train(snapshot_id: int, body: TrainIn) -> dict[str, Any]:

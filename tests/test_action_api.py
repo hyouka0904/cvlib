@@ -171,6 +171,11 @@ def test_snapshot_splits_by_video_and_survives_the_job(client, tmp_path):
         assert paths["train"] and paths["val"] and not paths["train"] & paths["val"]
         assert not {s["group"] for s in d["train"]["sources"]} & {s["group"] for s in d["val"]["sources"]}
         assert sum(len(v["segments"]) for v in d.values()) == 36
+    shares = {"val_fraction": 0.2, "test_fraction": 0.2}
+    three = client.post(f"/api/annotate/datasets/{ds}/snapshots", json=shares).json()
+    held = [{s["video"] for s in json.loads((Path(three["path"]) / f"{k}.json").read_text())["sources"]}
+            for k in ("train", "val", "test")]
+    assert [len(h) for h in held] == [2, 1, 1] and len(set.union(*held)) == 4
     # the snapshot has its own copy of the tracks: the same windows after the job's files are gone
     from cvlib.data.action import ActionDataset, SequenceConfig
 

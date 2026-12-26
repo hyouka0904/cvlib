@@ -15,7 +15,6 @@ from __future__ import annotations
 import csv
 import io
 import json
-import random
 import re
 from collections import Counter
 from collections.abc import Callable
@@ -25,7 +24,7 @@ from typing import Any
 import numpy as np
 
 from cvlib.annotate.shapes import box_corners, outline, polygon_to_box, quad_to_box
-from cvlib.annotate.snapshot import split_val, write_snapshot
+from cvlib.annotate.snapshot import SplitPlan, divide, write_snapshot
 
 DONE = ("done", "reviewed")
 UNREADABLE = "###"  # ICDAR's text of a word nobody can read
@@ -92,7 +91,7 @@ class TextStore:
                          for k in ("no_text", "pending", "not_done")],
                 "characters": "".join(sorted(chars)), "classes": []}
 
-    def _text_snapshot(self, dataset_id: int, name: str | None, val_fraction: float, seed: int) -> dict[str, Any]:
+    def _text_snapshot(self, dataset_id: int, name: str | None, plan: SplitPlan) -> dict[str, Any]:
         from cvlib.imageio import imread, imwrite
         from cvlib.kits.ocr import cut_word
 
@@ -106,10 +105,9 @@ class TextStore:
             missing = {row["key"]: row["count"] for row in r["rows"]}
             raise ValueError(f"no text is ready: {missing['no_text']} boxes have no text, {missing['pending']} texts "
                              f"wait for review and {missing['not_done']} images are not marked done")
-        val_ids = split_val([it["id"] for it, _ in ready], val_fraction, random.Random(seed))
-        files = iter(("train.txt", "val.txt"))
+        held = divide(self.Session, dataset_id, [it["id"] for it, _ in ready], plan)  # type: ignore[attr-defined]
 
-        def build(keep: Callable[[int], bool], out: Path) -> tuple[dict[str, Any], dict[str, Any]]:
+        def build(keep: Callable[[int], bool], out: Path, part: str) -> tuple[dict[str, Any], dict[str, Any]]:
             lines, images = [], 0
             for it, anns in ready:
                 if not keep(it["id"]):
@@ -126,13 +124,13 @@ class TextStore:
                     if not imwrite(str(out / rel), cut_word(image, quad)):
                         raise OSError(f"cannot write {out / rel}")
                     lines.append((rel, shape_text(a)))
-            (out / next(files)).write_text("".join(f"{p}\t{t}\n" for p, t in lines), encoding="utf-8")
+            (out / f"{part}.txt").write_text("".join(f"{p}\t{t}\n" for p, t in lines), encoding="utf-8")
             chars = "".join(sorted({c for _, t in lines for c in t}))
             return ({"task": "ocr", "texts": [{"file": p, "text": t} for p, t in lines]},
                     {"images": images, "texts": len(lines), "characters": chars})
 
-        snap = write_snapshot(self.Session, self.files_dir, dataset_id, name, val_fraction,  # type: ignore
-                              seed, val_ids, build, {"task": "ocr"})
+        snap = write_snapshot(self.Session, self.files_dir, dataset_id, name, plan, held, build,  # type: ignore
+                              {"task": "ocr"})
         val = Path(snap["path"]) / "val.txt"
         if not val.is_file():  # nothing was held out
             val.write_bytes((Path(snap["path"]) / "train.txt").read_bytes())

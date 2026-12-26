@@ -31,6 +31,7 @@ from starlette.websockets import WebSocketDisconnect
 
 from cvlib import catalog
 from cvlib.annotate import AnnotationStore
+from cvlib.annotate.holdout import holdout_overrides
 from cvlib.assist.sam import SamAssistant
 from cvlib.custom.errors import CustomError
 from cvlib.custom.helper import own_components
@@ -768,7 +769,19 @@ def create_app(cfg: ServerConfig | None = None) -> FastAPI:
         d["artifacts"] = [n for n in JOB_ARTIFACTS if (wd / n).is_file()]
         if j.kind == "train":
             d["checkpoint"] = next((str(wd / n) for n in ("best.pt", "last.pt") if (wd / n).is_file()), None)
+            d["has_test"] = holdout_overrides(j.overrides or []) is not None  # its snapshot has a test part
         return d
+
+    @api.post("/jobs/{job_id}/test", status_code=201)
+    def test_job(job_id: int) -> dict[str, Any]:
+        """Queue the evaluation of a finished training on the test part of its snapshot."""
+        from cvlib.annotate.holdout import queue_test
+
+        job = _get_job(job_id)
+        try:
+            return _job(queue_test(sch, job))
+        except ValueError as e:
+            raise HTTPException(422, str(e)) from None
 
     @api.post("/jobs/{job_id}/{action}")
     def job_action(job_id: int, action: str) -> dict[str, Any]:
