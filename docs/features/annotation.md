@@ -109,8 +109,8 @@ A video stores only keyframes: annotations with a `track_id` and the `frame` the
 
 | Format | Import | Export |
 |---|---|---|
-| COCO JSON | boxes; single-polygon segmentations with `--polygons` | one JSON (a zip with frames for videos) |
-| YOLO txt | boxes; segmentation lines (`class x1 y1 x2 y2 ...`) as polygons | boxes |
+| COCO JSON | boxes; outlines made of polygons with `--polygons` (on in the GUI), an object in several parts as one polygon | one JSON (a zip with frames for videos) |
+| YOLO txt | class names from `classes.txt` or `data.yaml`; boxes; segmentation lines (`class x1 y1 x2 y2 ...`) as polygons | boxes |
 | Pascal VOC XML | yes | yes |
 | MOTChallenge | into video tracks (API and GUI; the CLI imports COCO / YOLO / VOC / masks) | `mot.zip`: `<video>/gt/gt.txt` and `seqinfo.ini` per video |
 
@@ -123,6 +123,10 @@ the project's skeleton (see [Keypoint estimation](keypoint-estimation.md)). The 
 name gets a prefix); `mode` replaces
 or appends. A malformed file raises
 `ValueError` (HTTP 422).
+
+An archive may hold the pictures too, as downloads of dataset sites do (Roboflow, MVTec AD): those the dataset does not have are
+copied into it and counted as `added`. This holds for every format of a project of still images except `masks` and MOT; a
+dataset with videos gets none. MVTec AD pictures are compared by content, as every folder starts with `000.png`, others by name.
 
 ## Pre-labelling and error analysis
 
@@ -142,6 +146,8 @@ or appends. A malformed file raises
   a snapshot leaves pending predictions out, so the image would teach a model that nothing is there. `pending_done` of
   `GET …/datasets/{id}` counts finished items in that state (without the `fp` boxes of an analysis), and *Train on it*
   warns about them.
+- The GUI starts with *Model I trained* where only such a model knows the classes: classification, semantic segmentation,
+  rotated boxes, panoptic segmentation and anomalies.
 - Model classes map to project labels by name, else by position when the counts match.
 - Classification projects (`prelabel_classify`): one pending class per image with its confidence; images with
   an accepted class are kept; `analyze` is refused. Classes map by id and name, then by name.

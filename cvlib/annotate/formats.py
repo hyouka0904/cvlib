@@ -18,8 +18,9 @@ from typing import Any
 from xml.etree import ElementTree as ET
 
 import numpy as np
+import yaml
 
-from cvlib.annotate.folders import export_class_folders, import_class_folders
+from cvlib.annotate.folders import add_pictures, export_class_folders, import_class_folders, same_pictures
 from cvlib.annotate.shapes import normal_box, polygon_to_box, quad_to_box
 from cvlib.annotate.store import DONE, AnnotationStore, polygon_area, shape_box
 from cvlib.annotate.texts import read_icdar
@@ -253,6 +254,8 @@ class _Matcher:
             # a bare name that is not unique cannot be matched
             for table, key in ((self.by_base, p.name), (self.by_base_stem, p.stem)):
                 table[key] = None if key in table else it
+        self.ids = {it["id"]: it for it in self.by_name.values()}
+        self.same: dict[str, int] = {}  # pictures of the import that are items, by their name in the import
         for table in (self.by_base, self.by_base_stem):
             short: dict[str, dict[str, Any] | None] = {}
             for key, found in table.items():
@@ -265,13 +268,20 @@ class _Matcher:
         name = name.replace("\\", "/")
         return self.by_name.get(name) or self.by_base.get(PurePosixPath(name).name)
 
+    def picture(self, name: str) -> dict[str, Any] | None:
+        """The item of a picture that is part of the import."""
+        return self.ids.get(self.same[name]) if name in self.same else self.file(name) or self.stem(name)
+
     def stem(self, rel: str) -> dict[str, Any] | None:
-        """For label files: ``labels/a/b.txt`` matches item ``a/b.jpg`` (or ``b.jpg`` if unique)."""
+        """For label files: ``labels/a/b.txt`` matches item ``a/b.jpg`` or ``images/a/b.jpg`` (or ``b.jpg`` if
+        unique)."""
         p = PurePosixPath(rel.replace("\\", "/")).with_suffix("")
-        for i in range(len(p.parts)):
-            hit = self.by_stem.get(str(PurePosixPath(*p.parts[i:])))
-            if hit:
-                return hit
+        pictures = PurePosixPath(*("images" if x in ("labels", "labelTxt") else x for x in p.parts))
+        for q in (p, pictures):
+            for i in range(len(q.parts)):
+                hit = self.by_stem.get(str(PurePosixPath(*q.parts[i:])))
+                if hit:
+                    return hit
         return self.by_base_stem.get(p.name)
 
 
@@ -335,10 +345,47 @@ def _coco_shape(a: dict[str, Any], polygons: bool, task: str = "detect") -> dict
             x, y, w, h = (float(v) for v in a["bbox"])
             return {"shape_type": "rotated_box", "geometry": polygon_to_box(pts) if len(pts) >= 3 else
                     [x + w / 2, y + h / 2, w, h, 0.0]}
-    if polygons and isinstance(seg, list) and len(seg) == 1 and len(seg[0]) >= 6 and len(seg[0]) % 2 == 0 \
-            and polygon_area(seg[0]) > 0:
-        return {"shape_type": "polygon", "geometry": [float(v) for v in seg[0]]}
+    if polygons and isinstance(seg, list) and seg and all(len(p) >= 6 and len(p) % 2 == 0 for p in seg):
+        outline = join_parts([np.array(p, float).reshape(-1, 2) for p in seg if polygon_area(p) > 0])
+        if outline is not None:
+            return {"shape_type": "polygon", "geometry": [float(v) for v in outline.reshape(-1)]}
     return {"shape_type": "bbox", "geometry": [float(v) for v in a["bbox"]]}
+
+
+def join_parts(parts: list[np.ndarray]) -> np.ndarray | None:
+    """One outline of an object that something in front of it cuts into several: each part is connected to the ones
+    before it by a line without width between their nearest points."""
+    if not parts:
+        return None
+    # all the same way round, so that the areas add up
+    turn = [np.sum(p[:, 0] * np.roll(p[:, 1], -1) - np.roll(p[:, 0], -1) * p[:, 1]) for p in parts]
+    parts = [p if t > 0 else p[::-1] for p, t in zip(parts, turn)]
+    out = parts[0]
+    for p in parts[1:]:
+        d = ((out[:, None] - p[None]) ** 2).sum(-1)
+        i, j = np.unravel_index(int(d.argmin()), d.shape)
+        out = np.concatenate([out[:i + 1], p[j:], p[:j + 1], out[i:]])
+    return out
+
+
+def _yolo_names(files: dict[str, bytes]) -> list[str] | None:
+    """The class names of a YOLO dataset: ``classes.txt`` / ``obj.names``, or ``names`` in its ``data.yaml``."""
+    for k in files:
+        if PurePosixPath(k).name in ("classes.txt", "obj.names"):
+            return [ln.strip() for ln in _text(files[k]).splitlines() if ln.strip()]
+    for k in sorted(files):
+        if PurePosixPath(k).suffix.lower() in (".yaml", ".yml"):
+            try:
+                names = (yaml.safe_load(_text(files[k])) or {}).get("names")
+            except (yaml.YAMLError, AttributeError) as e:
+                raise ValueError(f"{k}: cannot read the class names ({type(e).__name__})") from None
+            if isinstance(names, dict):
+                if sorted(names) != list(range(len(names))):
+                    raise ValueError(f"{k}: the numbers in names must be 0 to {len(names) - 1}")
+                names = [names[i] for i in range(len(names))]
+            if names:
+                return [str(n) for n in names]
+    return None
 
 
 def _obb(points: np.ndarray) -> list[float]:
@@ -399,7 +446,10 @@ def import_annotations(store: AnnotationStore, dataset_id: int, fmt: str, files:
         try:
             if task == "vos":
                 return store.import_davis(dataset_id, files, mode, status, progress)
-            return store.import_panoptic(dataset_id, files, status, progress)
+            segments = {PurePosixPath(a["file_name"]).name for n, d in files.items() if n.lower().endswith(".json")
+                        for a in json.loads(d).get("annotations", [])}
+            _, added = _with_pictures(store, dataset_id, files, skip=lambda n: PurePosixPath(n).name in segments)
+            return {**store.import_panoptic(dataset_id, files, status, progress), "added": added}
         except (KeyError, IndexError, TypeError, AttributeError) as e:
             raise ValueError(f"malformed {'DAVIS' if task == 'vos' else 'panoptic'} files: {type(e).__name__} {e}"
                              ) from None
@@ -408,7 +458,8 @@ def import_annotations(store: AnnotationStore, dataset_id: int, fmt: str, files:
     if task == "semantic_seg":
         try:
             if fmt == "coco":
-                return store.import_outlines(dataset_id, files, status, progress)
+                _, added = _with_pictures(store, dataset_id, files)
+                return {**store.import_outlines(dataset_id, files, status, progress), "added": added}
             return store.import_masks(dataset_id, files, status, progress)
         except (KeyError, IndexError, TypeError, AttributeError) as e:
             what = "COCO file" if fmt == "coco" else "mask export"
@@ -418,7 +469,8 @@ def import_annotations(store: AnnotationStore, dataset_id: int, fmt: str, files:
             raise ValueError("a keypoint project imports COCO keypoints (format coco: a category listing the "
                              "keypoints and skeleton, annotations with bbox and keypoints)")
         try:
-            return store.import_keypoints_coco(dataset_id, files, mode, status, progress, _Matcher(store, dataset_id))
+            match, added = _with_pictures(store, dataset_id, files)
+            return {**store.import_keypoints_coco(dataset_id, files, mode, status, progress, match), "added": added}
         except (KeyError, IndexError, TypeError, AttributeError) as e:
             raise ValueError(f"malformed COCO keypoints file: {type(e).__name__} {e}") from None
     try:
@@ -430,11 +482,13 @@ def import_annotations(store: AnnotationStore, dataset_id: int, fmt: str, files:
 def _import(store: AnnotationStore, dataset_id: int, fmt: str, files: dict[str, bytes],
             mode: str, status: str | None, progress: Callable[[int], None] | None, polygons: bool) -> dict[str, Any]:
     """Import into existing items. ``mode``: replace the items' annotations or append to them.
-    With ``polygons``, COCO annotations whose segmentation is a single polygon are kept as polygons.
+    With ``polygons``, COCO annotations whose segmentation is made of polygons are kept as one polygon.
+    Pictures that come with the labels and are not in the dataset are added to it.
     Returns counts and the file names that matched no item."""
     if mode not in ("replace", "append"):
         raise ValueError("mode must be replace or append")
-    match = _Matcher(store, dataset_id)
+    match, added = _with_pictures(store, dataset_id, files, by_content=fmt == "mvtec",
+                                  **({"skip": lambda n: True} if fmt == "mot" else {}))
     per_item: dict[int, list[dict[str, Any]]] = {}
     unmatched: list[str] = []
 
@@ -443,6 +497,10 @@ def _import(store: AnnotationStore, dataset_id: int, fmt: str, files: dict[str, 
             unmatched.append(name)
         else:
             per_item.setdefault(it["id"], []).extend(anns)
+
+    def found(labels: str, picture: str) -> dict[str, Any] | None:
+        """Next to the COCO file first: several parts of a dataset may use the same names."""
+        return match.by_name.get(str(PurePosixPath(labels).parent / picture)) or match.file(picture)
 
     task = store.get_dataset(dataset_id)["project"].get("task")
     classify = task == "classify"
@@ -464,7 +522,7 @@ def _import(store: AnnotationStore, dataset_id: int, fmt: str, files: dict[str, 
                          "source": a.get("source", "import"), "confidence": a.get("score"),
                          "status": "pending" if a.get("status") == "pending" else "accepted"}
                         for a in anns_of.get(im["id"], [])]
-                put(match.file(im["file_name"]), im["file_name"], rows)
+                put(found(fname, im["file_name"]), im["file_name"], rows)
     elif fmt == "coco":
         for fname, data in files.items():
             if not fname.lower().endswith(".json"):
@@ -484,18 +542,18 @@ def _import(store: AnnotationStore, dataset_id: int, fmt: str, files: dict[str, 
                         if not a.get("iscrowd") and a["bbox"][2] > 0 and a["bbox"][3] > 0]
                 rows += [{"shape_type": "tag", "geometry": [], "label_id": tag_ids[t], "source": "import"}
                          for t in im.get("tags") or [] if t in tag_ids]
-                put(match.file(im["file_name"]), im["file_name"], rows)
+                put(found(fname, im["file_name"]), im["file_name"], rows)
     elif fmt == "yolo":
-        names_file = next((files[k] for k in files if PurePosixPath(k).name in ("classes.txt", "obj.names")), None)
+        class_names = _yolo_names(files)
         project = store.get_dataset(dataset_id)["project"]
-        if names_file is not None:
-            class_names = [ln.strip() for ln in _text(names_file).splitlines() if ln.strip()]
+        if class_names:
             ids = _labels_by_name(store, dataset_id, class_names)
             index = [ids[n] for n in class_names]
         else:
             index = [lb["id"] for lb in project["labels"]]
         for fname, data in files.items():
-            if not fname.endswith(".txt") or PurePosixPath(fname).name in ("classes.txt", "obj.names"):
+            if not fname.endswith(".txt") or PurePosixPath(fname).name in ("classes.txt", "obj.names") \
+                    or PurePosixPath(fname).name.lower().startswith("readme"):
                 continue
             it = match.stem(fname)
             rows = []
@@ -590,8 +648,27 @@ def _import(store: AnnotationStore, dataset_id: int, fmt: str, files: dict[str, 
         boxes += len(rows)
         if progress:
             progress(n + 1)
-    return {"items": len(per_item), "annotations": boxes, "unmatched": unmatched[:100],
+    return {"items": len(per_item), "annotations": boxes, "added": added, "unmatched": unmatched[:100],
             "unmatched_count": len(unmatched)}
+
+
+def _with_pictures(store: AnnotationStore, dataset_id: int, files: dict[str, bytes], by_content: bool = False,
+                   skip: Callable[[str], bool] = lambda n: "ground_truth" in PurePosixPath(n).parts
+                   ) -> tuple[_Matcher, int]:
+    """Add the pictures of an import that the dataset does not hold; how to find the items afterwards, and how many are
+    new. ``by_content``: names say nothing, as every folder of the layout starts with 000.png. A dataset with videos
+    gets none: their exports carry single frames."""
+    match = _Matcher(store, dataset_id)
+    if any(it["kind"] == "video" for it in match.ids.values()):
+        return match, 0
+    pictures = {n: d for n, d in files.items() if not skip(n)}
+    same = same_pictures(store, dataset_id, pictures)
+    new = add_pictures(store, dataset_id, pictures,
+                       lambda n: n in same or (not by_content and match.file(n) is not None))
+    if new:
+        match = _Matcher(store, dataset_id)
+    match.same = {**same, **new}
+    return match, len(new)
 
 
 def _mot_sequence(name: str) -> str | None:

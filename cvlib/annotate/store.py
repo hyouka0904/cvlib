@@ -944,6 +944,13 @@ class AnnotationStore(SegmentationStore, KeypointStore, PoseVideoStore, ActionSt
             project = self._project(s, self._dataset(s, snap.dataset_id).project_id).name
         return f"{project} {Path(recipe).stem}"[:200]
 
+    def snapshot_counts(self, snapshot_id: int) -> dict[str, Any]:
+        with self.Session() as s:
+            snap = s.get(Snapshot, snapshot_id)
+            if snap is None:
+                raise KeyError(f"no snapshot {snapshot_id}")
+            return dict(snap.counts or {})
+
     def snapshot_overrides(self, snapshot_id: int) -> list[str]:
         """Recipe ``--set`` entries that train on a snapshot."""
         with self.Session() as s:

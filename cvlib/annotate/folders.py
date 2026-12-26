@@ -25,6 +25,41 @@ def _wanted(name: PurePosixPath) -> bool:
             and not any(p.startswith(".") for p in name.parts))
 
 
+def add_pictures(store: AnnotationStore, dataset_id: int, files: dict[str, bytes],
+                 known: Callable[[str], bool]) -> dict[str, int]:
+    """Copy the pictures of an archive that the dataset does not hold (``known`` says no) next to uploaded ones.
+    Returns the item id of each one by its name in the archive."""
+    names = [n for n in sorted(files) if _wanted(PurePosixPath(n)) and not known(n)]
+    if not names:
+        return {}
+    root = store.files_dir / "files" / f"{dataset_id:05d}" / uuid.uuid4().hex[:8]
+    for n in names:
+        (root / n).parent.mkdir(parents=True, exist_ok=True)
+        (root / n).write_bytes(files[n])
+    store.add_files(dataset_id, [root / n for n in names], root=root)
+    ids = store.item_paths(dataset_id)
+    out = {n: ids[p] for n in names if (p := str((root / n).resolve())) in ids}
+    for n in set(names) - set(out):  # not readable as a picture
+        (root / n).unlink()
+    return out
+
+
+def same_pictures(store: AnnotationStore, dataset_id: int, files: dict[str, bytes]) -> dict[str, int]:
+    """The items whose file is the same as a picture of the archive, by its name in the archive."""
+    by_size: dict[int, list[tuple[str, int]]] = {}
+    for path, iid in store.item_paths(dataset_id).items():
+        if Path(path).is_file():
+            by_size.setdefault(Path(path).stat().st_size, []).append((path, iid))
+    out = {}
+    for n in files:
+        if _wanted(PurePosixPath(n)):
+            for path, iid in by_size.get(len(files[n]), ()):
+                if Path(path).read_bytes() == files[n]:
+                    out[n] = iid
+                    break
+    return out
+
+
 def import_class_folders(store: AnnotationStore, dataset_id: int, source: str | Path | dict[str, bytes],
                          mode: str = "replace", status: str | None = "done",
                          progress: Callable[[int], None] | None = None) -> dict[str, Any]:

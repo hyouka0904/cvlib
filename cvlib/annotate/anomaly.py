@@ -207,7 +207,7 @@ class AnomalyStore:
         ids = _labels_by_name(self, dataset_id, [k for _, k in found if k != "good"])  # type: ignore[arg-type]
         out = []
         for p, kind in found:
-            it = match.file(str(p)) or match.stem(str(p))
+            it = match.picture(str(p))
             tag = {"shape_type": "tag", "geometry": [], "source": "import",
                    "label_id": GOOD if kind == "good" else ids[kind] + 1}
             rows = [tag]
