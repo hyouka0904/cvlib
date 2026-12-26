@@ -231,6 +231,7 @@ cvlib annotate new traffic --labels car person bike     # project 1 with dataset
 cvlib annotate add-images 1 /data/traffic/images        # images and videos, referenced in place
 cvlib annotate import 1 labels.zip --format yolo        # coco / yolo / voc; --polygons keeps COCO polygons; images in the zip are added
 cvlib annotate import 2 photos/ --format folders       # classification: one folder per class (zebra/0001.jpg)
+cvlib annotate import 3 clips/ --format folders        # videos of a project made with --task video (run/0001.mp4)
 cvlib prelabel configs/recipes/yolox_s_coco.yaml --dataset 1 --weights yolox_s --conf 0.4
 cvlib prelabel ... --mode analyze                       # mark false positives and missed boxes
 cvlib annotate snapshot 1 --val 0.2                     # freeze finished items into train / val
@@ -385,7 +386,8 @@ cvlib prelabel runs/<run>/recipe.yaml --dataset 1 --weights runs/<run>/best.pt
   (click a cell to see its images), per-class counts and the misclassified images.
 - **Pipelines.** Templates `classify-images` (images → classifier) and `detect-classify` (images → detector →
   crop → classifier). Each detection is listed with its class in `objects.jsonl` and on the result page.
-- **Not supported yet:** multi-label, video classification.
+- **Not in this section:** several classes per image ([multi-label](features/multi-label.md)) and whole videos
+  ([video classification](features/video-classification.md)).
 
 ## Semantic segmentation
 

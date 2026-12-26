@@ -21,6 +21,8 @@ keyframes, import and export, model pre-labelling, error analysis and snapshots 
   the tracking page; see [Skeleton action recognition](action-recognition.md).
 - Five more tasks belong to [task kits](task-kits.md); see [the table below](#rotated-boxes-texts-anomalies-segments-and-video-objects):
   `rotated`, `ocr`, `anomaly`, `panoptic` and `vos`.
+- `video` is `classify` for whole videos: the items are videos, each with one class; see
+  [Video classification](video-classification.md#your-own-videos).
 - Not implemented: an editor tool for `polyline` shapes, which the database accepts.
 
 ## Source
@@ -115,7 +117,8 @@ A video stores only keyframes: annotations with a `track_id` and the `frame` the
 | MOTChallenge | into video tracks (API and GUI; the CLI imports COCO / YOLO / VOC / masks) | `mot.zip`: `<video>/gt/gt.txt` and `seqinfo.ini` per video |
 
 Classification projects exchange one folder per class (`folders`) or COCO-style classification files (see
-[Image classification](classification.md)). Semantic segmentation projects use the `masks` format
+[Image classification](classification.md)); video classification projects too, but they export only the file. Semantic
+segmentation projects use the `masks` format
 (`classes.json` + `masks/<image name>.png` at the original size) and import the outlines of COCO files (see
 [Semantic segmentation](semantic-segmentation.md)). Keypoint projects use only COCO keypoints, checked against
 the project's skeleton (see [Keypoint estimation](keypoint-estimation.md)). The formats of the task-kit projects are in
@@ -146,11 +149,12 @@ dataset with videos gets none. MVTec AD pictures are compared by content, as eve
   a snapshot leaves pending predictions out, so the image would teach a model that nothing is there. `pending_done` of
   `GET …/datasets/{id}` counts finished items in that state (without the `fp` boxes of an analysis), and *Train on it*
   warns about them.
-- The GUI starts with *Model I trained* where only such a model knows the classes: classification, semantic segmentation,
+- The GUI starts with *Model I trained* where only such a model knows the classes: image and video classification, semantic segmentation,
   rotated boxes, panoptic segmentation and anomalies.
 - Model classes map to project labels by name, else by position when the counts match.
 - Classification projects (`prelabel_classify`): one pending class per image with its confidence; images with
-  an accepted class are kept; `analyze` is refused. Classes map by id and name, then by name.
+  an accepted class are kept; `analyze` is refused. Classes map by id and name, then by name. The same holds for videos
+  in video classification projects, with a trained video classifier.
 - Semantic segmentation projects (`prelabel_segment`): an original-size pending mask on unlabelled pixels only;
   pixels under `conf` stay unlabelled and confirmed pixels never change; `analyze` is refused.
 - Keypoint projects (`prelabel_keypoints`): pending points inside the instance boxes already drawn; only free

@@ -541,3 +541,15 @@ Add a new record at the end when a choice is made or changed; keep superseded re
   objects are still mixed up).
 - **Trade-offs**: an object seen on one sample only is dropped and has to be drawn by hand; with 10 frames between samples, fast small
   objects are often lost (IDF1 0.23).
+
+## D46. Video classification projects share the code of image classification
+
+- **Background**: a video classifier could only be trained by writing folders into a recipe. Labelling, snapshots and suggestions
+  existed for images and for segments of tracked people.
+- **Decision**: a project task of its own, `video`, whose items are videos with one class each. Classes are the project's tags as in
+  `classify`, and both go through the same functions (`CLASS_TASKS`): readiness, stratified split, class file, pre-labelling. The class
+  file says `"task": "video"`, so that neither kind of model takes the other's data.
+- **Alternatives**: videos inside `classify` projects (a dataset of both kinds fits no model); labelled time ranges without a track
+  (needs a new annotation shape and an editor; an action project covers people).
+- **Trade-offs**: long videos have to be cut before they are added. The split does not keep pieces of one recording together, which the
+  training dialog says. There is no export of the videos as an archive.

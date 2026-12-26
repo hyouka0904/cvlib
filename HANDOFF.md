@@ -54,8 +54,13 @@ After each milestone: a round of debugging, repeated until it finds nothing new.
   its trial rendered whole photos (over 90 s, now 6 s); 3-D pose could not read a picture; short action segments are warned of; the
   profile split reading and preparing wrongly when other threads ran (Python 3.12). Checks: every test passed (pytest in two parts: the
   whole suite but one timing test, then `tests/test_profile.py` after its fix), 307 vitest, 19 Playwright. 3-D pose
-  was trained on made-up figures only (Human3.6M needs a licence). Not possible in the GUI: training a video classifier on folders of
-  videos without editing a recipe.
+  was trained on made-up figures only (Human3.6M needs a licence). Training a video classifier on folders
+  of videos was not possible in the GUI: done since, see the next entry.
+- **Video classification in the GUI done** (2026-12-26): project task `video` (D46), recipe `r2plus1d_r18_video`,
+  [video-classification.md](docs/features/video-classification.md#your-own-videos). Walked with 12 clips cut from two sample videos (standing,
+  walking; 2 epochs on the CPU, so no statement on accuracy): folder with classes, training, suggestions for two more clips,
+  correcting one. Checks: the full pytest run had one failure (the wording of a message), fixed and its files repeated;
+  308 vitest, 19 Playwright. Not done: cutting long videos in the GUI, a split by recording.
 - **M8 done** (installer, updates, first steps): decision D38, [install.md](docs/guides/install.md). `release.yml` installs the
   built files on a clean Ubuntu image and on Windows (into a folder with Chinese characters), trains the practice dataset and
   removes everything again. Left for the user:
