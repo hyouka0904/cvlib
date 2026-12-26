@@ -75,6 +75,10 @@ class Item(Base):
     fn: Mapped[int] = mapped_column(Integer, default=0)
     split: Mapped[str] = mapped_column(String(10), default="")  # train | val | test: fixed; "": snapshots decide
     group: Mapped[str] = mapped_column(String(200), default="")  # same text = kept in one part of a split
+    # names of people, "" for none (cvlib.annotate.people)
+    assignee: Mapped[str] = mapped_column(String(60), default="")
+    labeled_by: Mapped[str] = mapped_column(String(60), default="")
+    reviewed_by: Mapped[str] = mapped_column(String(60), default="")
     updated_at: Mapped[float] = mapped_column(Float, default=time.time)
 
     def to_dict(self) -> dict[str, Any]:

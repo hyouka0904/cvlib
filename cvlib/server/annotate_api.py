@@ -9,14 +9,17 @@ import uuid
 from collections.abc import Callable
 from pathlib import Path
 from typing import Annotated, Any, Literal
+from urllib.parse import unquote
 
 from fastapi import APIRouter, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.responses import FileResponse, JSONResponse, Response
 from pydantic import BaseModel, Field
 
 from cvlib.annotate import AnnotationStore
+from cvlib.annotate.agreement import agreement
 from cvlib.annotate.folders import import_class_folders
 from cvlib.annotate.formats import FORMATS, bundle_from_bytes, export, import_annotations
+from cvlib.annotate.people import person
 from cvlib.annotate.prelabel import MODES
 from cvlib.annotate.prelabel_kits import KIT_TASKS, check_kit_model
 from cvlib.annotate.shapes import mask_shape
@@ -128,6 +131,26 @@ class SplitIn(BaseModel):
     q: str | None = None
     status: str | None = None
     ids: list[int] | None = None
+
+
+class AssignIn(BaseModel):
+    """Who shall label the items whose name contains ``q`` (or those of ``ids``); several names share them."""
+
+    names: list[str] = Field(description="[\"\"] takes the items from everyone")
+    q: str | None = None
+    status: str | None = None
+    ids: list[int] | None = None
+    only_free: bool = Field(False, description="leave out items that are assigned already")
+
+
+class SecondIn(BaseModel):
+    """A share of the files, without labels, for a second person."""
+
+    share: float = Field(0.1, gt=0, le=1)
+    assignee: str = ""
+    name: str | None = None
+    status: str | None = Field(None, description="only items with one of these statuses, comma-separated")
+    seed: int = 0
 
 
 class TrainIn(BaseModel):
@@ -278,6 +301,21 @@ def annotate_router(store: AnnotationStore, scheduler: Any, recipe_path: Callabl
         except ValueError as e:
             raise HTTPException(422, str(e)) from None
 
+    def named(request: Request) -> str:
+        """The name of the person who labels: the header ``X-Annotator``, percent-encoded UTF-8."""
+        return guard(lambda: person(unquote(request.headers.get("x-annotator", ""))))
+
+    def signed(ids: list[int], who: str, fn: Callable[[], Any]) -> Any:
+        """Run a save of items, then note who did it."""
+        before = store.unfinished(ids)
+        out = guard(fn)
+        guard(lambda: store.sign(ids, who, before))
+        it = out.get("item", out) if isinstance(out, dict) else {}
+        if "labeled_by" in it:  # the answer shows the item as it is now
+            now = guard(lambda: store.get_item(it["id"]))
+            it.update({k: now[k] for k in ("labeled_by", "reviewed_by")})
+        return out
+
     # ------------------------------------------------------------------ projects
     @r.get("/projects")
     def projects() -> list[dict[str, Any]]:
@@ -391,10 +429,10 @@ def annotate_router(store: AnnotationStore, scheduler: Any, recipe_path: Callabl
     @r.get("/datasets/{dataset_id}/items")
     def items(dataset_id: int, status: str | None = None, after: int | None = None,
               limit: Annotated[int, Query(ge=1, le=1000)] = 200, order: str = "id",
-              q: str | None = None, split: str | None = None) -> dict[str, Any]:
+              q: str | None = None, split: str | None = None, who: str | None = None) -> dict[str, Any]:
         if order != "id" and order not in ORDERS:
             raise HTTPException(422, f"order must be id, {', '.join(ORDERS)}")
-        return guard(lambda: store.list_items(dataset_id, status, after, limit, order, q, split))
+        return guard(lambda: store.list_items(dataset_id, status, after, limit, order, q, split, who))
 
     @r.get("/datasets/{dataset_id}/split")
     def split_info(dataset_id: int, group_by: str = "") -> dict[str, Any]:
@@ -405,6 +443,27 @@ def annotate_router(store: AnnotationStore, scheduler: Any, recipe_path: Callabl
     def set_split(dataset_id: int, body: SplitIn) -> dict[str, Any]:
         n = guard(lambda: store.set_split(dataset_id, body.split, body.group, body.q, body.status, body.ids))
         return {"changed": n}
+
+    @r.get("/datasets/{dataset_id}/people")
+    def people(dataset_id: int) -> list[dict[str, Any]]:
+        """Who has items of the dataset, and who labelled and reviewed how many."""
+        return guard(lambda: store.people(dataset_id))
+
+    @r.post("/datasets/{dataset_id}/assign")
+    def assign(dataset_id: int, body: AssignIn) -> dict[str, Any]:
+        return {"assigned": guard(lambda: store.assign(dataset_id, body.names, body.q, body.status, body.ids,
+                                                       body.only_free))}
+
+    @r.post("/datasets/{dataset_id}/second", status_code=201)
+    def second_opinion(dataset_id: int, body: SecondIn) -> dict[str, Any]:
+        """A new dataset with a random share of the files and no labels, for somebody else to label."""
+        return guard(lambda: store.second_dataset(dataset_id, body.share, body.assignee, body.name, body.status,
+                                                  body.seed))
+
+    @r.get("/datasets/{dataset_id}/agreement")
+    def compare_people(dataset_id: int, other: int, iou: Annotated[float, Query(gt=0, le=1)] = 0.5) -> dict[str, Any]:
+        """How well this dataset and ``other`` agree on the files that are finished in both."""
+        return guard(lambda: agreement(store, dataset_id, other, iou))
 
     @r.post("/datasets/{dataset_id}/folder")
     def import_folder(dataset_id: int, body: FolderIn) -> dict[str, Any]:
@@ -465,18 +524,22 @@ def annotate_router(store: AnnotationStore, scheduler: Any, recipe_path: Callabl
         return guard(lambda: store.checks(dataset_id, min_size, dup_iou))
 
     @r.post("/datasets/{dataset_id}/pending")
-    def pending(dataset_id: int, body: PendingIn) -> dict[str, Any]:
+    def pending(dataset_id: int, body: PendingIn, request: Request) -> dict[str, Any]:
         task = guard(lambda: store.get_dataset(dataset_id))["project"].get("task")
+
+        def done(fn: Callable[[], int]) -> dict[str, Any]:  # without ids nobody looked at the items one by one
+            return {"changed": signed(body.item_ids or [], named(request), fn)}
+
         if task == "keypoint":
-            return {"changed": guard(lambda: store.resolve_keypoint_pending(dataset_id, body.accept,
-                                                                          body.min_confidence, body.item_ids))}
+            return done(lambda: store.resolve_keypoint_pending(dataset_id, body.accept, body.min_confidence,
+                                                               body.item_ids))
         if task == "semantic_seg":
-            return {"changed": guard(lambda: store.resolve_mask_pending(dataset_id, body.accept, body.item_ids))}
+            return done(lambda: store.resolve_mask_pending(dataset_id, body.accept, body.item_ids))
         if task == "panoptic":
-            return {"changed": guard(lambda: store.resolve_segments_pending(dataset_id, body.accept, body.item_ids,
-                                                                            body.min_confidence))}
+            return done(lambda: store.resolve_segments_pending(dataset_id, body.accept, body.item_ids,
+                                                               body.min_confidence))
         if task == "vos":
-            return {"changed": guard(lambda: store.resolve_videos_pending(dataset_id, body.accept, body.item_ids))}
+            return done(lambda: store.resolve_videos_pending(dataset_id, body.accept, body.item_ids))
         n = guard(lambda: store.resolve_pending(dataset_id, body.accept, body.min_confidence, body.label_ids))
         return {"changed": n}
 
@@ -559,20 +622,22 @@ def annotate_router(store: AnnotationStore, scheduler: Any, recipe_path: Callabl
 
     # ------------------------------------------------------------------ items
     @r.get("/items/{item_id}")
-    def item(item_id: int, status: str | None = None, order: str = "id",
+    def item(item_id: int, status: str | None = None, order: str = "id", who: str | None = None,
              frame: Annotated[int | None, Query(ge=0)] = None) -> dict[str, Any]:
-        """The item, its annotations (``frame``: only a video frame's) and its neighbours (among items with ``status``,
-        if given, in the ``order`` of the list)."""
+        """The item, its annotations (``frame``: only a video frame's) and its neighbours (among items with ``status``
+        and assigned to ``who``, if given, in the ``order`` of the list)."""
         if order != "id" and order not in ORDERS:
             raise HTTPException(422, f"order must be id, {', '.join(ORDERS)}")
         it = guard(lambda: store.get_item(item_id))
         return {"item": it, "annotations": store.get_annotations(item_id, frame),
-                **store.neighbours(item_id, status, order)}
+                **store.neighbours(item_id, status, order, who)}
 
     @r.put("/items/{item_id}/annotations")
-    def save(item_id: int, body: SaveIn, frame: Annotated[int | None, Query(ge=0)] = None) -> dict[str, Any]:
+    def save(item_id: int, body: SaveIn, request: Request,
+             frame: Annotated[int | None, Query(ge=0)] = None) -> dict[str, Any]:
         """Replace the annotations of an item, or with ``frame`` those of one video frame."""
-        return guard(lambda: store.save_annotations(item_id, body.annotations, body.status, frame))
+        return signed([item_id], named(request),
+                      lambda: store.save_annotations(item_id, body.annotations, body.status, frame))
 
     # ------------------------------------------------------------------ keypoints of tracked objects in videos
     @r.get("/items/{item_id}/keypoint-frames")
@@ -581,9 +646,10 @@ def annotate_router(store: AnnotationStore, scheduler: Any, recipe_path: Callabl
         return guard(lambda: store.keypoint_frames(item_id))
 
     @r.post("/items/{item_id}/tracks")
-    def swap_track(item_id: int, body: TrackIn) -> dict[str, Any]:
+    def swap_track(item_id: int, body: TrackIn, request: Request) -> dict[str, Any]:
         """Change a Track ID on a range of frames; a track that has the new ID there gets the old one."""
-        return {"changed": guard(lambda: store.swap_track(item_id, body.track_id, body.to, body.start, body.end))}
+        return {"changed": signed([item_id], named(request), lambda: store.swap_track(item_id, body.track_id, body.to,
+                                                                                      body.start, body.end))}
 
     @r.post("/datasets/{dataset_id}/poses")
     def import_poses(dataset_id: int, body: PosesIn) -> dict[str, Any]:
@@ -637,7 +703,7 @@ def annotate_router(store: AnnotationStore, scheduler: Any, recipe_path: Callabl
         """Store a mask sent like :func:`get_mask` returns it (zlib-compressed ``uint8`` of the image's size)."""
         it = guard(lambda: store.get_item(item_id))
         m = (await unpacked(request, it))[0]
-        return guard(lambda: store.save_item_mask(item_id, m, layer, status or None))
+        return signed([item_id], named(request), lambda: store.save_item_mask(item_id, m, layer, status or None))
 
     @r.put("/items/{item_id}/segments")
     async def put_segments(item_id: int, request: Request, segments: str, status: str | None = None) -> dict[str, Any]:
@@ -649,7 +715,8 @@ def annotate_router(store: AnnotationStore, scheduler: Any, recipe_path: Callabl
         except (ValueError, TypeError, AttributeError):
             raise HTTPException(422, "segments is a JSON object {segment number: label id}") from None
         label, waiting = await unpacked(request, it, 2)
-        return guard(lambda: store.save_segments(item_id, label, waiting, table, status or None))
+        return signed([item_id], named(request),
+                      lambda: store.save_segments(item_id, label, waiting, table, status or None))
 
     # ------------------------------------------------------------------ masks of objects in videos
     @r.get("/items/{item_id}/mask-frames")
@@ -658,9 +725,10 @@ def annotate_router(store: AnnotationStore, scheduler: Any, recipe_path: Callabl
         return guard(lambda: store.mask_frames(item_id))
 
     @r.post("/items/{item_id}/mask-frames")
-    def resolve_frames(item_id: int, body: ResolveFramesIn) -> dict[str, Any]:
+    def resolve_frames(item_id: int, body: ResolveFramesIn, request: Request) -> dict[str, Any]:
         """Confirm or throw away the propagated masks of a range of frames."""
-        return {"changed": guard(lambda: store.resolve_frames(item_id, body.accept, body.start, body.end))}
+        return {"changed": signed([item_id], named(request),
+                                  lambda: store.resolve_frames(item_id, body.accept, body.start, body.end))}
 
     @r.get("/items/{item_id}/frame/{frame}/mask")
     def get_frame_mask(item_id: int, frame: int) -> Response:
@@ -677,13 +745,13 @@ def annotate_router(store: AnnotationStore, scheduler: Any, recipe_path: Callabl
         """Store the mask of a frame as confirmed."""
         it = guard(lambda: store.get_item(item_id))
         m = (await unpacked(request, it))[0]
-        guard(lambda: store.save_frame_mask(item_id, frame, m))
+        signed([item_id], named(request), lambda: store.save_frame_mask(item_id, frame, m))
         return guard(lambda: store.get_item(item_id))
 
     @r.delete("/items/{item_id}/frame/{frame}/mask")
-    def delete_frame_mask(item_id: int, frame: int) -> dict[str, Any]:
+    def delete_frame_mask(item_id: int, frame: int, request: Request) -> dict[str, Any]:
         """Remove the mask of a frame, confirmed or propagated."""
-        guard(lambda: store.save_frame_mask(item_id, frame, None))
+        signed([item_id], named(request), lambda: store.save_frame_mask(item_id, frame, None))
         return guard(lambda: store.get_item(item_id))
 
     @r.get("/items/{item_id}/mask.png")
@@ -707,8 +775,8 @@ def annotate_router(store: AnnotationStore, scheduler: Any, recipe_path: Callabl
         return Response(png.tobytes(), media_type="image/png", headers={"Cache-Control": "no-store"})
 
     @r.post("/items/status")
-    def set_status(body: StatusIn) -> dict[str, Any]:
-        return {"changed": guard(lambda: store.set_status(body.ids, body.status))}
+    def set_status(body: StatusIn, request: Request) -> dict[str, Any]:
+        return {"changed": signed(body.ids, named(request), lambda: store.set_status(body.ids, body.status))}
 
     @r.post("/items/delete")
     def delete_items(body: IdsIn) -> dict[str, Any]:

@@ -976,6 +976,34 @@ def _training_notes(job: Any, snap: dict[str, Any], weights: str | None) -> list
     return out
 
 
+def _print_agreement(rep: dict[str, Any]) -> None:
+    def part(v: float | None) -> str:
+        return "-" if v is None else f"{v:.3f}"
+
+    print(f"{rep['first']['name']} and {rep['second']['name']}: {rep['items']} files compared"
+          + (f", {rep['waiting']} not finished on both sides" if rep["waiting"] else "")
+          + (f", {rep['unshared']} without a part that both labelled" if rep["unshared"] else ""))
+    if c := rep["classes"]:
+        print(f"same class {part(c['same'])}, kappa {part(c['kappa'])}")
+    if c := rep["pixels"]:
+        print(f"same class of pixels {part(c['same'])}, kappa {part(c['kappa'])}, mIoU {part(c['miou'])}")
+    if c := rep["shapes"]:
+        print(f"shapes: {c['first']} and {c['second']}, {c['paired']} pairs (IoU {c['iou']:g} or more); "
+              f"F1 {part(c['f1'])}, mean IoU of the pairs {part(c['overlap'])}")
+        for key, what in (("texts", "same text"), ("points", "keypoints close together")):
+            if c[key] is not None:
+                print(f"{what} {part(c[key])}")
+    if rep["pairs"]:
+        print("most frequent differences (first, second; '-': only one side has something there):")
+        for p in rep["pairs"][:10]:
+            print(f"  {p['first']} / {p['second']}: {p['count']}")
+    worst = [f for f in rep["files"] if f["score"] < 1][:10]
+    if worst:
+        print("files that agree least (score, item of the first, item of the second):")
+        for f in worst:
+            print(f"  {f['score']:.3f}  {f['first']}  {f['second']}  {f['name']}")
+
+
 def cmd_annotate(args: argparse.Namespace) -> int:
     from cvlib.annotate import AnnotationStore
     from cvlib.annotate.folders import import_class_folders
@@ -1042,6 +1070,28 @@ def cmd_annotate(args: argparse.Namespace) -> int:
         print(", ".join(f"{k} {info[k]}" for k in ("train", "val", "test", "auto")) + f"; {info['groups']} groups")
         for g in info["largest"]:
             print(f"  {g['name']}: {g['items']} items")
+    elif args.action == "assign":
+        if args.names:
+            names = [""] if args.names == ["-"] else args.names
+            for who, n in store.assign(args.dataset, names, args.name, args.status, only_free=args.free).items():
+                print(f"{who or 'nobody'}: {n} items")
+        else:
+            print(f"{'name':<24}{'assigned':>9}{'finished':>9}{'labelled':>9}{'reviewed':>9}")
+            for p in store.people(args.dataset):
+                print(f"{p['name'] or '(nobody)':<24}{p['assigned']:>9}{p['finished']:>9}{p['labeled']:>9}"
+                      f"{p['reviewed']:>9}")
+    elif args.action == "second":
+        d = store.second_dataset(args.dataset, args.share, args.to, args.name, args.status, args.seed)
+        print(f"dataset {d['id']}: {d['name']}, {d['items']} files without labels")
+        print(f"compare when both are finished: cvlib annotate agree {args.dataset} {d['id']}")
+    elif args.action == "agree":
+        from cvlib.annotate.agreement import agreement
+
+        rep = agreement(store, args.first, args.second, args.iou)
+        if args.json:
+            print(json.dumps(rep, indent=2))
+        else:
+            _print_agreement(rep)
     elif args.action == "test":
         from cvlib.annotate.holdout import queue_test
         from cvlib.scheduler import Scheduler
@@ -2153,6 +2203,24 @@ def build_parser() -> argparse.ArgumentParser:
     a.add_argument("--name", help="only the items whose name contains this")
     a.add_argument("--group", help="keep the items together under this name; '' takes them out of their group")
     a.add_argument("--group-by", choices=["folder", "name"], default="", help="show the groups this makes")
+    a = ans.add_parser("assign", help="show who labels what, or give the items to people")
+    a.add_argument("dataset", type=int)
+    a.add_argument("names", nargs="*", help="several people get equal shares; '-' takes the items from everyone")
+    a.add_argument("--name", help="only the items whose name contains this")
+    a.add_argument("--status", help="only items with one of these statuses, comma-separated: unlabeled,in_progress")
+    a.add_argument("--free", action="store_true", help="only items that nobody has yet")
+    a = ans.add_parser("second", help="make a dataset with some of the files, unlabelled, for a second person")
+    a.add_argument("dataset", type=int)
+    a.add_argument("--share", type=float, default=0.1, help="share of the files, drawn at random")
+    a.add_argument("--to", default="", help="who labels it")
+    a.add_argument("--name", help="name of the new dataset")
+    a.add_argument("--status", help="only items with one of these statuses, comma-separated: done,reviewed")
+    a.add_argument("--seed", type=int, default=0)
+    a = ans.add_parser("agree", help="how well two datasets of the same files agree")
+    a.add_argument("first", type=int)
+    a.add_argument("second", type=int)
+    a.add_argument("--iou", type=float, default=0.5, help="overlap from which two shapes are the same object")
+    a.add_argument("--json", action="store_true")
     a = ans.add_parser("test", help="score a finished training on the test part of its snapshot")
     a.add_argument("job", type=int)
     ans.add_parser("practice", help="make a small labelled dataset of coloured shapes to try things with")
@@ -2205,7 +2273,7 @@ def build_parser() -> argparse.ArgumentParser:
     from cvlib.cli.scene import add_arguments as scene_arguments
 
     sn = sub.add_parser("scene", help="photos with cameras (NeRF, Gaussian Splatting): ls / import / estimate / "
-                                      "check / split / snapshot / export / show / rm")
+                                      "check / split / assign / second / agree / snapshot / export / show / rm")
     scene_arguments(sn)
     sn.set_defaults(func=cmd_scene)
 

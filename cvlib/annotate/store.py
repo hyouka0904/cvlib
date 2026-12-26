@@ -26,6 +26,7 @@ from cvlib.annotate.keypoints import (
     project_skeleton,
 )
 from cvlib.annotate.panoptic import PanopticStore, panoptic_labels
+from cvlib.annotate.people import NOBODY, PeopleStore
 from cvlib.annotate.posevideo import PoseVideoStore
 from cvlib.annotate.semseg import SegmentationStore, check_class_ids
 from cvlib.annotate.shapes import box_corners, normal_box
@@ -227,7 +228,7 @@ def _task_labels(task: str, labels: list[dict[str, Any]]) -> list[dict[str, Any]
 
 
 class AnnotationStore(SegmentationStore, KeypointStore, PoseVideoStore, ActionStore, TextStore, AnomalyStore,
-                      PanopticStore, VideoMaskStore):
+                      PanopticStore, VideoMaskStore, PeopleStore):
     def __init__(self, db: sessionmaker | str | Path | None = None, files_dir: str | Path | None = None) -> None:
         self.Session = db if isinstance(db, sessionmaker) else open_db(db)
         if files_dir is None:
@@ -452,9 +453,10 @@ class AnnotationStore(SegmentationStore, KeypointStore, PoseVideoStore, ActionSt
                 if part and (part != "train" or "val" in found):
                     it.split = part
 
-    def _chosen(self, dataset_id: int, q: str | None, status: str | None, split: str | None) -> Any:
-        """The condition of the items whose name contains ``q``, with one of the statuses, and fixed for ``split``
-        ("auto": not fixed)."""
+    def _chosen(self, dataset_id: int, q: str | None, status: str | None, split: str | None,
+                who: str | None = None) -> Any:
+        """The condition of the items whose name contains ``q``, with one of the statuses, fixed for ``split``
+        ("auto": not fixed), and assigned to ``who`` ("-": to nobody)."""
         cond = [Item.dataset_id == dataset_id]
         if q:
             cond.append(Item.name.contains(q, autoescape=True))  # "_" and "%" are literal
@@ -462,6 +464,8 @@ class AnnotationStore(SegmentationStore, KeypointStore, PoseVideoStore, ActionSt
             cond.append(Item.status.in_(status.split(",")))
         if split:
             cond.append(Item.split == ("" if split == "auto" else split))
+        if who:
+            cond.append(Item.assignee == ("" if who == NOBODY else who))
         return and_(*cond)
 
     def set_split(self, dataset_id: int, split: str | None = None, group: str | None = None, q: str | None = None,
@@ -538,12 +542,13 @@ class AnnotationStore(SegmentationStore, KeypointStore, PoseVideoStore, ActionSt
                     s.execute(update(Item).where(Item.id == i).values(doubt=doubt))
 
     def list_items(self, dataset_id: int, status: str | None = None, after: int | None = None, limit: int = 200,
-                   order: str = "id", q: str | None = None, split: str | None = None) -> dict[str, Any]:
+                   order: str = "id", q: str | None = None, split: str | None = None,
+                   who: str | None = None) -> dict[str, Any]:
         """One page of items. ``order``: id (cursor = last id), or what comes first and what is left out: errors,
         pending (most predictions to review), unsure (where the model is least sure). Their cursor is an offset."""
         limit = max(1, min(int(limit), 1000))
         with self.Session() as s:
-            stmt = select(Item).where(self._chosen(dataset_id, q, status, split))
+            stmt = select(Item).where(self._chosen(dataset_id, q, status, split, who))
             if order == "id":
                 if after is not None:
                     stmt = stmt.where(Item.id > after)
@@ -584,12 +589,14 @@ class AnnotationStore(SegmentationStore, KeypointStore, PoseVideoStore, ActionSt
         with self.Session() as s:
             return self._item(s, item_id).to_dict()
 
-    def neighbours(self, item_id: int, status: str | None = None, order: str = "id") -> dict[str, int | None]:
-        """Previous / next item ids in the order of :meth:`list_items`, optionally among items with the given statuses.
+    def neighbours(self, item_id: int, status: str | None = None, order: str = "id",
+                   who: str | None = None) -> dict[str, int | None]:
+        """Previous / next item ids in the order of :meth:`list_items`, optionally among items with the given statuses
+        or assigned to ``who``.
         An item that the order leaves out (it was just reviewed) is followed by the first one."""
         with self.Session() as s:
             it = self._item(s, item_id)
-            base = select(Item.id).where(self._chosen(it.dataset_id, None, status, None))
+            base = select(Item.id).where(self._chosen(it.dataset_id, None, status, None, who))
             if order != "id":
                 key = ORDERS[order]
                 mine = s.scalar(select(key).where(Item.id == item_id)) or 0
