@@ -96,3 +96,12 @@ def test_classes_and_masks(store, tmp_path):
         ds.append(d)
     snap = store.snapshot(ds[0], val_fraction=0.25, also=ds[1:])
     assert snap["counts"]["train"]["images"] + snap["counts"]["val"]["images"] == 4
+
+
+def test_small_datasets_still_hold_something_out(store, tmp_path):
+    p = store.create_project("p", labels=["a"])["id"]
+    ds = [fill(store, tmp_path, p, [f"{n}.png"]) for n in "ab"]
+    for d in ds:
+        store.snapshot(d)  # a single file: validation repeats the training
+    got = parts(store.snapshot(ds[0], also=ds[1:]))
+    assert len(names(got["train"])) == len(names(got["val"])) == 1 and names(got["train"]) != names(got["val"])

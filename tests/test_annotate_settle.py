@@ -191,3 +191,22 @@ def test_texts_and_the_api(store, tmp_path):
         assert c.post(url, json={"other": b, "take": "both"}).status_code == 422
         assert c.delete(url).json()["item"]["status"] == "done"
         assert c.delete(url).status_code == 422
+
+
+def test_numbers_that_are_given_out_again(store, tmp_path):
+    """SQLite gives the number of a deleted dataset to the next one, and a new class must not get a class's old id."""
+    (d1, (a,)), (d2, (b,)) = pair(store, tmp_path, "detect", labels=["x", "y"])
+    store.save_annotations(a, [box(0, 2)], "done")
+    store.save_annotations(b, [box(40)], "done")
+    store.settle(a, b, "second")
+    store.delete_dataset(d2)
+    project = store.get_dataset(d1)["project_id"]
+    again = store.create_dataset(project, "again")["id"]
+    store.add_files(again, [tmp_path / "0.png"])
+    (c,) = [i["id"] for i in store.list_items(again)["items"]]
+    store.save_annotations(c, [box(0, 2)], "done")
+    assert again == d2
+    rep = agreement(store, d1, again)["files"][0]
+    assert not rep["settled"] and not rep["differs"]  # compared with what the first had answered
+    store.update_project(project, labels=[{"id": 1, "name": "x"}, {"name": "z"}])
+    assert [lb["id"] for lb in store.get_project(project)["labels"]] == [1, 3]

@@ -17,8 +17,9 @@ from collections.abc import Iterable
 from typing import Any
 
 import numpy as np
+from sqlalchemy import select
 
-from cvlib.annotate.db import Item
+from cvlib.annotate.db import Dataset, Item, PoseSource
 
 DONE = ("done", "reviewed")
 SIDES = ("first", "second")
@@ -58,6 +59,18 @@ class SettleStore:
         with self.Session() as s:
             it = s.get(Item, item_id)
             return None if it is None or it.settled_with is None else (it.before or {}).get("annotations", [])
+
+    @staticmethod
+    def kept_labels(s: Any, project_id: int, tags: bool) -> list[int]:
+        """The label (or tag) ids in the answers kept from before a decision: a new class must not get one of them."""
+        out = []
+        for table, key in ((Item, "annotations"), (PoseSource, "segments")):
+            rows = s.scalars(select(table.before).join(Dataset, Dataset.id == table.dataset_id)
+                             .where(Dataset.project_id == project_id, table.settled_with.is_not(None)))
+            for before in rows:
+                out += [int(a["label_id"]) for a in (before or {}).get(key, [])
+                        if key == "segments" or (a["shape_type"] == "tag") == tags]
+        return out
 
     def _masks_of(self, item_id: int) -> Any:
         """The folder with the mask files of an item."""

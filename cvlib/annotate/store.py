@@ -17,7 +17,7 @@ from sqlalchemy.orm import Session, aliased, sessionmaker
 from cvlib.annotate.action_people import ActionPeople
 from cvlib.annotate.actions import ActionStore
 from cvlib.annotate.anomaly import AnomalyStore, defect_tags
-from cvlib.annotate.db import ITEM_STATUSES, SHAPE_TYPES, Annotation, Dataset, Item, Project, Snapshot
+from cvlib.annotate.db import ITEM_STATUSES, SHAPE_TYPES, Annotation, Dataset, Item, PoseSource, Project, Snapshot
 from cvlib.annotate.keypoints import (
     VIDEO_IMAGE_ID,
     KeypointStore,
@@ -343,7 +343,7 @@ class AnnotationStore(SegmentationStore, KeypointStore, PoseVideoStore, ActionSt
         defined = [int(e["id"]) for e in (p.tags if tags else p.labels) or [] if e.get("id") is not None]
         if p.task == "action" and not tags:
             defined.append(ActionStore._max_action_label(s, p.id))
-        return max([*defined, int(used or 0)])
+        return max([*defined, int(used or 0), *SettleStore.kept_labels(s, p.id, tags)])
 
     def get_project(self, project_id: int) -> dict[str, Any]:
         with self.Session() as s:
@@ -405,6 +405,8 @@ class AnnotationStore(SegmentationStore, KeypointStore, PoseVideoStore, ActionSt
             d = self._dataset(s, dataset_id)
             items = list(s.scalars(select(Item.id).where(Item.dataset_id == dataset_id)))
             s.delete(d)
+            for table in (Item, PoseSource):  # its number goes to the next dataset, which has settled nothing yet
+                s.execute(update(table).where(table.settled_with == dataset_id).values(settled_with=0))
         self._drop_files(items)  # their ids go to the next items, which must not find these masks
 
     # ------------------------------------------------------------------ items

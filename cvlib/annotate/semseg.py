@@ -73,8 +73,9 @@ class SegmentationStore:
         ids = s.scalars(select(Item.id).join(Dataset, Dataset.id == Item.dataset_id)
                         .where(Dataset.project_id == project.id))
         for item_id in ids:
-            for layer in LAYERS:
-                p = self.mask_path(item_id, layer)
+            now = [self.mask_path(item_id, layer) for layer in LAYERS]
+            kept = self.files_dir / "masks" / "settled" / str(item_id)  # answers from before a decision (settle.py)
+            for p in (*now, *(kept / f.name for f in now)):
                 if p.is_file():
                     try:
                         m = decode_mask(p)

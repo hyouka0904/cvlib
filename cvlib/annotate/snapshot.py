@@ -101,6 +101,10 @@ def divide(session: Any, dataset_id: int, ids: Sequence[int], plan: SplitPlan,
     out = Division()
     fixed = {i: rows[i].split for i in ids if rows[i].split}
     before = {i: part for one in snaps for i, part in _last(one, plan).items()}
+    known = {**before, **fixed}
+    if len(ids) > 1 and all(i in known for i in ids) and any(
+            f > 0 and part not in {known[i] for i in ids} for part, f in (("val", plan.val), ("test", plan.test))):
+        before = {}  # small datasets that had nothing to hold out, now put together: nobody new could fill the part
     open_: list[Any] = []
     for key, members in groups.items():
         said = [fixed[i] for i in members if i in fixed] or [before[i] for i in members if i in before]
