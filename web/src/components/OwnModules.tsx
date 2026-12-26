@@ -1,12 +1,13 @@
 // "My modules": add, list and remove the user's Python files (cvlib.custom).
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import clsx from "clsx";
 import { useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 
 import { api, type OwnExperiment, type OwnSource } from "../lib/api";
 import { shortName, useModules } from "../lib/modules";
+import { scenesApi } from "../lib/scenes";
 import { Browse } from "./Browse";
 import { Button, ErrorBox, compactCls } from "./ui";
 
@@ -21,8 +22,12 @@ function ExperimentRow({ e }: { e: OwnExperiment }) {
   const qc = useQueryClient();
   const navigate = useNavigate();
   const [name, setName] = useState<string | null>(null);
+  const scenes = useQuery({ queryKey: ["scenes"], queryFn: scenesApi.list, enabled: !!e.scene && name !== null });
+  const [picked, setPicked] = useState("");
+  const usable = (scenes.data ?? []).filter((s) => !s.error).sort((a, b) => (b.created ?? 0) - (a.created ?? 0));
+  const scene = e.scene ? picked || usable[0]?.name || "" : "";
   const make = useMutation({
-    mutationFn: () => api.experimentRecipe(e.name, name!.trim()),
+    mutationFn: () => api.experimentRecipe(e.name, name!.trim(), scene || undefined),
     onSuccess: async (r) => { setName(null); await qc.invalidateQueries({ queryKey: ["recipes"] }); navigate(`/experiments?new=${encodeURIComponent(r.id)}`); },
   });
   return (
@@ -34,7 +39,9 @@ function ExperimentRow({ e }: { e: OwnExperiment }) {
         : (
           <form className="flex w-full flex-wrap gap-1.5" onSubmit={(ev) => { ev.preventDefault(); if (name.trim()) make.mutate(); }}>
             <input aria-label={t("own.recipe_name")} value={name} onChange={(ev) => { setName(ev.target.value); make.reset(); }} className={clsx(compactCls, "min-w-0 flex-1 font-mono")} autoFocus spellCheck={false} />
-            <Button type="submit" disabled={!name.trim() || make.isPending}>{t("own.make")}</Button>
+            {e.scene && usable.length > 0 && <select aria-label={t("own.scene")} value={scene} onChange={(ev) => setPicked(ev.target.value)} className={compactCls}>{usable.map((s) => <option key={s.name} value={s.name}>{s.name}</option>)}</select>}
+            {e.scene && scenes.data && !usable.length && <p className="m-0 w-full text-gold">{t("own.no_scene")} <Link to="/data">{t("own.add_scene")} →</Link></p>}
+            <Button type="submit" disabled={(e.scene && !scene) || !name.trim() || make.isPending}>{t("own.make")}</Button>
             {make.error && <div className="w-full"><ErrorBox error={make.error} /></div>}
           </form>
         )}

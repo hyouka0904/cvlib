@@ -84,6 +84,21 @@ describe("own modules", () => {
     await waitFor(() => expect((screen.getAllByRole("button", { name: "Undo" })[0] as HTMLButtonElement).disabled).toBe(false));
   });
 
+  it("asks an experiment on scenes for its scene", async () => {
+    const nerf = { ...source, components: [], problems: [], experiments: [{ name: "nerf.Nerf", line: 1, args: {}, doc: "", metrics: { PSNR: "higher" }, scene: true }] };
+    const row = (name: string, created: number) => ({ name, created, views: 3, error: null, snapshots: [] });
+    const sent: unknown[] = [];
+    routes["GET /api/modules"] = () => ({ body: { enabled: true, sources: [nerf] } });
+    routes["GET /api/scenes"] = () => ({ body: [row("old", 1), row("yard", 2)] });
+    routes["POST /api/modules/recipes"] = (b) => { sent.push(b); return { status: 422, body: { detail: "stop" } }; };
+    open("/components");
+    fireEvent.click(await screen.findByRole("button", { name: "Make a recipe" }));
+    expect(((await screen.findByLabelText("Scene")) as HTMLSelectElement).value).toBe("yard");
+    fireEvent.click(screen.getByRole("button", { name: "Make" }));
+    await screen.findByText(/stop/);
+    expect(sent).toEqual([{ experiment: "nerf.Nerf", name: "Nerf", scene: "yard" }]);
+  });
+
   it("says when they are switched off", async () => {
     routes["GET /api/modules"] = () => ({ body: { enabled: false, sources: [] } });
     open("/editor");

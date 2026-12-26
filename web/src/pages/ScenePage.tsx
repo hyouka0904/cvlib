@@ -2,7 +2,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { useNavigate, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams } from "react-router-dom";
 
 import { Browse } from "../components/Browse";
 import { Modal } from "../components/Modal";
@@ -97,6 +97,7 @@ export function ScenePage() {
           </ul>
         </Card>
       </div>
+      <p className="mt-5 mb-0 text-sm" data-testid="scene-next">{t(s.snapshots.length ? "scene.next" : "scene.next_freeze")} <Link to="/components">{t("scene.next_train")} →</Link> <Link to="/compare?external=novel_view" className="ml-3">{t("scene.next_score")} →</Link></p>
       <p className="mt-5 text-xs break-all text-muted">{s.source} · <span className="font-mono">{s.file}</span> · <button type="button" className="text-red underline" onClick={() => setRemoving(true)}>{t("scene.remove")}</button></p>
       {exporting && <ExportDialog name={name} snapshot={snapshot || null} onClose={() => setExporting(false)} />}
       <Modal open={removing} onOpenChange={setRemoving} title={t("scene.remove")}>

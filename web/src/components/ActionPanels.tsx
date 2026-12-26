@@ -195,7 +195,7 @@ export function RecogniseDialog({ open, onClose, onQueued, job, seq, node, sever
   const qc = useQueryClient();
   const recipes = useQuery({ queryKey: ["recipes"], queryFn: api.recipes, enabled: open });
   const jobs = useQuery({ queryKey: ["jobs", "train-done"], queryFn: () => api.jobs({ status: ["done"], limit: 200 }), enabled: open });
-  const models = recipes.data ? ["action", "video", "interaction"].flatMap((k) => trainJobsOf(jobs.data?.jobs, recipes.data, k)).filter((j, i, all) => all.findIndex((x) => x.id === j.id) === i) : [];
+  const models = recipes.data ? ["action", "video", "interaction"].flatMap((k) => trainJobsOf(jobs.data?.jobs, recipes.data, k)).filter((j, i, all) => all.findIndex((x) => x.id === j.id) === i).sort((a, b) => b.id - a.id) : [];
   const [model, setModel] = useState<number | null>(null);
   const [threshold, setThreshold] = useState(0.6);
   const [all, setAll] = useState(false);

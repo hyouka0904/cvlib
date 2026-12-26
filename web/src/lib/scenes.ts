@@ -2,7 +2,7 @@
 import { ApiError, post, request, type Job } from "./api";
 
 export type Split = "train" | "test" | "unused";
-export interface SceneRow { name: string; views: number; train?: number; test?: number; unused?: number; source?: string; error: string | null; snapshots: Snapshot[] }
+export interface SceneRow { name: string; views: number; train?: number; test?: number; unused?: number; source?: string; created?: number; error: string | null; snapshots: Snapshot[] }
 export interface Snapshot { name: string; file: string; hash: string; created: number; train: number; test: number; unused: number }
 export interface SceneView { name: string; split: Split; camera: number; R: number[][]; t: number[]; center: number[] }
 export interface SceneCamera { width: number; height: number; fx: number; fy: number; cx: number; cy: number; distorted: boolean; fisheye: boolean }

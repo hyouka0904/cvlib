@@ -315,12 +315,14 @@ export function NextSteps({ job }: { job: Job }) {
   const res = useQuery({ queryKey: ["result", job.id], queryFn: () => api.result(job.id), enabled: job.status === "done" && labels, retry: false });
   if (job.status !== "done") return null;
   if (labels) {
-    const r = res.data as { items?: number; predictions?: number; mode?: string } | undefined;
+    const r = res.data as { items?: number; predictions?: number; mode?: string; task?: string; instances?: number; predicted_points?: number; predicted_pixels?: number } | undefined;
     const ds = job.extra_args[job.extra_args.indexOf("--dataset") + 1];
     if (!r || !ds || r.mode === "analyze") return null;
+    const kpt = r.task === "keypoint", n = r.predictions ?? r.predicted_points ?? 0; // classes per pixel are not counted one by one
+    const text = kpt && !r.instances ? "prelabel_no_boxes" : r.predicted_pixels ? "prelabel_masks" : n ? (kpt ? "prelabel_points" : "prelabel_found") : "prelabel_none";
     return (
       <Card title={t("exp.next")}>
-        <p className="mt-0 text-sm">{t(r.predictions ? "exp.prelabel_found" : "exp.prelabel_none", { n: r.predictions ?? 0, items: r.items ?? 0 })}</p>
+        <p className="mt-0 text-sm">{t(`exp.${text}`, { n, items: r.items ?? 0 })}</p>
         <Link to={`/data/${ds}`}>{t("exp.to_dataset")} →</Link>
       </Card>
     );

@@ -414,7 +414,7 @@ export function KptReadiness({ c, compact = false }: { c: KeypointStats; compact
         {rows.filter((r) => r.n > 0).map((r) => (
           <li key={r.key} className="flex gap-2" data-testid={`kpt-ready-${r.key}`}>
             <span className={clsx("num w-8 shrink-0 text-right font-semibold", r.tone)}>{r.n}</span>
-            <span className="text-muted">{t(`data.kpt_ready_${r.key}`)} <span className="text-xs">— {c.handling[r.key]}</span></span>
+            <span className="text-muted">{t(`data.kpt_ready_${r.key}`)} <span className="text-xs">— {t(`data.kpt_left_${r.key}`)}</span></span>
             {!compact && r.example != null && <Link to={`/annotate/${r.example}`} className="ml-auto shrink-0 no-underline">{t("data.open")} →</Link>}
           </li>
         ))}

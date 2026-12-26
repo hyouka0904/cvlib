@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import clsx from "clsx";
 import { useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 
 import { api, type ExternalBody, type ExternalData, type FileKind } from "../lib/api";
 import { fmtParams } from "../lib/format";
@@ -72,11 +72,11 @@ function Choice<T extends string>({ value, options, onChange, label }: { value: 
   );
 }
 
-export function ExternalDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (o: boolean) => void }) {
+export function ExternalDialog({ open, onOpenChange, task }: { open: boolean; onOpenChange: (o: boolean) => void; task?: Task }) {
   const { t } = useTranslation();
   const qc = useQueryClient();
   const navigate = useNavigate();
-  const [f, setForm] = useState<ExternalForm>(EMPTY);
+  const [f, setForm] = useState<ExternalForm>(task ? { ...EMPTY, task } : EMPTY);
   const sets = useQuery({ queryKey: ["external-data"], queryFn: api.externalData, enabled: open });
   const own = (sets.data ?? []).filter((d) => d.task === f.task);
   const pick = f.data === "" ? (own.length ? "0" : "other") : f.data;
@@ -202,7 +202,8 @@ const cell = "border-b border-line px-2.5 py-2.5";
 /** Results of external models. They stand apart from the reproduced papers and are never "verified". */
 export function ExternalCard() {
   const { t } = useTranslation();
-  const [open, setOpen] = useState(false);
+  const wanted = useSearchParams()[0].get("external"); // a link may ask for the dialog, with its task
+  const [open, setOpen] = useState(!!wanted);
   const rows = useQuery({ queryKey: ["external"], queryFn: api.external });
   return (
     <Card title={t("ext.title")} extra={<Button onClick={() => setOpen(true)}>{t("ext.add")}</Button>}>
@@ -238,7 +239,7 @@ export function ExternalCard() {
           </table>
         </div>
       )}
-      <ExternalDialog open={open} onOpenChange={setOpen} />
+      <ExternalDialog open={open} onOpenChange={setOpen} task={wanted && wanted in FORMATS ? (wanted as Task) : undefined} />
     </Card>
   );
 }

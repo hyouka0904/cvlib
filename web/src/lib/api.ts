@@ -112,7 +112,7 @@ export interface OwnSource {
 }
 export interface OwnProblem { message: string; file: string; line: number | null; component: string }
 export interface OwnFunction { name: string; line: number; args: string[]; doc: string; collects: boolean; likely: boolean }
-export interface OwnExperiment { name: string; line: number; args: Record<string, unknown>; doc: string; metrics: Record<string, "higher" | "lower"> }
+export interface OwnExperiment { name: string; line: number; args: Record<string, unknown>; doc: string; metrics: Record<string, "higher" | "lower">; scene?: boolean }
 export interface Trial {
   ok: boolean; steps: { name: string; ok: boolean; detail: string; seconds: number }[]; problems: OwnProblem[]; notes: string[];
   losses: Record<string, number | null>; metrics: Record<string, number | null>;
@@ -373,7 +373,7 @@ export const api = {
   modules: () => request<{ enabled: boolean; sources: OwnSource[] }>("/modules"),
   addModule: (path: string) => post<OwnSource>("/modules", { path }),
   removeModule: (name: string) => request<void>(`/modules/${encodeURIComponent(name)}`, { method: "DELETE" }),
-  experimentRecipe: (experiment: string, name: string, overwrite = false) => post<Recipe>("/modules/recipes", { experiment, name, overwrite }),
+  experimentRecipe: (experiment: string, name: string, scene?: string) => post<Recipe>("/modules/recipes", { experiment, name, ...(scene ? { scene } : {}) }),
   tryRecipe: (recipe: string, overrides: string[]) => post<Trial>("/try", { recipe, overrides }),
   previewRecipe: (recipe: string, overrides: string[]) => post<InputPreview>("/preview", { recipe, overrides }),
   saveGraph: (name: string, yaml: string, overwrite = false) =>
