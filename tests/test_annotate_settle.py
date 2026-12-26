@@ -192,6 +192,14 @@ def test_texts_and_the_api(store, tmp_path):
         assert c.delete(url).json()["item"]["status"] == "done"
         assert c.delete(url).status_code == 422
 
+        d = store.create_dataset(store.create_project("o", task="vos", labels=["object"])["id"], "o")["id"]
+        store.add_files(d, [video(tmp_path)])
+        (v,) = [i["id"] for i in store.list_items(d)["items"]]
+        store.save_frame_mask(v, 2, np.full((48, 64), 1, np.uint8))
+        shown = {f: cv2.imdecode(np.frombuffer(c.get(f"/api/annotate/items/{v}/mask.png?color=true&frame={f}").content,
+                                               np.uint8), 1).max() for f in (0, 2)}
+        assert shown[0] == 0 and shown[2] > 0
+
 
 def test_numbers_that_are_given_out_again(store, tmp_path):
     """SQLite gives the number of a deleted dataset to the next one, and a new class must not get a class's old id."""
@@ -210,3 +218,23 @@ def test_numbers_that_are_given_out_again(store, tmp_path):
     assert not rep["settled"] and not rep["differs"]  # compared with what the first had answered
     store.update_project(project, labels=[{"id": 1, "name": "x"}, {"name": "z"}])
     assert [lb["id"] for lb in store.get_project(project)["labels"]] == [1, 3]
+
+
+def test_what_one_side_drew_better_is_to_be_decided(store, tmp_path):
+    (d1, (a,)), (d2, (b,)) = pair(store, tmp_path, "detect", labels=["x"])
+    store.save_annotations(a, [box(0)], "done")
+    store.save_annotations(b, [box(5)], "done")  # overlap 0.6: the same object, but not the same box
+    rep = agreement(store, d1, d2)
+    assert rep["files"][0]["score"] == 1 and rep["files"][0]["differs"] and not rep["pairs"]
+    assert [r["differs"] for r in store.differences(a, b)["rows"]] == [True]
+
+    (d1, (a,)), (d2, (b,)) = pair(store, tmp_path, "semantic_seg", labels=["x"])
+    small, large = np.zeros((60, 100), np.uint8), np.zeros((60, 100), np.uint8)
+    small[:20], large[:40] = 1, 1
+    store.save_item_mask(a, small, "label", "done")
+    store.save_item_mask(b, large, "label", "done")
+    rep = agreement(store, d1, d2)
+    assert rep["files"][0]["score"] == 0.5 and rep["files"][0]["differs"] and not rep["unshared"]
+    store.save_item_mask(b, np.zeros((60, 100), np.uint8), "label", "done")
+    rep = agreement(store, d1, d2)
+    assert rep["unshared"] == 1 and rep["files"][0]["differs"]

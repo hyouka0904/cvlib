@@ -14,6 +14,10 @@ export function nextOpen(d: Differences, made: Choices, from = -1): number | nul
   return open.find((i) => i > from) ?? open[0] ?? null;
 }
 
+/** The frames of a video on which one of the two put something. */
+export const labelledFrames = (d: Differences): number[] =>
+  d.whole ? [...new Set([...d.first.annotations, ...d.second.annotations].flatMap((x) => (x.shape_type === "tag" ? [] : [x.frame ?? 0])))].sort((a, b) => a - b) : [];
+
 /** Everything of one side; what only the other one has is left out. */
 export const all = (d: Differences, side: "first" | "second"): Choices =>
   Object.fromEntries(d.rows.flatMap((r, i) => (r.differs ? [[i, r[side] != null ? side : "none"]] : [])));

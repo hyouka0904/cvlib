@@ -844,24 +844,29 @@ def annotate_router(store: AnnotationStore, scheduler: Any, recipe_path: Callabl
         return saved(item_id, frame, request, write)
 
     @r.get("/items/{item_id}/mask.png")
-    def mask_png(item_id: int, layer: str = "label", color: bool = False, original: bool = False) -> Response:
+    def mask_png(item_id: int, layer: str = "label", color: bool = False, original: bool = False,
+                 frame: int | None = None) -> Response:
         """The mask as a PNG: class ids (default) or the colour preview; ``original``: as it was before the item was
-        settled with a second opinion."""
+        settled with a second opinion; ``frame``: object numbers of a frame of a video."""
         import cv2
         import numpy as np
 
+        from cvlib.annotate.store import PALETTE
         from cvlib.data.segmentation import colorize
 
         it = guard(lambda: store.get_item(item_id))
         view = store.original() if original else store
-        m = guard(lambda: view.read_item_mask(item_id, layer))
+        m = guard(lambda: view.read_item_mask(item_id, layer) if frame is None else
+                  view.read_frame_mask(item_id, frame)[0])
         if m is None:
             if not it["width"] or not it["height"]:
                 raise HTTPException(422, f"the size of {it['name']} is unknown, so it has no mask")
             m = np.zeros((it["height"], it["width"]), np.uint8)
         if color:
             project = store.get_dataset(it["dataset_id"])["project"]
-            m = colorize(m, view.segment_colors(it) if project["task"] == "panoptic" else project["labels"])
+            m = colorize(m, [{"id": i, "color": PALETTE[(i - 1) % len(PALETTE)]} for i in range(1, 255)]
+                         if frame is not None else
+                         view.segment_colors(it) if project["task"] == "panoptic" else project["labels"])
         ok, png = cv2.imencode(".png", m)
         return Response(png.tobytes(), media_type="image/png", headers={"Cache-Control": "no-store"})
 

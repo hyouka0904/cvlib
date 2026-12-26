@@ -181,7 +181,7 @@ export function AgreementReport({ rep }: { rep: Agreement }) {
           <ul className="m-0 max-h-56 list-none overflow-y-auto p-0 text-sm">
             {differ.slice(0, 100).map((f) => (
               <li key={f.first} className="flex items-center gap-3 py-0.5">
-                <span className="w-14 text-right font-mono text-muted">{pct(f.score)}</span>
+                <span className="w-14 text-right font-mono text-muted">{f.score < 1 ? pct(f.score) : ""}</span>
                 <span className="min-w-0 flex-1 truncate" title={f.name}>{f.name}</span>{f.settled && <span className="text-xs text-accent">{t("settle.done")}</span>}
                 <Link to={openCompared(rep, f, "first")}>{f.by[0] || rep.first.name}</Link>
                 <Link to={openCompared(rep, f, "second")}>{f.by[1] || rep.second.name}</Link>

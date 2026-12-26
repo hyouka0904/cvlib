@@ -182,7 +182,7 @@
     "compare_with": "Compare with",
     "compared": "{{n}} files are finished in both and were compared.",
     "waiting": "{{n}} are not finished on one side yet.",
-    "unshared": "{{n}} have no part that both labelled.",
+    "unshared": "In {{n}}, no part was labelled by both.",
     "same_class": "Same class",
     "same_class_hint": "Share of files with the same answer",
     "kappa": "Kappa",
@@ -210,6 +210,9 @@
     "title": "People"
   },
   "settle": {
+    "frame": "Frame {{f}}",
+    "frame_pick": "Labelled frame",
+    "overlap": "They overlap by {{p}}%.",
     "title": "Whose labels count",
     "subtitle": "“{{first}}” and “{{second}}” side by side. What you decide is written into “{{first}}”, the one to train on; the two answers are kept, so the agreement stays as measured.",
     "nothing": "No file is finished in both datasets yet.",

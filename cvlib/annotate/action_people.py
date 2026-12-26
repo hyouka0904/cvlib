@@ -112,7 +112,7 @@ class ActionPeople:
 
     def source_differences(self, first: int, second: int, iou: float = 0.5) -> dict[str, Any]:
         """:meth:`~cvlib.annotate.settle.SettleStore.differences` for a video; segments of one track are compared."""
-        from cvlib.annotate.agreement import pair_up
+        from cvlib.annotate.agreement import pair_up, same_answer
 
         with self.Session() as s:
             a, b = (self._source(s, i).to_dict() for i in (first, second))  # type: ignore[attr-defined]
@@ -133,7 +133,7 @@ class ActionPeople:
             pairs = pair_up(tx, ty, iou)
             left, right = {p[0] for p in pairs}, {p[1] for p in pairs}
             rows += [{"first": tx[i]["id"], "second": ty[j]["id"], "iou": v,
-                      "differs": tx[i]["label_id"] != ty[j]["label_id"]} for i, j, v in pairs]
+                      "differs": not same_answer(tx[i], ty[j], v)} for i, j, v in pairs]
             rows += [{"first": x["id"], "second": None, "iou": 0.0, "differs": True}
                      for i, x in enumerate(tx) if i not in left]
             rows += [{"first": None, "second": y["id"], "iou": 0.0, "differs": True}

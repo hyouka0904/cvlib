@@ -30,6 +30,7 @@ from cvlib.annotate.video import annotated_frames, shapes_at
 
 DONE = ("done", "reviewed")
 NONE = "-"  # stands for "no class" and "no partner"
+CLOSE = 0.7  # paired shapes that overlap less are the same object, but one of them is drawn better
 FRAME_STEP = 10  # tracks are compared on every keyframe and every tenth frame
 
 
@@ -105,8 +106,11 @@ def _points(a: dict[str, Any], b: dict[str, Any]) -> tuple[int, int]:
     return int(both.sum()), int((np.hypot(*(ka - kb)[both, :2].T) <= 0.1 * size).sum())
 
 
-def same_answer(a: dict[str, Any], b: dict[str, Any]) -> bool:
-    """Whether two paired shapes say the same: class, text and place of the keypoints."""
+def same_answer(a: dict[str, Any], b: dict[str, Any], iou: float) -> bool:
+    """Whether nobody has to decide between two paired shapes: class, text and keypoints are the same, and the shapes
+    lie close together."""
+    if iou < CLOSE:
+        return False
     ta, tb = ((x.get("attributes") or {}).get("text", "") for x in (a, b))
     if a["label_id"] != b["label_id"] or ta != tb:
         return False
@@ -159,8 +163,8 @@ def agreement(store: Any, first: int, second: int, iou: float = 0.5,
               progress: Callable[[int, int], None] | None = None) -> dict[str, Any]:
     """Compare two datasets of one project. ``items``: files compared; ``waiting``: files in both that one side has not
     finished. ``pairs`` counts the answers that differ (:data:`NONE`: only one side has something there), ``files``
-    lists every file with its score, the worst first; ``differs``: also those whose shapes agree, but not their texts
-    or keypoints."""
+    lists every file with its score, the worst first (of masks: the share of the pixels anyone labelled that got the
+    same class). ``differs``: also those with paired shapes of which one has to be chosen (:func:`same_answer`)."""
     if first == second:
         raise ValueError("choose two different datasets")
     if not 0 < iou <= 1:
@@ -197,7 +201,7 @@ def agreement(store: Any, first: int, second: int, iou: float = 0.5,
             x, y = xs[i], ys[j]
             shapes[name(x), name(y)] += 1
             good += x["label_id"] == y["label_id"]
-            odd |= not same_answer(x, y)
+            odd |= not same_answer(x, y, v)
             ious.append(v)
             if task == "ocr":
                 texts[0] += 1
@@ -243,13 +247,14 @@ def agreement(store: Any, first: int, second: int, iou: float = 0.5,
         odd = False
         if task in ("semantic_seg", "panoptic"):
             ma, mb = (_classes(store, project, it) for it in items)
-            both = (ma > 0) & (mb > 0) if ma.shape == mb.shape else None
-            if both is None or not both.any():
+            if ma.shape != mb.shape:
                 unshared += 1
                 continue
+            both, either = (ma > 0) & (mb > 0), (ma > 0) | (mb > 0)
+            unshared += not both.any()
             table = np.bincount(ma[both].astype(np.int64) * 256 + mb[both], minlength=65536).reshape(256, 256)
             pixels += table
-            score = float(np.trace(table) / table.sum())
+            score = float(np.trace(table) / either.sum()) if either.any() else 1.0  # what one side left out counts here
         elif task == "vos":
             fa, fb = (_object_frames(store, it) for it in items)
             common = sorted(set(fa) & set(fb))

@@ -11,7 +11,8 @@ import { Button, Card, Empty, ErrorBox, Loading, PageHeader, Tag } from "../comp
 import { ann, openCompared, type Agreement, type Ann, type DatasetInfo, type Differences, type Item, type Take } from "../lib/annotate";
 import { adopt, inConflict, Superseded } from "../lib/conflict";
 import { rotatedCorners } from "../lib/editor";
-import { all, nextOpen, options, taken, type Choice, type Choices } from "../lib/settle";
+import { all, labelledFrames, nextOpen, options, taken, type Choice, type Choices } from "../lib/settle";
+import { shapesAt } from "../lib/video";
 
 const SIDES = ["first", "second"] as const;
 
@@ -51,7 +52,7 @@ export function Settle() {
                   <button type="button" aria-current={f.first === file.first} onClick={() => setPicked(f.first)} title={f.name}
                     className={clsx("flex w-full items-center gap-2 rounded px-2 py-1 text-left", f.first === file.first ? "bg-accent-soft" : "hover:bg-hover")}>
                     <span className="min-w-0 flex-1 truncate">{f.name}</span>
-                    {f.settled ? <span className="text-accent" title={t("settle.done")}>✓</span> : <span className="num text-xs text-muted">{Math.round(f.score * 100)}%</span>}
+                    {f.settled ? <span className="text-accent" title={t("settle.done")}>✓</span> : <span className="num text-xs text-muted">{f.score < 1 ? `${Math.round(f.score * 100)}%` : ""}</span>}
                   </button>
                 </li>
               ))}
@@ -72,6 +73,7 @@ function File({ file, rep, project, onSettled }: { file: Agreement["files"][numb
   const diff = useQuery({ queryKey: ["ann", "differences", rep.task, file.first, file.second], queryFn: () => ann.differences(file.first, file.second, action), staleTime: 0, gcTime: 0 });
   const [made, setMade] = useState<Choices>({});
   const [at, setAt] = useState<number | null>(null);
+  const [step, setStep] = useState(0); // of the labelled frames of a video
   const d = diff.data;
   useEffect(() => {
     if (!d) return;
@@ -96,7 +98,7 @@ function File({ file, rep, project, onSettled }: { file: Agreement["files"][numb
   const ready = !!d && !d.whole && nextOpen(d, made) == null;
   const keys = useRef<(e: KeyboardEvent) => void>(() => {});
   keys.current = (e) => {
-    if (inConflict() || busy || !d || e.ctrlKey || e.metaKey || e.altKey || (e.target as HTMLElement).closest?.("input, select, textarea")) return;
+    if (inConflict() || busy || !d || e.ctrlKey || e.metaKey || e.altKey || (e.target as HTMLElement).closest?.("input:not([type=range]), select, textarea")) return;
     const c = ({ "1": "first", "2": "second", "0": "none" } as const)[e.key];
     if (c && d.whole) { if (c !== "none") save.mutate(c); }
     else if (c && at != null) choose(at, c);
@@ -112,6 +114,7 @@ function File({ file, rep, project, onSettled }: { file: Agreement["files"][numb
   if (diff.error) return <ErrorBox error={diff.error} />;
   if (!d) return <Loading />;
   const row = at == null ? null : d.rows[at];
+  const frames = labelledFrames(d), frame = frames[Math.min(step, frames.length - 1)];
   const same = d.rows.filter((r) => !r.differs).length;
   const failed = save.error instanceof Superseded ? null : save.error ?? back.error;
   return (
@@ -137,6 +140,7 @@ function File({ file, rep, project, onSettled }: { file: Agreement["files"][numb
                     </button>
                   );
                 })}
+                {r.first != null && r.second != null && r.iou < 0.7 && <span className="num w-full text-xs text-muted">{t("settle.overlap", { p: Math.round(r.iou * 100) })}</span>}
               </li>
             ))}
             {!d.rows.some((r) => r.differs) && <li className="text-muted">{t("people.all_same")}</li>}
@@ -144,12 +148,18 @@ function File({ file, rep, project, onSettled }: { file: Agreement["files"][numb
           <div className="mt-3 flex justify-end"><Button variant="primary" disabled={!ready || busy} onClick={() => save.mutate(taken(d, made))}>{t("settle.save")}</Button></div>
         </Card>
       )}
+      {frames.length > 1 && (
+        <label className="flex items-center gap-3 text-sm">
+          <span className="num shrink-0">{t("settle.frame", { f: frame + 1 })}</span>
+          <input type="range" className="min-w-0 flex-1" aria-label={t("settle.frame_pick")} min={0} max={frames.length - 1} value={Math.min(step, frames.length - 1)} onChange={(e) => setStep(Number(e.target.value))} />
+        </label>
+      )}
       <div className="grid gap-4 md:grid-cols-2">
         {SIDES.map((k, i) => (
           <section key={k} className="flex min-w-0 flex-col gap-2" aria-label={names[i]}>
             <div className="flex items-center gap-2 text-sm"><b className="truncate">{names[i]}</b><Link to={openCompared(rep, file, k)} className="text-xs">{t("people.open")}</Link>
               <Button className="ml-auto" variant={d.whole ? "primary" : undefined} disabled={busy} onClick={() => (d.whole ? save.mutate(k) : setMade(all(d, k)))}>{t(d.whole ? "settle.use" : "settle.all")}{d.whole && <kbd className="ml-1.5">{i + 1}</kbd>}</Button></div>
-            {action ? <Tracks d={d} side={k} project={project} chosen={row ? row[k] ?? row[k === "first" ? "second" : "first"] : null} /> : <Picture d={d} side={k} project={project} chosen={row ? row[k] : null} />}
+            {action ? <Tracks d={d} side={k} project={project} chosen={row ? row[k] ?? row[k === "first" ? "second" : "first"] : null} /> : <Picture d={d} side={k} project={project} frame={frame} chosen={row ? row[k] : null} />}
           </section>
         ))}
       </div>
@@ -160,8 +170,8 @@ function File({ file, rep, project, onSettled }: { file: Agreement["files"][numb
 
 const nameOf = (x: Ann, p: Project) => (x.shape_type === "tag" && p.task !== "action" ? p.tags : p.labels).find((l) => l.id === x.label_id);
 function describe(x: Ann, p: Project, t: TFunction): string {
-  const text = x.attributes.text as string | undefined;
-  return [p.task === "action" && `#${x.track_id}`, nameOf(x, p)?.name ?? `#${x.label_id}`, text && `“${text}”`, x.shape_type === "tag" && x.geometry.length === 2 && t("settle.frames", { a: x.geometry[0], b: x.geometry[1] })].filter(Boolean).join(" · ");
+  const text = x.attributes.text as string | undefined, base = p.task === "action" ? 0 : 1; // as each labelling page counts them
+  return [p.task === "action" && `#${x.track_id}`, nameOf(x, p)?.name ?? `#${x.label_id}`, text && `“${text}”`, x.shape_type === "tag" && x.geometry.length === 2 && t("settle.frames", { a: x.geometry[0] + base, b: x.geometry[1] + base })].filter(Boolean).join(" · ");
 }
 
 /** The segments of an action project: a line for each track, on the same scale on both sides. */
@@ -180,21 +190,21 @@ function Tracks({ d, side, project, chosen }: { d: Differences; side: "first" | 
 }
 
 /** The answer of one person: over the picture where that can be drawn, else in words. */
-function Picture({ d, side, project, chosen }: { d: Differences; side: "first" | "second"; project: Project; chosen: number | null }) {
+function Picture({ d, side, project, frame, chosen }: { d: Differences; side: "first" | "second"; project: Project; frame?: number; chosen: number | null }) {
   const { t } = useTranslation();
   const { item, annotations } = d[side];
-  const pixels = d.task === "semantic_seg" || d.task === "panoptic";
+  const pixels = d.task === "semantic_seg" || d.task === "panoptic" || (d.task === "vos" && frame != null);
   const video = item.kind === "video";
   const tags = annotations.filter((x) => x.shape_type === "tag" && !x.geometry.length);
   const at = annotations.find((x) => x.id === chosen) ?? annotations.find((x) => x.geometry.length === 2);
-  const src = video && !d.whole && at ? ann.frameUrl(item.id, Math.round((at.geometry[0] + at.geometry[1]) / 2)) : ann.imageUrl(item.id);
+  const src = video && !d.whole && at ? ann.frameUrl(item.id, Math.round((at.geometry[0] + at.geometry[1]) / 2)) : video && frame != null ? ann.frameUrl(item.id, frame) : ann.imageUrl(item.id);
   const frames = new Set(annotations.map((x) => x.frame ?? 0)).size, objects = new Set(annotations.map((x) => x.track_id ?? x.label_id)).size;
   return (
     <figure className="m-0">
       <div className="relative overflow-hidden rounded-lg bg-inner">
         <img src={src} alt="" className="block w-full" />
-        {pixels && <img src={ann.answerMaskUrl(item.id)} alt="" className="absolute inset-0 h-full w-full" style={{ mixBlendMode: "screen", opacity: 0.75, imageRendering: "pixelated" }} />}
-        {!video && !pixels && <Shapes item={item} shapes={annotations} project={project} chosen={chosen} />}
+        {pixels && <img src={ann.answerMaskUrl(item.id, video ? frame : undefined)} alt="" className="absolute inset-0 h-full w-full" style={{ mixBlendMode: "screen", opacity: 0.75, imageRendering: "pixelated" }} />}
+        {!pixels && (!video || frame != null) && <Shapes item={item} shapes={video ? shapesAt(annotations, frame!).map((s) => s.ann) : annotations} project={project} chosen={chosen} />}
       </div>
       <figcaption className="mt-1.5 text-sm" data-testid={`answer-${side}`}>
         {tags.length > 0 ? tags.map((x) => nameOf(x, project)?.name ?? `#${x.label_id}`).join(", ")
@@ -205,19 +215,19 @@ function Picture({ d, side, project, chosen }: { d: Differences; side: "first" |
   );
 }
 
-function Shapes({ item, shapes, project, chosen }: { item: Item; shapes: Differences["first"]["annotations"]; project: Project; chosen: number | null }) {
+function Shapes({ item, shapes, project, chosen }: { item: Item; shapes: Ann[]; project: Project; chosen: number | null }) {
   const drawn = shapes.filter((x) => x.geometry.length >= 4);
   if (!drawn.length || !item.width) return null;
   return (
     <svg viewBox={`0 0 ${item.width} ${item.height}`} className="pointer-events-none absolute inset-0 h-full w-full">
-      {drawn.map((x) => {
+      {drawn.map((x, n) => {
         const color = nameOf(x, project)?.color ?? "#ffffff", g = x.geometry;
         const points = x.shape_type === "polygon" ? g : x.shape_type === "rotated_box" ? rotatedCorners(g) : [g[0], g[1], g[0] + g[2], g[1], g[0] + g[2], g[1] + g[3], g[0], g[1] + g[3]];
         const k = (x.attributes.keypoints as number[] | undefined) ?? [];
         const pts = Array.from({ length: k.length / 3 }, (_, i) => k.slice(3 * i, 3 * i + 3));
         const edges = project.labels.find((l) => l.id === x.label_id)?.skeleton?.edges ?? [];
         return (
-          <g key={x.id} opacity={chosen == null || x.id === chosen ? 1 : 0.35} data-testid={x.id === chosen ? "chosen-shape" : undefined}>
+          <g key={x.id ?? `n${n}`} opacity={chosen == null || x.id === chosen ? 1 : 0.35} data-testid={x.id != null && x.id === chosen ? "chosen-shape" : undefined}>
             <polygon points={points.join(" ")} fill={color} fillOpacity={x.id === chosen ? 0.25 : 0.08} stroke={color} strokeWidth={x.id === chosen ? 3 : 1.5} vectorEffect="non-scaling-stroke" />
             {edges.map(([i, j], n) => (pts[i]?.[2] > 0 && pts[j]?.[2] > 0 ? <line key={n} x1={pts[i][0]} y1={pts[i][1]} x2={pts[j][0]} y2={pts[j][1]} stroke={color} strokeWidth={2} vectorEffect="non-scaling-stroke" /> : null))}
             {pts.map((p, n) => p[2] > 0 && <circle key={n} cx={p[0]} cy={p[1]} r={Math.max(item.width, item.height) / 150} fill={color} />)}

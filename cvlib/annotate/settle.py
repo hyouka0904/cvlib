@@ -103,7 +103,7 @@ class SettleStore:
         if not whole:
             xs, ys = sides
             pairs = pair_up(xs, ys, iou)
-            rows = [{"first": xs[i]["id"], "second": ys[j]["id"], "iou": v, "differs": not same_answer(xs[i], ys[j])}
+            rows = [{"first": xs[i]["id"], "second": ys[j]["id"], "iou": v, "differs": not same_answer(xs[i], ys[j], v)}
                     for i, j, v in pairs]
             left, right = {p[0] for p in pairs}, {p[1] for p in pairs}
             rows += [{"first": x["id"], "second": None, "iou": 0.0, "differs": True}

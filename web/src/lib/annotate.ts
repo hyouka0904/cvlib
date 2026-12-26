@@ -328,7 +328,7 @@ export const ann = {
   maskPngUrl: (id: number, layer: MaskLayerName = "label", color = false) => `${BASE}/items/${id}/mask.png?layer=${layer}${color ? "&color=true" : ""}`,
   imageUrl: (id: number, thumb?: 128 | 256 | 512) => `${BASE}/items/${id}/image${thumb ? `?thumb=${thumb}` : ""}`,
   /** The mask its annotator had made, also after the item was settled. */
-  answerMaskUrl: (id: number) => `${BASE}/items/${id}/mask.png?color=true&original=true`,
+  answerMaskUrl: (id: number, frame?: number) => `${BASE}/items/${id}/mask.png?color=true&original=true${frame == null ? "" : `&frame=${frame}`}`,
   frameUrl: (id: number, frame: number) => `${BASE}/items/${id}/frame/${frame}`,
   skeletonTemplates: () => req<{ templates: Record<string, Skeleton>; coordinates: string; visibility: Record<string, string> }>("/skeleton-templates"),
 };

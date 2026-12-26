@@ -210,9 +210,10 @@ are others by now. A video whose frames are saved one by one has a version for e
 Tracks are compared on keyframes and every tenth frame; of keypoints and objects in videos only frames that both labelled. The report
 lists what was mixed up and the files that differ most, with a link to either version. Neither is taken as the truth.
 
-**Decide whose labels count…** in the report shows both versions of each file that differs side by side. Shapes of images and segments of
+**Decide whose labels count…** in the report shows both versions of each file that differs side by side. Two shapes of one class that
+overlap by less than 0.7 are to be decided too, although they count as the same object. Masks differ wherever one side painted more. Shapes of images and segments of
 videos are decided one by one (`1`, `2`, `0` for neither, `Enter` to save); classes, masks, defects and videos with tracks or object masks
-are taken whole from one side, and what fits neither is corrected by hand. The decision is written into the **first** dataset and the
+are taken whole from one side (a slider goes through the labelled frames of a video), and what fits neither is corrected by hand. The decision is written into the **first** dataset and the
 item becomes *reviewed*. What its annotator had answered is kept: the agreement stays as measured, and *Take the decision back* restores it.
 
 In **action projects** the unit is a video of a pose-tracking job. *Add* takes videos in before they are labelled, so that they can be

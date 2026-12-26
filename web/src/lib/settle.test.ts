@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { Differences } from "./annotate";
-import { all, nextOpen, options, taken } from "./settle";
+import { all, labelledFrames, nextOpen, options, taken } from "./settle";
 
 const d = { rows: [
   { first: 1, second: 11, iou: 0.9, differs: false },
@@ -11,6 +11,10 @@ const d = { rows: [
 ] } as unknown as Differences;
 
 describe("settling", () => {
+  it("steps through the frames that anyone labelled", () => {
+    const side = (...frames: number[]) => ({ annotations: frames.map((frame) => ({ shape_type: "bbox", frame })) });
+    expect(labelledFrames({ whole: true, first: side(20, 0), second: side(5, 20) } as unknown as Differences)).toEqual([0, 5, 20]);
+  });
   it("offers only what is there", () => {
     expect(d.rows.map(options)).toEqual([["first", "second", "none"], ["first", "second", "none"], ["first", "none"], ["second", "none"]]);
   });
