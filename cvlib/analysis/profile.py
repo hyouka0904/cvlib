@@ -18,6 +18,7 @@ from __future__ import annotations
 import contextlib
 import copy
 import cProfile
+import itertools
 import math
 import pstats
 import re
@@ -215,8 +216,25 @@ def data_cost(trainer: Any, seconds: float = 8.0, most: int = 128) -> dict[str, 
     else:
         n = len(data)
         order = torch.randperm(n, generator=torch.Generator().manual_seed(0)).tolist()
-        source = (data[order[i % n]] for i in range(max(most, 1) + 1))
+        source = (data[order[i % n]] for i in itertools.count())
     next(source, None)  # opens files that stay open
+    spent, took, stats = 0.0, 0, {}
+    for _ in range(3):
+        again = _timed(source, seconds, most)
+        if not again[1]:  # a stream that has ended
+            break
+        spent, took, stats = again
+        # From Python 3.12 on, cProfile mixes in what other threads do, and then loses who called whom.
+        if sum(v[3] for k, v in stats.items() if _name(k) == "next" and not v[4]) > 0.9 * spent:
+            break
+    if not took:
+        return {"read": 0.0, "prepare": 0.0, "samples": 0, "slow": []}
+    read = min(_reading(stats), spent)
+    return {"read": read / took, "prepare": (spent - read) / took, "samples": took, "slow": _slow(stats, took)}
+
+
+def _timed(source: Iterator[Any], seconds: float, most: int) -> tuple[float, int, dict[Any, Any]]:
+    """Seconds spent on samples, their number, and the profile of it."""
     p, t0, took = cProfile.Profile(), time.perf_counter(), 0
     spent = 0.0
     while took < most and time.perf_counter() - t0 < seconds:
@@ -230,11 +248,7 @@ def data_cost(trainer: Any, seconds: float = 8.0, most: int = 128) -> dict[str, 
             break
         spent += time.perf_counter() - t
         took += 1
-    if not took:
-        return {"read": 0.0, "prepare": 0.0, "samples": 0, "slow": []}
-    stats = pstats.Stats(p).stats  # type: ignore[attr-defined]
-    read = min(_reading(stats), spent)
-    return {"read": read / took, "prepare": (spent - read) / took, "samples": took, "slow": _slow(stats, took)}
+    return spent, took, pstats.Stats(p).stats if took else {}  # type: ignore[attr-defined]
 
 
 def _name(key: tuple[str, int, str]) -> str:

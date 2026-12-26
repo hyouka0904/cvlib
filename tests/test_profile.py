@@ -4,8 +4,11 @@ and leaves nothing behind."""
 from __future__ import annotations
 
 import json
+import sys
+import threading
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 import torch
@@ -17,7 +20,7 @@ from cvlib.custom import sources
 from cvlib.engine import trial
 
 CPU = torch.device("cpu")
-SLEEP = 0.15
+SLEEP = 0.4  # well above what a real step takes on a busy machine
 OWN = ROOT / "examples" / "own_training" / "fit_picture.yaml"
 YOLOX = ROOT / "configs" / "recipes" / "yolox_synthetic_smoke.yaml"
 
@@ -36,7 +39,7 @@ def recipe(request, synthetic_cls, synthetic_dataset):
         return YOLOX, [f"data.{s}.{k}={v}" for s in ("train", "val") for k, v in
                        (("ann_file", synthetic_dataset / f"{s}.json"), ("img_dir", synthetic_dataset / s))
                        ] + ["data.img_size=64", "data.num_workers=0", "train.batch=2"]
-    return OWN, ["train.batch=2", "data.num_workers=0"]
+    return OWN, ["train.batch=2", "data.num_workers=0", "train.steps=10", "train.eval_steps=5"]
 
 
 class SlowData(torch.utils.data.Dataset):
@@ -200,3 +203,22 @@ def test_what_cannot_be_measured(tmp_path):
         jobs.check(jobs.parse({"analysis": "profile", "recipe": str(Path(tmp_path) / "none.yaml")}))
     with pytest.raises(AnalysisError, match="steps"):
         jobs.parse({"analysis": "profile", "recipe": str(OWN), "steps": 1})
+
+
+@pytest.mark.skipif(sys.version_info < (3, 12), reason="cProfile watches one thread there")
+def test_other_threads_do_not_change_what_was_read():
+    ended = threading.Event()
+
+    def busy():
+        for _ in range(8):  # only during the first measurement
+            ended.wait(0.04)
+
+    def read_file():
+        time.sleep(0.2)
+
+    data = SlowData(range(4), read_file)
+    thread = threading.Thread(target=busy)
+    thread.start()
+    cost = profile.data_cost(SimpleNamespace(train_data=data), most=2)
+    thread.join()
+    assert cost["samples"] == 2 and cost["read"] == pytest.approx(0.2, rel=0.3) and cost["prepare"] < 0.05
