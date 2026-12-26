@@ -400,12 +400,13 @@ def prelabel_keypoints(store: AnnotationStore, dataset_id: int, recipe: str | Pa
 
     Only points that are unlabelled and not rejected, or still pending, are written: confirmed points (drawn,
     imported, accepted) and points the user corrected or rejected survive every rerun. Points under ``conf``
-    are left unlabelled. ``mode``: ``unlabeled`` (images whose status is unlabeled) or ``all`` (unlabeled and in
-    progress); finished images are left alone. A video is pre-labelled on every frame that has an instance.
+    are left unlabelled. ``mode``: ``unlabeled`` (images without a confirmed point: drawing the boxes put them in
+    progress) or ``all`` (also images with some); finished images are left alone. A video is pre-labelled on every
+    frame that has an instance.
     The model's skeleton must match the project's (keypoint names, order and flip pairs)."""
     import cv2
 
-    from cvlib.annotate.keypoints import normalise_instance, project_skeleton
+    from cvlib.annotate.keypoints import confirmed_keypoints, normalise_instance, project_skeleton
     from cvlib.annotate.posevideo import fill_points
     from cvlib.engine.predictor import KeypointPredictor
     from cvlib.imageio import imread
@@ -423,8 +424,13 @@ def prelabel_keypoints(store: AnnotationStore, dataset_id: int, recipe: str | Pa
     sk = project_skeleton(project)
     k = sk.num_keypoints
     pred = KeypointPredictor(recipe, weights, overrides, device, expected_skeleton=sk)
-    statuses = {"unlabeled": ("unlabeled",), "all": ("unlabeled", "in_progress")}[mode]
-    todo = [it for it, _ in store.iter_annotations(dataset_id, statuses)]
+    statuses = ("unlabeled", "in_progress")
+
+    def begun(anns: list[dict[str, Any]]) -> bool:
+        return any(any(confirmed_keypoints(normalise_instance(a.get("attributes") or {}, k), k)[2::3])
+                   for a in anns if a["shape_type"] == "keypoints")
+
+    todo = [it for it, anns in store.iter_annotations(dataset_id, statuses) if mode == "all" or not begun(anns)]
     totals = {"items": 0, "instances": 0, "predicted_points": 0, "kept_points": 0, "rejected_points": 0,
               "low_confidence_points": 0, "no_instances": 0, "unreadable": 0, "videos": 0,
               "frames": 0, "changed": 0}

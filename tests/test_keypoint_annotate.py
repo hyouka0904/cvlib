@@ -196,6 +196,13 @@ def test_prelabel_fills_only_free_points_and_keeps_corrections(kpt_project, kpt_
     b = store.get_annotations(it["id"])[0]["attributes"]
     assert b["keypoints"][9:12] == [1.0, 2.0, 2] and b["kp_state"] == ["", "manual", "rejected", "manual", "pending"]
     assert res["kept_points"] == 3 and res["rejected_points"] == 1 and res["predicted_points"] == 1
+    # by default an image with a confirmed point is left alone, and one with boxes only (in progress) is filled in
+    empty = _inst(lid, ann["bbox"], [0] * 15, [""] * 5)
+    store.save_annotations(it["id"], [empty])
+    assert store.get_item(it["id"])["status"] == "in_progress"
+    assert prelabel(store, ds["id"], KPT_SMOKE, str(work / "best.pt"), conf=0.0)["items"] == 1
+    store.save_annotations(it["id"], [_inst(lid, ann["bbox"], b["keypoints"], b["kp_state"], b["kp_conf"])])
+    assert prelabel(store, ds["id"], KPT_SMOKE, str(work / "best.pt"), conf=0.0)["items"] == 0
     # a high floor leaves the free point unlabelled; reject clears the rest
     prelabel(store, ds["id"], KPT_SMOKE, str(work / "best.pt"), conf=1.0, mode="all")
     assert store.resolve_keypoint_pending(ds["id"], accept=False) in (0, 1)

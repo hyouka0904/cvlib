@@ -307,7 +307,7 @@ From the CLI: `cvlib annotate new kites --task keypoint --labels kite --skeleton
 - Points under the confidence threshold stay unlabelled.
 - Only points that are free (unlabelled and not rejected) or still pending are written. Confirmed, manual and
   rejected points are kept, so a rerun never undoes a review.
-- Modes: `unlabeled` and `all` (also in-progress images). Error analysis is not available.
+- Modes: `unlabeled` (unfinished images without a confirmed point) and `all` (also those with some). Error analysis is not available.
 - In a video, every frame that has an instance box is filled.
 
 ### Videos
