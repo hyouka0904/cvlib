@@ -60,7 +60,11 @@ After each milestone: a round of debugging, repeated until it finds nothing new.
   [video-classification.md](docs/features/video-classification.md#your-own-videos). Walked with 12 clips cut from two sample videos (standing,
   walking; 2 epochs on the CPU, so no statement on accuracy): folder with classes, training, suggestions for two more clips,
   correcting one. Checks: the full pytest run had one failure (the wording of a message), fixed and its files repeated;
-  308 vitest, 19 Playwright. Not done: cutting long videos in the GUI, a split by recording.
+  308 vitest, 19 Playwright.
+- **Four additions to labelling done** (2026-12-26, all that needs no GPU): held-out test part, fixed parts and groups (D47); *Least sure* order;
+  segments on the timeline of long videos (D48); names, assignment and agreement of two people (D49). Each was walked through in the GUI. Checks:
+  1388 pytest passed and 2 were skipped (after a last small change to the server's answers the 113 labelling tests were run again), 321 vitest,
+  19 Playwright, CI green on 6c97fad. Next: real people trying it; merging into `main` waits for the user.
 - **M8 done** (installer, updates, first steps): decision D38, [install.md](docs/guides/install.md). `release.yml` installs the
   built files on a clean Ubuntu image and on Windows (into a folder with Chinese characters), trains the practice dataset and
   removes everything again. Left for the user:
