@@ -14,7 +14,7 @@ from collections.abc import Callable, Iterable
 from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Any
 
-from cvlib.annotate.store import CLASS_TASKS, IMAGE_SUFFIXES
+from cvlib.annotate.store import CLASS_TASKS, IMAGE_SUFFIXES, without_clashes
 from cvlib.annotate.video import VIDEO_SUFFIXES
 
 if TYPE_CHECKING:
@@ -137,7 +137,7 @@ def _take(store: AnnotationStore, dataset_id: int, root: Path, files: list[Path]
         if mode == "append":
             old = store.get_annotations(iid)
             have = {a["label_id"] for a in old if a["shape_type"] == "tag" and a["status"] == "accepted"}
-            rows = old + [r for r in rows if r["label_id"] not in have]
+            rows = old + without_clashes(old, [r for r in rows if r["label_id"] not in have])
         store.save_annotations(iid, rows, status=status)
         count += len(rows)
         if progress:

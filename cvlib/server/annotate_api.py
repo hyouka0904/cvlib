@@ -164,6 +164,7 @@ class PrelabelIn(BaseModel):
     mode: str = "unlabeled"
     gpus: int | None = Field(None, ge=0)
     video_step: int = Field(5, ge=1)
+    stretch: float = Field(0.0, ge=0.0, le=3600.0)  # video classification: judge pieces of so many seconds; 0 = whole
     # video objects: carry the masks of a confirmed frame of one video on; without a recipe with the published model
     item_id: int | None = None
     frame: int | None = Field(None, ge=0)
@@ -515,6 +516,8 @@ def annotate_router(store: AnnotationStore, scheduler: Any, recipe_path: Callabl
                                      "experiment's report of what is confused")
         if ds["project"]["task"] in KIT_TASKS and body.mode == "analyze":
             raise HTTPException(422, "error analysis compares upright boxes; use the report of the training job")
+        if body.stretch and ds["project"]["task"] != "video":
+            raise HTTPException(422, "stretch belongs to video classification projects")
         overrides: list[str] = []
         weights = body.weights
         if body.item_id is not None:
@@ -545,6 +548,8 @@ def annotate_router(store: AnnotationStore, scheduler: Any, recipe_path: Callabl
                  "--video-step", str(body.video_step), "--files-dir", str(store.files_dir)]
         if weights:
             extra += ["--weights", weights]
+        if body.stretch:
+            extra += ["--stretch", str(body.stretch)]
         if body.item_id is not None:
             extra += ["--item", str(body.item_id), "--frame", str(body.frame), "--direction", body.direction]
         name = f"{'analyze' if body.mode == 'analyze' else 'prelabel'} {ds['project']['name']}"

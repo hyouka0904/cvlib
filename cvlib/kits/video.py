@@ -10,7 +10,8 @@ sampled at ``clip.fps``).
   split lists of UCF101),
 * ``ann_file`` ``.json`` of a labelled action snapshot (``task: action``): every labelled segment is a sample, cut out
   around the tracked person. The source videos must still be where they were,
-* ``ann_file`` ``.json`` of a video classification snapshot (``task: video``): a class per whole video.
+* ``ann_file`` ``.json`` of a video classification snapshot (``task: video``): a class per whole video, or per labelled
+  stretch of it (``"segment": [first, last]`` of an annotation).
 
 **Metrics.** ``top1``, ``top5`` and mean class accuracy; the probabilities of ``clip.test_clips`` clips, spread evenly
 over the video or segment, are averaged.
@@ -173,10 +174,12 @@ class VideoDataset:
     def _videos(self, data: dict[str, Any]) -> None:
         self.classes = class_map(data["categories"])
         index = {c["id"]: i for i, c in enumerate(self.classes)}
-        label = {a["image_id"]: index[a["category_id"]] for a in data["annotations"]}
-        self.rows = [{"path": v["file_name"], "label": label[v["id"]], "first": 0, "last": None, "boxes": None}
-                     for v in data["images"] if v["id"] in label]
-        gone = [r["path"] for r in self.rows if not Path(r["path"]).is_file()]
+        path = {v["id"]: v["file_name"] for v in data["images"]}
+        for a in data["annotations"]:
+            first, last = a.get("segment") or (0, None)
+            self.rows.append({"path": path[a["image_id"]], "label": index[a["category_id"]], "first": int(first),
+                              "last": last if last is None else int(last), "boxes": None})
+        gone = sorted({r["path"] for r in self.rows if not Path(r["path"]).is_file()})
         if gone:
             raise ValueError(f"{len(gone)} videos of the snapshot are gone, for example {gone[0]}")
 
@@ -227,7 +230,8 @@ class VideoDataset:
         r = self.rows[i]
         clips = torch.stack([self.transform(c, r["boxes"] is not None) for c in self.load(r)])
         return (clips[0] if self.transform.train else clips, {"labels": torch.tensor([r["label"]])},
-                {"file": r["path"], "index": i, "track": r.get("track")})
+                {"file": r["path"], "index": i, "track": r.get("track"),
+                 "segment": (r["first"], r["last"]) if r["last"] is not None else None})
 
 
 class VideoKit(Kit):
@@ -293,8 +297,11 @@ class VideoKit(Kit):
                 probs.append(p)
                 labels.append(y)
                 c = int(p.argmax())
-                track = f" (track {meta['track']})" if meta.get("track") is not None else ""
-                worst.add(Sample(Path(meta["file"]).name + track, float(p[y]), (c != y) + float(p[c] - p[y]),
+                where = [f"track {meta['track']}"] if meta.get("track") is not None else []
+                if meta.get("segment"):  # a video has several samples: the name says which
+                    where.append("frames {}-{}".format(*meta["segment"]))
+                name = Path(meta["file"]).name + (f" ({', '.join(where)})" if where else "")
+                worst.add(Sample(name, float(p[y]), (c != y) + float(p[c] - p[y]),
                                  lambda i=meta["index"]: filmstrip(data.load(data.rows[i])[0]),
                                  f"{names[y]} -> {names[c]} {p[c]:.2f}", float(c == y),
                                  panels=lambda i=meta["index"], t=names[y], q=f"{names[c]} {p[c]:.2f}": (
@@ -302,15 +309,37 @@ class VideoKit(Kit):
         metrics, tables = class_report(np.stack(probs), np.asarray(labels), names)
         return self.report(metrics, worst, len(labels), out, tables, segments_without_boxes=data.skipped)
 
-    def classify(self, model: nn.Module, path: str | Path, device: torch.device) -> np.ndarray:
-        """Class probabilities of a whole video, judged as in :meth:`evaluate`."""
+    def classify(self, model: nn.Module, path: str | Path, device: torch.device, first: int = 0,
+                 last: int | None = None) -> np.ndarray:
+        """Class probabilities of a video, or of its frames ``first`` to ``last``, judged as in :meth:`evaluate`."""
         n, fps = video_info(path)
-        last = max(n - 1, 0)
-        clips = [self.clip.positions(s, last, fps) for s in self.clip.test_starts(0, last, fps)]
+        last = max(n - 1, 0) if last is None else last
+        clips = [self.clip.positions(s, last, fps) for s in self.clip.test_starts(first, last, fps)]
         need = sorted({p for c in clips for p in c})
         frames = {p: as_input(f, f"{path}#{p}") for p, f in zip(need, read_frames(path, need))}
         t = ClipTransform(self.size, self.recipe.get("augment"), False)
         return self.probs(model, torch.stack([t([frames[p] for p in c]) for c in clips]), device).mean(0)
+
+    def stretches(self, model: nn.Module, path: str | Path, device: torch.device, seconds: float,
+                  conf: float = 0.0) -> list[tuple[int, int, np.ndarray]]:
+        """What happens when in a long video: ``(first, last, probabilities)`` of the stretches with one class. Pieces
+        of ``seconds`` are judged one by one; those under ``conf`` are dropped, neighbours of one class joined (the
+        probabilities are their mean). A rest shorter than half a piece belongs to the last one."""
+        n, fps = video_info(path)
+        step = max(round(seconds * fps), 1)
+        starts = list(range(0, max(n, 1), step))
+        if len(starts) > 1 and n - starts[-1] < step / 2:
+            starts.pop()
+        out: list[tuple[int, int, list[np.ndarray]]] = []
+        for first, after in zip(starts, [*starts[1:], max(n, 1)]):
+            p = self.classify(model, path, device, first, after - 1)
+            if p.max() < conf:
+                continue
+            if out and out[-1][1] == first - 1 and out[-1][2][-1].argmax() == p.argmax():
+                out[-1] = (out[-1][0], after - 1, [*out[-1][2], p])
+            else:
+                out.append((first, after - 1, [p]))
+        return [(a, b, np.mean(ps, 0)) for a, b, ps in out]
 
     def predict_clip(self, model: nn.Module, frames: list[np.ndarray], device: torch.device, whole: bool = False
                      ) -> np.ndarray:

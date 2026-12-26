@@ -93,11 +93,12 @@ def prelabel(store: AnnotationStore, dataset_id: int, recipe: str | Path, weight
              conf: float = 0.3, mode: str = "unlabeled", iou_thr: float = 0.5, device: str | None = None,
              overrides: list[str] | None = None, progress: Callable[[int, int], None] | None = None,
              video_step: int = 5, item: int | None = None, frame: int | None = None,
-             direction: str = "forward") -> dict[str, Any]:
+             direction: str = "forward", stretch: float = 0.0) -> dict[str, Any]:
     """Run a model over a dataset's items. Videos are sampled every ``video_step`` frames: pre-labelling
     links the detections into pending tracks; ``analyze`` compares them with the tracks on those frames
     and on every keyframe. ``item``, ``frame`` and ``direction`` belong to video object projects, see
-    :func:`cvlib.annotate.prelabel_kits.prelabel_kit`."""
+    :func:`cvlib.annotate.prelabel_kits.prelabel_kit`; ``stretch`` to video classification, see
+    :func:`prelabel_classify`."""
     import cv2
 
     from cvlib.imageio import imread
@@ -106,11 +107,14 @@ def prelabel(store: AnnotationStore, dataset_id: int, recipe: str | Path, weight
     if mode not in MODES:
         raise ValueError(f"mode must be one of {', '.join(MODES)}")
     ds = store.get_dataset(dataset_id)
+    if stretch and ds["project"]["task"] != "video":
+        raise ValueError("stretch belongs to video classification projects")
     if ds["project"]["task"] in KIT_TASKS:
         return prelabel_kit(store, dataset_id, recipe, weights, conf, mode, device, overrides, progress, item, frame,
                             direction)
     if ds["project"].get("task") in CLASS_TASKS:
-        return prelabel_classify(store, dataset_id, recipe, weights, conf, mode, device, overrides, progress)
+        return prelabel_classify(store, dataset_id, recipe, weights, conf, mode, device, overrides, progress,
+                                 stretch=stretch)
     if ds["project"].get("task") == "semantic_seg":
         return prelabel_segment(store, dataset_id, recipe, weights, conf, mode, device, overrides, progress)
     if ds["project"].get("task") == "keypoint":
@@ -242,7 +246,7 @@ def classifier_mapping(model_classes: list[dict[str, Any]] | None, model_names: 
 def prelabel_classify(store: AnnotationStore, dataset_id: int, recipe: str | Path, weights: str | None,
                       conf: float = 0.0, mode: str = "unlabeled", device: str | None = None,
                       overrides: list[str] | None = None, progress: Callable[[int, int], None] | None = None,
-                      batch: int = 16) -> dict[str, Any]:
+                      batch: int = 16, stretch: float = 0.0) -> dict[str, Any]:
     """Pre-label a classification dataset with a classifier: each image gets its predicted class as a
     *pending* image tag (``source: model``) with the confidence and the top-3 classes (``_top``). The videos of a
     video classification dataset get theirs from a video classifier.
@@ -250,7 +254,10 @@ def prelabel_classify(store: AnnotationStore, dataset_id: int, recipe: str | Pat
     Images that already have an accepted class (manual or reviewed) are never touched; earlier model
     predictions are replaced. ``mode``: ``unlabeled`` (status unlabeled) or ``all`` (unlabeled and in
     progress). A prediction under ``conf`` is not stored (counted as ``low_confidence``). Videos among
-    images are skipped."""
+    images are skipped.
+
+    ``stretch`` (seconds, videos only): judge a video in pieces of that length instead of as a whole; neighbouring
+    pieces of one class become one pending segment."""
     import cv2
 
     from cvlib.imageio import imread
@@ -266,7 +273,7 @@ def prelabel_classify(store: AnnotationStore, dataset_id: int, recipe: str | Pat
         raise ValueError("the project needs at least two classes")
     pred: Any
     if videos := project["task"] == "video":
-        pred, batch = _VideoClassifier(recipe, weights, overrides, device), 1
+        pred, batch = _VideoClassifier(recipe, weights, overrides, device, stretch, conf), 1
     else:
         from cvlib.engine.predictor import ClassifierPredictor
 
@@ -300,16 +307,16 @@ def prelabel_classify(store: AnnotationStore, dataset_id: int, recipe: str | Pat
                 totals["changed"] += 1
                 continue
             totals["items"] += 1
-            new = []
-            if sc.score >= conf:
-                top = [[mapping[i], round(v, 5)] for i, v in sc.topk(3)]
-                new = [{"shape_type": "tag", "geometry": [], "label_id": mapping[sc.label],
-                        "attributes": {"_top": top}, "confidence": round(sc.score, 5), "source": "model",
-                        "status": "pending"}]
-                totals["predictions"] += 1
-            else:
-                totals["low_confidence"] += 1
-            store.save_annotations(it["id"], _without_predictions(anns) + new, status=it["status"])
+            pieces = sc if stretch else [([], sc)] if sc.score >= conf else []
+            new = [{"shape_type": "tag", "geometry": span, "label_id": mapping[one.label],
+                    "attributes": {"_top": [[mapping[i], round(v, 5)] for i, v in one.topk(3)]},
+                    "confidence": round(one.score, 5), "source": "model", "status": "pending"} for span, one in pieces]
+            totals["predictions"] += len(new)
+            totals["low_confidence"] += not new
+            kept = _without_predictions(anns)
+            if stretch:  # what is left are classes the project no longer has, of which a video with segments has none
+                kept = [a for a in kept if a["shape_type"] != "tag"]
+            store.save_annotations(it["id"], kept + new, status=it["status"])
         queue.clear()
 
     for it in _progressed(todo, progress):
@@ -336,7 +343,8 @@ def prelabel_classify(store: AnnotationStore, dataset_id: int, recipe: str | Pat
 class _VideoClassifier:
     """A video classifier with the methods of ``ClassifierPredictor`` that pre-labelling uses."""
 
-    def __init__(self, recipe: str | Path, weights: str, overrides: list[str] | None, device: str | None) -> None:
+    def __init__(self, recipe: str | Path, weights: str, overrides: list[str] | None, device: str | None,
+                 stretch: float = 0.0, conf: float = 0.0) -> None:
         from cvlib.core.config import load_recipe
         from cvlib.kits.run import KitModel
         from cvlib.tasks import recipe_task
@@ -346,14 +354,19 @@ class _VideoClassifier:
             raise ValueError(f"{recipe} is a {task.label.lower()} recipe, not a video classifier")
         self.model = KitModel(rec, weights, device)
         self.classes, self.names = self.model.kit.classes, self.model.kit.names()
+        self.stretch, self.conf = stretch, conf
 
     def classify(self, paths: list[str]) -> list[Any]:
+        """``ClassScores`` of each video, or with ``stretch`` its ``([first, last], ClassScores)``."""
         import torch
 
         from cvlib.detectors.classifier import ClassScores
 
         m = self.model
         with torch.inference_mode():
+            if self.stretch:
+                return [[([a, b], ClassScores(torch.from_numpy(p))) for a, b, p in
+                         m.kit.stretches(m.det, path, m.device, self.stretch, self.conf)] for path in paths]
             return [ClassScores(torch.from_numpy(m.kit.classify(m.det, p, m.device))) for p in paths]
 
 

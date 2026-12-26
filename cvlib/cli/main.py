@@ -942,7 +942,7 @@ def cmd_prelabel(args: argparse.Namespace) -> int:
     store = AnnotationStore(args.db, getattr(args, "files_dir", None))
     out = prelabel(store, args.dataset, args.recipe, args.weights, args.conf, args.mode, args.iou, args.device,
                    args.set, progress_writer(args.progress), video_step=args.video_step, item=args.item,
-                   frame=args.frame, direction=args.direction)
+                   frame=args.frame, direction=args.direction, stretch=args.stretch)
     text = json.dumps(out, indent=2)
     if args.save:
         Path(args.save).write_text(text, encoding="utf-8")
@@ -2085,6 +2085,8 @@ def build_parser() -> argparse.ArgumentParser:
                     help="unlabeled / all unfinished items get pending boxes; analyze marks FP / FN on finished items")
     pl.add_argument("--iou", type=float, default=0.5, help="IoU for matching in analyze mode")
     pl.add_argument("--video-step", type=int, default=5, help="videos: run the model every n-th frame")
+    pl.add_argument("--stretch", type=float, default=0.0, metavar="SECONDS",
+                    help="video classification: judge pieces of this length and suggest segments, not one class")
     pl.add_argument("--item", type=int, help="video objects: only this video; its masks are carried on from --frame")
     pl.add_argument("--frame", type=int, help="video objects: a confirmed frame of --item, counted from 0")
     pl.add_argument("--direction", choices=["forward", "backward", "both"], default="forward",

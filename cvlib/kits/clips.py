@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections import Counter
 from collections.abc import Iterator
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
@@ -49,14 +50,46 @@ def video_info(path: str | Path) -> tuple[int, float]:
         cap.release()
 
 
+FAR = 120  # frames from the start; nearer ones are not worth a seek
+
+
+@lru_cache(maxsize=4096)
+def _seeks_right(path: str, _: float) -> bool:
+    """Whether a seek in this file lands on the frame that decoding from the start gives: not so in some codecs."""
+    probes, seen = (FAR - 1, FAR // 2 + 3), {}
+    cap = cv2.VideoCapture(path)
+    try:
+        for i in range(FAR):
+            if not cap.grab():
+                return False
+            if i in probes:
+                seen[i] = cap.retrieve()[1]
+        for i in probes:
+            cap.set(cv2.CAP_PROP_POS_FRAMES, i)
+            ok, frame = cap.read()
+            if not ok or not np.array_equal(frame, seen[i]):
+                return False
+        return True
+    finally:
+        cap.release()
+
+
 def read_frames(path: str | Path, positions: list[int]) -> list[np.ndarray]:
-    """The frames at ``positions`` (ascending); past the end of the video its last frame is repeated. Reads from the
-    start, since seeking lands on wrong frames in some codecs."""
+    """The frames at ``positions`` (ascending); past the end of the video its last frame is repeated. Jumps to the first
+    one when that is far into a file whose seeks were found to be exact, else reads from the start."""
     cap = cv2.VideoCapture(str(path))
     if not cap.isOpened():
         raise ValueError(f"cannot read the video {path}")
     want, got, last, i = set(positions), {}, None, 0
     try:
+        if positions[0] >= FAR and _seeks_right(str(path), Path(path).stat().st_mtime):
+            cap.set(cv2.CAP_PROP_POS_FRAMES, positions[0])
+            ok, frame = cap.read()
+            if ok:
+                got[positions[0]], last, i = frame, frame, positions[0] + 1
+            else:  # past the end
+                cap.release()
+                cap = cv2.VideoCapture(str(path))
         while i <= positions[-1] and cap.grab():
             if i in want or i == positions[-1]:
                 ok, frame = cap.retrieve()

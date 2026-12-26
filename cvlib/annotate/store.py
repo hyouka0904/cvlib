@@ -47,7 +47,8 @@ DONE = ("done", "reviewed")
 # tracks; the classes are the project's labels, see cvlib.annotate.actions), "rotated" (boxes with an angle, see
 # cvlib.annotate.shapes), "ocr" (boxes with a text, cvlib.annotate.texts), "anomaly" (normal and defective images,
 # cvlib.annotate.anomaly), "panoptic" (a segment per pixel, cvlib.annotate.panoptic), "vos" (masks of objects in
-# video frames, cvlib.annotate.videomask) and "video" (like classify, with one class per whole video)
+# video frames, cvlib.annotate.videomask) and "video" (like classify, with one class per whole video
+# or per labelled stretch of it)
 PROJECT_TASKS = ("detect", "classify", "semantic_seg", "keypoint", "action", "rotated", "ocr", "anomaly", "panoptic",
                  "vos", "video")
 CLASS_TASKS = ("classify", "video")  # one class per file: the project's tags
@@ -153,6 +154,40 @@ def _with_ids(entries: Iterable[dict[str, Any]], colours: bool, floor: int = 0) 
     if len(set(names)) != len(names):
         raise ValueError("label names must be unique")
     return out
+
+
+def segment_of(a: dict[str, Any]) -> tuple[int, int] | None:
+    """First and last frame (both belong to it) of a labelled stretch of a video, a tag with ``geometry [first, last]``;
+    None for the class of a whole file."""
+    g = a.get("geometry") or []
+    return (int(g[0]), int(g[1])) if a.get("shape_type") == "tag" and len(g) == 2 else None
+
+
+def without_clashes(old: list[dict[str, Any]], new: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The tags of ``new`` that can be added to the tags ``old`` of a video: no segment over another one, and no
+    class of the whole video next to segments."""
+    spans = [s for a in old if (s := segment_of(a))]
+    whole = any(a.get("shape_type") == "tag" and not segment_of(a) for a in old)
+
+    def fits(a: dict[str, Any]) -> bool:
+        s = segment_of(a)
+        return not spans if s is None else not whole and all(s[0] > b or s[1] < a0 for a0, b in spans)
+
+    return [a for a in new if fits(a)]
+
+
+def _check_segments(it: Item, rows: Sequence[Annotation]) -> None:
+    """A video of a video classification project has one class, or segments that do not overlap."""
+    spans = sorted((int(r.geometry[0]), int(r.geometry[1])) for r in rows if r.geometry)
+    if spans and len(spans) != len(rows):
+        raise ValueError("a video has either one class or labelled segments, not both")
+    for first, last in spans:
+        if first < 0 or last < first or (it.frames and last >= it.frames):
+            raise ValueError(f"the segment {first}-{last} is outside the video ({it.frames} frames) or ends before "
+                             "it starts")
+    for (a0, a1), (b0, b1) in zip(spans, spans[1:]):
+        if b0 <= a1:
+            raise ValueError(f"the segments {a0}-{a1} and {b0}-{b1} overlap")
 
 
 def _doubt(rows: Iterable[Annotation]) -> float | None:
@@ -528,13 +563,19 @@ class AnnotationStore(SegmentationStore, KeypointStore, PoseVideoStore, ActionSt
                 nxt = offset + limit if more else None
             items = [r.to_dict() for r in rows]
             # image-level tags of the page (a classification image's class, accepted or suggested), one query
-            tags: dict[int, dict[str, list[int]]] = {}
+            tags: dict[int, dict[str, Any]] = {}
             if rows:
-                for item_id, label_id, st in s.execute(
-                        select(Annotation.item_id, Annotation.label_id, Annotation.status)
+                for item_id, label_id, st, geometry in s.execute(
+                        select(Annotation.item_id, Annotation.label_id, Annotation.status, Annotation.geometry)
                         .where(Annotation.item_id.in_([r.id for r in rows]), Annotation.shape_type == "tag")
                         .order_by(Annotation.id)):
-                    tags.setdefault(item_id, {"accepted": [], "pending": []}).setdefault(st, []).append(label_id)
+                    of = tags.setdefault(item_id, {"accepted": [], "pending": []})
+                    if not geometry:
+                        of.setdefault(st, []).append(label_id)
+                    else:  # labelled stretches of a video: each class once, and how many there are
+                        of["segments"] = of.get("segments", 0) + 1
+                        if label_id not in of.setdefault(st, []):
+                            of[st].append(label_id)
             for it in items:
                 it["tags"] = tags.get(it["id"], {"accepted": [], "pending": []})
             return {"items": items, "next": nxt}
@@ -634,6 +675,10 @@ class AnnotationStore(SegmentationStore, KeypointStore, PoseVideoStore, ActionSt
                     raise ValueError("a shape's geometry is a flat list of numbers") from None
                 if not all(math.isfinite(v) for v in geom):
                     raise ValueError("a shape's geometry must be finite numbers")
+                if shape == "tag" and geom and (project.task != "video" or len(geom) != 2
+                                                or any(v != int(v) for v in geom)):
+                    raise ValueError("a tag has no geometry; only in a video classification project it can have "
+                                     "[first frame, last frame]")
                 if shape == "bbox" and (len(geom) != 4 or geom[2] <= 0 or geom[3] <= 0):
                     raise ValueError("a bbox needs [x, y, w, h] with positive width and height")
                 if shape == "polygon" and (len(geom) < 6 or len(geom) % 2 or polygon_area(geom) <= 0):
@@ -664,6 +709,8 @@ class AnnotationStore(SegmentationStore, KeypointStore, PoseVideoStore, ActionSt
                     source=a.get("source", "manual"), status=a.get("status", "accepted"),
                     confidence=a.get("confidence"), flag=a.get("flag", "") or "",
                     created_by=int(a.get("created_by", 1)), updated_at=float(a.get("updated_at") or now)))
+            if project.task == "video":
+                _check_segments(it, rows)
             old = delete(Annotation).where(Annotation.item_id == item_id)
             s.execute(old if frame is None else old.where(Annotation.frame == frame))
             s.add_all(rows)
@@ -797,12 +844,15 @@ class AnnotationStore(SegmentationStore, KeypointStore, PoseVideoStore, ActionSt
         * ``multiple``: finished images with more than one accepted class (single-label: left out).
         * ``not_done``: one accepted class but not marked done or reviewed yet: left out.
         * ``videos``: video items of an image classification project (it works on still images): left out. In a
-          video classification project every item is a video, and what is said of images here holds for them.
+          video classification project every item is a video, and what is said of images here holds for them. There
+          a video may have labelled segments instead of one class: any number of classes, each segment counts.
+          ``segments`` is their number in the used videos.
 
         ``per_class`` counts the used images per class; ``examples`` lists a few item ids per reason."""
         ds = self.get_dataset(dataset_id)
         classes, stills = ds["project"]["tags"], ds["project"]["task"] != "video"
-        counts = {"total": 0, "labeled": 0, "unlabeled": 0, "pending": 0, "multiple": 0, "not_done": 0, "videos": 0}
+        counts = {"total": 0, "labeled": 0, "unlabeled": 0, "pending": 0, "multiple": 0, "not_done": 0, "videos": 0,
+                  "segments": 0}
         per_class: Counter[int] = Counter()
         ex: dict[str, list[int]] = {k: [] for k in ("unlabeled", "pending", "multiple", "not_done", "videos")}
 
@@ -817,14 +867,19 @@ class AnnotationStore(SegmentationStore, KeypointStore, PoseVideoStore, ActionSt
             if it["kind"] == "video" and stills:
                 note("videos", it["id"])
                 continue
-            accepted = {a["label_id"] for a in anns
-                        if a["shape_type"] == "tag" and a["status"] == "accepted" and a["label_id"] in known}
+            tags = [a for a in anns
+                    if a["shape_type"] == "tag" and a["status"] == "accepted" and a["label_id"] in known]
+            accepted, cut = {a["label_id"] for a in tags}, any(segment_of(a) for a in tags)
             if not accepted:
                 note("unlabeled", it["id"])
                 if any(a["shape_type"] == "tag" and a["status"] == "pending" and a["label_id"] in known for a in anns):
                     note("pending", it["id"])
             elif it["status"] not in DONE:
                 note("not_done", it["id"])
+            elif cut:
+                counts["labeled"] += 1
+                counts["segments"] += len(tags)
+                per_class.update(a["label_id"] for a in tags)
             elif len(accepted) > 1:
                 note("multiple", it["id"])
             else:
@@ -993,19 +1048,23 @@ class AnnotationStore(SegmentationStore, KeypointStore, PoseVideoStore, ActionSt
     def classification_coco(self, dataset_id: int) -> dict[str, Any]:
         """The usable images of a classification dataset (see :meth:`classification_stats`) as a classification
         file: categories are the project's classes (tag ids), one annotation per image. In the file of a video
-        classification dataset (``"task": "video"``) ``images`` lists the videos."""
+        classification dataset (``"task": "video"``) ``images`` lists the videos, and a labelled segment is an
+        annotation with ``"segment": [first frame, last frame]``."""
         ds = self.get_dataset(dataset_id)
         task = ds["project"]["task"]
         classes = ds["project"]["tags"]
         known = {c["id"] for c in classes}
         images, annotations = [], []
         for it, anns in self.iter_annotations(dataset_id, DONE):
-            accepted = {a["label_id"] for a in anns if a["shape_type"] == "tag" and a["label_id"] in known}
-            if (it["kind"] == "video") != (task == "video") or len(accepted) != 1:  # same rule as classification_stats
-                continue
+            tags = [a for a in anns if a["shape_type"] == "tag" and a["label_id"] in known]
+            accepted, cut = {a["label_id"] for a in tags}, [a for a in tags if segment_of(a)]
+            if (it["kind"] == "video") != (task == "video") or not (cut or len(accepted) == 1):
+                continue  # same rule as classification_stats
             images.append({"id": it["id"], "file_name": it["path"], "width": it["width"], "height": it["height"],
                            "status": it["status"]})
-            annotations.append({"id": len(annotations) + 1, "image_id": it["id"], "category_id": accepted.pop()})
+            for a in sorted(cut, key=lambda a: a["geometry"]) or tags[:1]:
+                annotations.append({"id": len(annotations) + 1, "image_id": it["id"], "category_id": a["label_id"],
+                                    **({"segment": list(segment_of(a))} if cut else {})})
         return {"task": task, "info": {"description": ds["project"]["name"]},
                 "categories": [{"id": c["id"], "name": c["name"]} for c in classes],
                 "images": images, "annotations": annotations}
@@ -1023,17 +1082,20 @@ class AnnotationStore(SegmentationStore, KeypointStore, PoseVideoStore, ActionSt
             raise ValueError(f"no {FILE_KIND.get(full['task'], 'image')} is ready: {c['unlabeled']} have no accepted "
                              f"class ({c['pending']} with pending predictions), {c['not_done']} are not marked done, "
                              f"{c['multiple']} have several classes")
-        of = {a["image_id"]: a["category_id"] for a in full["annotations"]}
+        # videos with labelled segments, usually of several classes, give their share together; none is cut in two
+        of = {a["image_id"]: 0 if "segment" in a else a["category_id"] for a in full["annotations"]}
         held = divide(self.Session, dataset_id, sorted(of), plan, of)
         names = {c["id"]: c["name"] for c in full["categories"]}
 
         def build(keep: Callable[[int], bool], _: Path, part_name: str) -> tuple[dict[str, Any], dict[str, Any]]:
             part = coco_part(full, keep)
             per = Counter(a["category_id"] for a in part["annotations"])
-            return part, {"images": len(part["images"]), "per_class": {n: per.get(c, 0) for c, n in names.items()}}
+            cut = {"segments": n} if (n := sum("segment" in a for a in part["annotations"])) else {}
+            return part, {"images": len(part["images"]), **cut,
+                          "per_class": {n: per.get(c, 0) for c, n in names.items()}}
 
         counts = {"task": full["task"], "skipped": {k: v for k, v in stats["counts"].items()
-                                                  if k not in ("total", "labeled")}}
+                                                  if k not in ("total", "labeled", "segments")}}
         return write_snapshot(self.Session, self.files_dir, dataset_id, name, plan, held, build, counts)
 
     def training_name(self, snapshot_id: int, recipe: str | Path) -> str:

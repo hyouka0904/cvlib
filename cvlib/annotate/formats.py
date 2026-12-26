@@ -22,7 +22,15 @@ import yaml
 
 from cvlib.annotate.folders import add_pictures, export_class_folders, import_class_folders, same_pictures
 from cvlib.annotate.shapes import normal_box, polygon_to_box, quad_to_box
-from cvlib.annotate.store import CLASS_TASKS, DONE, AnnotationStore, polygon_area, shape_box
+from cvlib.annotate.store import (
+    CLASS_TASKS,
+    DONE,
+    AnnotationStore,
+    polygon_area,
+    segment_of,
+    shape_box,
+    without_clashes,
+)
 from cvlib.annotate.texts import read_icdar
 from cvlib.annotate.video import shapes_at, tracks
 
@@ -292,6 +300,7 @@ def _classes_file(store: AnnotationStore, dataset_id: int, statuses: tuple[str, 
     """A classification project's images and their classes in the layout of
     :mod:`cvlib.data.classification` (``"task": "classify"``, or ``"video"`` with
     videos in ``images``; one ``category_id`` per annotation, no boxes).
+    A labelled stretch of a video has its ``segment`` ``[first frame, last frame]``.
     Pending predictions are included only with ``include_pending`` (with ``score`` and ``status``)."""
     project = store.get_dataset(dataset_id)["project"]
     known = {c["id"] for c in project["tags"]}
@@ -305,6 +314,8 @@ def _classes_file(store: AnnotationStore, dataset_id: int, statuses: tuple[str, 
             if a["shape_type"] == "tag" and a["label_id"] in known:
                 rec = {"id": len(annotations) + 1, "image_id": it["id"], "category_id": a["label_id"],
                        "source": a["source"]}
+                if cut := segment_of(a):
+                    rec["segment"] = list(cut)
                 if a["status"] != "accepted":
                     rec.update(status=a["status"], score=a.get("confidence"))
                 annotations.append(rec)
@@ -521,7 +532,8 @@ def _import(store: AnnotationStore, dataset_id: int, fmt: str, files: dict[str, 
             for a in coco.get("annotations", []):
                 anns_of.setdefault(a["image_id"], []).append(a)
             for im in coco.get("images", []):
-                rows = [{"shape_type": "tag", "geometry": [], "label_id": ids[cat_names[a["category_id"]]],
+                rows = [{"shape_type": "tag", "geometry": a.get("segment") or [],
+                         "label_id": ids[cat_names[a["category_id"]]],
                          "source": a.get("source", "import"), "confidence": a.get("score"),
                          "status": "pending" if a.get("status") == "pending" else "accepted"}
                         for a in anns_of.get(im["id"], [])]
@@ -646,7 +658,7 @@ def _import(store: AnnotationStore, dataset_id: int, fmt: str, files: dict[str, 
             if top:  # tracks of the import keep their own ids after the item's tracks
                 rows = [dict(a, track_id=a["track_id"] + top) if a.get("track_id") is not None else a
                         for a in rows]
-            rows = old + rows
+            rows = old + (without_clashes(old, rows) if task == "video" else rows)
         store.save_annotations(iid, rows, status=status)
         boxes += len(rows)
         if progress:

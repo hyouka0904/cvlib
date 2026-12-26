@@ -58,7 +58,7 @@ def test_readiness_counts_and_stratified_snapshot(project):
     store.save_annotations(items["val_00008.jpg"]["id"], [tag(ids["blue"], "pending", "model", 0.9)], status="done")
     st = store.stats(did)["classification"]
     assert st["counts"] == {"total": 9, "labeled": 6, "unlabeled": 1, "pending": 1, "multiple": 1, "not_done": 1,
-                            "videos": 0}
+                            "videos": 0, "segments": 0}
     assert st["examples"]["multiple"] == [items["val_00006.jpg"]["id"]]
     assert [c["count"] for c in st["per_class"]] == [2, 2, 2] and st["empty_classes"] == []
     listed = {it["name"]: it["tags"] for it in store.list_items(did)["items"]}  # each thumbnail's class
