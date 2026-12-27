@@ -109,7 +109,9 @@ After each milestone: a round of debugging, repeated until it finds nothing new.
 - **Faster start, transfer, data and CI** (2026-12-27, on `claude`): decision D53. Commands that only look and the start of the server load
   no PyTorch; GUI pages load one by one (first page 1840 KB to 639 KB, 216 KB as gzip); text answers are compressed; dataset statistics
   and checks read rows without ORM objects (20,000 images, 100,000 boxes: 3.0 s to 1.4 s); mosaic + mixup 22 ms to 16 ms per image with the
-  same bytes. CI: 3 + 3 + 4 test shards with new times, browser flows on two machines. Checked: `pytest` 1422 passed, 2 skipped; Vitest
+  same bytes. CI: 3 + 3 + 6 test shards with new times, the keypoint test
+  model trained once per shard, browser flows on two machines (only `flows.spec.ts` needs trained models): 412 s before, 257 s at 7ad53f5.
+  Fixed: an edit made while "Load theirs" was still loading was lost without a word (all annotation editors). Checked: `pytest` 1422 passed, 2 skipped; Vitest
   339 passed; Playwright 27 passed. Disk: a full test run needs several GB free. Next: merge into `main` when the user asks.
 
 ## Where things are
@@ -202,7 +204,7 @@ Per-pixel classes for still images, wired into annotation, training, the GUI and
 [docs/features/semantic-segmentation.md](docs/features/semantic-segmentation.md); decisions D14 (mask encoding,
 0 = ignore) and D15 (mIoU rule, `best.pt` = mIoU).
 
-- CI: pytest runs in duration-balanced shards (`CVLIB_SHARD=i/n`, `tests/durations.json`; two on Ubuntu, three on
+- CI: pytest runs in duration-balanced shards (`CVLIB_SHARD=i/n`, `tests/durations.json`; at first two on Ubuntu, three on
   Windows); CI wall time 3.1 min before this round, 2.2 min at 6fd1af9 (Ubuntu shards 1.3–1.7 min, Windows 1.4–2.1 min); pushes run CI
   only on `main` / `claude` (feature branches run through their PR); a slow pipeline test uses 40 frames.
 - Core: `semantic_seg` task, `SegHead` (FPN decoder), `SegmentationCriterion` (ignore 255, safe all-ignore batch),

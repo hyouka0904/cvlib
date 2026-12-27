@@ -83,7 +83,10 @@ export function VideoMaskAnnotate({ id, walk, dataset }: { id: number; walk?: st
           try { next = await ann.saveFrameMask(job.id, job.frame, job.data); } catch (e) {
             if (!(e instanceof Superseded)) throw e;
             unsaved.current.delete(key); // the frame is shown as the other person left it
-            if (current.current === job.id) setTurn((n) => n + 1);
+            if (current.current === job.id) {
+              setShown((s) => (s?.frame === job.frame ? null : s)); // not to be drawn on until theirs is loaded
+              setTurn((n) => n + 1);
+            }
             lost = true;
             continue;
           }

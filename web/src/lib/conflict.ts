@@ -2,9 +2,14 @@
 import { create } from "zustand";
 
 interface Question { by: string; answer: (mine: boolean) => void }
-export const useConflict = create<{ asked: Question | null }>(() => ({ asked: null }));
-/** Whether the question is on the screen: it has the keys then. */
-export const inConflict = () => useConflict.getState().asked != null;
+export const useConflict = create<{ asked: Question | null; loading: boolean }>(() => ({ asked: null, loading: false }));
+/** Whether the question is on the screen, or the other version is still on its way: no key or click may edit then. */
+export const inConflict = () => { const s = useConflict.getState(); return s.asked != null || s.loading; };
+/** Load the other version. Until ``load`` has put it on the screen, an edit would be made on the old one and be lost. */
+export async function loadTheirs(load: () => Promise<unknown>) {
+  useConflict.setState({ loading: true });
+  try { await load(); } finally { useConflict.setState({ loading: false }); }
+}
 
 let turn: Promise<unknown> = Promise.resolve();
 /** Ask, one question after the other. ``true``: keep mine. */

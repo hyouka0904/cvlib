@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import "../i18n";
 import { setLang } from "../i18n";
 import { ann, type DatasetInfo, type Item } from "../lib/annotate";
+import { inConflict, Superseded } from "../lib/conflict";
 import { Annotate } from "./Annotate";
 
 const item: Item = {
@@ -59,6 +60,44 @@ describe("segments of a long video", () => {
     await saved([]);
     key("1"); // now the whole video has the class
     await saved([[[], 1]]);
+  });
+});
+
+describe("somebody else's labels taken instead of one's own", () => {
+  afterEach(() => vi.restoreAllMocks());
+  it("takes no key until they are on the screen, and drops what was built on the old ones", async () => {
+    setLang("en");
+    const film = { ...item, kind: "video", frames: 10, fps: 10, name: "1.mp4" } as Item;
+    const tags = ["run", "jump", "wave"].map((name, i) => ({ id: i + 1, name, color: "#f00" }));
+    const tag = (label_id: number) => ({ shape_type: "tag", geometry: [], label_id, attributes: {}, source: "manual", status: "accepted" });
+    vi.spyOn(ann, "dataset").mockResolvedValue({ ...dataset, project: { ...dataset.project, task: "video", labels: [], tags } } as never);
+    vi.spyOn(ann, "items").mockResolvedValue({ items: [film], next: null, total: 1 } as never);
+    let theirs!: () => void;
+    let changed = false;
+    vi.spyOn(ann, "item").mockImplementation(async () => (!changed ? { item: film, annotations: [], prev: null, next: null } as never : new Promise((done) => { theirs = () => done({ item: film, annotations: [tag(3)], prev: null, next: null } as never); })));
+    let refuse!: () => void;
+    const save = vi.spyOn(ann, "save").mockImplementationOnce(() => new Promise((_, no) => { refuse = () => { changed = true; no(new Superseded("changed")); }; }))
+      .mockImplementation(async (_id, anns) => ({ item: film, annotations: anns }));
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <MemoryRouter initialEntries={["/annotate/1"]}><Routes><Route path="/annotate/:id" element={<Annotate />} /></Routes></MemoryRouter>
+      </QueryClientProvider>,
+    );
+    await screen.findByTestId("cuts-panel");
+    const key = (k: string, more = {}) => fireEvent.keyDown(window, { key: k, ...more });
+    key("1"); key("s", { ctrlKey: true });
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(1));
+    key("2"); // while the save is on its way
+    await act(async () => refuse());
+    await waitFor(() => expect(theirs).toBeTruthy());
+    expect(inConflict()).toBe(true);
+    key("1"); // nothing to edit yet
+    await act(async () => theirs());
+    await waitFor(() => expect(inConflict()).toBe(false));
+    await new Promise((r) => setTimeout(r, 900)); // longer than the wait before a save
+    expect(save).toHaveBeenCalledTimes(1);
+    key("2"); key("s", { ctrlKey: true }); // the very next key counts
+    await waitFor(() => expect(save.mock.calls[1]?.[1].map((a) => a.label_id)).toEqual([2]));
   });
 });
 

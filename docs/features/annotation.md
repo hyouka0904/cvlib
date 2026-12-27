@@ -192,7 +192,7 @@ A person is a **name, not an account**: it is typed under *People* on the datase
 (`X-Annotator`, percent-encoded UTF-8). Whoever has the server's key can open everything under every name; there are no roles.
 
 When two people have the same item open, the second save is not written: the page says who changed the labels and asks whether to load
-theirs or keep yours. An item comes with a `version`, a save sends it back as `X-Base`, and `409` (`X-Changed-By`) means that the labels
+theirs or keep yours; the editor takes no input until theirs is on the screen. An item comes with a `version`, a save sends it back as `X-Base`, and `409` (`X-Changed-By`) means that the labels
 are others by now. A video whose frames are saved one by one has a version for each frame. A save without `X-Base` is not checked.
 
 - An item has `labeled_by`, the last person who saved it before it was finished, `reviewed_by`, who set it to *reviewed*, and

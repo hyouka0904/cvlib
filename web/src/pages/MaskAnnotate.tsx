@@ -1,6 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import clsx from "clsx";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate } from "react-router-dom";
 
@@ -10,7 +11,7 @@ import { Choice, Layer, MAX_BRUSH, MaskStage, SHAPE_KEYS, SHAPES, typesText, use
 import { ItemPeople } from "../components/PeoplePanel";
 import { Button, ErrorBox, Loading, Tag } from "../components/ui";
 import { ann, STATUS_TONE, type DatasetInfo, type Item, type ItemStatus } from "../lib/annotate";
-import { adopt, inConflict, Superseded } from "../lib/conflict";
+import { adopt, inConflict, loadTheirs, Superseded } from "../lib/conflict";
 import { classPixels, isStuff, mergeStuff, segmentColor, targetSegment, type SegmentTable } from "../lib/segments";
 import {
   acceptPending, fillChanges, fillRegion, histogram, maskRgba, proposeRegion, rejectPending, UNLABELLED, visiblePending,
@@ -72,12 +73,14 @@ export function MaskAnnotate({ id, walk, dataset }: { id: number; walk?: string;
    * in order (the server never gets an older mask after a newer one), and each saves the layers as they were when
    * it was asked for; an edit made while it runs stays unsaved and is saved next. */
   const queue = useRef<Promise<unknown>>(Promise.resolve());
+  const old = useRef(0); // how often the labels of somebody else took the place of ours
   const [again, setAgain] = useState(0); // loaded a second time, with the labels of somebody else
   const reload = useRef<() => Promise<unknown>>(data.refetch);
   reload.current = data.refetch;
   const flush = useCallback((statusChange?: ItemStatus): Promise<boolean> => {
-    const snap = latest.current;
+    const snap = latest.current, made = old.current;
     const run = async (): Promise<boolean> => {
+      if (made !== old.current && snap.item?.id === latest.current.item?.id) return false;
       const { layers: l, dirty: d, item: it } = snap;
       if (!l || !it || (!d.label && !d.pending && !statusChange)) return true;
       if (latest.current.item?.id === it.id) setSave("saving");
@@ -97,7 +100,8 @@ export function MaskAnnotate({ id, walk, dataset }: { id: number; walk?: string;
         return true;
       } catch (e) {
         if (e instanceof Superseded) {
-          if (latest.current.item?.id === it.id) { await reload.current(); setAgain((n) => n + 1); }
+          old.current += 1; // saves asked for meanwhile were made on the old version too
+          if (latest.current.item?.id === it.id) await loadTheirs(async () => { await reload.current(); flushSync(() => setAgain((n) => n + 1)); });
           return false;
         }
         if (latest.current.item?.id === it.id) setSave("error");

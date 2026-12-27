@@ -1,6 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import clsx from "clsx";
 import { useCallback, useEffect, useRef, useState, type PointerEvent as RPointerEvent } from "react";
+import { flushSync } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 
@@ -10,7 +11,7 @@ import { FrameBar, neighbourFrame, TracksPanel, type TrackScope } from "../compo
 import { ItemPeople } from "../components/PeoplePanel";
 import { Button, ErrorBox, Loading, Tag } from "../components/ui";
 import { ann, STATUS_TONE, type Ann, type DatasetInfo, type Item, type ItemStatus } from "../lib/annotate";
-import { adopt, inConflict, Superseded } from "../lib/conflict";
+import { adopt, inConflict, loadTheirs, Superseded } from "../lib/conflict";
 import {
   acceptPoint, asPending, attrsOf, blankAttrs, clearPoint, kpColor, nextFree, pendingPoints, points, rejectPoint, resolveAll, setPoint, toggleVisibility,
   usable, type KpAttrs,
@@ -86,12 +87,14 @@ export function KeypointAnnotate({ id, walk, dataset }: { id: number; walk?: str
 
   /** Saves run one at a time, in order; each saves the instances as they were when it was asked for. */
   const queue = useRef<Promise<unknown>>(Promise.resolve());
+  const old = useRef(0); // how often the labels of somebody else took the place of ours
   const [again, setAgain] = useState(0); // loaded a second time, with the labels of somebody else
   const reload = useRef<() => Promise<unknown>>(data.refetch);
   reload.current = data.refetch;
   const flush = useCallback((statusChange?: ItemStatus): Promise<boolean> => {
-    const snap = latest.current;
+    const snap = latest.current, made = old.current;
     const run = async (): Promise<boolean> => {
+      if (made !== old.current && snap.item?.id === latest.current.item?.id && snap.frame === latest.current.frame) return false;
       const { insts: list, others: rest, dirty: d, item: it, frame: at } = snap;
       if (!it || (!d && !statusChange)) return true;
       const open = () => latest.current.item?.id === it.id && latest.current.frame === at;
@@ -110,7 +113,8 @@ export function KeypointAnnotate({ id, walk, dataset }: { id: number; walk?: str
         return true;
       } catch (e) {
         if (e instanceof Superseded) {
-          if (open()) { latest.current.dirty = false; setDirty(false); await reload.current(); setAgain((n) => n + 1); }
+          old.current += 1; // saves asked for meanwhile were made on the old version too
+          if (open()) { latest.current.dirty = false; setDirty(false); await loadTheirs(async () => { await reload.current(); flushSync(() => setAgain((n) => n + 1)); }); }
           return false;
         }
         if (open()) setSave("error");

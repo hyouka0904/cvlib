@@ -11,7 +11,7 @@ import { Modal } from "../components/Modal";
 import { ItemPeople } from "../components/PeoplePanel";
 import { Button, ErrorBox, Loading, Tag, compactCls } from "../components/ui";
 import { about, ann, chooseClass, imageClass, oneClass, queueOf, rejectPendingClass, STATUS_TONE, type Ann, type AssistShape, type Item, type ItemStatus, type Label, type TagDef } from "../lib/annotate";
-import { adopt, inConflict, Superseded } from "../lib/conflict";
+import { adopt, inConflict, loadTheirs, Superseded } from "../lib/conflict";
 import {
   accept, commit, fromCorners, handlePoint, HANDLES, hitTest, initHistory, insertVertex, isShape, midpoints, MIN_BOX, moveBox, movePolygon,
   GOOD_TAG, markGood, moveRotated, newBox, newPolygon, newShape, normAngle, polygonArea, redo, rejectAll, rejected, removeVertex, resizeBox, resizeRotated, rotatedCorners,
@@ -160,10 +160,14 @@ function ShapeAnnotate() {
         return true;
       } catch (e) {
         if (e instanceof Superseded) {
+          // an edit made while this save was on its way was made on the old version too
+          if ((pendingSave.current as { id: number } | null)?.id === job.id) pendingSave.current = null;
           if (loadedFor.current === job.id) { // else its page is gone
-            await reload.current();
-            loadedFor.current = null;
-            setAgain((n) => n + 1);
+            await loadTheirs(async () => {
+              await reload.current();
+              loadedFor.current = null;
+              flushSync(() => setAgain((n) => n + 1));
+            });
           }
           return false;
         }
