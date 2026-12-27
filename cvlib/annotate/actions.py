@@ -179,7 +179,7 @@ class ActionStore:
         with self.Session.begin() as s:
             src = self._source(s, source_id)
             src.group = group.strip()[:200]
-            return src.to_dict()
+            return {**src.to_dict(), "state": self._state(src)}
 
     def accept_source(self, source_id: int) -> dict[str, Any]:
         """Keep the labels of a changed source on the job's present result, and take over what else changed (the

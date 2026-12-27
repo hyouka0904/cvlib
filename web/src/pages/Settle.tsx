@@ -8,7 +8,7 @@ import { Link, useParams } from "react-router-dom";
 
 import { Timeline } from "../components/ActionPanels";
 import { Button, Card, Empty, ErrorBox, Loading, PageHeader, Tag } from "../components/ui";
-import { ann, openCompared, type Agreement, type Ann, type DatasetInfo, type Differences, type Item, type Take } from "../lib/annotate";
+import { ann, openCompared, type ActionDifferences, type Agreement, type Ann, type DatasetInfo, type Differences, type Drawn, type Item, type Take } from "../lib/annotate";
 import { adopt, inConflict, Superseded } from "../lib/conflict";
 import { rotatedCorners } from "../lib/editor";
 import { all, labelledFrames, nextOpen, options, taken, type Choice, type Choices } from "../lib/settle";
@@ -70,14 +70,14 @@ type Project = DatasetInfo["project"];
 function File({ file, rep, project, onSettled }: { file: Agreement["files"][number]; rep: Agreement; project: Project; onSettled: (v: boolean) => void }) {
   const { t } = useTranslation();
   const action = file.job != null;
-  const diff = useQuery({ queryKey: ["ann", "differences", rep.task, file.first, file.second], queryFn: () => ann.differences(file.first, file.second, action), staleTime: 0, gcTime: 0 });
+  const diff = useQuery({ queryKey: ["ann", "differences", rep.task, file.first, file.second], queryFn: (): Promise<Differences | ActionDifferences> => (action ? ann.actionDifferences : ann.differences)(file.first, file.second), staleTime: 0, gcTime: 0 });
   const [made, setMade] = useState<Choices>({});
   const [at, setAt] = useState<number | null>(null);
   const [step, setStep] = useState(0); // of the labelled frames of a video
   const d = diff.data;
   useEffect(() => {
     if (!d) return;
-    if (!action) adopt(file.first, d.version);
+    if ("version" in d) adopt(file.first, d.version);
     setMade({});
     setAt(nextOpen(d, {}));
   }, [d, file.first, action]);
@@ -159,7 +159,7 @@ function File({ file, rep, project, onSettled }: { file: Agreement["files"][numb
           <section key={k} className="flex min-w-0 flex-col gap-2" aria-label={names[i]}>
             <div className="flex items-center gap-2 text-sm"><b className="truncate">{names[i]}</b><Link to={openCompared(rep, file, k)} className="text-xs">{t("people.open")}</Link>
               <Button className="ml-auto" variant={d.whole ? "primary" : undefined} disabled={busy} onClick={() => (d.whole ? save.mutate(k) : setMade(all(d, k)))}>{t(d.whole ? "settle.use" : "settle.all")}{d.whole && <kbd className="ml-1.5">{i + 1}</kbd>}</Button></div>
-            {action ? <Tracks d={d} side={k} project={project} chosen={row ? row[k] ?? row[k === "first" ? "second" : "first"] : null} /> : <Picture d={d} side={k} project={project} frame={frame} chosen={row ? row[k] : null} />}
+            {!("version" in d) ? <Tracks d={d} side={k} project={project} chosen={row ? row[k] ?? row[k === "first" ? "second" : "first"] : null} /> : <Picture d={d} side={k} project={project} frame={frame} chosen={row ? row[k] : null} />}
           </section>
         ))}
       </div>
@@ -168,14 +168,14 @@ function File({ file, rep, project, onSettled }: { file: Agreement["files"][numb
   );
 }
 
-const nameOf = (x: Ann, p: Project) => (x.shape_type === "tag" && p.task !== "action" ? p.tags : p.labels).find((l) => l.id === x.label_id);
-function describe(x: Ann, p: Project, t: TFunction): string {
+const nameOf = (x: Drawn, p: Project) => (x.shape_type === "tag" && p.task !== "action" ? p.tags : p.labels).find((l) => l.id === x.label_id);
+function describe(x: Drawn, p: Project, t: TFunction): string {
   const text = x.attributes.text as string | undefined, base = p.task === "action" ? 0 : 1; // as each labelling page counts them
   return [p.task === "action" && `#${x.track_id}`, nameOf(x, p)?.name ?? `#${x.label_id}`, text && `“${text}”`, x.shape_type === "tag" && x.geometry.length === 2 && t("settle.frames", { a: x.geometry[0] + base, b: x.geometry[1] + base })].filter(Boolean).join(" · ");
 }
 
 /** The segments of an action project: a line for each track, on the same scale on both sides. */
-function Tracks({ d, side, project, chosen }: { d: Differences; side: "first" | "second"; project: Project; chosen: number | null }) {
+function Tracks({ d, side, project, chosen }: { d: ActionDifferences; side: "first" | "second"; project: Project; chosen: number | null }) {
   const everything = [...d.first.annotations, ...d.second.annotations];
   const row = everything.find((x) => x.id === chosen);
   const tracks = [...new Set(everything.map((x) => x.track_id ?? 0))].sort((a, b) => a - b);

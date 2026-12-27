@@ -83,7 +83,7 @@ const calls: { [group: string]: Record<string, () => unknown> } = {
     createDataset: () => ann.createDataset(1, "d"), items: () => ann.items(1, { status: "done", after: 1, limit: 2, order: "unsure", q: "x", who: "me" }),
     importFolder: () => ann.importFolder(1, "/x", true), upload: () => ann.upload(1, [blob]), importFile: () => ann.importFile(1, blob, "coco", "append", true), exportUrl: () => ann.exportUrl(1, "coco", true, 2, true),
     stats: () => ann.stats(1, [2]), split: () => ann.split(1, "folder"), setSplit: () => ann.setSplit(1, { split: "val", group: "g", q: "x" }), assign: () => ann.assign(1, { names: ["a"], q: "x", status: "done", only_free: true }),
-    second: () => ann.second(1, { share: 0.1, assignee: "a" }), differences: async () => { await ann.differences(1, 2, true); return ann.differences(1, 2); },
+    second: () => ann.second(1, { share: 0.1, assignee: "a" }), differences: () => ann.differences(1, 2), actionDifferences: () => ann.actionDifferences(1, 2),
     settle: async () => { await ann.settle(1, 2, "first", true); return ann.settle(1, 2, "first"); }, unsettle: async () => { await ann.unsettle(1, true); return ann.unsettle(1); }, agreement: () => ann.agreement(1, 2),
     pending: () => ann.pending(1, true, 0.5, [1], [2]), snapshot: () => ann.snapshot(1, { name: "s", val_fraction: 0.2, seed: 1, frame_step: 2, include_partial: true, test_fraction: 0.1, group_by: "folder", also: [2] }),
     train: () => ann.train(1, { recipe: "r", name: "n", overrides: [], weights: "w", gpus: 1 }),

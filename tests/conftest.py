@@ -27,6 +27,10 @@ atexit.register(shutil.rmtree, _HOME, ignore_errors=True)
 os.environ["CVLIB_HOME"] = _HOME
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(Path(__file__).parent))
+import answers  # noqa: E402
+
+answers.watch()
 DURATIONS = Path(__file__).with_name("durations.json")
 
 

@@ -20,14 +20,14 @@ uv run --no-sync pytest tests/test_tracking.py -k bytetrack   # 單一檔案／�
 
 ```bash
 cd web
-npm run typecheck      # tsc -b
+npm run typecheck      # tsc -b, and answers.json is up to date
 npm test               # Vitest（jsdom）；測試放在程式旁邊：src/**/*.test.ts(x)
 npm run build          # 檢查型別並建置到 cvlib/server/static/
 ```
 
 軌跡編輯有性質測試（`videoTracks.property.test.ts`）；另有測試檢查程式用到的每個文字鍵在 `en.json` 與 `zh-TW.json` 都存在。
 
-`contract.test.ts` 用所有選項呼叫每個用戶端函式，並把請求和 `src/contract.json`（伺服器的路由）比對。修改路由後請執行 `python scripts/api_contract.py`（在那之前會有一個 Python 測試失敗），並在 `contract.test.ts` 為新的用戶端函式加上一行。需要伺服器選項的測試從那個檔案取得。
+`contract.test.ts` 用所有選項呼叫每個用戶端函式，並把請求和 `src/contract.json`（伺服器的路由）比對。修改路由後請執行 `python scripts/api_contract.py`（在那之前會有一個 Python 測試失敗），並在 `contract.test.ts` 為新的用戶端函式加上一行。回應則和介面的型別核對：`npm run answers` 把型別寫到 `src/answers.json`，[`tests/answers.py`](../../../tests/answers.py) 用它比對 Python 測試與瀏覽器流程收到的每個回應。流程自己造的回應要帶 `web/e2e/base.ts` 的 `MADE_UP` 標頭。需要伺服器選項的測試從那個檔案取得。
 
 ## 瀏覽器流程
 
@@ -63,7 +63,7 @@ npm run e2e                       # E2E_PYTHON、E2E_HOME、E2E_PORT 可改變�
 | 關鍵點 | `test_keypoint.py`, `test_simplepose.py`, `test_pipeline_keypoint.py` |
 | 追蹤與骨架 | `test_tracking.py`, `test_pose_tracking.py`, `test_pose_association.py` |
 | 動作 | `test_action.py`, `test_action_pipeline.py` |
-| 所有任務的 ONNX | `test_export.py` |
+| 所有任務的 ONNX | `test_export.py`, `test_kit_tasks.py` |
 | 佇列中的工作（含 Windows）：開始、完成、輸出、失敗、取消、重跑 | `test_pipeline.py`, `test_scheduler.py` |
 
 ## 持續整合

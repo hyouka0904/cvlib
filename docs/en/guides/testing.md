@@ -24,7 +24,7 @@ uv run --no-sync pytest tests/test_tracking.py -k bytetrack   # one file / selec
 
 ```bash
 cd web
-npm run typecheck      # tsc -b
+npm run typecheck      # tsc -b, and answers.json is up to date
 npm test               # Vitest (jsdom); tests next to the code: src/**/*.test.ts(x)
 npm run build          # type-check + production bundle into cvlib/server/static/
 ```
@@ -34,7 +34,9 @@ uses exists in both `en.json` and `zh-TW.json`.
 
 `contract.test.ts` calls every client function with all its options and compares the requests with `src/contract.json`, the
 server's routes. After changing a route run `python scripts/api_contract.py` (a Python test fails until then), and give a new
-client function its line in `contract.test.ts`. Tests that need the server's options take them from that file.
+client function its line in `contract.test.ts`. The answers are held against the GUI's types: `npm run answers` writes these types to
+`src/answers.json`, and [`tests/answers.py`](../../../tests/answers.py) compares every answer that the Python tests and the browser flows get with it. An
+answer that a flow makes up carries the header `MADE_UP` of `web/e2e/base.ts`. Tests that need the server's options take them from that file.
 
 ## Browser flows
 
@@ -73,7 +75,7 @@ Each task trains for a few steps on synthetic data and is then evaluated, predic
 | Keypoints | `test_keypoint.py`, `test_simplepose.py`, `test_pipeline_keypoint.py` |
 | Tracking and poses | `test_tracking.py`, `test_pose_tracking.py`, `test_pose_association.py` |
 | Actions | `test_action.py`, `test_action_pipeline.py` |
-| ONNX, all tasks | `test_export.py` |
+| ONNX, all tasks | `test_export.py`, `test_kit_tasks.py` |
 | Queued jobs (also on Windows): start, finish, outputs, failure, cancel, rerun | `test_pipeline.py`, `test_scheduler.py` |
 
 ## Continuous integration

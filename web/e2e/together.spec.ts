@@ -2,7 +2,7 @@
 import { readFileSync } from "node:fs";
 import { expect, type Page } from "@playwright/test";
 
-import { json, test } from "./base";
+import { json, test, MADE_UP } from "./base";
 
 const home = process.env.E2E_HOME ?? "e2e-home";
 const set = JSON.parse(readFileSync(`${home}/datasets/synthetic_action/pose/train.json`, "utf8"));
@@ -71,7 +71,7 @@ test("two datasets of a project go into one training", async ({ page }) => {
   const more = (await post(page, `/api/annotate/projects/${project_id}/datasets`, { name: "more" })).id;
   await upload(page, more, files.slice(0, 3));
   await label(page, more, [1, 2, 2]);
-  await page.route("**/snapshots/*/train", (r) => r.fulfill({ status: 201, json: { id: 999, name: "x", warnings: [] } }));
+  await page.route("**/snapshots/*/train", (r) => r.fulfill({ status: 201, headers: MADE_UP, json: { id: 999, name: "x", warnings: [] } }));
   await page.goto(`/data/${id}`);
   await page.getByRole("button", { name: "Train on it" }).click();
   const dialog = page.getByRole("dialog");
@@ -151,7 +151,7 @@ test("a fixed test part stays out of every training", async ({ page }) => {
   await expect(page.getByRole("status").filter({ hasText: "Changed 1 item" })).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(page.getByTestId("split")).toContainText("Test1Automatic3");
-  await page.route("**/snapshots/*/train", (r) => r.fulfill({ status: 201, json: { id: 999, name: "x", warnings: [] } }));
+  await page.route("**/snapshots/*/train", (r) => r.fulfill({ status: 201, headers: MADE_UP, json: { id: 999, name: "x", warnings: [] } }));
   await page.getByRole("button", { name: "Train on it" }).click();
   await expect(page.getByTestId("fixed")).toContainText("1 for the test");
   await page.getByRole("dialog").getByRole("button", { name: /queue/i }).click();

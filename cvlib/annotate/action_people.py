@@ -50,7 +50,7 @@ class ActionPeople:
             src.finished = finished
             if not finished:
                 src.reviewed_by = ""
-            return src.to_dict()
+            return {**src.to_dict(), "state": self._state(src)}  # type: ignore[attr-defined]
 
     def sign_source(self, source_id: int, name: str) -> None:
         """Write down who labelled a video; whoever changes a finished one does not take it over."""

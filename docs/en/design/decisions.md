@@ -623,7 +623,7 @@ Add a new record at the end when a choice is made or changed; keep superseded re
 - **Alternatives**: TypeScript types generated from OpenAPI (the routes answer plain dictionaries, so the answers would be `unknown`
   until a response model is written for each of them); two repositories (every feature would need two releases that fit, for one user group);
   CORS, for a GUI on another address (any page a user opens could then try the server; a web server in front needs none of it).
-- **Trade-offs**: the types of the answers are still written by hand; only the browser tests notice a changed one. The dataset page waits
+- **Trade-offs**: the types of the answers are still written by hand; the tests notice a changed one (D57). The dataset page waits
   for one small request more. Wording and layout per task stay in the GUI: a new kind of project still needs texts and an editor there.
 
 ## D53. PyTorch loads only where it is used
@@ -682,3 +682,14 @@ Add a new record at the end when a choice is made or changed; keep superseded re
   photos are common); WebGL (see D54).
 - **Trade-offs**: masks must never be written into after they were shown; every edit makes a new one, as undo needs anyway. Zooming
   the keypoint canvas still draws every point again (300 persons: about 450 ms), because dots and lines keep their size on the screen.
+
+## D57. The server's answers are held against the GUI's types
+
+- **Background**: the requests of the GUI were checked against the routes (D52), the answers were not. The tracking page never showed the
+  numbers of a chosen sequence, because it read a list as if it had names.
+- **Decision**: the types in `web/src/lib/` stay the only description of an answer. `web/scripts/answers.mjs` turns the type of each call into
+  a list of fields, and the tests of the server and of the browser compare every answer they get with it. No test asks for this itself.
+- **Alternatives**: response models in FastAPI (a second description of 136 routes, and a slower server); a check inside the GUI (users
+  would see faults that belong to the developer).
+- **Trade-offs**: a route that no test asks is not checked, nor is a field that no test fills. A field the GUI does not know is no
+  fault. After a change of a type `npm run answers` has to run.

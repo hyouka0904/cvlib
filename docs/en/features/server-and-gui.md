@@ -145,7 +145,8 @@ The GUI knows the server only by its HTTP API and WebSocket, and the server's co
 - Rules of a task (formats, fitting models, first recipes) come from the server; the GUI has no copy.
 - [`web/src/contract.json`](../../../web/src/contract.json) lists every route with its parameters and fields. It is written by
   [`scripts/api_contract.py`](../../../scripts/api_contract.py); run that after changing a route. `tests/test_contract.py` fails when it is
-  old, and `web/src/lib/contract.test.ts` holds every request of the GUI against it. The fields of *answers* are not in it.
+  old, and `web/src/lib/contract.test.ts` holds every request of the GUI against it. The fields of the
+  answers are in `web/src/answers.json`, made from the GUI's types and held against the real answers ([testing](../guides/testing.md#web)).
 - `cvlib serve --no-gui` gives the API alone. Any web server can then serve the files of `cvlib/server/static/`: it answers unknown
   paths with `index.html` and passes `/api` (with the WebSocket `/api/ws`) on to `cvlib serve`, adding `Authorization: Bearer <key>`.
   That web server then has to decide who may come in. `VITE_API_BASE=/other/path npm run build` makes a GUI that asks under another path.

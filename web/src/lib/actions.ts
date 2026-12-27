@@ -10,7 +10,7 @@ export interface PoseSource {
   fps: number; frames: number; step: number; state: SourceState; recording?: number; segments?: number;
   finished: boolean; assignee: string; labeled_by: string; reviewed_by: string; settled_with: number | null;
 }
-export interface ActionWarning { kind: "changed" | "missing" | "recordings" | "class_videos" | "unknown_label" | "same_name"; name?: string; count?: number; job?: number; sequence?: string }
+export interface ActionWarning { kind: "changed" | "missing" | "recordings" | "class_videos" | "unknown_label" | "same_name" | "short"; seconds?: number; name?: string; count?: number; job?: number; sequence?: string }
 export interface ActionOverview {
   sources: PoseSource[]; recordings: number; segments: number;
   classes: { label_id: number; name: string; segments: number; seconds: number; recordings: number }[];

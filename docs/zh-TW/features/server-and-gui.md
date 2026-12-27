@@ -119,7 +119,7 @@ cvlib serve                     # 印出 http://127.0.0.1:8765/?token=…
 介面只透過 HTTP API 與 WebSocket 認識伺服器，伺服器的程式碼只有 `gui.py` 知道介面（[D52](../design/decisions.md#d52-伺服器與介面只在-api-相接)）：
 
 - 任務的規則（格式、適用的模型、第一份 recipe）由伺服器提供；介面沒有另一份副本。
-- [`web/src/contract.json`](../../../web/src/contract.json) 列出每個路由與其參數和欄位。它由 [`scripts/api_contract.py`](../../../scripts/api_contract.py) 寫出；修改路由後請執行它。過期時 `tests/test_contract.py` 會失敗，`web/src/lib/contract.test.ts` 則以它核對介面的每個請求。*回應* 的欄位不在其中。
+- [`web/src/contract.json`](../../../web/src/contract.json) 列出每個路由與其參數和欄位。它由 [`scripts/api_contract.py`](../../../scripts/api_contract.py) 寫出；修改路由後請執行它。過期時 `tests/test_contract.py` 會失敗，`web/src/lib/contract.test.ts` 則以它核對介面的每個請求。回應的欄位在 `web/src/answers.json`，由介面的型別產生，並和真正的回應核對（[測試](../guides/testing.md#網頁)）。
 - `cvlib serve --no-gui` 只提供 API。任何網頁伺服器都可以提供 `cvlib/server/static/` 的檔案：對不認得的路徑回覆 `index.html`，並把 `/api`（含 WebSocket `/api/ws`）轉給 `cvlib serve`，加上 `Authorization: Bearer <key>`。這時要由該網頁伺服器決定誰能進入。`VITE_API_BASE=/other/path npm run build` 會建置出在另一個路徑下發出請求的介面。
 
 開發介面時同樣需要金鑰：[開發環境設定](../guides/setup.md#網頁介面)。`npm run build` 把成品寫到 `cvlib/server/static/`（git 忽略）；沒有成品時 `/` 只顯示簡短的文字提示。設定細節見[開發環境設定](../guides/setup.md)。

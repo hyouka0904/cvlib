@@ -166,6 +166,11 @@ export interface Differences {
   task: string; whole: boolean; settled: boolean; version: string; first: Side; second: Side;
   rows: { first: number | null; second: number | null; iou: number; differs: boolean }[];
 }
+/** What a shape has in both kinds of differences. */
+export type Drawn = Pick<Ann, "shape_type" | "geometry" | "label_id" | "attributes" | "track_id" | "frame">;
+type ActionSide = { item: { id: number; name: string }; annotations: (Drawn & { id: number })[] };
+/** The same for a video of an action project: segments, without a picture to draw them on. */
+export type ActionDifferences = Omit<Differences, "version" | "first" | "second"> & { first: ActionSide; second: ActionSide };
 export type Take = "first" | "second" | { first: number[]; second: number[] };
 export type ItemOrder = "id" | "errors" | "pending" | "unsure";
 /** The items the annotation page walks through, as in its address: ``status=unlabeled&order=unsure``. */
@@ -234,8 +239,9 @@ export const ann = {
   people: (id: number) => req<Person[]>(`/datasets/${id}/people`),
   assign: (id: number, body: { names: string[]; q?: string; status?: string; only_free?: boolean }) => send<{ assigned: Record<string, number> }>("POST", `/datasets/${id}/assign`, body),
   second: (id: number, body: { share: number; assignee: string }) => send<DatasetInfo>("POST", `/datasets/${id}/second`, body),
+  differences: (id: number, other: number) => req<Differences>(`/items/${id}/differences?other=${other}`),
+  actionDifferences: (source: number, other: number) => req<ActionDifferences>(`/actions/sources/${source}/differences?other=${other}`),
   /** ``action``: the ids are those of videos in action projects. */
-  differences: (id: number, other: number, action = false) => req<Differences>(`${action ? "/actions/sources" : "/items"}/${id}/differences?other=${other}`),
   settle: (id: number, other: number, take: Take, action = false): Promise<unknown> => action ? send("POST", `/actions/sources/${id}/settle`, { other, take }) : careful(id, undefined, (h) => send<{ item: Item; version: string }>("POST", `/items/${id}/settle`, { other, take }, h)),
   unsettle: (id: number, action = false) => send<unknown>("DELETE", `${action ? "/actions/sources" : "/items"}/${id}/settle`, undefined),
   agreement: (id: number, other: number) => req<Agreement>(`/datasets/${id}/agreement?other=${other}`),

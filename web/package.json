@@ -7,7 +7,8 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
-    "typecheck": "tsc -b",
+    "typecheck": "tsc -b && node scripts/answers.mjs --check",
+    "answers": "node scripts/answers.mjs",
     "test": "vitest run",
     "e2e": "playwright test",
     "preview": "vite preview"
