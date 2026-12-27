@@ -113,6 +113,8 @@ flowchart LR
   | 3-D pose | `poses` `[B, K, 3]`, millimetres from the first key point | none |
 
   Mask R-CNN keeps the best 4000 pairs of box and class for its last NMS; PyTorch keeps all above the threshold.
+  Its file has the shape of the recipe, landscape (800×1333). A portrait photo is shrunk to fit and small objects can get lost;
+  for such photos export a second file with `--set "data.img_size=[1216,800]"`.
 - **Dynamic dimensions.** `--dynamic batch` leaves the batch size free, `size` also height and width (multiples of the
   model's largest stride). FCOS, RT-DETR and D-FINE compute anchors for one input size and an action model has a fixed
   window, so they take `batch` only, as do Mask R-CNN and the kits except depth, segmentation and depth, panoptic, optical

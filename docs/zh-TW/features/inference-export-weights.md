@@ -79,7 +79,7 @@ flowchart LR
   | 影片分類、互動 | 每個片段或視窗的 `probs` `[B, C]` | 無 |
   | 3D 姿態 | `poses` `[B, K, 3]`，相對第一個關鍵點的毫米數 | 無 |
 
-  Mask R-CNN 最後的 NMS 只處理分數最高的 4000 個（框，類別）；PyTorch 則處理所有超過門檻的。
+  Mask R-CNN 最後的 NMS 只處理分數最高的 4000 個（框，類別）；PyTorch 則處理所有超過門檻的。它的檔案採用 recipe 的橫式大小（800×1333）。直式照片會縮小到放得下，小物件可能因此漏掉；這類照片請用 `--set "data.img_size=[1216,800]"` 另外匯出一個檔案。
 - **動態維度。** `--dynamic batch` 讓批次大小可變，`size` 另外讓高與寬可變（必須是模型最大 stride 的倍數）。FCOS、RT-DETR 與 D-FINE 的 anchor 只對應一種輸入大小，動作模型的視窗長度固定，所以它們只能用 `batch`；Mask R-CNN 與大多數套件也一樣，例外是深度、分割與深度、全景、光流，以及文字辨識（寬度可變）。固定大小的檔案會收到整張圖片：縮小並重複邊緣（深度、全景、單字）或拉伸（光流），所以結果和 cvlib 略有差異，cvlib 會保留圖片自己的大小。
 - **中繼資料。** 檔案的 `cvlib` 鍵保存 JSON：任務、輸入大小、縮放規則、補邊、類別、NMS 設定、骨架、裁切邊界、`shift`、序列設定。
 - **參考執行程式。** [`cvlib/export/runtime.py`](../../../cvlib/export/runtime.py) 以 NumPy 與 OpenCV 完成全部前處理與後處理，不匯入 cvlib 或 PyTorch，所以可以複製到別的程式使用。`predict` 接收一張圖片，光流是兩張，影片分類是一串影格；`lift(points, size)` 給出 3D 姿態。
