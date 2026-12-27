@@ -334,4 +334,4 @@ cvlib prelabel configs/recipes/stcn_davis.yaml --dataset 4 --weights stcn --item
 ## Related
 
 [Training](data-and-training.md) · [Tracking](tracking.md) (tracks from results) · [Server and GUI](server-and-gui.md) ·
-[PLAN.md §8.3](../PLAN.md)
+[PLAN.md](../PLAN.md)

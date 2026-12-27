@@ -70,6 +70,7 @@ cvlib graph configs/models/yolox.yaml --scale s --summary   # per-node shapes an
 | FCOS | ResNet-50 FPN | `fcos_r50_fpn_coco` | converts torchvision's weights; outputs match torchvision numerically |
 | RT-DETR | R18 / R34 / R50 / R50-M / R101 (vd) | `rtdetr_*_coco`, `*_voc` | load with every tensor matched |
 | D-FINE | N, S, M, L, X | `dfine_*_coco` | load with every tensor matched |
+| Mask R-CNN (instance seg.) | ResNet-50 FPN | `mask_rcnn_r50_fpn_coco` | GluonCV's weights load with every tensor matched |
 | YOLOX-Seg (instance seg.) | nano … x | `yolox_s_seg_coco`, `yolox_seg_synthetic_smoke` | none (cvlib baseline; see [Instance segmentation](#instance-segmentation)) |
 
 Every family also has a `*_synthetic_smoke` recipe that trains on the synthetic
@@ -349,7 +350,7 @@ cvlib predict configs/recipes/yolox_seg_synthetic_smoke.yaml img.jpg --weights r
 editor's *Train* refuse, with a readable message:
 
 - a seg graph with a detection criterion, postprocess or augment pipeline (and the reverse);
-- a graph whose output head does not match its task;
+- a graph whose output head does not match its task.
 
 **Metrics.** Box metrics keep their names (`AP`, `AP50`, …); mask metrics are
 `mask_AP`, `mask_AP50`, …. `best.pt` is chosen by `mask_AP`.
@@ -429,7 +430,8 @@ cvlib annotate export 1 out.zip --format masks
   and a rerun keeps everything you confirmed.
 - **Pipelines.** Template `segment-images` (images → segmenter → mask output): class masks, colour overlays and
   `classes.json` at the original size.
-- **Not supported yet:** panoptic, video, multi-label pixels.
+- **Related:** [panoptic segmentation](features/panoptic-segmentation.md) and
+  [objects in videos](features/video-object-segmentation.md) are tasks of their own.
 
 ## Keypoint estimation
 
@@ -479,7 +481,8 @@ cvlib prelabel runs/<run>/recipe.yaml --dataset 1 --weights runs/<run>/best.pt -
   `poses.jsonl` for action recognition ([details](features/keypoint-estimation.md#videos)).
 - **Video:** template `track-keypoints` follows each object with a tracker and estimates its keypoints on every
   frame it is detected; see [Video pose tracking](#video-pose-tracking).
-- **Not supported yet:** 3D pose, bottom-up models, several skeletons in one project.
+- **Not supported yet:** bottom-up models, several skeletons in one project. Positions in space:
+  [3-D human pose](features/pose-3d.md).
 
 ## Multi-object tracking and pipelines
 
@@ -728,7 +731,7 @@ uv pip install -e ".[export]"
 cvlib export configs/recipes/rtdetr_r18vd_coco.yaml --weights rtdetr_r18vd -o rtdetr_r18vd.onnx --check
 ```
 
-Every task can be exported; Mask R-CNN cannot. The file takes BGR images (0–255), or skeleton windows for an action model,
+Every task can be exported except the [task kits](features/task-kits.md) and Mask R-CNN. The file takes BGR images (0–255), or skeleton windows for an action model,
 and holds its preprocessing, class names and thresholds as metadata. `--check` compares ONNX Runtime with PyTorch;
 `--dynamic batch` or `--dynamic size` leaves dimensions free. In the GUI, queue a job of kind *Export* and download
 `model.onnx` from its page.

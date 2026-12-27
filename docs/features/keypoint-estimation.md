@@ -32,11 +32,10 @@ On top of these they add:
 - **Videos.** Label or correct keypoints per frame and Track ID, starting from the result of a pose-tracking run
   ([below](#videos)).
 - **Status.** One skeleton (one category) per project. **Not implemented:**
-  - 3D pose;
   - bottom-up (multi-person, box-free) models;
   - several categories with different skeletons in one project.
 
-  These are not in the current plan ([PLAN.md](../PLAN.md)).
+  Positions in space from 2-D points: [3-D human pose](pose-3d.md).
 
 ## Source
 

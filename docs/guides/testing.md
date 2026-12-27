@@ -84,7 +84,7 @@ Each task trains for a few steps on synthetic data and is then evaluated, predic
 |---|---|---|
 | `changes` | always | decides which parts changed (`dorny/paths-filter`) |
 | `lint` | Python changed | `uvx ruff check .` |
-| `test` | Python changed | pytest on Ubuntu (Python 3.12 and 3.10) and Windows (3.12), CPU PyTorch, extras `dev,export,server`; three shards on Ubuntu, six on Windows (its runners are slower) |
+| `test` | Python changed | pytest on Ubuntu (Python 3.12 and 3.10) and Windows (3.12), CPU PyTorch, extras `dev,export,server,tui`; three shards on Ubuntu, six on Windows (its runners are slower) |
 | `web` | `web/` changed | `npm ci`, typecheck, test, build (Node 22) |
 | `window` | either changed | the window of the desktop app opens, shows this machine and closes ([`tests/test_app_window.py`](../../tests/test_app_window.py)), on Ubuntu (virtual screen) and Windows |
 | `e2e` | either changed | the browser flows on two machines: `story` (`flows.spec.ts`, whose tests build on each other) and `rest` (every other file, without the trained models); on failure the artifact `browser-flows-<part>` has the report with screenshots and traces, and the job logs |

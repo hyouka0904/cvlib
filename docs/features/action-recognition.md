@@ -16,8 +16,8 @@ the windows are joined into time segments. The video itself is not read by the m
   - a temporal CNN that trains on a CPU, editable in the Model Editor;
   - a report whose misclassified windows open in their video;
   - offline recognition on a finished pose-tracking job, with per-track results on the video and as files.
-- **Not implemented** (roadmap): RGB action models, interactions of several people, live inference, several labels at
-  once.
+- **Not implemented:** live inference, several labels at once. Actions from the pixels:
+  [Video classification](video-classification.md); actions of two people: [Interactions](interaction.md).
 
 ## Source
 

@@ -19,9 +19,8 @@ keypoint checkpoint can be combined.
   - the result page with skeletons and track IDs;
   - per-track CSV / JSON / zip downloads;
   - `read_pose_series` for Python.
-- **Not implemented** (roadmap):
-  - filling in keypoints on frames without a detection;
-  - 3D pose.
+- **Not implemented:** filling in keypoints on frames without a detection. Positions in space are a task of their own
+  ([3-D human pose](pose-3d.md)).
 
 ## Source
 

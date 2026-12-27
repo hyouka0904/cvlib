@@ -92,6 +92,7 @@ Add a new record at the end when a choice is made or changed; keep superseded re
   rasterised with pycocotools at the prototype stride (4). YOLOX detection checkpoints warm-start it (462
   tensors load; the 28 prototype and coefficient tensors start fresh).
 - **Trade-offs**: no published COCO number to compare against; cvlib's own result becomes the baseline.
+- **Later**: Mask R-CNN was added as a paper baseline, with torchvision's RoIAlign (D23).
 
 ## D10. Pipelines are typed graphs with a detection cache
 
@@ -128,7 +129,7 @@ Add a new record at the end when a choice is made or changed; keep superseded re
   loss; macro F1 and the confusion matrix are reported but do not pick the checkpoint. An image is used for
   training only when it is finished and has exactly one accepted class; pending predictions count only after
   acceptance. Pipelines classify still images or detection crops; video, multi-label and joint multitask
-  models are deferred.
+  models were deferred (they came as [task kits](../features/task-kits.md), D28).
 - **Alternatives**: macro F1 as the selection metric (better for imbalanced sets, noisier on small
   validation sets); training on images with several tags as soft labels.
 - **Trade-offs**: top-1 matches the published numbers of the baselines; on imbalanced data the user should

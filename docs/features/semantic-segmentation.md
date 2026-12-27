@@ -12,12 +12,8 @@ report with error pixels, and pipeline nodes that write masks and overlays.
 - Import and export masks at the original resolution together with their class map.
 - Train, evaluate, predict and pre-label with a segmenter from the CLI or the GUI.
 - Run a segmenter in a pipeline that writes class masks, colour overlays and the class map.
-- Status: still images only. **Not implemented**:
-  - panoptic segmentation
-  - video segmentation
-  - multi-label pixels
-
-  These are not in the current plan ([PLAN.md](../PLAN.md)).
+- Still images only, one class per pixel. Tasks of their own are [panoptic segmentation](panoptic-segmentation.md) (single
+  objects and areas) and [video object segmentation](video-object-segmentation.md).
 
 ## Source
 
