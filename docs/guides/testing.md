@@ -45,7 +45,7 @@ models:
 cd web
 npm run build
 npx playwright install chromium   # once
-npm run e2e                       # E2E_PYTHON, E2E_HOME and E2E_PORT change the defaults
+npm run e2e                       # E2E_PYTHON, E2E_HOME and E2E_PORT change the defaults; E2E_NO_MODELS=1: see below
 ```
 
 | Flow | Checked |
@@ -59,7 +59,7 @@ npm run e2e                       # E2E_PYTHON, E2E_HOME and E2E_PORT change the
 
 The server is the one behind the window of the [desktop app](../features/desktop-app.md), opened the same way.
 Any error in the browser console fails the flow. [`scripts/e2e_home.py`](../../scripts/e2e_home.py) prepares the data and
-trains the models (one to two minutes, reused while `web/e2e-home/` exists; it downloads the official YOLOX-tiny weights).
+trains the models (one to two minutes, reused while `web/e2e-home/` exists; it downloads the official YOLOX-tiny weights). Only `flows.spec.ts` needs the models: with `E2E_NO_MODELS=1` the other files start at once.
 
 ## CPU regression per task
 
@@ -85,10 +85,10 @@ Each task trains for a few steps on synthetic data and is then evaluated, predic
 |---|---|---|
 | `changes` | always | decides which parts changed (`dorny/paths-filter`) |
 | `lint` | Python changed | `uvx ruff check .` |
-| `test` | Python changed | pytest on Ubuntu (Python 3.12 and 3.10) and Windows (3.12), CPU PyTorch, extras `dev,export,server`; three shards on Ubuntu, four on Windows (its runners are slower) |
+| `test` | Python changed | pytest on Ubuntu (Python 3.12 and 3.10) and Windows (3.12), CPU PyTorch, extras `dev,export,server`; three shards on Ubuntu, six on Windows (its runners are slower) |
 | `web` | `web/` changed | `npm ci`, typecheck, test, build (Node 22) |
 | `window` | either changed | the window of the desktop app opens, shows this machine and closes ([`tests/test_app_window.py`](../../tests/test_app_window.py)), on Ubuntu (virtual screen) and Windows |
-| `e2e` | either changed | the browser flows on two machines: `story` (`flows.spec.ts`, whose tests build on each other) and `rest` (every other file); on failure the artifact `browser-flows-<part>` has the report with screenshots and traces, and the job logs |
+| `e2e` | either changed | the browser flows on two machines: `story` (`flows.spec.ts`, whose tests build on each other) and `rest` (every other file, without the trained models); on failure the artifact `browser-flows-<part>` has the report with screenshots and traces, and the job logs |
 
 [`release.yml`](../../.github/workflows/release.yml) installs the built release on machines without Node.js, trains the
 practice dataset with it and removes it again ([when it runs](install.md#making-a-release)).
@@ -100,7 +100,8 @@ All jobs of a run together stay below the 20 that GitHub runs at a time for a pu
 
 **Shards.** `CVLIB_SHARD=i/n` runs the i-th of n shards: tests are dealt out longest first to the shard with
 the least time so far, from the times in [`tests/durations.json`](../../tests/durations.json) (a test missing
-there counts 1 s). Refresh the file after adding slow tests:
+there counts 1 s). Tests that use a fixture named in `SLOW_FIXTURES` (`tests/conftest.py`) stay in one shard, and the workers of
+a run share it (`_made_once`). Refresh the file after adding slow tests:
 
 ```bash
 CVLIB_RECORD_DURATIONS=1 uv run --no-sync pytest -n auto   # rewrites tests/durations.json (setup + call)

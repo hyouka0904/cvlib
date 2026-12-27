@@ -54,7 +54,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Windows runners run the suite about 1.3x slower, so they get one shard more to finish with Ubuntu; all
+        # Windows runners run the suite about 1.6x slower, so they get more shards to finish with Ubuntu; all
         # jobs of a run together stay below the 20 that GitHub runs at a time
         include:
           - {os: ubuntu-latest, python: "3.12", shard: 1, shards: 3}
@@ -63,10 +63,12 @@ jobs:
           - {os: ubuntu-latest, python: "3.10", shard: 1, shards: 3}
           - {os: ubuntu-latest, python: "3.10", shard: 2, shards: 3}
           - {os: ubuntu-latest, python: "3.10", shard: 3, shards: 3}
-          - {os: windows-latest, python: "3.12", shard: 1, shards: 4}
-          - {os: windows-latest, python: "3.12", shard: 2, shards: 4}
-          - {os: windows-latest, python: "3.12", shard: 3, shards: 4}
-          - {os: windows-latest, python: "3.12", shard: 4, shards: 4}
+          - {os: windows-latest, python: "3.12", shard: 1, shards: 6}
+          - {os: windows-latest, python: "3.12", shard: 2, shards: 6}
+          - {os: windows-latest, python: "3.12", shard: 3, shards: 6}
+          - {os: windows-latest, python: "3.12", shard: 4, shards: 6}
+          - {os: windows-latest, python: "3.12", shard: 5, shards: 6}
+          - {os: windows-latest, python: "3.12", shard: 6, shards: 6}
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
@@ -157,7 +159,7 @@ jobs:
         # flows.spec.ts is one story on one server; every other file stands alone (a new one lands in the rest)
         include:
           - {part: story, files: "e2e/flows"}
-          - {part: rest, files: "e2e/(?!flows)"}
+          - {part: rest, files: "e2e/(?!flows)", no_models: "1"}
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
@@ -176,12 +178,14 @@ jobs:
       - run: uv pip install -e ".[dev,server]"
       - run: npm ci
         working-directory: web
-      - run: npx playwright install --with-deps chromium
+      - run: npx playwright install --with-deps --only-shell chromium
         working-directory: web
       - run: npm run build
         working-directory: web
       - run: npm run e2e -- "${{ matrix.files }}"
         working-directory: web
+        env:
+          E2E_NO_MODELS: ${{ matrix.no_models }}
       # the report has a screenshot and a trace of every failed step; the job logs show what the server's jobs did
       - if: failure()
         uses: actions/upload-artifact@v4

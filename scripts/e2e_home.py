@@ -5,7 +5,7 @@
 Synthetic videos and images, a detector (YOLOX-tiny from its official COCO weights) and a keypoint model trained on
 them for about a minute on a CPU, and a saved ``e2e-poses`` pipeline. The models see the frames of the test video: this
 checks that the flows work, not how good a model is. With ``--port`` the server of an app window (``cvlib app``) starts
-when everything is there. A folder that is ready is used again.
+when everything is there. A folder that is ready is used again; ``--no-models`` leaves the training out.
 """
 
 from __future__ import annotations
@@ -21,11 +21,16 @@ ROOT = Path(__file__).resolve().parents[1]
 RECIPES = ROOT / "configs" / "recipes"
 
 
-def prepare(home: Path) -> None:
+def prepare_data(home: Path) -> None:
     data = home / "datasets" / "synthetic_action"
     subprocess.run([sys.executable, str(ROOT / "scripts" / "make_synthetic_action.py"), str(data), "--videos", "0",
                     "--train-seeds", "100-115", "--val-seeds", "200-203", "--pose-train-seeds", "0,300-303",
                     "--pose-val-seeds", "400", "--every", "4"], check=True)
+    (home / "data.json").write_text("{}", encoding="utf-8")
+
+
+def prepare_models(home: Path) -> None:
+    data = home / "datasets" / "synthetic_action"
     sets: list[str] = []
     for split in ("train", "val"):
         sets += [f"data.{split}.ann_file={(data / 'pose' / f'{split}.json').as_posix()}",
@@ -68,12 +73,16 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("home")
     ap.add_argument("--port", type=int, help="serve it on this port afterwards")
     ap.add_argument("--token", default="only-for-the-browser-tests", help="key of that server")
+    ap.add_argument("--no-models", action="store_true", help="only the data: enough for all but web/e2e/flows.spec.ts")
     args = ap.parse_args(argv)
     home = Path(args.home).resolve()
     home.mkdir(parents=True, exist_ok=True)
     os.environ["CVLIB_HOME"] = str(home)
     if not (home / "ready.json").exists():
-        prepare(home)
+        if not (home / "data.json").exists():
+            prepare_data(home)
+        if not args.no_models:
+            prepare_models(home)
     if args.port:
         return serve(home, args.port, args.token)
     return 0

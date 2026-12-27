@@ -2,6 +2,7 @@ import { defineConfig } from "@playwright/test";
 
 // Browser tests against the server of the app window (cvlib app), a real scheduler and small models on a CPU (scripts/e2e_home.py).
 // Build the GUI first (npm run build), then: npm run e2e
+// E2E_NO_MODELS=1 saves the training of the models, which only flows.spec.ts needs.
 const port = Number(process.env.E2E_PORT ?? 8790);
 const python = process.env.E2E_PYTHON ?? (process.platform === "win32" ? "..\\.venv\\Scripts\\python.exe" : "../.venv/bin/python");
 const home = process.env.E2E_HOME ?? "e2e-home";
@@ -26,7 +27,7 @@ export default defineConfig({
     trace: "retain-on-failure",
   },
   webServer: {
-    command: `${python} ../scripts/e2e_home.py ${home} --port ${port} --token ${token}`,
+    command: `${python} ../scripts/e2e_home.py ${home} --port ${port} --token ${token}${process.env.E2E_NO_MODELS ? " --no-models" : ""}`,
     url: `http://127.0.0.1:${port}/api/system`,
     timeout: 600_000,
     stdout: "pipe",

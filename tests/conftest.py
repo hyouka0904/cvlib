@@ -4,9 +4,11 @@ import atexit
 import importlib.util
 import json
 import os
+import pickle
 import shutil
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 import pytest
@@ -31,7 +33,11 @@ DURATIONS = Path(__file__).with_name("durations.json")
 # ---------------------------------------------------------------- CI shards
 # CVLIB_SHARD=i/n runs the i-th of n shards (1-based). Tests are dealt out longest first to the shard with
 # the least time so far, using the times in tests/durations.json (tests not listed there count 1 s), so the
-# shards take about as long. CVLIB_RECORD_DURATIONS=1 rewrites that file from a full run (setup + call).
+# shards take about as long. Tests that need the same slow fixture go to one shard together, so that it is made once.
+# CVLIB_RECORD_DURATIONS=1 rewrites that file from a full run (setup + call).
+SLOW_FIXTURES = ("kpt_trained",)
+
+
 def _shard() -> tuple[int, int] | None:
     raw = os.environ.get("CVLIB_SHARD", "").strip()
     if not raw:
@@ -51,13 +57,17 @@ def pytest_collection_modifyitems(config, items):
     times = json.loads(DURATIONS.read_text(encoding="utf-8")) if DURATIONS.exists() else {}
     i, n = shard
     load = [0.0] * n
-    keep = []
-    for item in sorted(items, key=lambda it: (-times.get(it.nodeid, 1.0), it.nodeid)):
+    groups: dict[str, list] = {}
+    for item in items:
+        slow = next((f for f in SLOW_FIXTURES if f in getattr(item, "fixturenames", ())), None)
+        groups.setdefault(slow or item.nodeid, []).append(item)
+    cost = {name: sum(times.get(it.nodeid, 1.0) for it in its) for name, its in groups.items()}
+    kept = set()
+    for name in sorted(groups, key=lambda g: (-cost[g], g)):
         k = min(range(n), key=lambda j: (load[j], j))
-        load[k] += times.get(item.nodeid, 1.0)
+        load[k] += cost[name]
         if k == i - 1:
-            keep.append(item)
-    kept = {id(it) for it in keep}
+            kept |= {id(it) for it in groups[name]}
     deselected = [it for it in items if id(it) not in kept]
     items[:] = [it for it in items if id(it) in kept]  # keep collection order
     config.hook.pytest_deselected(items=deselected)
@@ -76,6 +86,33 @@ def pytest_sessionfinish(session, exitstatus):
         import json
 
         DURATIONS.write_text(json.dumps(dict(sorted(_recorded.items())), indent=0) + "\n", encoding="utf-8")
+
+
+def _made_once(tmp_path_factory, name: str, make) -> Path:
+    """The folder that ``make(folder)`` filled, made by one of the workers of pytest-xdist and used by all of them
+    (read only: copy what a test changes). A worker that dies while making it does not hold up the others for ever."""
+    if not os.environ.get("PYTEST_XDIST_WORKER"):
+        out = tmp_path_factory.mktemp(name)
+        make(out)
+        return out
+    out = tmp_path_factory.getbasetemp().parent / f"shared-{name}"
+    done, failed = out.with_suffix(".done"), out.with_suffix(".failed")
+    try:
+        out.mkdir()
+    except FileExistsError:
+        end = time.monotonic() + 600
+        while not done.exists():
+            if failed.exists() or time.monotonic() > end:
+                pytest.fail(f"another worker could not make '{name}'")
+            time.sleep(0.1)
+        return out
+    try:
+        make(out)
+    except BaseException:
+        failed.touch()
+        raise
+    done.touch()
+    return out
 
 
 def _load_script(name: str):
@@ -173,13 +210,14 @@ KPT_SMOKE = ROOT / "configs" / "recipes" / "resnet18_kpt_synthetic_smoke.yaml"
 def synthetic_kpt(tmp_path_factory) -> Path:
     """Kite keypoint set (skeleton kite5): non-square images with 1-3 instances, occluded (v=1) and unlabelled
     (v=0) points, kites over the image border."""
-    out = tmp_path_factory.mktemp("synthetic_kpt")
-    mod = _load_script("make_synthetic_kpt")
-    (out / "images").mkdir()
-    for split, n, seed in (("train", 60, 0), ("val", 12, 1)):
-        data = mod.make_split(out, split, n, seed, 0.3, 0.1)
-        (out / f"{split}.json").write_text(json.dumps(data), encoding="utf-8")
-    return out
+    def make(out: Path) -> None:
+        mod = _load_script("make_synthetic_kpt")
+        (out / "images").mkdir()
+        for split, n, seed in (("train", 60, 0), ("val", 12, 1)):
+            data = mod.make_split(out, split, n, seed, 0.3, 0.1)
+            (out / f"{split}.json").write_text(json.dumps(data), encoding="utf-8")
+
+    return _made_once(tmp_path_factory, "synthetic_kpt", make)
 
 
 def kpt_sets(data: Path) -> list[str]:
@@ -193,10 +231,14 @@ def kpt_trained(synthetic_kpt, tmp_path_factory):
     from cvlib.core.config import load_recipe
     from cvlib.engine.keypoint import KeypointTrainer
 
-    work = tmp_path_factory.mktemp("kpt_run")
-    recipe = load_recipe(KPT_SMOKE, kpt_sets(synthetic_kpt) + ["schedule.epochs=8", "train.log_interval=1"])
-    metrics = KeypointTrainer(recipe, work, device="cpu").train()
-    return work, metrics
+    def make(out: Path) -> None:
+        recipe = load_recipe(KPT_SMOKE, kpt_sets(synthetic_kpt) + ["schedule.epochs=8", "train.log_interval=1"])
+        (out / "metrics.pickle").write_bytes(pickle.dumps(KeypointTrainer(recipe, out / "run", device="cpu").train()))
+
+    made = _made_once(tmp_path_factory, "kpt_trained", make)
+    work = tmp_path_factory.mktemp("kpt_run") / "run"  # a copy: tests write into it
+    shutil.copytree(made / "run", work)
+    return work, pickle.loads((made / "metrics.pickle").read_bytes())
 
 
 ACTION_SMOKE = ROOT / "configs" / "recipes" / "pose_tcn_action_synthetic_smoke.yaml"
