@@ -146,7 +146,7 @@ The changed graphs are kept in `$CVLIB_HOME/studies/<name>-<id>/`, one file per 
 
 [`tests/test_study.py`](../../tests/test_study.py): intervals and verdicts against simulated data with known answers, plans and what is refused,
 the rule of early stopping, the tables (the LaTeX is compiled where `pdflatex` is installed), command line and API.
-[`Study.test.tsx`](../../web/src/pages/Study.test.tsx) and `web/e2e/flows.spec.ts`: form, page and a real study in the browser.
+[`Study.test.tsx`](../../web/src/pages/Study.test.tsx) and `web/e2e/training.spec.ts`: form, page and a real study in the browser.
 
 ## Related
 
