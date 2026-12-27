@@ -98,21 +98,21 @@ After each milestone: a round of debugging, repeated until it finds nothing new.
   2026-12-24. The user has not decided on the 3-D subject (object,
   scene or body). Next: the release, try-outs by the user and 3–5 others, then M7.
 
-- **Server and GUI separated** (2026-12-27, on `claude`): decision D52. Core packages no longer import `server` or `cli`
+- **Server and GUI separated** (2026-12-27, merged into `main`): decision D52. Core packages no longer import `server` or `cli`
   (`inference` → `engine`, `cvlib eval` → `evaluation.py`, practice scene → `scene`), rules per task in `cvlib/projects.py`, queueing
   checks in `annotate/queue.py`, one HTTP layer in the GUI, `web/src/contract.json` checked from both sides, `cvlib serve --no-gui`,
   development server with the key. Found on the way: `cvlib annotate train` did not check weights and outlines as the GUI does;
   `POST …/pending` with `item_ids` answered for the whole dataset in box and class projects. Not covered: the fields of answers.
   Checked: `pytest` 1414 passed, 2 skipped; Vitest 339 passed; Playwright 27 passed; the development server and `--no-gui` with a
-  key by hand. Next: merge into `main` when the user asks.
+  key by hand.
 
-- **Faster start, transfer, data and CI** (2026-12-27, on `claude`): decision D53. Commands that only look and the start of the server load
+- **Faster start, transfer, data and CI** (2026-12-27, merged into `main`): decision D53. Commands that only look and the start of the server load
   no PyTorch; GUI pages load one by one (first page 1840 KB to 639 KB, 216 KB as gzip); text answers are compressed; dataset statistics
   and checks read rows without ORM objects (20,000 images, 100,000 boxes: 3.0 s to 1.4 s); mosaic + mixup 22 ms to 16 ms per image with the
   same bytes. CI: 3 + 3 + 6 test shards with new times, the keypoint test
   model trained once per shard, browser flows on two machines (only `flows.spec.ts` needs trained models): 412 s before, 257 s at 7ad53f5.
   Fixed: an edit made while "Load theirs" was still loading was lost without a word (all annotation editors). Checked: `pytest` 1422 passed, 2 skipped; Vitest
-  339 passed; Playwright 27 passed. Disk: a full test run needs several GB free. Next: merge into `main` when the user asks.
+  339 passed; Playwright 27 passed. Disk: a full test run needs several GB free.
 
 ## Where things are
 Module map, architecture and one document per feature: [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
