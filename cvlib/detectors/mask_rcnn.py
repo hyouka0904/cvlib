@@ -93,6 +93,7 @@ class MaskRCNNPostprocess:
     probabilities inside each box, ``Detections.roi_masks``)."""
 
     deploy_outputs = ["boxes", "scores", "labels", "masks"]
+    free_batch = False  # deploy goes through the images one by one
     candidates = 4000  # (box, class) pairs that go into the suppression of an exported file, the best first
 
     def __init__(self, score_thr: float = 0.01, nms_iou: float = 0.5, max_det: int = 100) -> None:

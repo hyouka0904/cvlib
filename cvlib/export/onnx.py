@@ -142,6 +142,9 @@ def export_onnx(detector: nn.Module, path: str | Path, size: int | tuple[int, in
     path.parent.mkdir(parents=True, exist_ok=True)
     kwargs: dict[str, Any] = {}
     kit = kit_of(detector)
+    if dynamic != "none" and not getattr(detector.postprocess, "free_batch", True):
+        raise ValueError(f"{_task(detector)} models with {type(detector.postprocess).__name__} work on one image after "
+                         "the other; give a fixed number of images (batch) instead of a dynamic one")
     if dynamic != "none":
         batch = max(batch, 2)  # torch.export takes a dimension of 1 for a constant
         dims: dict[int, Any] = {0: "batch"}

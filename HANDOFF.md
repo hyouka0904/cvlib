@@ -129,7 +129,9 @@ After each milestone: a round of debugging, repeated until it finds nothing new.
   the GUI's types in all tests (D57, `tests/answers.py`, `npm run answers`), which showed that the tracking page never listed the metrics
   of the chosen sequence; every kit but `vos`, and Mask R-CNN, export to ONNX and run with NumPy alone (D58, `tests/test_kit_tasks.py`,
   `tests/test_export.py`: small models with random or barely trained weights, no statement on accuracy; the published Mask R-CNN gave the same three
-  objects as PyTorch on one photo).
+  objects as PyTorch on one photo). Bug hunt after it: published MiDaS, EasyOCR and RAFT weights give the same results from a file with a free
+  size; a dynamic batch of Mask R-CNN is refused with a reason; a panoptic file without class names runs. A file with a fixed size
+  changes the depth of a photo (correlation 0.96 to 1.00); other ways to pad were no better.
 
 ## Where things are
 Module map, architecture and one document per feature: [docs/en/DEVELOPMENT.md](docs/en/DEVELOPMENT.md).

@@ -117,9 +117,12 @@ flowchart LR
   for such photos export a second file with `--set "data.img_size=[1216,800]"`.
 - **Dynamic dimensions.** `--dynamic batch` leaves the batch size free, `size` also height and width (multiples of the
   model's largest stride). FCOS, RT-DETR and D-FINE compute anchors for one input size and an action model has a fixed
-  window, so they take `batch` only, as do Mask R-CNN and the kits except depth, segmentation and depth, panoptic, optical
-  flow and text recognition (its width). A file with a fixed size gets the whole image: shrunk with its edges repeated (depth,
-  panoptic, words) or stretched (optical flow), so its results differ a little from cvlib's, which keep the image's own size.
+  window, so they take `batch` only, as do the kits except depth, segmentation and depth, panoptic, optical
+  flow and text recognition (its width). Mask R-CNN
+  takes neither: say how many images with `--batch`. A file with a fixed size gets the whole image: shrunk with its edges repeated (depth,
+  panoptic, words) or stretched (optical flow), so its results differ from cvlib's, which keep the
+  image's own shape: the depth of six photos correlated by 0.96 to 1.00. Take `--dynamic size` for the same results. The word detector
+  of a text recognition recipe is not in the file, which reads one word at a time.
 - **Metadata.** The key `cvlib` of the file holds JSON: task, input size, resize rule, padding, classes, NMS settings,
   skeleton, crop padding, `shift`, sequence settings.
 - **Reference runtime.** [`cvlib/export/runtime.py`](../../../cvlib/export/runtime.py) does the whole of pre- and

@@ -211,6 +211,8 @@ def test_mask_rcnn_has_a_fixed_number_of_rows(tmp_path):
     assert got["masks"].shape == (n, *size)
     assert (got["masks"] == want.image_masks(1.0, size).numpy()).mean() > 0.999
     assert len(model.predict(image, conf=1.1)["masks"]) == 0
+    with pytest.raises(ValueError, match="fixed number of images"):
+        export_onnx(det, tmp_path / "d.onnx", size, dynamic="batch")
 
 
 def test_fixed_size_heads_are_refused(tmp_path):

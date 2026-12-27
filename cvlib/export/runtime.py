@@ -251,8 +251,8 @@ class OnnxModel:
 
     def _panoptic(self, image: np.ndarray, _: float) -> dict[str, Any]:
         """``{"ids": [H, W], "segments": [{"class", "thing", "score"}, ...]}``: id k is segment k - 1, 0 is unknown."""
-        opt, things = self.meta["panoptic"], np.isin(np.arange(len(self.meta["classes"])), self.meta["things"])
         probs, heat, offset = self._dense(image)
+        opt, things = self.meta["panoptic"], np.isin(np.arange(len(probs)), self.meta["things"])
         prob, cls, heat = probs.max(0), probs.argmax(0), heat[0]
         k = opt["kernel"]
         peak = cv2.dilate(heat, np.ones((k, k), np.uint8), borderType=cv2.BORDER_CONSTANT, borderValue=-np.inf)
