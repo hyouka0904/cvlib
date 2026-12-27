@@ -37,10 +37,13 @@ def drive():
     try:
         js = app.window.evaluate_js
         until(lambda: js("!!(document.getElementById('local') && window.pywebview && pywebview.api.connect)"))
+        js("document.getElementById('lang').click()")
+        until(lambda: js("document.documentElement.lang === 'zh-TW' && !!(window.pywebview && pywebview.api.connect)"))
         js("document.getElementById('local').click()")
         until(lambda: js("!!document.querySelector('nav a[href$=settings]')"))
         until(lambda: js("!!document.querySelector('nav button[aria-label] rect')"))  # the button to switch machines
-        seen = {"url": app.window.get_current_url(), "local": js("window.__cvlibApp.local"), "at": app.conn.base}
+        seen = {"url": app.window.get_current_url(), "local": js("window.__cvlibApp.local"), "at": app.conn.base,
+                "lang": js("document.documentElement.lang")}
     finally:
         print(json.dumps(seen), flush=True)
         app.window.destroy()
@@ -57,6 +60,7 @@ def test_the_window_opens_a_machine_and_closes(tmp_path):
                              encoding="utf-8", errors="replace")
         assert run.returncode == 0, run.stderr[-3000:]
         assert '"url": "http://127.0.0.1:' in run.stdout and '"local": true' in run.stdout, run.stderr[-3000:]
+        assert '"lang": "zh-TW"' in run.stdout  # chosen on the first page
     finally:
         subprocess.run([sys.executable, "-m", "cvlib", "daemon", "stop"], env=env, capture_output=True, check=False)
     assert (Path(tmp_path) / "app" / "window1").is_dir()

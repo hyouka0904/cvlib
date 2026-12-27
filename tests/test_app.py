@@ -11,6 +11,7 @@ import time
 import urllib.error
 import urllib.request
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -322,6 +323,24 @@ def test_only_new_ends_are_told(app, monkeypatch):
     assert app._look_at_jobs(conn, seen) == seen and len(notes) == 2
     jobs = None
     assert app._look_at_jobs(conn, seen) == seen  # an answer that broke off
+
+
+def test_the_language_of_the_start_page(app, home):
+    page, shown = window.Bridge(app), app.window.shown
+    assert '<html lang="">' in window.start_page("k")  # that of the system
+    page.language("guess", "zh-TW")
+    page.language(app.start_key, "xx")
+    assert hosts.language() == ""
+    page.language(app.start_key, "zh-TW")
+    assert shown[-1] == "start" and '<html lang="zh-TW">' in window.start_page("k")
+    hosts.remember("lab", port=7)
+    hosts.forget("lab")
+    assert hosts.language() == "zh-TW"
+    app._show(SimpleNamespace(name="", url="http://127.0.0.1:1/?token=t"))
+    assert shown[-1] == "http://127.0.0.1:1/?token=t&lang=zh-TW"
+    app.at_start = False
+    page.language(app.start_key, "en")  # a page of a machine
+    assert hosts.language() == "zh-TW"
 
 
 def test_the_pages_are_complete():

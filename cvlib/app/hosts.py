@@ -1,4 +1,5 @@
-"""What the app remembers in ``$CVLIB_HOME/app.json``: the machines and the local ports. Never a password or key."""
+"""What the app remembers in ``$CVLIB_HOME/app.json``: the machines, the local ports and the language.
+Never a password or key."""
 
 from __future__ import annotations
 
@@ -11,6 +12,7 @@ from typing import Any
 from cvlib.home import cvlib_home
 
 KEEP = 20
+LANGS = ("en", "zh-TW")
 LOCAL = ""  # the name of this computer
 HOST_RE = re.compile(r"[^\s\-'\"\\/@:][^\s'\"\\/@:]*")
 
@@ -37,7 +39,7 @@ def _read() -> dict[str, Any]:
     try:
         data = json.loads((cvlib_home() / "app.json").read_text(encoding="utf-8"))
         hosts = [h for h in data["hosts"] if isinstance(h, dict) and isinstance(h.get("name"), str)]
-        return {"hosts": hosts}
+        return {"hosts": hosts, "language": data.get("language")}
     except (OSError, ValueError, KeyError, TypeError):
         return {"hosts": []}
 
@@ -56,6 +58,17 @@ def recent() -> list[dict[str, Any]]:
     hosts = [{"name": h["name"], "command": str(h.get("command") or ""), "used": float(h.get("used") or 0)}
              for h in _read()["hosts"] if h["name"] != LOCAL]
     return sorted(hosts, key=lambda h: -h["used"])
+
+
+def language() -> str:
+    """The language chosen on the start page; empty: that of the system."""
+    lang = _read().get("language")
+    return lang if lang in LANGS else ""
+
+
+def set_language(lang: str) -> None:
+    if lang in LANGS:
+        _write({**_read(), "language": lang})
 
 
 def entry(name: str) -> dict[str, Any]:

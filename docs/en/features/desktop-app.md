@@ -68,7 +68,9 @@ flowchart LR
 - The port on this computer stays the same per machine (a second window takes the next one), so the pages keep their settings and go on after a reconnect.
 - `ssh` starts `cvlib-askpass`, which hands the question to the window over a local socket protected by a random secret.
 - Every window has its own storage folder in `$CVLIB_HOME/app/`. `app.json` (readable by its owner only) holds names,
-  commands and ports of machines, no passwords.
+  commands and ports of machines and the language, no passwords.
+- The first page follows the language of the system until its button (top right) changes it. The pages of a machine then start in
+  that language, until another one is chosen there.
 - Pages can call `pick`, `home`, `reconnect` and the like, nothing else. `pick` works only when the pages come from this
   computer.
 - Linux: when the system forbids programs to build a sandbox (Ubuntu 24.04 outside apt, or as root), the web engine runs

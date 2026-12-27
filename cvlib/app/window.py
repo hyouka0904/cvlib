@@ -109,7 +109,8 @@ class App:
 
     def _show(self, conn: Connection) -> None:
         self.window.set_title(f"cvlib – {conn.name}" if conn.name else "cvlib")
-        self.window.load_url(conn.url)
+        lang = hosts.language()  # the pages of a machine start with it until another one is chosen there
+        self.window.load_url(f"{conn.url}&lang={lang}" if lang else conn.url)
 
     def home(self) -> None:
         """Back to the start page. The server of the machine ends, its jobs go on."""
@@ -127,6 +128,15 @@ class App:
             self._closing = threading.Thread(target=conn.close, daemon=True, name="app-close")
             self._closing.start()
         self.window.set_title("cvlib")
+        self.window.load_html(start_page(self.start_key))
+
+    def language(self, lang: str) -> None:
+        """Show the start page in another language, and from now on."""
+        with self._lock:
+            if self._busy or not self.at_start:
+                return
+            hosts.set_language(lang)
+            self._error = ""
         self.window.load_html(start_page(self.start_key))
 
     def reconnect(self) -> None:
@@ -289,6 +299,10 @@ class Bridge:
         if secrets.compare_digest(str(key).encode(), self._app.start_key.encode()):
             hosts.forget(name)
 
+    def language(self, key: str, lang: str) -> None:
+        if secrets.compare_digest(str(key).encode(), self._app.start_key.encode()):
+            self._app.language(lang)
+
 
 def page_script() -> str:
     return (HERE / "page.js").read_text(encoding="utf-8")
@@ -296,7 +310,7 @@ def page_script() -> str:
 
 def start_page(key: str) -> str:
     page = (HERE / "start.html").read_text(encoding="utf-8")
-    return page.replace("/*PAGE.JS*/", page_script()).replace("START_KEY", key)
+    return page.replace("/*PAGE.JS*/", page_script()).replace("START_KEY", key).replace("START_LANG", hosts.language())
 
 
 def _storage() -> Path:

@@ -10,6 +10,8 @@ export type Lang = keyof typeof LANGS;
 function initialLang(): Lang {
   const saved = localStorage.getItem("cvlib.lang");
   if (saved === "en" || saved === "zh-TW") return saved;
+  const asked = new URLSearchParams(location.search).get("lang"); // chosen on the start page of the desktop app
+  if (asked === "en" || asked === "zh-TW") return asked;
   return navigator.language.toLowerCase().startsWith("zh") ? "zh-TW" : "en";
 }
 
