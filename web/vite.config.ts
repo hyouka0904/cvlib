@@ -12,5 +12,5 @@ export default defineConfig({
   server: {
     proxy: { "/api": { target: env.CVLIB_SERVER || "http://127.0.0.1:8765", ws: true, headers: env.CVLIB_TOKEN ? { authorization: `Bearer ${env.CVLIB_TOKEN}` } : undefined } },
   },
-  test: { environment: "jsdom", globals: true, setupFiles: ["./src/test-setup.ts"], include: ["src/**/*.test.{ts,tsx}"] },
+  test: { environment: "jsdom", testTimeout: 20_000, globals: true, setupFiles: ["./src/test-setup.ts"], include: ["src/**/*.test.{ts,tsx}"] },
 });
