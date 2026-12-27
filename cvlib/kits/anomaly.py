@@ -96,6 +96,7 @@ def crop_input(image: np.ndarray, size: tuple[int, int], resize: int, interp: in
 
 class AnomalyKit(Kit):
     task = "anomaly"
+    onnx_outputs = ("distances",)
     one_by_one = False  # the threshold comes from all of them
     best = "image_AUROC"
     sample_score = ("right side of the threshold", "higher")
@@ -218,6 +219,12 @@ class AnomalyKit(Kit):
                                            cv2.CHAIN_APPROX_SIMPLE)
             view = cv2.drawContours(view.copy(), contours, -1, (0, 0, 255), 2)
         return side_by_side(view, mixed)
+
+    def onnx_meta(self, size: tuple[int, int]) -> dict[str, Any]:
+        if not getattr(self, "bank_size", 0):
+            raise ValueError("the model has no memory bank yet: export a checkpoint of a training on normal images")
+        return {"input": {"resize": "middle", "resize_to": self.resize}, "sigma": self.sigma,
+                "threshold": self.threshold}
 
     def predict(self, model, image, device):  # noqa: ANN001
         s, maps = self.score_maps(model, chw(crop_input(image, self.size, self.resize))[None], device)

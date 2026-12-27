@@ -2,7 +2,8 @@
 
 Image models take ``images``: float32 ``[B, 3, H, W]``, BGR, 0-255 (the same input as the PyTorch model;
 normalisation is inside the graph). Action models take ``skeletons``: float32 ``[B, 3, T, K]`` from
-:func:`cvlib.data.action.window_input`. The outputs are the postprocess's ``deploy`` outputs, listed with their
+:func:`cvlib.data.action.window_input`. The tasks of :mod:`cvlib.kits` have inputs of their own (pairs, clips, words,
+key points), named in the metadata. The outputs are the postprocess's ``deploy`` outputs, listed with their
 meaning in ``docs/en/features/inference-export-weights.md``.
 
 Everything around the graph (resize rule, class names, thresholds, skeleton) is written into the file's metadata
@@ -23,6 +24,18 @@ FIXED_SIZE = {"FCOSHead": "anchors", "RTDETRDecoder": "anchors", "DFINEDecoder":
 DYNAMIC = ("none", "batch", "size")  # "size" means batch, height and width
 
 
+class KitDeploy:
+    """The task of a kit in the place of a detector's postprocess."""
+
+    def __init__(self, kit: Any) -> None:
+        self.kit, self.deploy = kit, kit.deploy
+        self.deploy_outputs = list(kit.onnx_outputs)
+
+
+def kit_of(detector: nn.Module) -> Any:
+    return getattr(detector.postprocess, "kit", None)
+
+
 class ExportWrapper(nn.Module):
     def __init__(self, detector: nn.Module) -> None:
         super().__init__()
@@ -31,7 +44,14 @@ class ExportWrapper(nn.Module):
         self.detector = detector
 
     def forward(self, images: torch.Tensor) -> Any:
-        return self.detector.postprocess.deploy(self.detector.model(self.detector.normalize(images)))
+        heads = [m for m in self.detector.modules() if getattr(m, "export", None) is False]  # hand over their parts
+        for m in heads:
+            m.export = True
+        try:
+            return self.detector.postprocess.deploy(self.detector.model(self.detector.normalize(images)))
+        finally:
+            for m in heads:
+                m.export = False
 
 
 def output_names(detector: nn.Module) -> list[str]:
@@ -46,6 +66,12 @@ def example_input(detector: nn.Module, size: int | tuple[int, int], batch: int =
     """Noise of the model's input shape. For an action model ``size`` is ``(samples, keypoints)``."""
     h, w = (size, size) if isinstance(size, int) else size
     g = torch.Generator().manual_seed(seed)
+    if kit := kit_of(detector):
+        shape = list(kit.example().shape)
+        if kit.onnx_input not in ("skeletons", "keypoints"):  # whose size is not that of a picture
+            shape[-2:] = h, w
+        x = torch.rand(batch, *shape[1:], generator=g)
+        return x if kit.onnx_input in ("skeletons", "keypoints") else x * 255
     x = torch.rand(batch, 3, h, w, generator=g)
     if _task(detector) == "action":
         x[:, :2] -= 0.5
@@ -66,6 +92,17 @@ def describe(detector: nn.Module, recipe: dict[str, Any], size: int | tuple[int,
         out["classes"] = [{"id": c["id"], "name": c["name"]} for c in recipe["classes"]]
     elif recipe_class_names(recipe):
         out["classes"] = [{"id": i, "name": n} for i, n in enumerate(recipe_class_names(recipe) or [])]
+    if kit := kit_of(detector):
+        more = kit.onnx_meta((h, w))
+        shape = list(kit.example().shape)
+        about = {"name": kit.onnx_input}
+        if kit.onnx_input == "skeletons":
+            about |= {"window": shape[2], "keypoints": shape[3]}
+        elif kit.onnx_input == "keypoints":
+            about |= {"keypoints": shape[2]}
+        else:
+            about |= {"height": h, "width": w, "color": "bgr", "range": [0, 255]}
+        return {**out, "decode": task, **more, "input": {**about, **more.get("input", {})}}
     if task == "action":
         out["input"] = {"name": "skeletons", "window": h, "keypoints": w}
         out["sequence"] = recipe.get("sequence")
@@ -104,19 +141,25 @@ def export_onnx(detector: nn.Module, path: str | Path, size: int | tuple[int, in
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     kwargs: dict[str, Any] = {}
+    kit = kit_of(detector)
     if dynamic != "none":
         batch = max(batch, 2)  # torch.export takes a dimension of 1 for a constant
         dims: dict[int, Any] = {0: "batch"}
         if dynamic == "size":
+            if kit and not kit.free_size:
+                raise ValueError(f"the input size belongs to a model of the task '{kit.task}'; use dynamic batch")
             if _task(detector) == "action":
                 raise ValueError("an action model's window and keypoints are part of the model; use dynamic batch")
             fixed = next((n.type for n in detector.model.spec.nodes if n.type in FIXED_SIZE), None)
             if fixed:
                 raise ValueError(f"{fixed} builds its {FIXED_SIZE[fixed]} for one input size; use dynamic batch")
-            dims |= {2: "height", 3: "width"}
-        kwargs["dynamic_shapes"] = ({k: torch.export.Dim.DYNAMIC for k in dims},)
+            dims |= kit.free_size if kit else {2: "height", 3: "width"}
+        shape: dict[int, Any] = {k: torch.export.Dim.DYNAMIC for k in dims}
+        if kit and kit.size_step and dynamic == "size":  # said beforehand, it keeps the formulas of the sizes short
+            shape |= {k: torch.export.Dim(f"{n}_steps") * kit.size_step for k, n in kit.free_size.items()}
+        kwargs["dynamic_shapes"] = (shape,)
     x = example_input(detector, size, batch)
-    name = "skeletons" if _task(detector) == "action" else "images"
+    name = kit.onnx_input if kit else "skeletons" if _task(detector) == "action" else "images"
     with torch.no_grad():
         program = torch.onnx.export(wrapper, (x,), input_names=[name], output_names=output_names(detector),
                                     opset_version=opset, dynamo=True, verbose=False, **kwargs)
@@ -139,6 +182,8 @@ def check_onnx(detector: nn.Module, path: str | Path, size: int | tuple[int, int
     import onnxruntime as ort
 
     h, w = (size, size) if isinstance(size, int) else size
+    if image is not None and kit_of(detector):
+        raise ValueError(f"a picture is no input of the task '{kit_of(detector).task}' here: compare with noise")
     if image is not None:
         from cvlib.data.transforms import resize_image
         from cvlib.imageio import imread
@@ -174,6 +219,18 @@ def load_for_export(recipe_path: str | Path, weights: str | None, overrides: lis
 
     recipe = load_recipe(recipe_path, overrides, weights)
     task = recipe_task(recipe).name
+    if recipe_task(recipe).kit:
+        from cvlib.kits import kit_class
+        from cvlib.kits.run import KitModel
+
+        kind = kit_class(recipe_task(recipe).kit)
+        if not kind.onnx_outputs:
+            raise ValueError(f"a model of the task '{task}' cannot be exported to ONNX: {kind.no_export}")
+        if not weights:
+            recipe.pop("pretrained", None)
+        m = KitModel(recipe, weights, "cpu")
+        m.det.postprocess = KitDeploy(m.kit)
+        return m.det.eval(), m.recipe, m.kit.size, m.summary
     cls = {"classify": P.ClassifierPredictor, "semantic_seg": P.SegmentationPredictor,
            "keypoint": P.KeypointPredictor, "action": P.ActionPredictor}.get(task) if weights else None
     if cls:

@@ -462,13 +462,8 @@ def cmd_bench(args: argparse.Namespace) -> int:
 
 
 def cmd_export(args: argparse.Namespace) -> int:
-    from cvlib.core.config import load_recipe
-    from cvlib.export.onnx import check_onnx, describe, export_onnx, load_for_export
-    from cvlib.tasks import recipe_task
+    from cvlib.export.onnx import check_onnx, describe, example_input, export_onnx, kit_of, load_for_export
 
-    task = recipe_task(load_recipe(args.recipe, args.set))
-    if task.kit:
-        raise SystemExit(f"error: ONNX export of the task '{task.name}' is not implemented")
     det, recipe, size, summary = load_for_export(args.recipe, args.weights, args.set)
     if not getattr(det.postprocess, "deploy_outputs", None):
         raise SystemExit(f"error: models with {type(det.postprocess).__name__} cannot be exported to ONNX")
@@ -477,23 +472,28 @@ def cmd_export(args: argparse.Namespace) -> int:
     else:
         print("warning: no --weights given, exporting random initialisation", file=sys.stderr)
     if args.size:
-        if det.model.spec.task in ("keypoint", "action"):
+        kit = kit_of(det)
+        if det.model.spec.task in ("keypoint", "action") or (kit and "height" not in kit.free_size.values()):
             raise SystemExit("error: --size does not apply: the input size belongs to the trained model")
         size = (args.size, args.size)
     output = args.output or f"{Path(args.recipe).stem}.onnx"
-    meta = describe(det, recipe, size)
     try:
+        meta = describe(det, recipe, size)
         path = export_onnx(det, output, size, args.batch, args.opset, args.dynamic, meta)
     except ValueError as exc:
         raise SystemExit(f"error: {exc}") from None
     batch = args.batch if args.dynamic == "none" else "any"
-    what = "BGR 0-255" if meta["input"]["name"] == "images" else "x, y, known"
-    print(f"exported {path} (input {meta['input']['name']} [{batch}, 3, {size[0]}, {size[1]}], {what}; "
+    values = {"skeletons": "x, y, known", "keypoints": "x, y", "words": "gray 0-255"}
+    what = values.get(meta["input"]["name"], "BGR 0-255")
+    shape = ", ".join(str(n) for n in [batch, *example_input(det, size).shape[1:]])
+    print(f"exported {path} (input {meta['input']['name']} [{shape}], {what}; "
           f"dynamic: {args.dynamic})")
     if args.check:
         diffs = check_onnx(det, path, size, image=args.check_image, batch=args.batch)
+        kit = kit_of(det)
+        tall = not kit or "height" in kit.free_size.values()  # else only the width is free
         if args.dynamic != "none":  # another shape than the one it was traced with
-            other = tuple(s + 64 for s in size) if args.dynamic == "size" else size
+            other = tuple(size) if args.dynamic != "size" else (size[0] + 64 * tall, size[1] + 64)
             for k, v in check_onnx(det, path, other, batch=3).items():
                 diffs[f"{k} [3 x {other[0]}x{other[1]}]"] = v
         print("onnxruntime max abs diff: " + ", ".join(f"{k}={v:.3g}" for k, v in diffs.items()))

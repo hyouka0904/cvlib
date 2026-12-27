@@ -303,6 +303,7 @@ def outline_agreement(pred: np.ndarray, gt: np.ndarray, tolerance: float = 0.008
 
 class VOSKit(Kit):
     task = "vos"
+    no_export = "it compares every frame with a growing memory of earlier ones"
     best = "JF"
     sample_score = ("JF of the video", "higher")
     metric_info = {"JF": Metric(), "J": Metric(), "F": Metric()}

@@ -6,7 +6,7 @@
 
 - 指令、介面、預標註與 pipeline 共用同一條推論路徑：依偵測模型的 `InputSpec` 縮放、`Detector.predict`，再以 `Detections.unresize` 對回原圖像素。
 - 官方檢查點從發布者下載、以 SHA-256 核對，並轉換成 cvlib 的參數名稱。權重絕不提交進專案。
-- ONNX 匯出涵蓋[任務套件](task-kits.md)以外的所有任務；Mask R-CNN 也會被拒絕。
+- ONNX 匯出涵蓋所有任務，只有影片物件分割（它的記憶會隨影片變長）與自己的實驗除外。
 
 ## 原始碼
 
@@ -53,7 +53,7 @@ flowchart LR
 
 - 指令：`cvlib export <recipe> --weights <checkpoint> [--size 640] [--dynamic none|batch|size] [--check] [--save r.json]`（需要 `export` 套件組）。介面：種類為「匯出」的工作；它的頁面會顯示與 ONNX Runtime 的比對，以及 `model.onnx` 的連結。
 - `load_for_export(recipe, weights)` 與預測相同，從檢查點取得類別、骨架與前處理。`export_onnx(detector, path, size, batch=1, opset=18, dynamic="none", meta=None)` 以 dynamo 匯出器寫出檔案；`describe(detector, recipe, size)` 產生中繼資料。
-- **輸入。** `images`：float32 `[B, 3, H, W]`，BGR，0–255；正規化在圖內。動作模型接收 `skeletons`：float32 `[B, 3, T, K]`（x、y、是否已知），每列一個視窗，由 `cvlib.data.action.window_input` 產生（[做法](action-recognition.md)）。
+- **輸入。** `images`：float32 `[B, 3, H, W]`，BGR，0–255；正規化在圖內。動作模型接收 `skeletons`：float32 `[B, 3, T, K]`（x、y、是否已知），每列一個視窗，由 `cvlib.data.action.window_input` 產生（[做法](action-recognition.md)）。輸入不同的[套件](task-kits.md)：`pairs` `[B, 3, 2, H, W]`（光流）、`clips` `[B, 3, T, H, W]`（影片）、`words` `[B, 1, H, W]`（灰階，0–255）、`skeletons` `[B, 3, T, 2K]`（兩個人）、`keypoints` `[B, 2, K, 1]`（以中繼資料的 `mean` 與 `std` 正規化）。
 - **輸出與剩下要做的事：**
 
   | 任務 | 輸出 | 圖之後 |
@@ -66,11 +66,23 @@ flowchart LR
   | 語意分割 | `probs` `[B, C, H, W]` | 去掉補邊、縮放到圖片大小、argmax |
   | 關鍵點 | 每個實例裁切的 `heatmaps` `[B, K, H/4, W/4]` | 峰值 + 四分之一格、× stride、+ `shift`、對回裁切前 |
   | 動作 | 每個視窗的 `probs` `[B, C]` | 把視窗接成區段 |
+  | Mask R-CNN | `boxes` `[B, D, 4]` xyxy, `scores`, `labels`, `masks` `[B, D, 28, 28]`；D = `max_det` | 分數為 0 的列是補滿用的；每個遮罩縮放到它的框，> 0.5 |
+  | 多標籤分類 | `probs` `[B, C]` | 各類別套用門檻 |
+  | 檢索 | 長度為 1 的 `embedding` `[B, E]` | 與其他向量做內積 |
+  | 異常檢測 | `distances` `[B, 1, h, w]` | 最大值和 `threshold` 比較；熱圖縮放後以 `sigma` 模糊 |
+  | 深度 | `inverse_depth` `[B, 1, H, W]` | 縮放；沒有單位 |
+  | 分割與深度 | `logits` `[B, C, H, W]`, `inverse_depth` | argmax；深度 = 1 / 逆深度，單位為公尺 |
+  | 全景分割 | `probs`, `centers`, `offsets` `[B, 2, H, W]` | 把物件的像素歸到 `centers` 的各個峰值 |
+  | 旋轉框 | `predictions` `[B, A, 5 + C]`：中心、邊長、角度、類別分數 | 門檻；各類別的旋轉框 NMS |
+  | 文字辨識 | `probs` `[B, T, 1 + 字元數]` | 每步取最佳字元、合併重複、去掉空白（0） |
+  | 光流 | `flow` `[B, 2, H, W]` | 無 |
+  | 影片分類、互動 | 每個片段或視窗的 `probs` `[B, C]` | 無 |
+  | 3D 姿態 | `poses` `[B, K, 3]`，相對第一個關鍵點的毫米數 | 無 |
 
-  Mask R-CNN 會被拒絕：它的第二階段處理的框數不固定。
-- **動態維度。** `--dynamic batch` 讓批次大小可變，`size` 另外讓高與寬可變（必須是模型最大 stride 的倍數）。FCOS、RT-DETR 與 D-FINE 的 anchor 只對應一種輸入大小，動作模型的視窗長度固定，所以它們只能用 `batch`。
+  Mask R-CNN 最後的 NMS 只處理分數最高的 4000 個（框，類別）；PyTorch 則處理所有超過門檻的。
+- **動態維度。** `--dynamic batch` 讓批次大小可變，`size` 另外讓高與寬可變（必須是模型最大 stride 的倍數）。FCOS、RT-DETR 與 D-FINE 的 anchor 只對應一種輸入大小，動作模型的視窗長度固定，所以它們只能用 `batch`；Mask R-CNN 與大多數套件也一樣，例外是深度、分割與深度、全景、光流，以及文字辨識（寬度可變）。固定大小的檔案會收到整張圖片：縮小並重複邊緣（深度、全景、單字）或拉伸（光流），所以結果和 cvlib 略有差異，cvlib 會保留圖片自己的大小。
 - **中繼資料。** 檔案的 `cvlib` 鍵保存 JSON：任務、輸入大小、縮放規則、補邊、類別、NMS 設定、骨架、裁切邊界、`shift`、序列設定。
-- **參考執行程式。** [`cvlib/export/runtime.py`](../../../cvlib/export/runtime.py) 以 NumPy 與 OpenCV 完成全部前處理與後處理，不匯入 cvlib 或 PyTorch，所以可以複製到別的程式使用。
+- **參考執行程式。** [`cvlib/export/runtime.py`](../../../cvlib/export/runtime.py) 以 NumPy 與 OpenCV 完成全部前處理與後處理，不匯入 cvlib 或 PyTorch，所以可以複製到別的程式使用。`predict` 接收一張圖片，光流是兩張，影片分類是一串影格；`lift(points, size)` 給出 3D 姿態。
 - `check_onnx(detector, path, size, image=None, batch=1)` 回傳每個輸出在 ONNX Runtime（CPU）與 PyTorch 之間的最大絕對差異。對動態檔案，`--check` 還會試另一種批次（與大小）。top-k 類偵測模型請用真實圖片：用雜訊時分數會相同，位置可能互換。
 
 ## 範例
@@ -104,17 +116,17 @@ print([model.names[i] for i in result["labels"]])
 
 - 不認得的來源名稱：`SOURCES[name]` 產生 `KeyError`；`cvlib weights fetch` 印出錯誤並以 2 結束。
 - 下載後雜湊不符：`RuntimeError("checksum mismatch …")`；未完成的檔案會移除。
-- 匯出沒有 `deploy_outputs` 的 postprocess（Mask R-CNN）：`TypeError`；指令與工作檢查都會拒絕。
+- 匯出沒有 `onnx_outputs` 的任務：指令與工作檢查都會拒絕，並以該套件的 `no_export` 說明原因。異常檢測與 3D 姿態模型需要訓練過的檢查點，裡面有它們的記憶或統計值。
 - `POST /api/predict` 把 `KeyError`、`FileNotFoundError`、`RuntimeError` 與 `ValueError` 轉成 HTTP 422。
 
 ## 測試
 
-[`tests/test_export.py`](../../../tests/test_export.py)（ONNX 與 PyTorch 比對，以及參考執行程式與各任務預測器比對）。轉換器與部分載入由各偵測模型系列的測試檢查；見[偵測模型](detectors.md#測試)。
+[`tests/test_export.py`](../../../tests/test_export.py)（ONNX 與 PyTorch 比對，以及參考執行程式與各任務預測器比對）與 [`tests/test_kit_tasks.py`](../../../tests/test_kit_tasks.py)（對每個套件做同樣的比對）。轉換器與部分載入由各偵測模型系列的測試檢查；見[偵測模型](detectors.md#測試)。
 
 ## 擴充
 
 - 新的官方權重：在 `convert.py` 以 `@register("name")` 寫轉換器，加入附有網址、雜湊與授權的 `WeightSource`，再確認 `load_into` 沒有回報任何缺少的參數。
-- 為新的 postprocess 支援匯出：加上靜態或繫結的 `deploy(out)` 與 `deploy_outputs` 清單。
+- 為新的 postprocess 支援匯出：加上靜態或繫結的 `deploy(out)` 與 `deploy_outputs` 清單。套件則是 `onnx_outputs`、`deploy` 與 `onnx_meta`（[`cvlib/kits/base.py`](../../../cvlib/kits/base.py)），以及 `OnnxModel` 裡的方法。
 
 ## 相關文件
 

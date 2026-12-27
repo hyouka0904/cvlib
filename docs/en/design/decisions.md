@@ -693,3 +693,14 @@ Add a new record at the end when a choice is made or changed; keep superseded re
   would see faults that belong to the developer).
 - **Trade-offs**: a route that no test asks is not checked, nor is a field that no test fills. A field the GUI does not know is no
   fault. After a change of a type `npm run answers` has to run.
+
+## D58. One ONNX file per model, with the last steps in NumPy
+
+- **Background**: the kits and Mask R-CNN could not leave cvlib: their inputs differ, and the second stage of Mask R-CNN works on as many boxes
+  as a picture has.
+- **Decision**: a kit names its outputs and its last tensor operations (`onnx_outputs`, `deploy`, `onnx_meta`), and the reference runtime does the
+  rest. Mask R-CNN gives `max_det` rows, filled up with score 0, and reads every level of the pyramid for every box.
+- **Alternatives**: everything inside the graph (grouping of segments and rotated NMS have no ONNX operation); Mask R-CNN in two files
+  (the user would have to join them).
+- **Trade-offs**: Mask R-CNN does about four times the work of PyTorch when it reads its boxes. Video object segmentation stays
+  out: its memory grows with every frame.

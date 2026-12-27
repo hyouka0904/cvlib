@@ -69,6 +69,7 @@ class OwnKit(Kit):
     name the line of the user's file."""
 
     task = TASK
+    no_export = "its calls are your own code: export the model from there"
     best = ""
     metric_info: dict[str, Metric] = {}  # type: ignore[misc]
     has_classes = False

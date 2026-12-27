@@ -100,6 +100,7 @@ class MultiLabelDataset:
 
 class MultiLabelKit(Kit):
     task = "multilabel"
+    onnx_outputs = ("probs",)
     best = "mAP"
     sample_score = ("wrong labels", "lower")
     metric_info = {"mAP": Metric(), "CF1": Metric(), "OF1": Metric()}
@@ -144,6 +145,12 @@ class MultiLabelKit(Kit):
         for k, c in enumerate([c for c in np.argsort(-probs) if probs[c] >= thr][:12]):
             _label(image, f"{self.names()[c]} {probs[c]:.2f}", 2, (k + 1) * step, (120, 220, 120), step / 32)
         return image
+
+    def deploy(self, y: torch.Tensor) -> torch.Tensor:
+        return y.sigmoid()
+
+    def onnx_meta(self, size: tuple[int, int]) -> dict[str, Any]:
+        return {"input": {"resize": self._resize(), "crop_ratio": 0.875, "interpolation": "linear"}}
 
     def predict(self, model, image, device):  # noqa: ANN001
         x, _, _ = ClsValTransform(self.size, self._resize())(image, 0, {})

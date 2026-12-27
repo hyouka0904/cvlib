@@ -219,6 +219,9 @@ class TextDetector:
 
 class OCRKit(Kit):
     task = "ocr"
+    onnx_outputs = ("probs",)
+    onnx_input = "words"
+    free_size = {3: "width"}
     best = "word_acc"
     sample_score = ("word_acc", "higher")
     metric_info = {"word_acc": Metric(), "CER": Metric("lower")}
@@ -316,6 +319,13 @@ class OCRKit(Kit):
     def read(self, model: nn.Module, image: np.ndarray, device: torch.device) -> tuple[str, float]:
         x = word_image(image, self.size, self.keep_ratio, pad=False)
         return ctc_decode(model(x[None].to(device)).float().cpu()[0], self.charset or "")
+
+    def deploy(self, y: torch.Tensor) -> torch.Tensor:
+        return y.softmax(-1)
+
+    def onnx_meta(self, size: tuple[int, int]) -> dict[str, Any]:
+        return {"input": {"color": "gray", "resize": "word" if self.keep_ratio else "stretch"},
+                "charset": self.charset}
 
     def predict(self, model, image, device):  # noqa: ANN001
         if not self.charset:

@@ -43,7 +43,9 @@ class GraphModel(nn.Module):
         if len(inputs) != len(self.input_ids):
             raise ValueError(f"expected {len(self.input_ids)} inputs, got {len(inputs)}")
         values: dict[str, Any] = dict(zip(self.input_ids, inputs))
-        image_size = (int(inputs[0].shape[-2]), int(inputs[0].shape[-1]))
+        image_size = tuple(inputs[0].shape[-2:])
+        if not torch.compiler.is_exporting():  # an exported graph may leave the size free
+            image_size = (int(image_size[0]), int(image_size[1]))
         for node_id, srcs, uses_targets in self._plan:
             args = [values[s] for s in srcs]
             own = self._own.get(node_id)

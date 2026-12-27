@@ -338,6 +338,7 @@ def rotated_ap(results: list[dict[str, np.ndarray]], images: list[dict[str, Any]
 
 class RotatedKit(Kit):
     task = "rotated"
+    onnx_outputs = ("predictions",)
     best = "AP50"
     sample_score = ("missed and extra boxes", "lower")
     metric_info = {"AP50": Metric(), "AP75": Metric()}
@@ -425,6 +426,11 @@ class RotatedKit(Kit):
             text = str(names[c] if c < len(names) else c)
             _label(image, text if s is None else f"{text} {s:.2f}", int(x), int(y), _color(int(c)), 0.4 * width)
         return image
+
+    def onnx_meta(self, size: tuple[int, int]) -> dict[str, Any]:
+        tile = self.tile and {"size": int(self.tile["size"]), "overlap": int(self.tile.get("overlap", 200))}
+        return {"input": {"resize": "fit", "pad": [114, 114, 114]}, "tile": tile or None, "topk": self.topk,
+                "nms_iou": self.nms_iou, "max_det": self.max_det}
 
     def predict(self, model, image, device):  # noqa: ANN001
         h, w = image.shape[:2]

@@ -225,6 +225,8 @@ def draw_pose(pose: np.ndarray, skeleton: Skeleton, side: int, truth: np.ndarray
 
 class Pose3DKit(Kit):
     task = "pose3d"
+    onnx_outputs = ("poses",)
+    onnx_input = "keypoints"
     best = "MPJPE"
     sample_score = ("MPJPE of the pose", "lower")
     metric_info = {"MPJPE": Metric("lower", False), "P_MPJPE": Metric("lower", False)}
@@ -321,6 +323,18 @@ class Pose3DKit(Kit):
         y = torch.stack(self.run(model, torch.from_numpy(x.transpose(0, 2, 1)[..., None].copy()), device, None))
         pose = self.norm.pose(y.numpy()[..., 0].transpose(0, 2, 1))
         return pose - pose[:, :1]
+
+    def deploy(self, y: torch.Tensor) -> torch.Tensor:
+        assert self.norm is not None
+        mean, std = (torch.from_numpy(self.norm.values[i].T[None, ..., None]).to(y) for i in (2, 3))
+        pose = y * std + mean
+        return (pose - pose[:, :, :1])[..., 0].transpose(1, 2)
+
+    def onnx_meta(self, size: tuple[int, int]) -> dict[str, Any]:
+        if self.norm is None or self.skeleton is None:
+            raise ValueError("the model has no statistics of a training set: export a checkpoint from cvlib training")
+        return {"mean": self.norm.values[0].tolist(), "std": self.norm.values[1].tolist(),
+                "skeleton": self.skeleton.to_dict()}
 
     def predict(self, model, image, device) -> Prediction:  # noqa: ANN001
         if self.norm is None or self.skeleton is None:

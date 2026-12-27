@@ -523,9 +523,6 @@ def check_recipe(recipe: dict[str, Any], kind: str = "train", scan_limit: int | 
         return _check_kit(task, recipe, kind, errors)
     errors += [] if errors else check_head(spec, recipe)
     warnings: list[str] = []
-    if kind == "export" and "MaskRCNNHead" in output_heads(spec):
-        errors.append("Mask R-CNN cannot be exported to ONNX (its second stage works on a varying number of boxes); "
-                      "use a YOLOX-Seg model")
     if task.image_level and scan_data and kind in ("train", "eval"):
         data = recipe.get("data") or {}
         for split in (["train"] if kind == "train" else []) + ["val"]:
@@ -726,9 +723,10 @@ def _check_kit(task: Task, recipe: dict[str, Any], kind: str, errors: list[str])
     from cvlib.kits import kit_class
     from cvlib.projects import KIT_TASKS
 
-    if kind == "export" or (kind == "prelabel" and task.name not in (*KIT_TASKS, "video")):
-        what = "exported to ONNX" if kind == "export" else "used for pre-labelling"
-        return [*errors, f"{task.label.lower()} models cannot be {what} yet"], []
+    if kind == "prelabel" and task.name not in (*KIT_TASKS, "video"):
+        return [*errors, f"{task.label.lower()} models cannot be used for pre-labelling yet"], []
+    if kind == "export" and not (kit := kit_class(task.kit)).onnx_outputs:
+        return [*errors, f"{task.label.lower()} models cannot be exported to ONNX: {kit.no_export}"], []
     if errors:
         return errors, []
     return kit_class(task.kit).check(recipe, kind)

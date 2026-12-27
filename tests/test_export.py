@@ -184,9 +184,36 @@ def test_runtime_needs_no_pytorch():
     assert not names & {"torch", "torchvision", "cvlib"}
 
 
-def test_mask_rcnn_and_fixed_size_heads_are_refused(tmp_path):
-    with pytest.raises(SystemExit, match="cannot be exported"):
-        main(["export", "configs/recipes/mask_rcnn_synthetic_smoke.yaml", "-o", str(tmp_path / "x.onnx")])
+def test_mask_rcnn_has_a_fixed_number_of_rows(tmp_path):
+    """Whatever the picture shows: the rows after the last object have score 0, and none of them is reported."""
+    from cvlib.export.onnx import describe, load_for_export
+    from cvlib.export.runtime import OnnxModel
+
+    det, recipe, size, _ = load_for_export("configs/recipes/mask_rcnn_synthetic_smoke.yaml", None, None)
+    head = next(m for m in det.modules() if hasattr(m, "fixed_proposals"))
+    torch.manual_seed(1)
+    with torch.no_grad():  # scores and boxes that differ, unlike those of a new model
+        for layer, std in ((head.rpn_score, 50), (head.cls, 50), (head.reg, 1)):
+            layer.weight.normal_(0, std)
+    det.postprocess.score_thr = 0.5
+    model = OnnxModel(export_onnx(det, tmp_path / "m.onnx", size, meta=describe(det, recipe, size)))
+    image = np.random.default_rng(0).integers(0, 255, (*size, 3), np.uint8)
+    x = torch.from_numpy(image.transpose(2, 0, 1)[None].astype(np.float32))
+    want = det.predict(x)[0]
+    n = len(want.boxes)
+    boxes, scores, labels, masks = model.run(x.numpy())
+    assert 0 < n < len(scores[0]) and (scores[0][n:] == 0).all()
+    np.testing.assert_allclose(scores[0][:n], want.scores, atol=1e-4)
+    np.testing.assert_allclose(boxes[0][:n], want.boxes, atol=1e-2)
+    assert (labels[0][:n] == want.labels.numpy()).all()
+    np.testing.assert_allclose(masks[0][:n], want.masks, atol=1e-3)
+    got = model.predict(image, conf=0)
+    assert got["masks"].shape == (n, *size)
+    assert (got["masks"] == want.image_masks(1.0, size).numpy()).mean() > 0.999
+    assert len(model.predict(image, conf=1.1)["masks"]) == 0
+
+
+def test_fixed_size_heads_are_refused(tmp_path):
     with pytest.raises(SystemExit, match="one input size"):
         main(["export", "configs/recipes/fcos_synthetic_smoke.yaml", "-o", str(tmp_path / "x.onnx"),
               "--dynamic", "size"])

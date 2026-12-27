@@ -87,5 +87,5 @@ In the GUI: **Experiments → New experiment** (choose the recipe; dataset paths
 
 ## Limits
 
-ONNX export is not available for kits. Projects for labelling, and pre-labelling, exist for `rotated`, `ocr`, `anomaly`,
+Every kit but `vos` can be [exported to ONNX](inference-export-weights.md#onnx-export). Projects for labelling, and pre-labelling, exist for `rotated`, `ocr`, `anomaly`,
 `panoptic` and `vos` ([Annotation](annotation.md)). The rest is refused with a message.

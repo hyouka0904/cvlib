@@ -561,6 +561,6 @@ uv pip install -e ".[export]"
 cvlib export configs/recipes/rtdetr_r18vd_coco.yaml --weights rtdetr_r18vd -o rtdetr_r18vd.onnx --check
 ```
 
-除了[任務套件](features/task-kits.md)與 Mask R-CNN，每種任務都能匯出。檔案接收 BGR 圖片（0–255），動作模型則接收骨架視窗，並以中繼資料保存前處理、類別名稱與門檻。`--check` 比對 ONNX Runtime 與 PyTorch；`--dynamic batch` 或 `--dynamic size` 讓維度可變。在介面中，請排入種類為「匯出」的工作，並從它的頁面下載 `model.onnx`。
+除了影片物件分割與自己的實驗，每種任務都能匯出。檔案接收 BGR 圖片（0–255）或該任務需要的輸入（成對圖片、片段、單字、關鍵點），並以中繼資料保存前處理、類別名稱與門檻。`--check` 比對 ONNX Runtime 與 PyTorch；`--dynamic batch` 或 `--dynamic size` 讓維度可變。在介面中，請排入種類為「匯出」的工作，並從它的頁面下載 `model.onnx`。
 
 `cvlib/export/runtime.py` 只用 NumPy、OpenCV 與 ONNX Runtime 執行這種檔案。各任務的輸出與後續處理：[推論、匯出與權重](features/inference-export-weights.md#onnx-匯出)。

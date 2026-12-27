@@ -11,7 +11,7 @@ from torch import nn
 
 from cvlib.core.registry import CRITERIA, POSTPROCESS
 from cvlib.detectors.base import Detections
-from cvlib.modules.mask_rcnn import BOX_STDS, clip_boxes, decode_deltas, encode_deltas, sample_balanced
+from cvlib.modules.mask_rcnn import BOX_STDS, clip_boxes, decode_deltas, encode_deltas, nms_fixed, sample_balanced
 
 
 @CRITERIA.register("MaskRCNNCriterion")
@@ -92,14 +92,31 @@ class MaskRCNNPostprocess:
     """Softmax scores above ``score_thr``, class-wise NMS, the best ``max_det`` boxes and then their masks (28x28
     probabilities inside each box, ``Detections.roi_masks``)."""
 
-    deploy_outputs: list[str] = []
+    deploy_outputs = ["boxes", "scores", "labels", "masks"]
+    candidates = 4000  # (box, class) pairs that go into the suppression of an exported file, the best first
 
     def __init__(self, score_thr: float = 0.01, nms_iou: float = 0.5, max_det: int = 100) -> None:
         self.score_thr, self.nms_iou, self.max_det = score_thr, nms_iou, max_det
 
-    @staticmethod
-    def deploy(out: dict[str, Any]) -> torch.Tensor:
-        raise NotImplementedError("ONNX export of Mask R-CNN is not supported yet")
+    def deploy(self, out: dict[str, Any]) -> tuple[torch.Tensor, ...]:
+        """The same with ``max_det`` rows per image, whatever the image shows: rows without an object have score 0."""
+        head, feats, size = out["head"], out["feats"], out["image_size"]
+        rows = []
+        for i in range(len(out["rpn_scores"])):
+            maps = tuple(f[i:i + 1] for f in feats)
+            prop, real = head.fixed_proposals(out["rpn_scores"][i], out["rpn_deltas"][i], out["anchors"], size)
+            cls, reg = head.box_head(head.fixed_roi_features(maps, F.pad(prop, (1, 0))))
+            scores = (cls.softmax(1)[:, 1:] * real[:, None]).flatten()
+            s, at = scores.topk(min(self.candidates, len(scores)))
+            lab = at % head.num_classes
+            boxes = clip_boxes(decode_deltas(reg.flatten(0, 1)[at], prop[at // head.num_classes], BOX_STDS), size)
+            s = s * (s > self.score_thr)
+            apart = lab[:, None] * (max(size) + 1.0)  # boxes of different classes never overlap
+            keep, real = nms_fixed(boxes + apart, s, self.nms_iou, self.max_det)
+            boxes, s, lab = boxes[keep], s[keep] * real, lab[keep]
+            masks = head.mask_head(head.fixed_roi_features(maps, F.pad(boxes, (1, 0)))).sigmoid()
+            rows.append((boxes, s, lab, masks[torch.arange(len(lab), device=lab.device), lab]))
+        return tuple(torch.stack(x) for x in zip(*rows))
 
     def __call__(self, out: dict[str, Any]) -> list[Detections]:
         kept = []

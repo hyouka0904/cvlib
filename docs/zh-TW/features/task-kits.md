@@ -77,4 +77,4 @@ cvlib bench   configs/recipes/<recipe>.yaml
 
 ## 限制
 
-套件不支援 ONNX 匯出。`rotated`、`ocr`、`anomaly`、`panoptic` 與 `vos` 有標註專案與預標註（[標註](annotation.md)）。其餘會以訊息拒絕。
+除了 `vos`，每個套件都能[匯出成 ONNX](inference-export-weights.md#onnx-匯出)。`rotated`、`ocr`、`anomaly`、`panoptic` 與 `vos` 有標註專案與預標註（[標註](annotation.md)）。其餘會以訊息拒絕。

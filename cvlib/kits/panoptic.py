@@ -159,6 +159,10 @@ class PanopticDataset:
 # ---------------------------------------------------------------------------- results
 
 
+#: How :func:`panoptic_map` puts segments together, unless the recipe's ``panoptic`` says otherwise.
+PANOPTIC = {"center_thr": 0.1, "kernel": 7, "topk": 200, "stuff_area": 0}
+
+
 def panoptic_map(y: torch.Tensor, things: set[int], center_thr: float = 0.1, kernel: int = 7, topk: int = 200,
                  stuff_area: int = 0) -> tuple[np.ndarray, list[dict[str, Any]]]:
     """``(map of segment numbers, segments)`` from the model output [classes + 3, H, W] of one image; 0 is unknown."""
@@ -237,6 +241,9 @@ def quality(stats: np.ndarray) -> np.ndarray:
 
 class PanopticKit(Kit):
     task = "panoptic"
+    onnx_outputs = ("probs", "centers", "offsets")
+    free_size = {2: "height", 3: "width"}
+    size_step = 32
     best = "PQ"
     sample_score = ("PQ of the image", "higher")
     metric_info = {"PQ": Metric(), "PQ_things": Metric(), "PQ_stuff": Metric(), "SQ": Metric(), "RQ": Metric()}
@@ -314,6 +321,13 @@ class PanopticKit(Kit):
                 _label(out, (self.classes or [])[s["class"]]["name"], int(np.median(xs)), int(np.median(ys)),
                        (255, 255, 255), max(0.35, image.shape[0] / 1200))
         return out
+
+    def deploy(self, y: torch.Tensor) -> tuple[torch.Tensor, ...]:
+        return y[:, :-3].softmax(1), y[:, -3:-2], y[:, -2:]
+
+    def onnx_meta(self, size: tuple[int, int]) -> dict[str, Any]:
+        return {"input": {"resize": "multiple", "multiple": 32}, "things": sorted(self.things),
+                "panoptic": {**PANOPTIC, **(self.recipe.get("panoptic") or {})}}
 
     def predict(self, model, image, device):  # noqa: ANN001
         x = chw(resize_multiple(image, self.size, 32))[None].to(device)

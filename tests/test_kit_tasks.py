@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import importlib.util
 import json
 import sys
 from pathlib import Path
@@ -85,6 +86,9 @@ def test_train_evaluate_predict(task, home, tmp_path, capsys):
         assert again == pytest.approx(report["metrics"], abs=2e-3)  # the checkpoint holds the whole model
     resume = ["--resume", str(wd / "last.pt")]
     assert main(["train", recipe, "--work-dir", str(wd), "--device", "cpu", *resume, *sets]) == 0
+    if kit.onnx_outputs:
+        image = imread(str(home / "datasets" / source)) if source.endswith(("png", "jpg")) else None
+        _exported(task, recipe, quick, str(wd / "best.pt"), image, home, tmp_path)
     if not source:  # runs in a pipeline: tests/test_person_nodes.py
         assert main(["predict", recipe, str(home / "x.jpg"), *weights]) == 2
         return
@@ -96,6 +100,106 @@ def test_train_evaluate_predict(task, home, tmp_path, capsys):
     pred = json.loads((tmp_path / "out.json").read_text())
     assert pred["task"] == task and pred["results"] and out.stat().st_size > 0
     assert main(["bench", recipe, "--iters", "1", "--warmup", "0", "--device", "cpu", *sets]) == 0
+
+
+def test_a_multilabel_file_answers_as_the_model_does(tmp_path, home):
+    image = np.random.default_rng(0).integers(0, 255, (90, 70, 3), np.uint8)
+    _exported("multilabel", str(RECIPES / "resnet18_multilabel_synthetic_smoke.yaml"),
+              ["pretrained=null", "data.img_size=64"], None, image, home, tmp_path)
+
+
+def _exported(task, recipe, quick, weights, image, home, tmp_path):
+    """The ONNX file, read with NumPy and OpenCV alone, against the model: with a fixed input and a free one."""
+    if not all(importlib.util.find_spec(m) for m in ("onnxruntime", "onnxscript")):
+        return
+    from cvlib.export.runtime import OnnxModel
+    from cvlib.kits.run import KitModel
+
+    kind, given = kit_class(TASKS[task].kit), ["--weights", weights] if weights else []
+    torch.manual_seed(0)
+    m = KitModel(load_recipe(recipe, quick), weights, "cpu", 1e-3)
+    for dynamic in ("none", "size"):
+        out = tmp_path / f"{dynamic}.onnx"
+        args = ["export", recipe, *given, "-o", str(out), "--dynamic", dynamic, "--check", "--set", *quick]
+        if dynamic == "size" and not kind.free_size:
+            with pytest.raises(SystemExit, match="input size belongs to a model"):
+                main(args)
+            return
+        torch.manual_seed(0)  # the same model without weights
+        assert main(args) == 0
+        rt = OnnxModel(out)
+        assert rt.task == task and rt.input["name"] == kind.onnx_input
+        if m.kit.names():
+            assert list(rt.names) == m.kit.names()
+        with torch.no_grad():
+            _compare(task, dynamic, m, rt, image, home)
+
+
+def _compare(task, dynamic, m, rt, image, home):
+    from cvlib.data.classification import ClsValTransform
+
+    kit, det, dev = m.kit, m.det, torch.device("cpu")
+    if task in ("multilabel", "retrieval"):
+        from cvlib.data.classification import cls_crop, cls_resize
+
+        how = (kit._resize(),) if task == "multilabel" else (cls_resize(kit.recipe), cls_crop(kit.recipe))
+        x = torch.from_numpy(ClsValTransform(kit.size, *how)(image, 0, {})[0])[None]
+        want = det(x)[0]
+        np.testing.assert_allclose(rt.predict(image), want.sigmoid() if task == "multilabel" else want, atol=1e-4)
+    elif task == "interaction":
+        x = kit.example()
+        np.testing.assert_allclose(rt.run(x.numpy())[0], det(x).softmax(1), atol=1e-4)
+    elif task == "pose3d":
+        points = np.random.default_rng(0).uniform(50, 400, (3, kit.skeleton.num_keypoints, 2)).astype(np.float32)
+        np.testing.assert_allclose(rt.lift(points, (640, 480)), kit.lift(det, points, (640, 480), dev), atol=0.05)
+        with pytest.raises(ValueError, match=r"lift\(\)"):
+            rt.predict(np.zeros((8, 8, 3), np.uint8))
+    elif task == "video":
+        rng = np.random.default_rng(0)
+        frames = [rng.integers(0, 255, (50, 70, 3), np.uint8) for _ in range(7)]
+        np.testing.assert_allclose(rt.predict(frames), kit.predict_clip(det, frames, dev), atol=1e-4)
+    elif task == "flow":
+        other = imread(str(home / "datasets/synthetic_flow/val/00000_img2.png"))
+        got, want = rt.predict([image, other]), m.predict([image, other]).arrays["flow"]
+        assert got.shape == want.shape
+        if dynamic == "size":
+            np.testing.assert_allclose(got, want, atol=0.02)
+    elif task == "ocr":
+        text, score = rt.predict(image)
+        want = kit.read(det, image, dev)
+        if dynamic == "size" or not kit.keep_ratio:
+            assert text == want[0] and score == pytest.approx(want[1], abs=1e-3)
+    elif task == "depth":
+        got, want = rt.predict(image), m.predict(image).arrays["inverse_depth"]
+        assert got.shape == want.shape and np.abs(got - want).max() < 1e-2 * max(1, want.max())
+    elif task == "multitask":
+        got, want = rt.predict(image), m.predict(image).arrays
+        assert (got["classes"] == want["class_index"]).mean() > 0.999
+        np.testing.assert_allclose(got["depth"], want["depth"], rtol=1e-2)
+    elif task == "anomaly":
+        got, want = rt.predict(image), m.predict(image)
+        assert got["score"] == pytest.approx(want.data["score"], abs=1e-3)
+        assert got["threshold"] == pytest.approx(want.data["threshold"])
+        np.testing.assert_allclose(got["map"], want.arrays["map"], atol=1e-3)
+    elif task == "panoptic":
+        got, want = rt.predict(image), m.predict(image)
+        assert [(s["thing"], rt.names[s["class"]]) for s in got["segments"]] == \
+            [(s["thing"], s["name"]) for s in want.data["segments"]]
+        assert (got["ids"] == want.arrays["segment_ids"]).mean() > 0.999
+    else:
+        got, want = rt.predict(image, 1e-3), m.predict(image).data["detections"]
+        assert len(got["scores"]) == len(want) > 0
+        np.testing.assert_allclose(got["scores"], [d["score"] for d in want], atol=1e-3)
+        np.testing.assert_allclose(got["boxes"][:, :4], [d["obb"][:4] for d in want], atol=0.05)
+
+
+def test_a_task_that_no_file_can_hold_says_why(tmp_path, capsys):
+    pytest.importorskip("onnxscript")
+    assert main(["export", str(RECIPES / "stcn_synthetic_smoke.yaml"), "-o", str(tmp_path / "x.onnx")]) == 2
+    assert "cannot be exported to ONNX: it compares every frame" in capsys.readouterr().err
+    assert "growing memory" in check_recipe(load_recipe(RECIPES / "stcn_synthetic_smoke.yaml"), "export")[0][0]
+    for name in ("crnn", "patchcore_r18", "mask_rcnn"):  # a job in the queue is not refused beforehand
+        assert check_recipe(load_recipe(RECIPES / f"{name}_synthetic_smoke.yaml"), "export") == ([], [])
 
 
 # ---------------------------------------------------------------------------- retrieval

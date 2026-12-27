@@ -92,6 +92,9 @@ class MultiTaskDataset:
 
 class MultiTaskKit(Kit):
     task = "multitask"
+    onnx_outputs = ("logits", "inverse_depth")
+    free_size = {2: "height", 3: "width"}
+    size_step = 32
     best = "mIoU"
     sample_score = ("wrong pixels", "lower")
     metric_info = {"mIoU": Metric(), "pixel_acc": Metric(), "abs_rel": Metric("lower", False),
@@ -155,6 +158,9 @@ class MultiTaskKit(Kit):
         classes = self.classes or []
         ids = np.array([c["id"] for c in classes], np.uint8)[seg]
         return side_by_side(image, overlay(image, ids, classes), colorize(1 / depth))
+
+    def onnx_meta(self, size: tuple[int, int]) -> dict[str, Any]:
+        return {"input": {"resize": "multiple", "multiple": 32}}
 
     def predict(self, model, image, device):  # noqa: ANN001
         seg, depth = self.maps(model, chw(resize_multiple(image, self.size, 32)), image.shape[:2], device)

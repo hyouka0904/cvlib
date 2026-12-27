@@ -236,6 +236,8 @@ class VideoDataset:
 
 class VideoKit(Kit):
     task = "video"
+    onnx_outputs = ("probs",)
+    onnx_input = "clips"
     best = "top1"
     sample_score = ("top1", "higher")
     metric_info = {"top1": Metric(), "top5": Metric(), "mean_class": Metric()}
@@ -348,6 +350,14 @@ class VideoKit(Kit):
         n, k = len(frames), self.clip.frames
         pick = [frames[min(round(i * n / k), n - 1)] for i in range(k)]
         return self.probs(model, t(pick, whole)[None], device)[0]
+
+    def deploy(self, y: torch.Tensor) -> torch.Tensor:
+        return y.softmax(1)
+
+    def onnx_meta(self, size: tuple[int, int]) -> dict[str, Any]:
+        cfg = self.recipe.get("augment") or {}
+        return {"input": {"frames": self.clip.frames, "stride": self.clip.stride, "fps": self.clip.fps,
+                          "resize": "short_side", "scale": ClipTransform(size, cfg, False).test_scale}}
 
     def predict(self, model, image, device):  # noqa: ANN001
         raise ValueError("this model reads a video, not an image")

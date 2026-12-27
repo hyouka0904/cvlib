@@ -95,7 +95,7 @@ def test_a_checkpoint_of_another_task_is_refused(trained, cls_trained, synthetic
 def test_checks_name_what_does_not_fit(synthetic_dataset):
     rec = load_recipe(RECIPE, data_args(synthetic_dataset))
     assert check_recipe(rec) == ([], [])
-    assert "ONNX" in check_recipe(rec, "export")[0][0]
+    assert not check_recipe(rec, "export")[0]
     assert "ClassificationCriterion" in check_recipe({**rec, "criterion": {"type": "ClassificationCriterion"}})[0][0]
     assert "augment pipeline is yolox" in check_recipe({**rec, "augment": {"pipeline": "yolox"}})[0][0]
 
@@ -120,7 +120,7 @@ def test_server_lists_tasks_serves_the_report_and_predicts(trained, synthetic_da
         assert tasks["action"]["inputs"] == "poses" and not tasks["detect"]["kit"]
         body = {"recipe": recipe, "kind": "train", "overrides": args}
         assert c.post("/api/jobs", json=body).status_code == 201
-        assert c.post("/api/jobs", json={**body, "kind": "export"}).status_code == 422
+        assert c.post("/api/jobs", json={**body, "kind": "export"}).status_code == 201
         with (synthetic_dataset / "val/00001.jpg").open("rb") as f:
             r = c.post("/api/predict", files={"file": f}, data={"recipe": recipe, "weights": str(wd / "best.pt")})
         assert r.status_code == 200, r.text

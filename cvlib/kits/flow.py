@@ -250,6 +250,10 @@ def draw_arrows(image: np.ndarray, flow: np.ndarray) -> np.ndarray:
 
 class FlowKit(Kit):
     task = "flow"
+    onnx_outputs = ("flow",)
+    onnx_input = "pairs"
+    free_size = {3: "height", 4: "width"}
+    size_step = 8
     best = "EPE"
     sample_score = ("EPE of the pair", "lower")
     metric_info = {"EPE": Metric("lower", False), "Fl": Metric("lower")}
@@ -303,6 +307,9 @@ class FlowKit(Kit):
         if not count:
             raise ValueError("no validation pair has a valid flow value")
         return self.report({"EPE": err_sum / count, "Fl": wrong / count}, worst, n, out)
+
+    def onnx_meta(self, size: tuple[int, int]) -> dict[str, Any]:
+        return {"input": {"frames": 2, "resize": "stretch"}}
 
     def predict(self, model, image, device):  # noqa: ANN001
         a, b = image

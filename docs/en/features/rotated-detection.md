@@ -36,7 +36,7 @@ Evaluation and prediction run every window and suppress duplicates over the whol
 voc07}` computes them with the 11 recall points that DOTA uses. Published DOTA figures come from its server on the test
 set, so results on the validation set are not directly comparable.
 
-A prediction lists `obb` (as in the data) and the four corner points as `polygon`. ONNX export is not available.
+A prediction lists `obb` (as in the data) and the four corner points as `polygon`. An [exported file](inference-export-weights.md#onnx-export) gives the same boxes.
 
 Label images in a project with the task *Rotated box detection* ([Annotation](annotation.md)); its snapshot trains this model
 and the model pre-labels new images.

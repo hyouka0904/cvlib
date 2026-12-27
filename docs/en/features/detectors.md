@@ -78,7 +78,8 @@ whose weights (Apache-2.0) load completely: published box AP 39.2 and mask AP 35
   `MaskRCNNCriterion` adds the RPN, box and mask losses. The `seg` augment pipeline makes full-resolution masks for it.
 - In inference `MaskRCNNPostprocess` picks the boxes first and computes masks for those only. Its masks are 28×28 inside
   each box (`Detections.roi_masks`), and `image_masks` places them on the original image.
-- `mask_rcnn_synthetic_smoke` trains a narrow version on synthetic data on a CPU. Limits: no ONNX export.
+- `mask_rcnn_synthetic_smoke` trains a narrow version on synthetic data on a CPU. An ONNX file of it has one input size and always
+  `max_det` rows.
 
 ```bash
 cvlib predict configs/recipes/mask_rcnn_r50_fpn_coco.yaml photo.jpg --weights mask_rcnn_r50_fpn_coco --output out

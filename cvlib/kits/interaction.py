@@ -182,6 +182,8 @@ def draw_pair(x: np.ndarray, edges: list[list[int]], side: int = 220, n: int = 4
 
 class InteractionKit(Kit):
     task = "interaction"
+    onnx_outputs = ("probs",)
+    onnx_input = "skeletons"
     best = "top1"
     sample_score = ("top1", "higher")
     metric_info = {"top1": Metric(), "top5": Metric(), "mean_class": Metric()}
@@ -262,6 +264,13 @@ class InteractionKit(Kit):
         metrics, tables = class_report(np.stack(probs), np.asarray(labels), names)
         return self.report(metrics, worst, len(labels), out, tables, pairs=data.pairs,
                            segments_without_partner=data.alone, pairs_with_too_little_data=data.too_little)
+
+    def deploy(self, y: torch.Tensor) -> torch.Tensor:
+        return y.softmax(1)
+
+    def onnx_meta(self, size: tuple[int, int]) -> dict[str, Any]:
+        return {"input": {"persons": 2}, "sequence": self.sequence.to_dict(),
+                **({"skeleton": self.skeleton.to_dict()} if self.skeleton else {})}
 
     def predict(self, model, image, device) -> Prediction:  # noqa: ANN001
         raise ValueError("an interaction model runs on pose tracks: use the recognize-actions pipeline")

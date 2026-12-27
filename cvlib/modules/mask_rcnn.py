@@ -48,6 +48,13 @@ def clip_boxes(boxes: torch.Tensor, size: tuple[int, int]) -> torch.Tensor:
                         boxes[..., 2].clamp(0, w - 1), boxes[..., 3].clamp(0, h - 1)], -1)
 
 
+def nms_fixed(boxes: torch.Tensor, scores: torch.Tensor, iou: float, n: int) -> tuple[torch.Tensor, torch.Tensor]:
+    """The first ``n`` boxes that suppression keeps, as ``n`` indices, and which of these are not just filling."""
+    keep = torchvision.ops.nms(boxes, scores, iou)
+    real = torch.cat([torch.ones_like(keep, dtype=torch.bool), keep.new_zeros(n, dtype=torch.bool)])[:n]
+    return torch.cat([keep, keep.new_zeros(n)])[:n], real
+
+
 def base_anchors(size: float, ratios: list[float]) -> torch.Tensor:
     """``[R, 4]`` anchors of the first cell. As in the original R-CNN code they are scaled copies of a 16 px window
     centred at 7.5 with integer sides, on every level."""
@@ -97,6 +104,7 @@ class MaskRCNNHead(nn.Module):
     ports_in = "*"
     ports_out = 1
     uses_targets = True
+    export = False  # the output then holds what MaskRCNNPostprocess.deploy needs
 
     @staticmethod
     def infer_shape(in_shapes: list[Shape], args: MaskRCNNHeadArgs) -> list[Shape]:
@@ -150,6 +158,17 @@ class MaskRCNNHead(nn.Module):
             out.append((shift + base[None]).reshape(-1, 4))
         return torch.cat(out).float()
 
+    def fixed_proposals(self, scores: torch.Tensor, deltas: torch.Tensor, anchors: torch.Tensor,
+                        size: tuple[int, int]) -> tuple[torch.Tensor, torch.Tensor]:
+        """:meth:`proposals` of one image with a fixed number of rows, and which of them are proposals (export)."""
+        pre, post = self.args.test_proposals
+        s, idx = scores.float().topk(min(pre, len(anchors)))
+        boxes = clip_boxes(decode_deltas(deltas.float()[idx], anchors[idx]), size)
+        ok = ((boxes[:, 2:] - boxes[:, :2]) >= 0).all(1)
+        # an impossible box becomes a point with the lowest score
+        keep, real = nms_fixed(boxes * ok[:, None], torch.where(ok, s, -1e4), self.args.rpn_nms, post)
+        return boxes[keep] * ok[keep][:, None], real & ok[keep]
+
     @torch.no_grad()
     def proposals(self, scores: torch.Tensor, deltas: torch.Tensor, anchors: torch.Tensor,
                   size: tuple[int, int]) -> list[torch.Tensor]:
@@ -163,14 +182,25 @@ class MaskRCNNHead(nn.Module):
             out.append(boxes[torchvision.ops.nms(boxes, s, self.args.rpn_nms)[:post]])
         return out
 
+    def fixed_roi_features(self, feats: tuple[torch.Tensor, ...], rois: torch.Tensor) -> torch.Tensor:
+        """:meth:`roi_features` of ``[N, 5]`` RoIs without choosing rows: every level is read for every box."""
+        k = self.level(rois, len(feats) - 1)
+        out = [torchvision.ops.roi_align(f, rois, 14, 1 / s, 2, aligned=False) * (k == i)[:, None, None, None]
+               for i, (f, s) in enumerate(zip(feats[:-1], self.strides))]
+        return torch.stack(out).sum(0)
+
+    def level(self, rois: torch.Tensor, levels: int) -> torch.Tensor:
+        """The feature map that fits the size of each box: 224 px belong to stride 16."""
+        wh = rois[:, 3:] - rois[:, 1:3] + 1
+        k = torch.floor(4 + torch.log2(wh.prod(1).clamp(min=0).sqrt() / 224 + 1e-6))
+        first = round(math.log2(self.strides[0]))
+        return (k.clamp(first, first + levels - 1) - first).long()
+
     def roi_features(self, feats: tuple[torch.Tensor, ...], boxes: list[torch.Tensor]) -> torch.Tensor:
         """``[sum N, C, 14, 14]``, each box from the level that fits its size (224 px -> stride 16)."""
         rois = torch.cat([torch.cat([b.new_full((len(b), 1), i), b], 1) for i, b in enumerate(boxes)]).float()
         levels = feats[:-1]
-        wh = rois[:, 3:] - rois[:, 1:3] + 1
-        k = torch.floor(4 + torch.log2(wh.prod(1).clamp(min=0).sqrt() / 224 + 1e-6))
-        first = round(math.log2(self.strides[0]))
-        k = (k.clamp(first, first + len(levels) - 1) - first).long()
+        k = self.level(rois, len(levels))
         out = feats[0].new_zeros((len(rois), feats[0].shape[1], 14, 14))
         for i, f in enumerate(levels):
             at = torch.where(k == i)[0]
@@ -226,6 +256,9 @@ class MaskRCNNHead(nn.Module):
             deltas.append(self.rpn_loc(x).permute(0, 2, 3, 1).reshape(len(x), -1, 4))
         rpn_scores, rpn_deltas = torch.cat(scores, 1), torch.cat(deltas, 1)
         anchors = self.anchors(feats)
+        if self.export:
+            return {"feats": feats, "rpn_scores": rpn_scores, "rpn_deltas": rpn_deltas, "anchors": anchors,
+                    "image_size": image_size, "head": self}
         boxes = self.proposals(rpn_scores, rpn_deltas, anchors, image_size)
         if self.training and targets is not None:
             rois, labels, box_targets, matched = self.sample_rois(boxes, targets)

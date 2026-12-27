@@ -148,6 +148,9 @@ def depth_metrics(pred: np.ndarray, depth: np.ndarray) -> dict[str, float]:
 
 class DepthKit(Kit):
     task = "depth"
+    onnx_outputs = ("inverse_depth",)
+    free_size = {2: "height", 3: "width"}
+    size_step = 32
     best = "abs_rel"
     sample_score = ("abs_rel", "lower")
     metric_info = {"abs_rel": Metric("lower", False), "rmse": Metric("lower", False), "delta1": Metric()}
@@ -192,6 +195,9 @@ class DepthKit(Kit):
             raise ValueError("no validation image has a depth value")
         metrics = {k: float(np.mean([r[k] for r in rows])) for k in self.metric_info}
         return self.report(metrics, worst, len(rows), out, without_depth=skipped)
+
+    def onnx_meta(self, size: tuple[int, int]) -> dict[str, Any]:
+        return {"input": {"resize": "multiple", "multiple": 32}}
 
     def predict(self, model, image, device):  # noqa: ANN001
         p = model(chw(resize_multiple(image, self.size, 32))[None].to(device)).float().cpu()[0]

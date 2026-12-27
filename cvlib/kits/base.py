@@ -85,6 +85,12 @@ class Kit:
     frames: ClassVar[bool] = True  # a video can be predicted frame by frame
     trains: ClassVar[bool] = True
     sample_score: ClassVar[tuple[str, str]] = ("", "")  # what the number of one sample is, and which way is better
+    #: Outputs of the ONNX file (:mod:`cvlib.export`), in the order of :meth:`deploy`; empty: ``no_export`` says why not
+    onnx_outputs: ClassVar[tuple[str, ...]] = ()
+    no_export: ClassVar[str] = "it is not implemented"
+    onnx_input: ClassVar[str] = "images"
+    free_size: ClassVar[dict[int, str]] = {}  # input dimensions that may stay free in the file
+    size_step: ClassVar[int] = 0  # what these are a multiple of
     own_metrics: ClassVar[bool] = True  # whether an evaluation runs the model on the samples' tensors
 
     def __init__(self, recipe: dict[str, Any]) -> None:
@@ -203,6 +209,17 @@ class Kit:
     def example(self) -> torch.Tensor:
         """An input of the model's size, for speed measurement."""
         return torch.rand(1, 3, *self.size) * 255
+
+    # ------------------------------------------------------------------ export
+    def deploy(self, y: Any) -> Any:
+        """The last steps inside the exported graph: the model's output -> :attr:`onnx_outputs`, tensor operations
+        only."""
+        return y
+
+    def onnx_meta(self, size: tuple[int, int]) -> dict[str, Any]:
+        """What :mod:`cvlib.export.runtime` needs to prepare an input of ``size`` and to read the outputs; ``input``
+        is completed by the export."""
+        return {}
 
     # ------------------------------------------------------------------ helpers
     def names(self) -> list[str]:

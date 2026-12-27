@@ -53,7 +53,7 @@ flowchart LR
 - `MaskRCNNHead` 接收 P2–P6。同一個 region proposal network 在每一層執行；RoIAlign 依候選框的大小從合適的層（P2–P5）取出 14×14 的特徵，供框 head 與遮罩 head 使用。
 - 訓練時 head 從候選框與標準答案中為每張圖片取樣 512 個 RoI（最多四分之一為正樣本）；`MaskRCNNCriterion` 加總 RPN、框與遮罩的 loss。`seg` 增強流程為它產生完整解析度的遮罩。
 - 推論時 `MaskRCNNPostprocess` 先選出框，只為它們計算遮罩。遮罩是每個框內的 28×28（`Detections.roi_masks`），由 `image_masks` 放到原圖上。
-- `mask_rcnn_synthetic_smoke` 在 CPU 上以合成資料訓練較窄的版本。限制：不支援 ONNX 匯出。
+- `mask_rcnn_synthetic_smoke` 在 CPU 上以合成資料訓練較窄的版本。它的 ONNX 檔只有一種輸入大小，且固定輸出 `max_det` 列。
 
 ```bash
 cvlib predict configs/recipes/mask_rcnn_r50_fpn_coco.yaml photo.jpg --weights mask_rcnn_r50_fpn_coco --output out

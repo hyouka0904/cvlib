@@ -731,7 +731,7 @@ uv pip install -e ".[export]"
 cvlib export configs/recipes/rtdetr_r18vd_coco.yaml --weights rtdetr_r18vd -o rtdetr_r18vd.onnx --check
 ```
 
-Every task can be exported except the [task kits](features/task-kits.md) and Mask R-CNN. The file takes BGR images (0–255), or skeleton windows for an action model,
+Every task can be exported except video object segmentation and own experiments. The file takes BGR images (0–255), or what its task needs (pairs, clips, words, key points),
 and holds its preprocessing, class names and thresholds as metadata. `--check` compares ONNX Runtime with PyTorch;
 `--dynamic batch` or `--dynamic size` leaves dimensions free. In the GUI, queue a job of kind *Export* and download
 `model.onnx` from its page.

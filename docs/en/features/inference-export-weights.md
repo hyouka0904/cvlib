@@ -9,7 +9,7 @@ converting official checkpoints.
   `InputSpec` says, `Detector.predict`, then `Detections.unresize` back to original pixels.
 - Official checkpoints are downloaded from their publishers, checked by SHA-256 and converted to cvlib
   parameter names. Weights are never committed to the repository.
-- ONNX export covers every task except [task kits](task-kits.md); Mask R-CNN is refused too.
+- ONNX export covers every task except video object segmentation, whose memory grows with the video, and own experiments.
 
 ## Source
 
@@ -84,7 +84,9 @@ flowchart LR
   exporter; `describe(detector, recipe, size)` makes the metadata.
 - **Input.** `images`: float32 `[B, 3, H, W]`, BGR, 0–255; normalisation is inside the graph. Action models take
   `skeletons`: float32 `[B, 3, T, K]` (x, y, known), one window per row, made by `cvlib.data.action.window_input`
-  ([how](action-recognition.md)).
+  ([how](action-recognition.md)). [Kits](task-kits.md) with another input: `pairs` `[B, 3, 2, H, W]` (optical flow), `clips`
+  `[B, 3, T, H, W]` (video), `words` `[B, 1, H, W]` (gray, 0–255), `skeletons` `[B, 3, T, 2K]` (two persons), `keypoints`
+  `[B, 2, K, 1]` (normalised with the `mean` and `std` of the metadata).
 - **Outputs and what is left to do:**
 
   | Task | Outputs | After the graph |
@@ -97,15 +99,30 @@ flowchart LR
   | Semantic segmentation | `probs` `[B, C, H, W]` | cut the padding off, resize to the image, argmax |
   | Keypoints | `heatmaps` `[B, K, H/4, W/4]` of each instance crop | peak + quarter cell, × stride, + `shift`, back through the crop |
   | Action | `probs` `[B, C]` per window | join windows to segments |
+  | Mask R-CNN | `boxes` `[B, D, 4]` xyxy, `scores`, `labels`, `masks` `[B, D, 28, 28]`; D = `max_det` | rows with score 0 are filling; each mask is resized to its box, > 0.5 |
+  | Multi-label | `probs` `[B, C]` | threshold per class |
+  | Retrieval | `embedding` `[B, E]` of length 1 | dot product with other embeddings |
+  | Anomaly detection | `distances` `[B, 1, h, w]` | highest one against `threshold`; map resized and blurred with `sigma` |
+  | Depth | `inverse_depth` `[B, 1, H, W]` | resize; it has no unit |
+  | Segmentation and depth | `logits` `[B, C, H, W]`, `inverse_depth` | argmax; depth = 1 / inverse depth, in metres |
+  | Panoptic segmentation | `probs`, `centers`, `offsets` `[B, 2, H, W]` | group the pixels of things around the peaks of `centers` |
+  | Rotated boxes | `predictions` `[B, A, 5 + C]`: centre, sides, angle, class scores | threshold; NMS of rotated boxes per class |
+  | Text recognition | `probs` `[B, T, 1 + characters]` | best character per step, repeats joined, blanks (0) removed |
+  | Optical flow | `flow` `[B, 2, H, W]` | none |
+  | Video classes, interactions | `probs` `[B, C]` per clip or window | none |
+  | 3-D pose | `poses` `[B, K, 3]`, millimetres from the first key point | none |
 
-  Mask R-CNN is refused: its second stage works on a varying number of boxes.
+  Mask R-CNN keeps the best 4000 pairs of box and class for its last NMS; PyTorch keeps all above the threshold.
 - **Dynamic dimensions.** `--dynamic batch` leaves the batch size free, `size` also height and width (multiples of the
   model's largest stride). FCOS, RT-DETR and D-FINE compute anchors for one input size and an action model has a fixed
-  window, so they take `batch` only.
+  window, so they take `batch` only, as do Mask R-CNN and the kits except depth, segmentation and depth, panoptic, optical
+  flow and text recognition (its width). A file with a fixed size gets the whole image: shrunk with its edges repeated (depth,
+  panoptic, words) or stretched (optical flow), so its results differ a little from cvlib's, which keep the image's own size.
 - **Metadata.** The key `cvlib` of the file holds JSON: task, input size, resize rule, padding, classes, NMS settings,
   skeleton, crop padding, `shift`, sequence settings.
 - **Reference runtime.** [`cvlib/export/runtime.py`](../../../cvlib/export/runtime.py) does the whole of pre- and
   postprocessing with NumPy and OpenCV and imports neither cvlib nor PyTorch, so it can be copied into another program.
+  `predict` takes an image, two images for optical flow or a list of frames for video classes; `lift(points, size)` gives 3-D poses.
 - `check_onnx(detector, path, size, image=None, batch=1)` returns the largest absolute difference per output between ONNX
   Runtime (CPU) and PyTorch. `--check` also tries another batch (and size) for a dynamic file. Use a real image for top-k
   detectors: with noise the scores tie and positions can swap.
@@ -141,19 +158,22 @@ print([model.names[i] for i in result["labels"]])
 
 - Unknown source name: `KeyError` from `SOURCES[name]`; `cvlib weights fetch` prints an error and exits with 2.
 - Hash mismatch after download: `RuntimeError("checksum mismatch …")`; the partial file is removed.
-- Export of a postprocess without `deploy_outputs` (Mask R-CNN): `TypeError`; the CLI and the job check refuse it.
+- Export of a task without `onnx_outputs`: refused with the kit's `no_export` as the reason, by the CLI and the job check. Anomaly
+  and 3-D pose models need a trained checkpoint, which holds their memory or statistics.
 - `POST /api/predict` turns `KeyError`, `FileNotFoundError`, `RuntimeError` and `ValueError` into HTTP 422.
 
 ## Tests
 
-[`tests/test_export.py`](../../../tests/test_export.py) (ONNX against PyTorch, and the reference runtime against each task's predictor). Converters and partial loading are
+[`tests/test_export.py`](../../../tests/test_export.py) (ONNX against PyTorch, and the reference runtime against each task's predictor) and
+[`tests/test_kit_tasks.py`](../../../tests/test_kit_tasks.py) (the same for each kit). Converters and partial loading are
 tested with each detector family's tests; see [Detectors](detectors.md#tests).
 
 ## Extending
 
 - New official weights: write a converter in `convert.py` with `@register("name")`, add a `WeightSource`
   with URL, hash and licence, then check that `load_into` reports nothing missing.
-- Export for a new postprocess: add a static or bound `deploy(out)` and a `deploy_outputs` list.
+- Export for a new postprocess: add a static or bound `deploy(out)` and a `deploy_outputs` list. A kit: `onnx_outputs`, `deploy` and `onnx_meta`
+  ([`cvlib/kits/base.py`](../../../cvlib/kits/base.py)), and its method in `OnnxModel`.
 
 ## Related
 

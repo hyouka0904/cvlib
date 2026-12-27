@@ -22,7 +22,8 @@ class SameConv2d(nn.Conv2d):
         k, s = self.kernel_size[0], self.stride[0]
         if s == 1:
             return F.conv2d(x, self.weight, self.bias, 1, k // 2, 1, self.groups)
-        ph, pw = (max((-(-n // s) - 1) * s + k - n, 0) for n in x.shape[-2:])
+        # (the same number either way; the first form keeps a free size out of an exported graph's padding)
+        ph, pw = (max(k - s, 0) if n % s == 0 else max((-(-n // s) - 1) * s + k - n, 0) for n in x.shape[-2:])
         x = F.pad(x, (pw // 2, pw - pw // 2, ph // 2, ph - ph // 2))
         return F.conv2d(x, self.weight, self.bias, s, 0, 1, self.groups)
 

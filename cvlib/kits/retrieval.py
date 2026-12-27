@@ -84,6 +84,7 @@ class _Items:
 
 class RetrievalKit(Kit):
     task = "retrieval"
+    onnx_outputs = ("embedding",)
     one_by_one = False  # they search each other
     best = "R@1"
     sample_score = ("R@1", "higher")
@@ -183,6 +184,10 @@ class RetrievalKit(Kit):
 
         colors = [(200, 200, 200)] * len(files) if ok is None else [(60, 200, 60) if k else (60, 60, 230) for k in ok]
         return side_by_side(tile(query, (230, 160, 40)), *(tile(load_image(f), c) for f, c in zip(files, colors)))
+
+    def onnx_meta(self, size: tuple[int, int]) -> dict[str, Any]:
+        return {"input": {"resize": cls_resize(self.recipe), "crop_ratio": 0.875, "interpolation": "linear",
+                          **cls_crop(self.recipe)}}
 
     def predict(self, model, image, device):  # noqa: ANN001
         if self._gallery is None:
