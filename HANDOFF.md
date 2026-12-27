@@ -122,6 +122,8 @@ After each milestone: a round of debugging, repeated until it finds nothing new.
   GUI pages; fixed: files and recipes of another kind now give a message instead of a traceback (9d400f4), statements in the
   documents that no longer held. `docs/en/` and `docs/zh-TW/` hold the same documents (D55), compared by `tests/test_docs.py`; pictures
   stay in `docs/images/`. Messages of the backend stay English by the user's choice.
+  Merged into `main`. Checked: `pytest` 1508 passed, 2 skipped and one failure (a test that read the old path of a document), fixed and
+  repeated; Vitest 342 passed; Playwright 27 passed; CI green at 0d60add.
 
 ## Where things are
 Module map, architecture and one document per feature: [docs/en/DEVELOPMENT.md](docs/en/DEVELOPMENT.md).
