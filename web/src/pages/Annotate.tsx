@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import clsx from "clsx";
-import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as RPointerEvent, type ReactNode, type Ref } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as RPointerEvent, type ReactNode, type Ref } from "react";
 import { flushSync } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
@@ -8,17 +8,19 @@ import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom"
 import { usePageCommands, type PaletteItem } from "../components/CommandPalette";
 import { CutsLane, CutsPanel, type Mark } from "../components/Cuts";
 import { Modal } from "../components/Modal";
+import { AtCursor, Names, newCursor, ObjectList, Outlines, Trails, type Moving, type View } from "../components/Shapes";
 import { ItemPeople } from "../components/PeoplePanel";
 import { Button, ErrorBox, Loading, Tag, compactCls } from "../components/ui";
 import { about, ann, chooseClass, imageClass, oneClass, queueOf, rejectPendingClass, STATUS_TONE, type Ann, type AssistShape, type Item, type ItemStatus, type Label, type TagDef } from "../lib/annotate";
 import { adopt, inConflict, loadTheirs, Superseded } from "../lib/conflict";
 import {
   accept, commit, fromCorners, handlePoint, HANDLES, hitTest, initHistory, insertVertex, isShape, midpoints, MIN_BOX, moveBox, movePolygon,
-  GOOD_TAG, markGood, moveRotated, newBox, newPolygon, newShape, normAngle, polygonArea, redo, rejectAll, rejected, removeVertex, resizeBox, resizeRotated, rotatedCorners,
-  rotatedHandle, setVertex, shapeBox, toggleTag, turnHandle, turnTo, undo, withDefect,
+  GOOD_TAG, markGood, moveRotated, newBox, newPolygon, newShape, normAngle, polygonArea, redo, rejectAll, rejected, removeVertex, resizeBox, resizeRotated,
+  rotatedHandle, setVertex, toggleTag, turnHandle, turnTo, undo, withDefect,
   type Box, type Handle, type History,
 } from "../lib/editor";
 import { acceptCuts, addCut, canFinish, cutsOf, isCut, labelCut, moveCut, nextEdge, rejectCuts, removeCut } from "../lib/cuts";
+import { useStable } from "../lib/stable";
 import { trackColor } from "../lib/tracking";
 import { Strip } from "../components/ItemStrip";
 import { typesText } from "../components/MaskStage";
@@ -27,7 +29,7 @@ import { MaskAnnotate } from "./MaskAnnotate";
 import { VideoMaskAnnotate } from "./VideoMaskAnnotate";
 import {
   coverage, deleteRange, endTrack, flagFrames, fmtTime, isOutside, keyFrames, mergeTracks, nextFlag, nextTrackId, relabelTrack, removeKey, removeTrack,
-  reviewTrack, setKey, setTrackId, shapesAt, splitTrack, swapFrom, TrackConflict, trackTrail, tracks, trackSpans,
+  reviewTrack, setKey, setTrackId, shapesAt, splitTrack, swapFrom, TrackConflict, tracks, trackSpans,
   type Shown,
 } from "../lib/video";
 
@@ -41,7 +43,6 @@ type Drag =
   | { kind: "vertex"; index: number; vi: number; geom: number[]; moved: boolean }
   | { kind: "pan"; cx: number; cy: number; ox: number; oy: number };
 
-interface View { s: number; ox: number; oy: number }
 type SaveState = "saved" | "dirty" | "saving" | "error";
 type Tool = "rotated" | "box" | "polygon" | "smart";
 interface Prompt { clicks: [number, number, number][]; box: number[] | null; key: string | null; busy: boolean }
@@ -273,7 +274,8 @@ function ShapeAnnotate() {
   const [view, setView] = useState<View>({ s: 1, ox: 0, oy: 0 });
   const [drag, setDrag] = useState<Drag | null>(null);
   const [draft, setDraft] = useState<number[] | null>(null);
-  const [hover, setHover] = useState<[number, number] | null>(null);
+  const [cursor] = useState(newCursor); // where the mouse is on the image
+  const [size, setSize] = useState<[number, number]>([0, 0]); // of the canvas on the screen
   const space = useRef(false);
   const spaceUsed = useRef(false); // to move the view
   const W = item?.width || 1, H = item?.height || 1;
@@ -281,6 +283,7 @@ function ShapeAnnotate() {
   const fit = useCallback(() => {
     const el = wrap.current;
     if (!el || !item || !el.clientWidth) return;
+    setSize([el.clientWidth, el.clientHeight]);
     const s = Math.min(el.clientWidth / W, el.clientHeight / H) * 0.96;
     setView({ s, ox: (el.clientWidth - W * s) / 2, oy: (el.clientHeight - H * s) / 2 });
   }, [item, W, H]);
@@ -373,7 +376,7 @@ function ShapeAnnotate() {
   };
   const onMove = (e: RPointerEvent<SVGSVGElement>) => {
     const [x, y] = toImage(e);
-    setHover([x, y]);
+    cursor.setState({ at: [x, y] });
     if (!drag) return;
     if (drag.kind === "pan") setView((v) => ({ ...v, ox: drag.ox + e.clientX - drag.cx, oy: drag.oy + e.clientY - drag.cy }));
     else if (drag.kind === "ask") { if (Math.hypot(x - drag.x, y - drag.y) * view.s > 6 || draft) setDraft(fromCorners(drag.x, drag.y, x, y, W, H)); }
@@ -655,12 +658,28 @@ function ShapeAnnotate() {
   ];
   usePageCommands("annotate", commands);
 
+  const boxes = useMemo(() => shown.map((x, at) => ({ ann: x.ann, at, key: x.key })).filter((x) => isShape(x.ann)), [shown]);
+  const visible = useMemo(() => boxes.filter((x) => boxVisible(x.ann)), [boxes, boxVisible]);
+  const perLabel = useMemo(() => {
+    const n = new Map<number, number>();
+    for (const { ann: a } of boxes) if (a.status === "accepted") n.set(a.label_id, (n.get(a.label_id) ?? 0) + 1);
+    return n;
+  }, [boxes]);
+  const movingAt = drag && "index" in drag && draft ? drag.index : -1;
+  const moving = useMemo<Moving | null>(() => (movingAt >= 0 && draft ? { at: movingAt, geometry: draft } : null), [movingAt, draft]);
+  const pick = useStable(setSel);
+  const pickTrack = useStable((tid: number, first: number) => { setSelKey(`t:${tid}`); if (!shown.some((x) => x.key === `t:${tid}`)) { setPlaying(false); seek(first); } });
+  const review = useStable((tid: number, ok: boolean) => { trackEdit((a) => reviewTrack(a, tid, ok)); });
+  const onSeek = useStable((f: number) => { setPlaying(false); seek(f); });
+  const onPlay = useStable(() => setPlaying((v) => !v));
+  const onStep = useStable((d: 1 | -1) => { setPlaying(false); if (classify) { const f = nextEdge(anns, frame, d); if (f != null) seek(f); } else jumpKey(d); });
+  const onFlag = useStable(() => { const f = nextFlag(anns, frame); if (f != null) { setPlaying(false); seek(f); } });
+
   if (data.error) return <div className="p-6"><ErrorBox error={data.error} onRetry={() => data.refetch()} /></div>;
   if (!item || !ds.data) return <div className="p-6"><Loading /></div>;
 
   const selected = sel >= 0 ? shown[sel].ann : undefined;
   const selLabel = selected ? labelById.get(selected.label_id) : undefined;
-  const boxes = shownAnns.map((a, i) => [a, i] as const).filter(([a]) => isShape(a));
   const objectCount = video ? byTrack.size : boxes.length;
   const pendingCount = anns.filter((a) => a.status === "pending").length;
   const tagIds = new Set(anns.filter((a) => a.shape_type === "tag").map((a) => a.label_id));
@@ -718,43 +737,14 @@ function ShapeAnnotate() {
         <div ref={wrapRef} className="relative min-h-0 flex-1 overflow-hidden bg-inner" onWheel={onWheel} onContextMenu={(e) => e.preventDefault()}>
           <svg
             className={clsx("absolute inset-0 h-full w-full touch-none select-none", drag?.kind === "pan" ? "cursor-grabbing" : "cursor-crosshair")}
-            onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerLeave={() => setHover(null)}
+            onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerLeave={() => cursor.setState({ at: null })}
             role="application" aria-label={t("annotate.canvas")}
           >
             <g transform={`translate(${view.ox} ${view.oy}) scale(${view.s})`}>
               <image href={video ? loaded || frameUrl(frame) : ann.imageUrl(item.id)} width={W} height={H} preserveAspectRatio="none" pointerEvents="none" />
-              {video && trackView.trails && boxes.map(([a]) => {
-                if (!boxVisible(a) || a.track_id == null) return null;
-                const pts = trackTrail(anns, a.track_id, frame, trackView.trail, byTrack);
-                if (pts.length < 2) return null;
-                const color = trackView.byTrack ? trackColor(a.track_id) : labelById.get(a.label_id)?.color ?? "#999";
-                return <polyline key={`trail${a.track_id}`} data-testid={`trail-${a.track_id}`} points={pts.map((p) => p.join(",")).join(" ")} fill="none" stroke={color}
-                  strokeWidth={stroke * 0.75} strokeOpacity={0.8} strokeLinejoin="round" strokeLinecap="round" pointerEvents="none" />;
-              })}
-              {boxes.map(([a, i]) => {
-                if (!boxVisible(a)) return null;
-                const g = drag && "index" in drag && drag.index === i && draft ? draft : a.geometry;
-                const turned = a.shape_type === "rotated_box", isPoly = turned || a.shape_type === "polygon";
-                const outline = turned ? rotatedCorners(g) : g;
-                const [bx, by] = isPoly ? shapeBox({ shape_type: "polygon", geometry: outline }) : g;
-                const lb = labelById.get(a.label_id);
-                const color = a.flag ? "var(--red)" : video && trackView.byTrack && a.track_id != null ? trackColor(a.track_id) : lb?.color ?? "#999";
-                const pending = a.status === "pending";
-                const interp = a.source === "interpolated";
-                return (
-                  <g key={i}>
-                    {(() => {
-                      const look = { fill: color, fillOpacity: i === sel ? 0.18 : isPoly ? 0.12 : 0.06, stroke: color, strokeWidth: (i === sel ? 1.25 : 0.75) * stroke,
-                        strokeDasharray: pending ? `${6 / view.s} ${4 / view.s}` : interp ? `${2 / view.s} ${3 / view.s}` : undefined, strokeLinejoin: "round" as const };
-                      return isPoly ? <polygon points={outline.join(" ")} data-testid={turned ? "rotated-box" : undefined} {...look} /> : <rect x={g[0]} y={g[1]} width={g[2]} height={g[3]} {...look} />;
-                    })()}
-                    {(turned || (ocr && a.shape_type === "polygon")) && <line x1={outline[0]} y1={outline[1]} x2={outline[2]} y2={outline[3]} stroke={color} strokeWidth={2.5 * stroke} pointerEvents="none" />}
-                    <text x={bx} y={by - 4 / view.s} fill={color} fontSize={12 / view.s} fontWeight={600} paintOrder="stroke" stroke="rgba(0,0,0,.7)" strokeWidth={3 / view.s}>
-                      {ocr ? String(a.attributes.text || "") || t("annotate.no_text") : lb?.name ?? a.label_id}{a.track_id != null && video && trackView.ids ? ` #${a.track_id}` : ""}{pending && a.confidence != null ? ` ${(a.confidence * 100).toFixed(0)}%` : ""}{a.flag ? ` · ${a.flag.toUpperCase()}` : ""}
-                    </text>
-                  </g>
-                );
-              })}
+              {video && trackView.trails && <Trails shapes={visible} anns={anns} frame={frame} length={trackView.trail} tracks={byTrack} labels={labelById} byTrack={trackView.byTrack} />}
+              <Outlines shapes={visible} labels={labelById} byTrack={video && trackView.byTrack} selected={sel} moving={moving} texts={ocr} />
+              <Names shapes={visible} labels={labelById} byTrack={video && trackView.byTrack} ids={video && trackView.ids} selected={sel} moving={moving} texts={ocr} view={view} size={size} />
               {selected && boxVisible(selected) && selected.shape_type === "bbox" && !(drag && drag.kind !== "pan" && drag.kind !== "draw" && draft) && HANDLES.map((hd) => {
                 const [hx, hy] = handlePoint(selected.geometry as Box, hd);
                 return <rect key={hd} x={hx - handleSize / 2} y={hy - handleSize / 2} width={handleSize} height={handleSize} fill="#fff" stroke="#000" strokeWidth={stroke / 2} />;
@@ -779,7 +769,7 @@ function ShapeAnnotate() {
                   </g>
                 );
               })()}
-              {poly && (() => {
+              {poly && <AtCursor cursor={cursor}>{(hover) => {
                 const color = labelById.get(current ?? -1)?.color ?? "#fff";
                 const pts = hover ? [...poly, ...hover] : poly;
                 const closing = hover && poly.length >= 6 && Math.abs(hover[0] - poly[0]) <= handleSize && Math.abs(hover[1] - poly[1]) <= handleSize;
@@ -790,7 +780,7 @@ function ShapeAnnotate() {
                     {poly.map((_, k) => (k % 2 ? null : <circle key={k} cx={poly[k]} cy={poly[k + 1]} r={(k === 0 ? (closing ? 1 : 0.7) : 0.45) * handleSize} fill={k === 0 ? color : "#fff"} stroke="#000" strokeWidth={stroke / 2} />))}
                   </g>
                 );
-              })()}
+              }}</AtCursor>}
               {prompt && tool === "smart" && (
                 <g pointerEvents="none">
                   {prompt.clicks.map(([x, y, inside], k) => <circle key={k} cx={x} cy={y} r={5 / view.s} fill={inside ? "#2ecc71" : "#ff5b5b"} stroke="#fff" strokeWidth={1.5 / view.s} data-testid="smart-click" />)}
@@ -799,24 +789,23 @@ function ShapeAnnotate() {
               {(drag?.kind === "draw" || drag?.kind === "ask") && draft && (
                 <rect x={draft[0]} y={draft[1]} width={draft[2]} height={draft[3]} fill="none" stroke={labelById.get(current ?? -1)?.color ?? "#fff"} strokeWidth={stroke} />
               )}
-              {hover && !drag && (
+              {!drag && <AtCursor cursor={cursor}>{(hover) => hover && (
                 <g stroke="rgba(255,255,255,.35)" strokeWidth={1 / view.s} pointerEvents="none">
                   <line x1={0} x2={W} y1={hover[1]} y2={hover[1]} />
                   <line y1={0} y2={H} x1={hover[0]} x2={hover[0]} />
                 </g>
-              )}
+              )}</AtCursor>}
             </g>
           </svg>
           <div className="pointer-events-none absolute bottom-2 left-2 rounded bg-black/60 px-2 py-0.5 text-[11px] text-white">
-            {W}×{H} · {Math.round(view.s * 100)}%{hover ? ` · ${Math.round(hover[0])}, ${Math.round(hover[1])}` : ""}
+            {W}×{H} · {Math.round(view.s * 100)}%<AtCursor cursor={cursor}>{(hover) => hover && ` · ${Math.round(hover[0])}, ${Math.round(hover[1])}`}</AtCursor>
           </div>
           {prompt?.busy && <div role="status" className="pointer-events-none absolute top-2 left-1/2 -translate-x-1/2 rounded bg-black/70 px-3 py-1 text-xs text-white">{t("mask.smart_busy")}</div>}
           {poly && <div role="status" className="pointer-events-none absolute top-2 left-1/2 -translate-x-1/2 rounded bg-black/70 px-3 py-1 text-xs text-white">{t("annotate.polygon_drawing", { count: poly.length / 2 })}</div>}
         </div>
         {video && (
           <Timeline frames={frames} fps={item.fps} frame={frame} playing={playing} anns={anns} track={selTrack}
-            onSeek={(f) => { setPlaying(false); seek(f); }} onPlay={() => setPlaying((v) => !v)} onKey={(d) => { setPlaying(false); if (classify) { const f = nextEdge(anns, frame, d); if (f != null) seek(f); } else jumpKey(d); }}
-            onFlag={() => { const f = nextFlag(anns, frame); if (f != null) { setPlaying(false); seek(f); } }}
+            onSeek={onSeek} onPlay={onPlay} onKey={onStep} onFlag={onFlag}
             lane={classify ? <CutsLane anns={showPending ? anns : rejectCuts(anns)} classes={tags} frames={frames} frame={frame} mark={mark} selected={chosenCut ? cut : null}
               onSelect={(c) => { setCut(c); setMessage(""); if (c != null) setMark(null); }} onSeek={(f) => { setPlaying(false); seek(f); }} onEdit={update} /> : undefined} />
         )}
@@ -840,7 +829,7 @@ function ShapeAnnotate() {
                     <span className="num w-4 text-xs text-muted">{i < 9 ? i + 1 : ""}</span>
                     <span className="h-2.5 w-2.5 rounded-full" style={{ background: l.color }} />
                     <span className="truncate">{l.name}</span>
-                    <span className="num ml-auto text-xs text-muted">{boxes.filter(([a]) => a.label_id === l.id && a.status === "accepted").length || ""}</span>
+                    <span className="num ml-auto text-xs text-muted">{perLabel.get(l.id) ?? ""}</span>
                   </button>
                 </li>
               ))}
@@ -870,7 +859,7 @@ function ShapeAnnotate() {
                 onChange={(text) => typed(selected, text)}
                 onDone={(text) => { // go on with the next box without a text
                   typed(selected, text);
-                  const open = boxes.map(([, i]) => i).filter((i) => i !== sel && (!shown[i].ann.attributes.text || shown[i].ann.status === "pending"));
+                  const open = boxes.map((x) => x.at).filter((i) => i !== sel && (!shown[i].ann.attributes.text || shown[i].ann.status === "pending"));
                   if (open.length) setSel(open.find((i) => i > sel) ?? open[0]); else setSelKey(null);
                 }} />}
               {selected.status === "pending" && (
@@ -906,25 +895,10 @@ function ShapeAnnotate() {
               <>
                 <TrackViewOptions value={trackView} onChange={setTrackView} />
                 <TrackList anns={anns} frame={frame} frames={frames} labelById={labelById} selected={selTrack}
-                  onReview={(tid, ok) => trackEdit((a) => reviewTrack(a, tid, ok))}
-                  onPick={(tid, first) => { setSelKey(`t:${tid}`); if (!shown.some((x) => x.key === `t:${tid}`)) { setPlaying(false); seek(first); } }} />
+                  onReview={review} onPick={pickTrack} />
               </>
             ) : (
-            <ul className="m-0 flex list-none flex-col gap-0.5 p-0">
-              {boxes.map(([a, i]) => {
-                const lb = labelById.get(a.label_id);
-                return (
-                  <li key={i}>
-                    <button type="button" onClick={() => setSel(i)} className={clsx("flex h-8 w-full items-center gap-2 rounded-md px-2 text-left text-[13px]", i === sel ? "bg-hover" : "hover:bg-hover", !boxVisible(a) && "opacity-50")}>
-                      <span className={clsx("h-2.5 w-2.5 rounded-sm", a.status === "pending" && "border border-dashed")} style={{ background: a.status === "pending" ? "transparent" : lb?.color, borderColor: lb?.color }} />
-                      <span className={clsx("truncate", ocr && !a.attributes.text && "text-gold")}>{ocr ? String(a.attributes.text || "") || t("annotate.no_text") : lb?.name ?? a.label_id}</span>
-                      {a.flag && <Tag tone="red">{a.flag.toUpperCase()}</Tag>}
-                      <span className="num ml-auto text-xs text-muted">{a.confidence != null ? `${(a.confidence * 100).toFixed(0)}%` : ""}</span>
-                    </button>
-                  </li>
-                );
-              })}
-            </ul>
+              <ObjectList shapes={boxes} labels={labelById} selected={sel} showPending={showPending} texts={ocr} onPick={pick} />
             )}
             {!objectCount && <p className="m-0 text-[13px] text-muted">{t(video ? "annotate.video_hint" : `annotate.empty_hint${["rotated", "ocr", "anomaly"].includes(task) ? `_${task}` : ""}`)}</p>}
           </section>}
@@ -1022,7 +996,7 @@ function useLoadedImage(url: string): string {
   return ready;
 }
 
-function Timeline({ frames, fps, frame, playing, anns, track, onSeek, onPlay, onKey, onFlag, lane: own }: {
+const Timeline = memo(function Timeline({ frames, fps, frame, playing, anns, track, onSeek, onPlay, onKey, onFlag, lane: own }: {
   frames: number; fps: number; frame: number; playing: boolean; anns: Ann[]; track: number | null;
   onSeek: (f: number) => void; onPlay: () => void; onKey: (dir: 1 | -1) => void; onFlag: () => void; lane?: ReactNode;
 }) {
@@ -1062,7 +1036,7 @@ function Timeline({ frames, fps, frame, playing, anns, track, onSeek, onPlay, on
       </div>}
     </div>
   );
-}
+});
 
 function TrackViewOptions({ value, onChange }: { value: TrackView; onChange: (patch: Partial<TrackView>) => void }) {
   const { t } = useTranslation();
@@ -1140,7 +1114,7 @@ function TrackTools({ anns, track, frame, frames, labelById, onEdit, onSelect }:
   );
 }
 
-function TrackList({ anns, frame, frames, labelById, selected, onPick, onReview }: {
+const TrackList = memo(function TrackList({ anns, frame, frames, labelById, selected, onPick, onReview }: {
   anns: Ann[]; frame: number; frames: number; labelById: Map<number, Label>; selected: number | null;
   onPick: (track: number, firstFrame: number) => void; onReview: (track: number, accept: boolean) => void;
 }) {
@@ -1180,7 +1154,7 @@ function TrackList({ anns, frame, frames, labelById, selected, onPick, onReview 
       })}
     </ul>
   );
-}
+});
 
 /** Classification projects: the image's single class. A model's pending suggestion is shown with its
  * confidence and top classes and can be accepted (A), rejected (X) or replaced by picking a class (1-9). */

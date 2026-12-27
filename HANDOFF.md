@@ -114,6 +114,10 @@ After each milestone: a round of debugging, repeated until it finds nothing new.
   Fixed: an edit made while "Load theirs" was still loading was lost without a word (all annotation editors). Checked: `pytest` 1422 passed, 2 skipped; Vitest
   339 passed; Playwright 27 passed. Disk: a full test run needs several GB free.
 
+- **Annotation canvas with thousands of shapes** (2026-12-27, on `claude`): decision D54, `web/src/components/Shapes.tsx`. 5000 boxes: zoom
+  251 to 35 ms, mouse move 63 to 23 ms. Measured without a GPU in headless Chromium, images and box videos only; the skeleton and mask
+  editors were not measured. Checked: Vitest 342 passed; Playwright 27 passed. Next: merge into `main` when the user asks.
+
 ## Where things are
 Module map, architecture and one document per feature: [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
 

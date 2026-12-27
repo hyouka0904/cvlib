@@ -64,6 +64,8 @@ erDiagram
   Only `done` and `reviewed` items are exported and frozen by default.
 - Annotation status: `pending` (a model prediction waiting for review) or `accepted`. Only accepted
   annotations count as labels. Source: `manual`, `model`, `sam`, `interpolated` or `import`.
+- An image with more than 300 shapes shows the names of those with room for one (24 px on the screen) and of the selected one; zoom in for
+  the others ([D54](../design/decisions.md#d54-the-annotation-canvas-stays-svg-in-react)).
 
 ## Smart tool
 
@@ -321,7 +323,7 @@ cvlib prelabel configs/recipes/stcn_davis.yaml --dataset 4 --weights stcn --item
 [`tests/test_annotate_segments.py`](../../tests/test_annotate_segments.py),
 [`tests/test_annotate_people.py`](../../tests/test_annotate_people.py), [`tests/test_annotate_settle.py`](../../tests/test_annotate_settle.py),
 [`tests/test_annotate_versions.py`](../../tests/test_annotate_versions.py), [`tests/test_annotate_across.py`](../../tests/test_annotate_across.py); web: `web/e2e/labels.spec.ts` (every editor in a browser), `web/e2e/together.spec.ts` (several people, splits),
-`web/src/lib/shapes.test.ts`, `video.test.ts`, `videoTracks.test.ts`, `videoTracks.property.test.ts`.
+`web/src/components/Shapes.test.tsx` (what is drawn again), `web/src/lib/shapes.test.ts`, `video.test.ts`, `videoTracks.test.ts`, `videoTracks.property.test.ts`.
 
 ## Extending
 

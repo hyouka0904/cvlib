@@ -638,3 +638,17 @@ Add a new record at the end when a choice is made or changed; keep superseded re
   loaded for the commands (one more thing that can be old or hang).
 - **Trade-offs**: an import error of a class shows when it is used, not with the package. The first request that needs a model still waits
   for PyTorch.
+
+## D54. The annotation canvas stays SVG in React
+
+- **Background**: a mouse move over an image with thousands of shapes drew the whole page again, and zooming changed every outline and name.
+  With 5000 boxes one zoom step kept the browser busy for 251 ms. A canvas in WebGL, Flutter or Rust was considered.
+- **Decision**: keep SVG and draw less (`web/src/components/Shapes.tsx`). The mouse position has a store of its own; every shape and list
+  row is memoised; line widths do not depend on the zoom; names are a layer that leaves out what is off the canvas or, with more
+  than 300 shapes, narrower than 24 px on the screen.
+- **Result** (time of the browser's main thread per step, 4-core machine without GPU, 5000 boxes): mouse move 63 to 23 ms, zoom 251 to
+  35 ms, dragging a box 92 to 27 ms, selecting 183 to 62 ms; a video with 1000 tracks: zoom 73 to 11 ms.
+- **Alternatives**: Canvas or WebGL (own hit tests and text, nothing for screen readers and browser tests to find); Flutter or Rust with
+  WebAssembly (the whole GUI again, while the time went into work that need not be done).
+- **Trade-offs**: names of small shapes appear only after zooming in or selecting. Handlers given to the memoised parts must go through
+  `useStable`, else they are drawn every time again. Far more than 5000 shapes would still need a canvas.
