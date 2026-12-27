@@ -8,14 +8,16 @@ import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { usePageCommands, type PaletteItem } from "../components/CommandPalette";
 import { Strip } from "../components/ItemStrip";
 import { FrameBar, neighbourFrame, TracksPanel, type TrackScope } from "../components/KeypointVideo";
+import { gone, InstanceList, Instances, type Inst } from "../components/KeypointShapes";
 import { ItemPeople } from "../components/PeoplePanel";
 import { Button, ErrorBox, Loading, Tag } from "../components/ui";
 import { ann, STATUS_TONE, type Ann, type DatasetInfo, type Item, type ItemStatus } from "../lib/annotate";
 import { adopt, inConflict, loadTheirs, Superseded } from "../lib/conflict";
 import {
   acceptPoint, asPending, attrsOf, blankAttrs, clearPoint, kpColor, nextFree, pendingPoints, points, rejectPoint, resolveAll, setPoint, toggleVisibility,
-  usable, type KpAttrs,
+  type KpAttrs, type Skeleton,
 } from "../lib/keypoints";
+import { useStable } from "../lib/stable";
 import { typesText } from "../components/MaskStage";
 
 const HISTORY = 50;
@@ -34,10 +36,7 @@ export function clampMove(start: number, size: number, extent: number): number {
   return Math.min(Math.max(start, lo), hi);
 }
 
-/** One instance as edited here: the box and the per-point attributes (other attributes ride along). */
-interface Inst { ann: Ann; attrs: KpAttrs }
-/** A deleted prediction of a video stays as a marker, so that importing poses again does not bring it back. */
-const gone = (x: Inst) => !!x.ann.attributes?._deleted;
+const NO_SKELETON: Skeleton = { keypoints: [], edges: [], flip_pairs: [] };
 const NO_FRAMES = { frames: [], tracks: [] };
 
 /** The keypoint annotator: instance boxes with the skeleton's points, placed and dragged in order; per-point
@@ -49,7 +48,7 @@ export function KeypointAnnotate({ id, walk, dataset }: { id: number; walk?: str
   const navigate = useNavigate();
   const qc = useQueryClient();
   const label = dataset.project.labels[0];
-  const sk = label?.skeleton ?? { keypoints: [], edges: [], flip_pairs: [] };
+  const sk = label?.skeleton ?? NO_SKELETON;
   const K = sk.keypoints.length;
 
   const [params, setParams] = useSearchParams();
@@ -256,9 +255,9 @@ export function KeypointAnnotate({ id, walk, dataset }: { id: number; walk?: str
   const W = item?.width || 1, H = item?.height || 1;
   const fit = Math.min((box.w - 24) / W, (box.h - 24) / H);
   const s = Math.max(fit, 0.01) * zoom;
-  const svgRef = useRef<SVGSVGElement>(null);
+  const canvasRef = useRef<HTMLDivElement>(null);
   const toImage = (e: { clientX: number; clientY: number }): [number, number] => {
-    const r = svgRef.current!.getBoundingClientRect();
+    const r = canvasRef.current!.getBoundingClientRect();
     return [Math.min(Math.max((e.clientX - r.left) / s, 0), W), Math.min(Math.max((e.clientY - r.top) / s, 0), H)];
   };
 
@@ -269,7 +268,7 @@ export function KeypointAnnotate({ id, walk, dataset }: { id: number; walk?: str
     setActive(nextFree(nextA, active) ?? active);
   };
 
-  const onDown = (e: RPointerEvent<SVGSVGElement>) => {
+  const onDown = (e: RPointerEvent<HTMLDivElement>) => {
     if (e.button !== 0 || !item) return;
     const [x, y] = toImage(e);
     (e.currentTarget as Element).setPointerCapture(e.pointerId);
@@ -279,7 +278,7 @@ export function KeypointAnnotate({ id, walk, dataset }: { id: number; walk?: str
   const startPoint = (e: RPointerEvent, inst: number, i: number) => {
     if (e.button !== 0) return;
     e.stopPropagation();
-    svgRef.current?.setPointerCapture(e.pointerId);
+    canvasRef.current?.setPointerCapture(e.pointerId);
     setSel(inst); setActive(i); setMode("point");
     setPast((p) => [...p.slice(-(HISTORY - 1)), insts]); setFuture([]);
     setDrag({ kind: "point", inst, i, moved: false });
@@ -287,20 +286,22 @@ export function KeypointAnnotate({ id, walk, dataset }: { id: number; walk?: str
   const startCorner = (e: RPointerEvent, inst: number, corner: number) => {
     if (e.button !== 0) return;
     e.stopPropagation();
-    svgRef.current?.setPointerCapture(e.pointerId);
+    canvasRef.current?.setPointerCapture(e.pointerId);
     setPast((p) => [...p.slice(-(HISTORY - 1)), insts]); setFuture([]);
     setDrag({ kind: "corner", inst, corner, geom: [...insts[inst].ann.geometry], moved: false });
   };
   const startMove = (e: RPointerEvent, inst: number) => {
     if (e.button !== 0 || mode !== "box") return; // in point mode a click inside a box places the point
     e.stopPropagation();
-    svgRef.current?.setPointerCapture(e.pointerId);
+    canvasRef.current?.setPointerCapture(e.pointerId);
     const [x, y] = toImage(e);
     setSel(inst);
     setPast((p) => [...p.slice(-(HISTORY - 1)), insts]); setFuture([]);
     setDrag({ kind: "move", inst, x, y, geom: [...insts[inst].ann.geometry], moved: false });
   };
-  const onMove = (e: RPointerEvent<SVGSVGElement>) => {
+  const onPoint = useStable(startPoint), onCorner = useStable(startCorner), onBox = useStable(startMove), onRemove = useStable(removeInst);
+  const onPick = useStable((n: number) => { setSel(n); setMode("point"); setActive(nextFree(insts[n].attrs) ?? 0); });
+  const onMove = (e: RPointerEvent<HTMLDivElement>) => {
     if (!drag) return;
     const [x, y] = toImage(e);
     if (drag.kind === "draw") setDrag({ ...drag, cx: x, cy: y });
@@ -405,7 +406,7 @@ export function KeypointAnnotate({ id, walk, dataset }: { id: number; walk?: str
 
   const pendingTotal = insts.reduce((n, x) => n + pendingPoints(x.attrs), 0);
   const cur = sel != null ? insts[sel] : null;
-  const r = 4 / s, stroke = 1.6 / s;
+  const stroke = 1.6 / s;
 
   return (
     <div className="flex h-full flex-col">
@@ -433,45 +434,19 @@ export function KeypointAnnotate({ id, walk, dataset }: { id: number; walk?: str
         <div ref={wrap} className="relative min-h-0 flex-1 overflow-auto bg-[#0b0d10]" data-testid="kpt-stage">
             <div className="relative m-3" style={{ width: W * s, height: H * s }}>
               <img src={video ? ann.frameUrl(item.id, frame) : ann.imageUrl(item.id)} alt={item.name} draggable={false} className="absolute inset-0 h-full w-full select-none" />
-              <svg ref={svgRef} viewBox={`0 0 ${W} ${H}`} className={clsx("absolute inset-0 h-full w-full", mode === "box" ? "cursor-crosshair" : "cursor-cell")} data-testid="kpt-canvas"
+              <div ref={canvasRef} className={clsx("absolute inset-0", mode === "box" ? "cursor-crosshair" : "cursor-cell")} data-testid="kpt-canvas"
                 onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={() => setDrag(null)}>
-                {insts.map((it, n) => {
-                  if (gone(it)) return null;
-                  const [gx, gy, gw, gh] = it.ann.geometry;
-                  const pts = points(it.attrs);
-                  const on = n === sel;
-                  return (
-                    <g key={n} data-testid="kpt-instance" opacity={sel == null || on ? 1 : 0.55}>
-                      <rect x={gx} y={gy} width={gw} height={gh} fill={on ? "#5bd1ff14" : "transparent"} stroke={on ? "#5bd1ff" : "#9aa4b2"} strokeWidth={stroke}
-                        strokeDasharray={usable(it.attrs) ? undefined : `${4 / s}`} onPointerDown={(e) => startMove(e, n)} style={{ cursor: mode === "box" ? "move" : undefined }} />
-                      <text x={gx + 2 / s} y={gy - 3 / s} fontSize={11 / s} fill={on ? "#5bd1ff" : "#9aa4b2"} className="pointer-events-none select-none">#{it.ann.track_id ?? n + 1}</text>
-                      {showEdges && sk.edges.map(([a, b], j) => (pts[a]?.v && pts[b]?.v ? (
-                        <line key={j} x1={pts[a].x} y1={pts[a].y} x2={pts[b].x} y2={pts[b].y} stroke={kpColor(a)} strokeWidth={stroke}
-                          strokeDasharray={pts[a].state === "pending" || pts[b].state === "pending" ? `${3 / s}` : undefined} opacity={0.85} className="pointer-events-none" />
-                      ) : null))}
-                      {pts.map((p, i) => (p.v ? (
-                        <g key={i} data-testid={`kpt-point-${n}-${i}`} data-v={p.v} data-state={p.state}>
-                          <circle cx={p.x} cy={p.y} r={(on && i === active ? 1.6 : 1) * r}
-                            fill={p.v === 2 && p.state !== "pending" ? kpColor(i) : "#0b0d10"} stroke={p.state === "pending" ? "#5bd1ff" : kpColor(i)}
-                            strokeWidth={(p.state === "pending" ? 2 : 1.6) / s} strokeDasharray={p.state === "pending" ? `${2 / s}` : undefined}
-                            style={{ cursor: "grab" }} onPointerDown={(e) => startPoint(e, n, i)}>
-                            <title>{`${i + 1}. ${sk.keypoints[i]} · ${t(`kpt.v${p.v}`)}${p.state ? ` · ${t(`kpt.state_${p.state}`)}` : ""}${p.conf != null ? ` · ${p.conf.toFixed(2)}` : ""}`}</title>
-                          </circle>
-                          {(showNames || (on && i === active)) && <text x={p.x + 5 / s} y={p.y - 4 / s} fontSize={10 / s} fill="#fff" stroke="#000" strokeWidth={0.4 / s} className="pointer-events-none select-none">{sk.keypoints[i]}</text>}
-                        </g>
-                      ) : null))}
-                      {on && mode === "box" && [0, 1, 2, 3].map((c) => (
-                        <rect key={c} x={(c % 2 ? gx + gw : gx) - 4 / s} y={(c < 2 ? gy : gy + gh) - 4 / s} width={8 / s} height={8 / s} fill="#5bd1ff"
-                          style={{ cursor: c === 0 || c === 3 ? "nwse-resize" : "nesw-resize" }} onPointerDown={(e) => startCorner(e, n, c)} data-testid={`kpt-corner-${c}`} />
-                      ))}
-                    </g>
-                  );
-                })}
-                {drag?.kind === "draw" && (
-                  <rect x={Math.min(drag.x, drag.cx)} y={Math.min(drag.y, drag.cy)} width={Math.abs(drag.cx - drag.x)} height={Math.abs(drag.cy - drag.y)}
-                    fill="#5bd1ff22" stroke="#5bd1ff" strokeWidth={stroke} className="pointer-events-none" />
-                )}
-              </svg>
+                <svg viewBox={`0 0 ${W} ${H}`} className="absolute inset-0 h-full w-full will-change-transform">
+                  <Instances insts={insts} sel={sel} box={mode === "box"} s={s} sk={sk} edges={showEdges} names={showNames} onPoint={onPoint} onBox={onBox} onCorner={onCorner} />
+                </svg>
+                <svg viewBox={`0 0 ${W} ${H}`} className="pointer-events-none absolute inset-0 h-full w-full will-change-transform [&_circle]:pointer-events-auto [&_rect]:pointer-events-auto">
+                  {sel != null && <Instances insts={insts} sel={sel} active={active} box={mode === "box"} s={s} sk={sk} edges={showEdges} names={showNames} onPoint={onPoint} onBox={onBox} onCorner={onCorner} />}
+                  {drag?.kind === "draw" && (
+                    <rect x={Math.min(drag.x, drag.cx)} y={Math.min(drag.y, drag.cy)} width={Math.abs(drag.cx - drag.x)} height={Math.abs(drag.cy - drag.y)}
+                      fill="#5bd1ff22" stroke="#5bd1ff" strokeWidth={stroke} className="pointer-events-none" />
+                  )}
+                </svg>
+              </div>
             </div>
         </div>
         {video && <FrameBar frames={frames} fps={item.fps} frame={frame} index={idx} track={selTrack ?? null} onSeek={(f) => void seek(f)} />}
@@ -482,24 +457,7 @@ export function KeypointAnnotate({ id, walk, dataset }: { id: number; walk?: str
           <section className="border-b border-line p-3">
             <h3 className="mt-0 mb-2 flex text-xs font-semibold tracking-wide text-muted uppercase">{t("kpt.instances")}<span className="num ml-auto">{insts.filter((x) => !gone(x)).length}</span></h3>
             {!insts.some((x) => !gone(x)) && <p className="m-0 text-xs text-muted">{t("kpt.no_instances")}</p>}
-            <ul className="m-0 flex list-none flex-col gap-0.5 p-0" data-testid="kpt-instances">
-              {insts.map((it, n) => {
-                if (gone(it)) return null;
-                const placed = points(it.attrs).filter((p) => p.v).length, pend = pendingPoints(it.attrs);
-                return (
-                  <li key={n} className="flex items-center gap-1">
-                    <button type="button" onClick={() => { setSel(n); setMode("point"); setActive(nextFree(it.attrs) ?? 0); }}
-                      className={clsx("flex h-8 flex-1 items-center gap-2 rounded-md px-2 text-left", sel === n ? "bg-hover" : "hover:bg-hover/60")}>
-                      <span>#{it.ann.track_id ?? n + 1}</span>
-                      <span className="num text-xs text-muted">{placed}/{K}</span>
-                      {pend > 0 && <Tag tone="blue">{pend}?</Tag>}
-                      {!usable(it.attrs) && <span className="text-xs text-gold">{t("kpt.not_usable")}</span>}
-                    </button>
-                    <button type="button" onClick={() => removeInst(n)} aria-label={t("kpt.delete_instance", { n: it.ann.track_id ?? n + 1 })} className="h-8 w-8 rounded-md text-muted hover:bg-hover">×</button>
-                  </li>
-                );
-              })}
-            </ul>
+            <InstanceList insts={insts} sel={sel} total={K} onPick={onPick} onRemove={onRemove} />
           </section>
           {cur && sel != null && (
             <section className="border-b border-line p-3">

@@ -113,14 +113,19 @@ export function rejectPending(pending: Uint8Array, region: Uint8Array | null = n
 
 /** Pending pixels a person sees: only where nothing is labelled (a label always wins). */
 export function visiblePending(label: Uint8Array, pending: Uint8Array): Uint8Array {
+  if (histogram(pending)[UNLABELLED] === pending.length) return pending; // no predictions: nothing to hide
   const p = pending.slice();
   for (let i = 0; i < p.length; i++) if (label[i] !== UNLABELLED) p[i] = UNLABELLED;
   return p;
 }
 
-/** Pixel count per value (0..255). */
+const counted = new WeakMap<Uint8Array, Uint32Array>();
+/** Pixel count per value (0..255). An edit makes a new mask and never writes into an old one, so each is counted once. */
 export function histogram(mask: Uint8Array): Uint32Array {
+  const known = counted.get(mask);
+  if (known) return known;
   const h = new Uint32Array(256);
+  counted.set(mask, h);
   for (let i = 0; i < mask.length; i++) h[mask[i]]++;
   return h;
 }
@@ -132,21 +137,51 @@ export function hexToRgb(hex: string): [number, number, number] {
   return [(v >> 16) & 255, (v >> 8) & 255, v & 255];
 }
 
-/** RGBA pixels of a mask in the class colours (unlabelled pixels transparent). ``highlight`` paints its 1-pixels
- * white instead (the fill preview). */
-export function maskRgba(mask: Uint8Array, colors: Map<number, string>, highlight?: Uint8Array): Uint8ClampedArray {
-  const lut = new Uint8ClampedArray(256 * 4);
-  for (const [id, c] of colors) {
-    const [r, g, b] = hexToRgb(c);
-    lut.set([r, g, b, 255], id * 4);
+/** The colour of every value as one number per pixel, as a canvas keeps it (values without a colour are transparent). */
+export function palette(colors: Map<number, string>): Uint32Array {
+  const lut = new Uint8Array(256 * 4);
+  for (const [id, c] of colors) lut.set([...hexToRgb(c), 255], id * 4);
+  return new Uint32Array(lut.buffer);
+}
+
+/** Part of an image: left, top, width, height. */
+export type Part = [number, number, number, number];
+
+/** The smallest part of the image that holds every pixel in which two masks differ; null when they are the same. */
+export function changedPart(a: Uint8Array, b: Uint8Array, width: number, height: number): Part | null {
+  const n = width * height;
+  // four pixels at a time where memory allows it: most of a mask is the same after an edit
+  const words = a.byteOffset % 4 === 0 && b.byteOffset % 4 === 0 ? n >> 2 : 0;
+  const wa = new Uint32Array(words ? a.buffer : new ArrayBuffer(0), words ? a.byteOffset : 0, words);
+  const wb = new Uint32Array(words ? b.buffer : new ArrayBuffer(0), words ? b.byteOffset : 0, words);
+  let i = 0;
+  while (i < words && wa[i] === wb[i]) i++;
+  i *= 4;
+  while (i < n && a[i] === b[i]) i++;
+  if (i === n) return null;
+  let j = n - 1;
+  while (j >= words * 4 && a[j] === b[j]) j--;
+  if (j < words * 4) {
+    let w = words - 1;
+    while (wa[w] === wb[w]) w--;
+    j = 4 * w + 3;
+    while (a[j] === b[j]) j--;
   }
-  const out = new Uint8ClampedArray(mask.length * 4);
-  for (let i = 0; i < mask.length; i++) {
-    if (highlight && highlight[i]) { out[4 * i] = out[4 * i + 1] = out[4 * i + 2] = out[4 * i + 3] = 255; continue; }
-    const v = mask[i] * 4;
-    out[4 * i] = lut[v]; out[4 * i + 1] = lut[v + 1]; out[4 * i + 2] = lut[v + 2]; out[4 * i + 3] = lut[v + 3];
+  const y0 = Math.floor(i / width), y1 = Math.floor(j / width);
+  let x0 = width, x1 = -1;
+  for (let y = y0; y <= y1; y++) {
+    const row = y * width;
+    for (let x = 0; x < x0; x++) if (a[row + x] !== b[row + x]) x0 = x;
+    for (let x = width - 1; x > x1; x--) if (a[row + x] !== b[row + x]) x1 = x;
   }
-  return out;
+  return [x0, y0, x1 - x0 + 1, y1 - y0 + 1];
+}
+
+/** RGBA pixels of a part of a mask. */
+export function maskRgba(mask: Uint8Array, colors: Uint32Array, width: number, [x, y, w, h]: Part): Uint8ClampedArray {
+  const out = new Uint32Array(w * h);
+  for (let r = 0, o = 0; r < h; r++) for (let i = (y + r) * width + x, end = i + w; i < end; i++) out[o++] = colors[mask[i]];
+  return new Uint8ClampedArray(out.buffer);
 }
 
 /** Values in ``mask`` that are neither 0 nor one of ``ids`` (e.g. a class deleted from the project). */

@@ -665,3 +665,20 @@ Add a new record at the end when a choice is made or changed; keep superseded re
   lists get mixed up); translation by a service when the site is built (needs a site, and nobody checks the terms).
 - **Trade-off**: every change costs a second text. The test compares structure, not meaning: a sentence changed on one side only
   goes unnoticed.
+
+## D56. The mask and keypoint editors draw only what changed
+
+- **Background**: after the boxes (D54) the other two editors were measured. On a 4000×3000 photo every mouse move kept the browser busy
+  for 54 ms and every brush stroke for 367 ms: one edit read and coloured all 12 million pixels several times, and the outline
+  under the mouse shared a picture with the photo and the masks. With 300 persons, dragging a keypoint drew all of them again.
+- **Decision**: an edit is compared with the mask that is on the screen, and only the rectangle in which they differ is coloured again
+  (`Layer` in `web/src/components/MaskStage.tsx`); each mask is counted once; an empty layer is hidden. What follows the
+  mouse, and the selected person, have a picture of their own above the rest (`will-change: transform`,
+  `web/src/components/KeypointShapes.tsx`), so that the browser need not paint what lies below.
+- **Result** (main thread per step, 4-core machine without GPU). Mask of 4000×3000: moving 54 to 4 ms, short stroke 367 to 124 ms, polygon
+  with fill 599 to 296 ms, undo 313 to 31 ms. 300 persons with 17 points: dragging a point 137 to 18 ms, next point 139 to
+  16 ms, next person 103 to 37 ms.
+- **Alternatives**: tiles or a worker for the pixels (the masks would have to be split or copied between threads; worth it once much larger
+  photos are common); WebGL (see D54).
+- **Trade-offs**: masks must never be written into after they were shown; every edit makes a new one, as undo needs anyway. Zooming
+  the keypoint canvas still draws every point again (300 persons: about 450 ms), because dots and lines keep their size on the screen.

@@ -6,13 +6,13 @@ import { Link, useNavigate } from "react-router-dom";
 
 import { usePageCommands, type PaletteItem } from "../components/CommandPalette";
 import { Strip } from "../components/ItemStrip";
-import { Choice, Layer, MAX_BRUSH, MaskStage, SHAPE_KEYS, SHAPES, typesText, useRegion } from "../components/MaskStage";
+import { Choice, Layer, MAX_BRUSH, MaskStage, PREVIEW, SHAPE_KEYS, SHAPES, typesText, useRegion } from "../components/MaskStage";
 import { ItemPeople } from "../components/PeoplePanel";
 import { Button, compactCls, ErrorBox, Loading, Tag } from "../components/ui";
 import { ann, STATUS_TONE, type DatasetInfo, type Item, type ItemStatus } from "../lib/annotate";
 import { adopt, inConflict, Superseded } from "../lib/conflict";
 import { UNFINISHED, api } from "../lib/api";
-import { fillChanges, fillRegion, histogram, maskRgba, UNLABELLED, type OverlapRule } from "../lib/semseg";
+import { fillChanges, fillRegion, histogram, UNLABELLED, type OverlapRule } from "../lib/semseg";
 import { fmtTime } from "../lib/video";
 import { nextOf, objectColor, objectList, spans } from "../lib/videomask";
 import { OPACITY_KEY, pct, RULE_KEY } from "./MaskAnnotate";
@@ -194,8 +194,6 @@ export function VideoMaskAnnotate({ id, walk, dataset }: { id: number; walk?: st
   const hist = useMemo(() => (ready ? histogram(ready.data) : null), [ready]);
   const objects = useMemo(() => objectList(marks.data?.objects ?? [], ready?.data ?? null, object), [marks.data, ready, object]);
   const colors = useMemo(() => new Map(objects.map((n) => [n, objectColor(n)])), [objects]);
-  const rgba = useMemo(() => (ready ? maskRgba(ready.data, colors) : null), [ready, colors]);
-  const preview = useMemo(() => (changes ? maskRgba(changes, new Map(), changes) : null), [changes]);
   const newObject = () => { const n = Math.max(0, ...objects) + 1; if (n <= MAX_OBJECTS) { setObject(n); setTool("fill"); } };
   const pickAt = (x: number, y: number) => { const v = ready && size ? ready.data[Math.min(size.h - 1, Math.floor(y)) * size.w + Math.min(size.w - 1, Math.floor(x))] : 0; if (v) { setObject(v); setTool("fill"); } };
 
@@ -333,8 +331,8 @@ export function VideoMaskAnnotate({ id, walk, dataset }: { id: number; walk?: st
                   </div>
                 )}
               </>}>
-              <Layer rgba={rgba} size={size} testId="mask-label" style={{ opacity }} />
-              <Layer rgba={preview} size={size} style={{ opacity: 0.7 }} />
+              <Layer mask={ready?.data ?? null} colors={colors} size={size} testId="mask-label" style={{ opacity }} />
+              <Layer mask={changes} colors={PREVIEW} size={size} style={{ opacity: 0.7 }} />
             </MaskStage>
           )}
           <div className="flex shrink-0 flex-col gap-1.5 border-t border-line bg-panel px-3 py-2" aria-label={t("annotate.timeline")}>

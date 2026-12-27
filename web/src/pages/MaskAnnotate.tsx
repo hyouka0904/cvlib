@@ -7,14 +7,14 @@ import { Link, useNavigate } from "react-router-dom";
 
 import { usePageCommands, type PaletteItem } from "../components/CommandPalette";
 import { Strip } from "../components/ItemStrip";
-import { Choice, Layer, MAX_BRUSH, MaskStage, SHAPE_KEYS, SHAPES, typesText, useRegion, type Size } from "../components/MaskStage";
+import { Choice, Layer, MAX_BRUSH, MaskStage, PREVIEW, SHAPE_KEYS, SHAPES, typesText, useRegion, type Size } from "../components/MaskStage";
 import { ItemPeople } from "../components/PeoplePanel";
 import { Button, ErrorBox, Loading, Tag } from "../components/ui";
 import { ann, STATUS_TONE, type DatasetInfo, type Item, type ItemStatus } from "../lib/annotate";
 import { adopt, inConflict, loadTheirs, Superseded } from "../lib/conflict";
 import { classPixels, isStuff, mergeStuff, segmentColor, targetSegment, type SegmentTable } from "../lib/segments";
 import {
-  acceptPending, fillChanges, fillRegion, histogram, maskRgba, proposeRegion, rejectPending, UNLABELLED, visiblePending,
+  acceptPending, fillChanges, fillRegion, histogram, proposeRegion, rejectPending, UNLABELLED, visiblePending,
   type OverlapRule,
 } from "../lib/semseg";
 
@@ -303,9 +303,6 @@ export function MaskAnnotate({ id, walk, dataset }: { id: number; walk?: string;
   }, [hist, layers, byId]);
   const colors = useMemo(() => new Map(Object.entries(layers?.table ?? {}).filter(([, c]) => byId.has(c))
     .map(([k, c]) => [Number(k), panoptic ? segmentColor(Number(k), byId.get(c)) : byId.get(c)!.color])), [layers?.table, byId, panoptic]);
-  const labelRgba = useMemo(() => (layers ? maskRgba(layers.label, colors) : null), [layers, colors]);
-  const pendingRgba = useMemo(() => (visible ? maskRgba(visible, colors) : null), [visible, colors]);
-  const previewRgba = useMemo(() => (changes ? maskRgba(changes, new Map(), changes) : null), [changes]);
   const objects = useMemo(() => {
     const out: number[] = [];
     if (panoptic && hist) for (let k = 1; k < 256; k++) if (hist[k]) out.push(k);
@@ -355,9 +352,9 @@ export function MaskAnnotate({ id, walk, dataset }: { id: number; walk?: string;
             </div>
           )}
           </>}>
-          <Layer rgba={labelRgba} size={size} testId="mask-label" style={{ opacity }} />
-          <Layer rgba={pendingRgba} size={size} testId="mask-pending" className={showPending ? undefined : "hidden"} style={{ opacity: opacity * 0.6, filter: "saturate(0.6)" }} />
-          <Layer rgba={previewRgba} size={size} style={{ opacity: 0.7 }} />
+          <Layer mask={layers.label} colors={colors} size={size} testId="mask-label" style={{ opacity }} />
+          <Layer mask={visible} colors={colors} size={size} testId="mask-pending" className={showPending ? undefined : "hidden"} style={{ opacity: opacity * 0.6, filter: "saturate(0.6)" }} />
+          <Layer mask={changes} colors={PREVIEW} size={size} style={{ opacity: 0.7 }} />
         </MaskStage>
         )}
         <aside className="flex w-72 shrink-0 flex-col overflow-y-auto border-l border-line bg-panel text-sm">

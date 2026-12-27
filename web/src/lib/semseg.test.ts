@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
-  acceptPending, deflate, fillChanges, fillRegion, histogram, inflate, maskRgba, polygonPixels, proposeRegion, strokePixels, rejectPending,
+  acceptPending, changedPart, deflate, fillChanges, fillRegion, histogram, inflate, maskRgba, palette, polygonPixels, proposeRegion, strokePixels, rejectPending,
   unknownValues, visiblePending,
 } from "./semseg";
 
@@ -74,10 +74,22 @@ describe("pending", () => {
 });
 
 describe("colours and values", () => {
-  it("maps classes to colours, unlabelled transparent, highlight white", () => {
-    const m = Uint8Array.from([0, 1, 2]);
-    const px = maskRgba(m, new Map([[1, "#ff0000"], [2, "#00ff00"]]), Uint8Array.from([0, 0, 1]));
-    expect(Array.from(px)).toEqual([0, 0, 0, 0, 255, 0, 0, 255, 255, 255, 255, 255]);
+  it("maps classes to colours, unlabelled transparent, in a part of the image", () => {
+    const m = Uint8Array.from([0, 1, 2, 2, 1, 0]), colors = palette(new Map([[1, "#ff0000"], [2, "#00ff00"]]));
+    expect(Array.from(maskRgba(m, colors, 3, [0, 0, 3, 1]))).toEqual([0, 0, 0, 0, 255, 0, 0, 255, 0, 255, 0, 255]);
+    expect(Array.from(maskRgba(m, colors, 3, [1, 0, 1, 2]))).toEqual([255, 0, 0, 255, 255, 0, 0, 255]);
+  });
+  it("finds the part that an edit changed", () => {
+    let seed = 1;
+    const rnd = (n: number) => (seed = (seed * 48271) % 2147483647) % n;
+    for (let k = 0; k < 400; k++) {
+      const w = 1 + rnd(9), h = 1 + rnd(7), a = Uint8Array.from({ length: w * h }, () => rnd(3)), b = a.slice();
+      const at = Array.from({ length: rnd(4) }, () => rnd(w * h));
+      for (const i of at) b[i] = a[i] + 1;
+      const xs = at.map((i) => i % w), ys = at.map((i) => Math.floor(i / w)), x = Math.min(...xs), y = Math.min(...ys);
+      expect(changedPart(a, b, w, h)).toEqual(at.length ? [x, y, Math.max(...xs) - x + 1, Math.max(...ys) - y + 1] : null);
+      expect(changedPart(new Uint8Array([9, ...a]).subarray(1), b, w, h)).toEqual(changedPart(a, b, w, h)); // not at a multiple of 4 bytes
+    }
   });
   it("finds values that are not project classes", () => {
     expect(unknownValues(Uint8Array.from([0, 1, 7, 7, 255]), [1, 2])).toEqual([7, 255]);

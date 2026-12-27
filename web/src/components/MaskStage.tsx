@@ -1,7 +1,7 @@
 import clsx from "clsx";
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as RPointerEvent, type ReactNode } from "react";
 
-import { polygonPixels, strokePixels } from "../lib/semseg";
+import { changedPart, histogram, maskRgba, palette, polygonPixels, strokePixels, type Part } from "../lib/semseg";
 
 /** How a region is chosen: click a polygon, paint with a brush, or click an object (Segment Anything). */
 export type MaskShape = "polygon" | "brush" | "smart";
@@ -111,16 +111,31 @@ export function useRegion({ size, assist, onStroke, onMessage }: {
 }
 export type Region = ReturnType<typeof useRegion>;
 
-/** One RGBA picture over the image. */
-export function Layer({ rgba, size, testId, className, style }: { rgba: Uint8ClampedArray | null; size: Size; testId?: string; className?: string; style?: CSSProperties }) {
+/** What a selection would change is shown in white. */
+export const PREVIEW = new Map([[1, "#ffffff"]]);
+
+/** A mask in its colours over the image. After an edit only the part that changed is drawn again: a photo has millions of pixels. */
+export function Layer({ mask, colors, size, testId, className, style }: { mask: Uint8Array | null; colors: Map<number, string>; size: Size; testId?: string; className?: string; style?: CSSProperties }) {
   const ref = useRef<HTMLCanvasElement>(null);
+  const drawn = useRef<{ mask: Uint8Array; lut: Uint32Array; ctx: CanvasRenderingContext2D } | null>(null);
+  useEffect(() => { drawn.current = null; }, [size.w, size.h]); // the canvas was emptied
   useEffect(() => {
     const ctx = ref.current?.getContext("2d");
     if (!ctx) return;
-    ctx.clearRect(0, 0, size.w, size.h);
-    if (rgba && rgba.length === size.w * size.h * 4) ctx.putImageData(new ImageData(rgba as Uint8ClampedArray<ArrayBuffer>, size.w, size.h), 0, 0);
-  }, [rgba, size.w, size.h]);
-  return <canvas ref={ref} width={size.w} height={size.h} data-testid={testId} className={clsx("pointer-events-none absolute inset-0 h-full w-full", className)} style={{ imageRendering: "pixelated", ...style }} />;
+    const { w, h } = size;
+    if (!mask || mask.length !== w * h) {
+      if (drawn.current) ctx.clearRect(0, 0, w, h);
+      drawn.current = null;
+      return;
+    }
+    const lut = palette(colors), was = drawn.current;
+    const same = was?.ctx === ctx && histogram(was.mask).every((n, v) => !n || lut[v] === was.lut[v]);
+    const part = same && was.mask === mask ? null : same ? changedPart(was.mask, mask, w, h) : ([0, 0, w, h] as Part);
+    if (part) ctx.putImageData(new ImageData(maskRgba(mask, lut, w, part) as Uint8ClampedArray<ArrayBuffer>, part[2], part[3]), part[0], part[1]);
+    drawn.current = { mask, lut, ctx };
+  }, [mask, colors, size]);
+  const empty = !mask || histogram(mask)[0] === mask.length; // an empty layer costs as much as a full one while it is shown
+  return <canvas ref={ref} width={size.w} height={size.h} data-testid={testId} className={clsx("pointer-events-none absolute inset-0 h-full w-full", className, empty && "hidden")} style={{ imageRendering: "pixelated", ...style }} />;
 }
 
 /** The image with its layers (``children``) and the selection being made. */
@@ -149,7 +164,7 @@ export function MaskStage({ r, size, src, alt, zoom, color, canStart, onPick, ch
       <div className="relative m-3" style={{ width: size.w * s, height: size.h * s }}>
         <img src={src} alt={alt} draggable={false} className="absolute inset-0 h-full w-full select-none" style={{ imageRendering: s > 2 ? "pixelated" : "auto" }} />
         {children}
-        <svg viewBox={`0 0 ${size.w} ${size.h}`} className="absolute inset-0 h-full w-full cursor-crosshair" data-testid="mask-canvas"
+        <svg viewBox={`0 0 ${size.w} ${size.h}`} className="absolute inset-0 h-full w-full cursor-crosshair will-change-transform" data-testid="mask-canvas" // a layer of its own: the masks below are not painted again for the mouse
           onPointerDown={(e) => {
             if (e.button === 2 && shape !== "smart") { onPick?.(...at(e)); return; }
             if (canStart && !canStart()) return;
