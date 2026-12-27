@@ -47,7 +47,7 @@ picture. `--frames` stops after a number of pictures, `--loop` repeats a file. T
 
 A status holds `state` (`starting`, `running`, `ended`, `failed`, `stopped`), `error`, `frames`, `skipped`, `source_fps`,
 `fps`, `latency_ms` (`mean`, `p95`) and `model_ms`; the last three cover the last 120 pictures. Streams run inside the
-server and end with it. The server has no login: whoever reaches it can open its cameras.
+server and end with it. Whoever has the [server's key](server-and-gui.md) can open its cameras.
 
 ## Tests
 

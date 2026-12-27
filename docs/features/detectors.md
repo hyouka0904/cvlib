@@ -10,8 +10,8 @@ postprocess. For how a graph is described and validated, see [Model graphs](mode
 - Families: YOLOX (nano–x), RT-DETR (R18/R34/R50/R50-M/R101), D-FINE (N–X), FCOS (R50-FPN), RTMDet
   (tiny–x); for instance segmentation Mask R-CNN (R50-FPN) and YOLOX-Seg.
 - Status: official checkpoints of YOLOX, RT-DETR and D-FINE load tensor for tensor and give the expected
-  detections on a test image. **COCO accuracy has not been verified yet** (COCO is not reachable from the
-  development environment); FCOS and RTMDet weights could not be fetched. See [HANDOFF.md](../../HANDOFF.md).
+  detections on a test image. **COCO accuracy has not been verified yet**: that needs a GPU machine
+  ([GPU verification](../guides/gpu-verification.md)). The official FCOS and RTMDet files have not been loaded yet.
 - Not implemented: RTMDet-X-P6, Objects365 checkpoints.
 
 ## Source

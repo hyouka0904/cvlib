@@ -54,7 +54,6 @@ npm run e2e                       # E2E_PYTHON, E2E_HOME and E2E_PORT change the
 | Queue | a training job from the *New experiment* dialog runs and its report opens |
 | Poses and actions | check and run a pose pipeline; the points on the screen equal `poses.jsonl` (smoothed and original); recognise actions; the segments on the page equal the downloaded JSONL |
 | Video keypoints | send the tracks to annotation, move a point, reload: it is stored as a correction |
-
 | Own module | add a file, use its class in the model editor, save the graph |
 
 The server is the one behind the window of the [desktop app](../features/desktop-app.md), opened the same way.

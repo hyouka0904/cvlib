@@ -90,7 +90,7 @@ store.save_annotations(item_id, [
 ### Recordings and exports
 
 Pieces of one recording on both sides make the result look better than it is. Name them alike (`gym1_01.mp4`, `gym1_02.mp4`) and
-choose *Keep together: names that differ only in the number*, or give them a group
+choose *Keep together* → *Names that differ only in the number at the end*, or give them a group
 ([details](annotation.md#training-validation-and-test)). Classes go out as a COCO-style file (`"task": "video"`, `images` lists the videos); videos are not
 packed into an archive.
 

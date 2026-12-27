@@ -52,7 +52,7 @@ In the GUI:
    finished pose jobs. Open one, select a track, set the start and end frame (or take the current frame), pick the
    class and add the segment. The tracking page can also create a dataset.
 3. **Edit the model** (optional). Model Editor → `pose_tcn` → change arguments → Save → Train derives a recipe.
-4. **Train.** Dataset page → *Snapshot & train*. The queue and the experiment page are the usual ones.
+4. **Train.** Dataset page → *Train on it*. The queue and the experiment page are the usual ones.
 5. **Review.** The experiment page lists the misclassified windows. *See in video* opens the tracking page at the
    window's track and frames.
 6. **Recognise.** Open the tracking page of another video → *Recognise actions* → pick the trained model. When the job

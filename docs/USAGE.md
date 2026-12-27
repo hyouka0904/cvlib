@@ -656,7 +656,7 @@ cvlib pipeline run actions.yaml --out runs/actions
 - **GUI.**
   - Data → *New project* → *Action recognition*, then open a video of a finished pose job from the dataset page.
   - Select a track, set the start and end frame (both included) and the class, and add the segment.
-  - *Snapshot & train* splits by source video and queues the training. The experiment page links every misclassified
+  - *Train on it* splits by source video and queues the training. The experiment page links every misclassified
     window to its video, track and frames.
   - On the tracking page of another video, *Recognise actions* runs the trained model. Select a track to see its action
     and time range on the current frame; download CSV or JSON Lines.

@@ -14,7 +14,7 @@ Classification* (ICCV 2021), on a ResNet. A [task kit](task-kits.md).
 A COCO detection file is a multi-label dataset as it is: the labels of an image are the categories of its boxes. An
 annotation without `bbox` is an image tag. An image without annotations is a negative for every class.
 
-So a **detection project** can train it: dataset page → *Snapshot and train* → choose a multi-label recipe.
+So a **detection project** can train it: dataset page → *Train on it* → choose a multi-label recipe.
 
 ```bash
 python scripts/make_synthetic.py "$CVLIB_HOME/datasets/synthetic"

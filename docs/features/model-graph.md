@@ -111,6 +111,8 @@ class Conv(nn.Module):
 | `keypoint` | none (top-down, per instance) | `PCK` | `KeypointCriterion`, `KeypointPostprocess`, augment pipeline `keypoint`, head `KeypointHead` or `DeconvKeypointHead` (`num_keypoints` from the skeleton); no multi-scale training ([details](keypoint-estimation.md)) |
 | `action` | none (windows of tracks) | `macro_f1` | augment pipeline `action`, input layer `SkeletonEmbed`; shares `ClassificationCriterion`, `ClassificationPostprocess` and `ClassifierHead` with `classify`; needs a `sequence` section ([details](action-recognition.md)) |
 
+The newer tasks are in `TASKS` too, each with its kit ([Task kits](task-kits.md#tasks)).
+
 - `check_graph(spec)` checks the graph's output node against its task.
 - `check_compatibility(task, recipe)` checks criterion, postprocess and augmentation.
 - `check_head(spec, recipe)` refuses a criterion or postprocess made for another head of the same task (for example
@@ -165,8 +167,9 @@ From the command line: `cvlib graph configs/models/yolox.yaml --scale s --summar
 - A task mismatch is not a `GraphError`: `check_graph` returns it as `(node id, message)` pairs, which the
   editor (`POST /api/graph/validate`) and `check_recipe` report.
 - `KeyError` from `GraphSpec.with_scale` (unknown preset) and `override_args` (unknown node id).
-- `load_recipe` raises `ValueError` for an override without `=` and `KeyError` when a path crosses a value
-  that is not a mapping.
+- `load_graph_spec` raises `ValueError` for a file that is no graph (no YAML, no `nodes`, a wrong key).
+- `load_recipe` raises `ValueError` for a file that is no recipe and for an override without `=`, and `KeyError` when a path
+  crosses a value that is not a mapping. A recipe without a `model` section is a `ValueError` where the model is needed.
 
 ## Tests
 
