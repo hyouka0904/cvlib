@@ -45,7 +45,7 @@ export interface Job {
 export interface Recipe {
   id: string;
   name: string;
-  model?: string;
+  model?: string | null;
   scale?: string | null;
   num_classes?: number | null;
   img_size?: number | number[] | null;
@@ -212,7 +212,8 @@ export interface Queued { jobs: Job[]; warnings: string[]; sweep?: { id: number;
 
 export interface SeqRecord { name: string; path: string; frames: number; fps: number; width: number; height: number; is_video: boolean; start: number; stride: number; end?: number }
 export interface TimingGroup { seconds: number; ms_per_frame: number | null; fps: number | null; frames_run?: number; frames_cached?: number; ms_per_model_frame?: number | null }
-export type MetricRow = Record<string, number>;
+/** HOTA_alpha is a list: the score at each of the 19 overlap thresholds. */
+export type MetricRow = Record<string, number | number[]>;
 export interface TrackingInfo {
   sequences: SeqRecord[];
   frames: number;
@@ -224,7 +225,7 @@ export interface TrackingInfo {
   trackers: Record<string, { type: string; files: Record<string, string>; tracks: number; class_names: string[] | null; params: Record<string, unknown> | null }>;
   // image_output: a list; mask_output: class-id PNGs (files), colour overlays, colour masks and classes.json
   outputs: Record<string, { type: string; files?: Record<string, string> | string[]; file?: string; overlays?: string[]; colors?: string[]; classes?: string }>;
-  evaluation: ({ node: string; tracks_node: string; all: MetricRow; per_class: Record<string, MetricRow>; per_sequence: Record<string, MetricRow>; sequences: string[] }) | null;
+  evaluation: ({ node: string; tracks_node: string; all: MetricRow; per_class: Record<string, MetricRow>; per_sequence: MetricRow[]; sequences: string[] }) | null;
   errors: Record<string, { node: string; file: string; counts: Record<string, number> }>;
   /** JSON outputs holding keypoints of tracks (track-keypoints pipelines), by node id */
   poses?: Record<string, PoseOutput>;

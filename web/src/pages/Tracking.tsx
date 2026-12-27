@@ -14,7 +14,7 @@ import { Modal } from "../components/Modal";
 import { Bar, Button, Card, Empty, ErrorBox, Field, Loading, PageHeader, StatusBadge, Tag, compactCls, inputCls } from "../components/ui";
 import { actionTags, classColor, reasonKey, trackingLink } from "../lib/actions";
 import { ann } from "../lib/annotate";
-import { ACTIVE, UNFINISHED, api, pipelines, type Job, type PoseFrames, type PoseRow, type PoseSkeleton, type TrackError, type TrackingInfo } from "../lib/api";
+import { ACTIVE, UNFINISHED, api, pipelines, type Job, type MetricRow, type PoseFrames, type PoseRow, type PoseSkeleton, type TrackError, type TrackingInfo } from "../lib/api";
 import { drawFrame, drawPoses, processedFrame, stepFrame, summarize, trackAt, TrackIndex, trackColor, type DrawOpts, type PoseDrawOpts } from "../lib/tracking";
 import { useJobMetrics } from "../lib/useJobMetrics";
 
@@ -22,7 +22,7 @@ import { useJobMetrics } from "../lib/useJobMetrics";
 const MAIN = ["HOTA", "DetA", "AssA", "MOTA", "MOTP", "IDF1", "IDSW", "CLR_FP", "CLR_FN", "Frag"];
 const LABEL: Record<string, string> = { CLR_FP: "FP", CLR_FN: "FN" };
 const PCT = new Set(["HOTA", "DetA", "AssA", "MOTA", "MOTP", "IDF1", "LocA", "DetRe", "DetPr", "AssRe", "AssPr", "IDR", "IDP"]);
-const fmtMetric = (k: string, v: number | undefined) => (v == null ? "—" : PCT.has(k) ? (v * 100).toFixed(1) : String(Math.round(v)));
+const fmtMetric = (k: string, v: MetricRow[string] | undefined) => (typeof v !== "number" ? "—" : PCT.has(k) ? (v * 100).toFixed(1) : String(Math.round(v)));
 const ERROR_TYPES = ["id_switch", "lost_track", "fragmentation", "false_negative", "false_positive", "localization"] as const;
 
 export function Tracking() {
@@ -99,7 +99,7 @@ function Result({ job, info }: { job: Job; info: TrackingInfo }) {
   const node = trackerIds.includes(params.get("node") ?? "") ? params.get("node")! : trackerIds[0];
   const set = (k: string, v: string) => setParams((p) => { const n = new URLSearchParams(p); n.set(k, v); return n; }, { replace: true });
   const actions = Object.values(info.pipeline.nodes).some((n) => n.type === "action_output");
-  const hasGt = !!info.evaluation?.per_sequence?.[seq?.name ?? ""] || !!info.errors[seq?.name ?? ""];
+  const hasGt = !!info.evaluation?.sequences.includes(seq?.name ?? "") || !!info.errors[seq?.name ?? ""];
 
   return (
     <>
@@ -434,12 +434,12 @@ function ErrorList({ events, error, onPick }: { events?: TrackError[]; error: un
   );
 }
 
-function Metrics({ info, seq }: { info: TrackingInfo; seq?: string }) {
+export function Metrics({ info, seq }: { info: TrackingInfo; seq?: string }) {
   const { t } = useTranslation();
   const ev = info.evaluation;
   if (!ev) return <Card title={t("trk.metrics")}><p className="m-0 text-sm text-muted">{t("trk.no_gt")}</p></Card>;
-  const rows: [string, Record<string, number>][] = [[t("trk.all_seqs"), ev.all], ...(seq && ev.per_sequence[seq] && Object.keys(ev.per_sequence).length > 1 ? [[seq, ev.per_sequence[seq]] as [string, Record<string, number>]] : []),
-    ...Object.entries(ev.per_class).map(([k, v]) => [k, v] as [string, Record<string, number>])];
+  const shown = ev.sequences.length > 1 && seq ? ev.per_sequence[ev.sequences.indexOf(seq)] : undefined; // in the order of the names
+  const rows: [string, MetricRow][] = [[t("trk.all_seqs"), ev.all], ...(seq && shown ? [[seq, shown] as [string, MetricRow]] : []), ...Object.entries(ev.per_class)];
   return (
     <Card title={t("trk.metrics")} extra={<span className="text-xs text-muted">{t("trk.metrics_hint")}</span>}>
       <div className="overflow-x-auto">
