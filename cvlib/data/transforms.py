@@ -141,11 +141,11 @@ def augment_hsv(img: np.ndarray, hgain: float = 5, sgain: float = 30, vgain: flo
     gains = np.random.uniform(-1, 1, 3) * [hgain, sgain, vgain]
     gains *= np.random.randint(0, 2, 3)
     gains = gains.astype(np.int16)
-    hsv = cv2.cvtColor(img, cv2.COLOR_BGR2HSV).astype(np.int16)
-    hsv[..., 0] = (hsv[..., 0] + gains[0]) % 180
-    hsv[..., 1] = np.clip(hsv[..., 1] + gains[1], 0, 255)
-    hsv[..., 2] = np.clip(hsv[..., 2] + gains[2], 0, 255)
-    cv2.cvtColor(hsv.astype(img.dtype), cv2.COLOR_HSV2BGR, dst=img)
+    values = np.arange(256, dtype=np.int16)
+    table = np.stack([(values + gains[0]) % 180, np.clip(values + gains[1], 0, 255),
+                      np.clip(values + gains[2], 0, 255)], 1).astype(np.uint8)[None]
+    hsv = cv2.LUT(cv2.cvtColor(img, cv2.COLOR_BGR2HSV), table)
+    cv2.cvtColor(hsv, cv2.COLOR_HSV2BGR, dst=img)
 
 
 def _pad_meta(pad_value: Any) -> tuple[float, float, float]:
@@ -456,7 +456,7 @@ class MosaicDataset:
             o_boxes[:, [1, 3]] = (o_boxes[:, [1, 3]] - y0).clip(0, h_in)
             keep = ((o_boxes[:, 2:] - o_boxes[:, :2]) > 1).all(1)
             o_boxes, o_labels = o_boxes[keep], o_labels[keep]
-        img = (0.5 * img.astype(np.float32) + 0.5 * crop.astype(np.float32)).astype(np.uint8)
+        img = (img & crop) + ((img ^ crop) >> 1)  # half of each, rounded down, without leaving uint8
         return img, np.concatenate([boxes, o_boxes.astype(np.float32)], 0), np.concatenate([labels, o_labels], 0)
 
     def __getitem__(self, idx: int):
