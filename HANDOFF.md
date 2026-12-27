@@ -124,7 +124,7 @@ After each milestone: a round of debugging, repeated until it finds nothing new.
   stay in `docs/images/`. Messages of the backend stay English by the user's choice.
   Merged into `main`. Checked: `pytest` 1508 passed, 2 skipped and one failure (a test that read the old path of a document), fixed and
   repeated; Vitest 342 passed; Playwright 27 passed; CI green at 0d60add.
-- **What could be done without a GPU** (2026-12-27, on `claude`): mask and keypoint editors draw only what changed (D56); the start page of the
+- **What could be done without a GPU** (2026-12-27, merged into `main`): mask and keypoint editors draw only what changed (D56); the start page of the
   desktop app has a language button; a workflow checks the documents when only they change; the server's answers are held against
   the GUI's types in all tests (D57, `tests/answers.py`, `npm run answers`), which showed that the tracking page never listed the metrics
   of the chosen sequence; every kit but `vos`, and Mask R-CNN, export to ONNX and run with NumPy alone (D58, `tests/test_kit_tasks.py`,
