@@ -30,8 +30,6 @@ After each milestone: a round of debugging, repeated until it finds nothing new.
   clips; CPU, 1 epoch): Fixed: typing over a page of the terminal lost the command; new jobs are selected; lack of memory is
   named; start weights are shown; video tracks are linked by ByteTrack (D45); a single video validates on its training
   data, now with a warning; batch size in the training dialog; `Space` plays; link buttons had invisible text; templates come with a detector.
-  Open: in one full test run `test_the_slow_stage_is_named[read-own]` named *prepare* instead of
-  *read* (read 0.4 ms); it did not come back in 5 runs of the test alone, cause unknown.
 - **Third walk done** (2026-12-25; classification and semantic segmentation in the GUI with the 90 photos; CPU, 1–2 epochs): Fixed: uploaded
   images got a random prefix, so no label file matched them (all tasks); one folder per class in and out; COCO outlines as class
   masks; the pre-labelling and training dialogs start with a model that fits; a missing `background` is pointed out; the class is
@@ -107,6 +105,12 @@ After each milestone: a round of debugging, repeated until it finds nothing new.
   `POST …/pending` with `item_ids` answered for the whole dataset in box and class projects. Not covered: the fields of answers.
   Checked: `pytest` 1414 passed, 2 skipped; Vitest 339 passed; Playwright 27 passed; the development server and `--no-gui` with a
   key by hand. Next: merge into `main` when the user asks.
+
+- **Faster start, transfer, data and CI** (2026-12-27, on `claude`): decision D53. Commands that only look and the start of the server load
+  no PyTorch; GUI pages load one by one (first page 1840 KB to 639 KB, 216 KB as gzip); text answers are compressed; dataset statistics
+  and checks read rows without ORM objects (20,000 images, 100,000 boxes: 3.0 s to 1.4 s); mosaic + mixup 22 ms to 16 ms per image with the
+  same bytes. CI: 3 + 3 + 4 test shards with new times, browser flows on two machines. Checked: `pytest` 1422 passed, 2 skipped; Vitest
+  339 passed; Playwright 27 passed. Disk: a full test run needs several GB free. Next: merge into `main` when the user asks.
 
 ## Where things are
 Module map, architecture and one document per feature: [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).

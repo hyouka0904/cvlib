@@ -54,15 +54,19 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Windows runners run the suite about 1.5x slower, so they get a third shard to finish with Ubuntu
+        # Windows runners run the suite about 1.3x slower, so they get one shard more to finish with Ubuntu; all
+        # jobs of a run together stay below the 20 that GitHub runs at a time
         include:
-          - {os: ubuntu-latest, python: "3.12", shard: 1, shards: 2}
-          - {os: ubuntu-latest, python: "3.12", shard: 2, shards: 2}
-          - {os: ubuntu-latest, python: "3.10", shard: 1, shards: 2}
-          - {os: ubuntu-latest, python: "3.10", shard: 2, shards: 2}
-          - {os: windows-latest, python: "3.12", shard: 1, shards: 3}
-          - {os: windows-latest, python: "3.12", shard: 2, shards: 3}
-          - {os: windows-latest, python: "3.12", shard: 3, shards: 3}
+          - {os: ubuntu-latest, python: "3.12", shard: 1, shards: 3}
+          - {os: ubuntu-latest, python: "3.12", shard: 2, shards: 3}
+          - {os: ubuntu-latest, python: "3.12", shard: 3, shards: 3}
+          - {os: ubuntu-latest, python: "3.10", shard: 1, shards: 3}
+          - {os: ubuntu-latest, python: "3.10", shard: 2, shards: 3}
+          - {os: ubuntu-latest, python: "3.10", shard: 3, shards: 3}
+          - {os: windows-latest, python: "3.12", shard: 1, shards: 4}
+          - {os: windows-latest, python: "3.12", shard: 2, shards: 4}
+          - {os: windows-latest, python: "3.12", shard: 3, shards: 4}
+          - {os: windows-latest, python: "3.12", shard: 4, shards: 4}
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
@@ -145,8 +149,15 @@ jobs:
   e2e:
     needs: changes
     if: needs.changes.outputs.python == 'true' || needs.changes.outputs.web == 'true'
-    name: browser flows
+    name: browser flows (${{ matrix.part }})
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # flows.spec.ts is one story on one server; every other file stands alone (a new one lands in the rest)
+        include:
+          - {part: story, files: "e2e/flows"}
+          - {part: rest, files: "e2e/(?!flows)"}
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
@@ -169,13 +180,13 @@ jobs:
         working-directory: web
       - run: npm run build
         working-directory: web
-      - run: npm run e2e
+      - run: npm run e2e -- "${{ matrix.files }}"
         working-directory: web
       # the report has a screenshot and a trace of every failed step; the job logs show what the server's jobs did
       - if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: browser-flows
+          name: browser-flows-${{ matrix.part }}
           path: |
             web/playwright-report
             web/test-results

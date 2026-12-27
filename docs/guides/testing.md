@@ -85,10 +85,10 @@ Each task trains for a few steps on synthetic data and is then evaluated, predic
 |---|---|---|
 | `changes` | always | decides which parts changed (`dorny/paths-filter`) |
 | `lint` | Python changed | `uvx ruff check .` |
-| `test` | Python changed | pytest on Ubuntu (Python 3.12 and 3.10) and Windows (3.12), CPU PyTorch, extras `dev,export,server`; two shards on Ubuntu, three on Windows (its runners are about 1.5x slower) |
+| `test` | Python changed | pytest on Ubuntu (Python 3.12 and 3.10) and Windows (3.12), CPU PyTorch, extras `dev,export,server`; three shards on Ubuntu, four on Windows (its runners are slower) |
 | `web` | `web/` changed | `npm ci`, typecheck, test, build (Node 22) |
 | `window` | either changed | the window of the desktop app opens, shows this machine and closes ([`tests/test_app_window.py`](../../tests/test_app_window.py)), on Ubuntu (virtual screen) and Windows |
-| `e2e` | either changed | the browser flows; on failure the artifact `browser-flows` has the report with screenshots and traces, and the job logs |
+| `e2e` | either changed | the browser flows on two machines: `story` (`flows.spec.ts`, whose tests build on each other) and `rest` (every other file); on failure the artifact `browser-flows-<part>` has the report with screenshots and traces, and the job logs |
 
 [`release.yml`](../../.github/workflows/release.yml) installs the built release on machines without Node.js, trains the
 practice dataset with it and removes it again ([when it runs](install.md#making-a-release)).
@@ -96,13 +96,15 @@ practice dataset with it and removes it again ([when it runs](install.md#making-
 Pushes that change only Markdown, `docs/` or `LICENSE` do not run CI. Pushes run CI on `main` and `claude`;
 other branches are tested by their pull request, so a commit is tested once.
 
+All jobs of a run together stay below the 20 that GitHub runs at a time for a public repository.
+
 **Shards.** `CVLIB_SHARD=i/n` runs the i-th of n shards: tests are dealt out longest first to the shard with
 the least time so far, from the times in [`tests/durations.json`](../../tests/durations.json) (a test missing
 there counts 1 s). Refresh the file after adding slow tests:
 
 ```bash
 CVLIB_RECORD_DURATIONS=1 uv run --no-sync pytest -n auto   # rewrites tests/durations.json (setup + call)
-CVLIB_SHARD=1/2 uv run --no-sync pytest -n auto            # run one shard locally
+CVLIB_SHARD=1/3 uv run --no-sync pytest -n auto            # run one shard locally
 ```
 
 ## Cross-checks with reference implementations

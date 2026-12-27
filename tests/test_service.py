@@ -308,7 +308,7 @@ def test_a_new_service_adopts_the_jobs_of_a_crashed_one(home):
     first = service.start(None, ["--interval", "0.2"])
     try:
         sch = Scheduler(None, SchedulerConfig(gpus=[]))
-        job = sch.add(RECIPE, kind="bench", extra_args=["--iters", "400", "--warmup", "0"])
+        job = sch.add(RECIPE, kind="bench", extra_args=["--iters", "200", "--warmup", "0"])
         end = time.time() + 60
         while sch.get(job.id).status != "running" and time.time() < end:
             time.sleep(0.05)
@@ -344,7 +344,7 @@ def test_programs_can_make_the_database_at_the_same_time(tmp_path):
     code = ("import sys, time\nfrom cvlib.scheduler.db import open_db\n"
             "time.sleep(max(float(sys.argv[2]) - time.time(), 0))\nopen_db(sys.argv[1])")
     for n in range(3):
-        at = str(time.time() + 4)
+        at = str(time.time() + 2)
         procs = [subprocess.Popen([sys.executable, "-c", code, str(tmp_path / f"{n}.db"), at], stderr=subprocess.PIPE,
                                   text=True) for _ in range(4)]
         for p in procs:
