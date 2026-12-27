@@ -19,9 +19,10 @@ import numpy as np
 from sqlalchemy import update
 
 from cvlib.annotate.db import Item
-from cvlib.annotate.prelabel_kits import KIT_TASKS, prelabel_kit
-from cvlib.annotate.store import CLASS_TASKS, DONE, AnnotationStore, box_iou, shape_box
+from cvlib.annotate.prelabel_kits import prelabel_kit
+from cvlib.annotate.store import DONE, AnnotationStore, box_iou, shape_box
 from cvlib.annotate.video import LOW_CONF, READER, is_outside, link_tracks, shapes_at, tracks
+from cvlib.projects import CLASS_TASKS, KIT_TASKS
 
 MODES = ("unlabeled", "all", "analyze")
 
@@ -101,8 +102,8 @@ def prelabel(store: AnnotationStore, dataset_id: int, recipe: str | Path, weight
     :func:`prelabel_classify`."""
     import cv2
 
+    from cvlib.engine.inference import InferenceService
     from cvlib.imageio import imread
-    from cvlib.server.inference import InferenceService
 
     if mode not in MODES:
         raise ValueError(f"mode must be one of {', '.join(MODES)}")

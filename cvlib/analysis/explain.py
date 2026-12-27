@@ -532,7 +532,7 @@ def explainer(recipe: str, weights: str | None, overrides: list[str] | None, ima
     from pathlib import Path
 
     from cvlib.core.config import load_recipe
-    from cvlib.server.inference import InferenceService
+    from cvlib.engine.inference import InferenceService
     from cvlib.tasks import recipe_task
 
     if recipe_task(load_recipe(recipe, overrides or [], weights)).name == "action":

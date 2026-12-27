@@ -17,7 +17,7 @@ converting official checkpoints.
 |---|---|
 | [`cvlib/api.py`](../../cvlib/api.py) | `detector_from_recipe`, `load_pretrained` |
 | [`cvlib/engine/predictor.py`](../../cvlib/engine/predictor.py) | `Predictor`, `weights_spec`, `weights_identity`, `model_signature`, `file_sha256` |
-| [`cvlib/server/inference.py`](../../cvlib/server/inference.py) | `InferenceService` (GUI, LRU cache of loaded models), `detection_polygons` |
+| [`cvlib/engine/inference.py`](../../cvlib/engine/inference.py) | `InferenceService` (GUI, LRU cache of loaded models), `detection_polygons` |
 | [`cvlib/export/onnx.py`](../../cvlib/export/onnx.py) | `export_onnx`, `check_onnx`, `describe`, `load_for_export` |
 | [`cvlib/export/runtime.py`](../../cvlib/export/runtime.py) | `OnnxModel`: run an exported file without PyTorch |
 | [`cvlib/weights/download.py`](../../cvlib/weights/download.py) | `SOURCES`, `WeightSource`, `fetch`, `cvlib_home` |

@@ -15,7 +15,18 @@ METRICS = {"detect": "AP", "instance_seg": "mask_AP", "classify": "top1", "seman
 SPACE = {"novel_view": "scene", "shape": "shape"}  # 3-D tasks, and what names their data
 BOX_FORMATS = ("yolo", "yolo_obj", "boxes_scores", "detr", "boxes_scores_labels", "detections")
 KEYPOINT_FORMATS = ("heatmap", "points", "simcc")
+_BOX_RESIZE = ("letterbox_center", "letterbox", "stretch")
+RESIZES = {"detect": _BOX_RESIZE, "instance_seg": _BOX_RESIZE, "classify": ("center_crop", "stretch"),
+           "semantic_seg": ("stretch", "letterbox")}  # the first is the default
 Labels = Literal["index", "id"]
+
+
+def options() -> dict[str, dict[str, Any]]:
+    """What a form offers for each task: ``runs``: an ONNX model can run here, not only predictions be scored; the
+    formats of its output, with ``nms`` when they are boxes; how a picture is fitted to its input."""
+    formats = {"detect": BOX_FORMATS, "instance_seg": BOX_FORMATS, "keypoint": KEYPOINT_FORMATS}
+    return {t: {"runs": t not in SPACE, "formats": list(formats.get(t, ())), "nms": formats.get(t) is BOX_FORMATS,
+                "resize": list(RESIZES.get(t, ()))} for t in TASKS}
 
 
 class ExternalError(ValueError):

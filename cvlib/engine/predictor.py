@@ -169,7 +169,7 @@ class Predictor:
         import torch
 
         from cvlib.data.transforms import resize_image
-        from cvlib.server.inference import detection_polygons
+        from cvlib.engine.inference import detection_polygons
 
         with torch.inference_mode():
             img, r = resize_image(image, self.size, self.det.input_spec.resize,

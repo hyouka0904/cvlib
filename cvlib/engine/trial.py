@@ -108,10 +108,10 @@ class _Step:
 def describe(e: BaseException) -> dict[str, Any]:
     if isinstance(e, CustomError):
         return e.problem.to_dict()
-    from cvlib.cli.main import _is_wrong_input
+    from cvlib.errors import is_wrong_input
 
     message = str(e).strip("'\"") if isinstance(e, KeyError) else str(e)
-    if _is_wrong_input(e) if isinstance(e, Exception) else False:
+    if is_wrong_input(e) if isinstance(e, Exception) else False:
         return Problem(message or type(e).__name__).to_dict()
     last = traceback.extract_tb(e.__traceback__)[-1]
     return Problem(f"{type(e).__name__}: {message}", last.filename, last.lineno).to_dict()

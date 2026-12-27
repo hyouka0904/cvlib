@@ -7,9 +7,8 @@ from typing import Any
 
 from cvlib.annotate.store import AnnotationStore
 from cvlib.home import cvlib_home
+from cvlib.projects import PRACTICE_PROJECT
 
-NAME = "Practice shapes"
-RECIPE = "yolox_synthetic_smoke"  # trains on a CPU in a minute or two
 LABELLED, OPEN = 60, 6
 _lock = threading.Lock()
 
@@ -24,12 +23,12 @@ def _practice_dataset(store: AnnotationStore) -> dict[str, Any]:
     from cvlib.annotate.formats import import_annotations
     from cvlib.data.shapes import CLASSES, make_split
 
-    old = next((p for p in store.list_projects() if p["name"] == NAME and p["datasets"]), None)
+    old = next((p for p in store.list_projects() if p["name"] == PRACTICE_PROJECT and p["datasets"]), None)
     if old:
         return store.get_dataset(old["datasets"][0]["id"])
     folder = cvlib_home() / "datasets" / "practice"
     ann = make_split(folder, "shapes", LABELLED + OPEN, 256, seed=7)
-    project = store.create_project(NAME, CLASSES)
+    project = store.create_project(PRACTICE_PROJECT, CLASSES)
     try:
         dataset = store.create_dataset(project["id"], "default")["id"]
         store.import_folder(dataset, folder / "shapes")

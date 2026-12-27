@@ -35,6 +35,8 @@ keyframes, import and export, model pre-labelling, error analysis and snapshots 
 | [`cvlib/annotate/formats.py`](../../cvlib/annotate/formats.py) | `import_annotations`, `export`; COCO, YOLO, VOC, MOT, class masks, DOTA, ICDAR, MVTec AD, DAVIS |
 | [`cvlib/annotate/shapes.py`](../../cvlib/annotate/shapes.py) | Corners of rotated boxes; a mask as box, polygon or rotated box |
 | [`texts.py`](../../cvlib/annotate/texts.py), [`anomaly.py`](../../cvlib/annotate/anomaly.py), [`panoptic.py`](../../cvlib/annotate/panoptic.py), [`videomask.py`](../../cvlib/annotate/videomask.py) | Texts, normal and defective images, segments, object masks of video frames: storage, readiness, snapshots, formats |
+| [`cvlib/annotate/queue.py`](../../cvlib/annotate/queue.py) | `queue_training`, `queue_prelabel`: the checks before a job of a dataset is queued, for the GUI and the CLI |
+| [`cvlib/projects.py`](../../cvlib/projects.py) | Formats, fitting models and first recipes of each task |
 | [`cvlib/annotate/prelabel_kits.py`](../../cvlib/annotate/prelabel_kits.py) | Pre-labelling of these projects |
 | [`cvlib/annotate/folders.py`](../../cvlib/annotate/folders.py) | One folder per class, in and out |
 | [`cvlib/annotate/snapshot.py`](../../cvlib/annotate/snapshot.py) | `SplitPlan`, `divide`, `write_snapshot`: who lands in training, validation and test, and the files of a snapshot, shared by every task |

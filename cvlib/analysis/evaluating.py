@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import argparse
 import contextlib
 import io
 import json
@@ -87,15 +88,17 @@ def arguments(model: Model, settings: Settings, save: Path, predictions: Path | 
 def evaluate(model: Model, settings: Settings, folder: Path, probe: probes.Probe | None = None,
              predictions: bool = False) -> Evaluation:
     """Evaluates into ``folder``: ``result.json``, the task's report and, on request, ``predictions.json``."""
-    from cvlib.cli.main import build_parser, cmd_eval
+    from cvlib.evaluation import eval_arguments, evaluate_command
 
     folder.mkdir(parents=True, exist_ok=True)
-    args = build_parser().parse_args(arguments(model, settings, folder / "result.json",
-                                               folder / "predictions.json" if predictions else None))
+    parser = argparse.ArgumentParser()
+    eval_arguments(parser)
+    args = parser.parse_args(arguments(model, settings, folder / "result.json",
+                                       folder / "predictions.json" if predictions else None)[1:])
     said = io.StringIO()
     with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(said), \
             probes.active(probe or probes.Probe()):
-        code = cmd_eval(args)
+        code = evaluate_command(args)
     if code:
         errors = [s for s in said.getvalue().splitlines() if s.startswith("error:")]
         raise AnalysisError(f"{model.name}: {errors[-1][6:].strip() if errors else 'the evaluation failed'}")

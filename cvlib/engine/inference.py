@@ -1,4 +1,4 @@
-"""Image inference for the GUI, with a small cache of loaded detectors."""
+"""Inference on single images for the interfaces and pre-labelling, with a small cache of loaded models."""
 
 from __future__ import annotations
 

@@ -5,7 +5,7 @@ Runs a model on a camera, a network stream or a video file while it plays, with 
 | File | Role |
 |---|---|
 | [`cvlib/stream.py`](../../cvlib/stream.py) | `FrameSource`, `LiveStream`, `StreamManager`, `VideoRecorder` |
-| [`cvlib/server/inference.py`](../../cvlib/server/inference.py) | `InferenceService.renderer`: picture → annotated picture and result |
+| [`cvlib/engine/inference.py`](../../cvlib/engine/inference.py) | `InferenceService.renderer`: picture → annotated picture and result |
 | [`web/src/pages/Live.tsx`](../../web/src/pages/Live.tsx) | The **Live** page |
 
 ## How it works

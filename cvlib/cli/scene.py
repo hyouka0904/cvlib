@@ -15,6 +15,7 @@ if TYPE_CHECKING:
 PRACTICE = "practice"
 
 
+
 def add_arguments(p: argparse.ArgumentParser) -> None:
     p.add_argument("--db", help="database file or SQLAlchemy URL (default $CVLIB_HOME/cvlib.db)")
     sub = p.add_subparsers(dest="action", required=True)
@@ -94,6 +95,8 @@ def run(args: argparse.Namespace, sch: Scheduler | None = None, say: Callable[[s
     if args.action == "import":
         return _made(S.import_scene(args.source, args.name, args.images, args.every, args.copy, args.unit))
     if args.action == PRACTICE:
+        from cvlib.scene.practice import practice
+
         return _made(practice(args.name, args.views))
     if args.action == "colmap":
         from cvlib.scene.estimate import status
@@ -118,30 +121,6 @@ def run(args: argparse.Namespace, sch: Scheduler | None = None, say: Callable[[s
         return [f"{s.file}", f"{len(s.split('train'))} photos for the training, {len(s.split('test'))} for the test"]
     S.export(scene, Path(args.out), args.format, args.undistort)
     return [args.out]
-
-
-def practice(name: str = PRACTICE, views: int = 24) -> Scene:
-    """Render the practice scene and keep it, with its real surface as ``mesh.ply``."""
-    import shutil
-
-    from cvlib.scene import SceneError
-    from cvlib.scene import scene as S
-    from cvlib.scene.shapes import write_ply
-    from cvlib.scene.synthetic import make, mesh
-
-    if not 3 <= views <= 500:
-        raise SceneError("views must be between 3 and 500")
-    folder = S.new_folder(name)
-    try:
-        scene = make(folder, views)
-        scene.name = name
-        S.set_split(scene, S.EVERY)
-        write_ply(folder / "mesh.ply", mesh())
-        scene.save(folder)
-    except BaseException:
-        shutil.rmtree(folder, ignore_errors=True)
-        raise
-    return scene
 
 
 def _made(scene: Scene) -> list[str]:

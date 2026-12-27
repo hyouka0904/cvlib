@@ -20,13 +20,12 @@ from cvlib.annotate.agreement import agreement
 from cvlib.annotate.folders import import_class_folders
 from cvlib.annotate.formats import FORMATS, bundle_from_bytes, export, import_annotations
 from cvlib.annotate.people import person
-from cvlib.annotate.prelabel import MODES
-from cvlib.annotate.prelabel_kits import KIT_TASKS, check_kit_model
+from cvlib.annotate.queue import queue_prelabel, queue_training
 from cvlib.annotate.shapes import mask_shape
-from cvlib.annotate.store import CLASS_TASKS, ORDERS, cache_key
+from cvlib.annotate.store import ORDERS, cache_key
 from cvlib.annotate.versions import Conflict, Watch
 from cvlib.annotate.video import READER
-from cvlib.engine.predictor import check_weights
+from cvlib.projects import project_options
 
 THUMB_SIZES = (128, 256, 512)
 
@@ -95,7 +94,7 @@ class PendingIn(BaseModel):
     accept: bool
     min_confidence: float = 0.0
     label_ids: list[int] | None = None
-    item_ids: list[int] | None = None  # semantic segmentation: only these images
+    item_ids: list[int] | None = None  # only these
 
 
 class AssistIn(BaseModel):
@@ -214,97 +213,6 @@ def _safe_name(name: str | None) -> str:
     return re.sub(r"[^A-Za-z0-9_.-]+", "_", Path(name or "file").name)[-80:] or "file"
 
 
-def _check_outlines(counts: dict[str, Any], recipe: Path) -> None:
-    """An instance segmentation model learns nothing about masks from boxes."""
-    from cvlib.core.config import load_recipe
-    from cvlib.tasks import recipe_task
-
-    parts = [p for p in counts.values() if isinstance(p, dict) and "polygons" in p]
-    if parts and not any(p["polygons"] for p in parts) and recipe_task(load_recipe(recipe)).name == "instance_seg":
-        raise ValueError(f"'{recipe.stem}' learns the outlines of objects, and this snapshot has only boxes: draw "
-                         "polygons, or import the labels again and keep their outlines")
-
-
-def _check_prelabel_model(project: dict[str, Any], recipe: Path, overrides: list[str], weights: str | None) -> None:
-    """Refuse, before queueing, a model that cannot pre-label this project: a detector for a classification
-    project or the reverse, a classifier without weights, or a classifier whose classes the project lacks."""
-    from cvlib.annotate.prelabel import classifier_mapping
-    from cvlib.core.config import load_recipe
-    from cvlib.data.classification import ClassMapError
-    from cvlib.engine.predictor import resolve_classes
-    from cvlib.tasks import recipe_task
-
-    try:
-        rec = load_recipe(recipe, overrides)
-        task = recipe_task(rec)
-    except Exception as e:  # noqa: BLE001  (the job would fail the same way: say it now)
-        raise HTTPException(422, f"cannot read recipe {recipe}: {e}") from None
-    if project["task"] in KIT_TASKS:
-        try:
-            check_kit_model(project, rec, weights)
-        except (ValueError, FileNotFoundError) as e:
-            raise HTTPException(422, f"'{recipe.stem}' cannot pre-label this project: {e}") from None
-        return
-    video = project["task"] == "video"
-    if video and task.name != "video":
-        raise HTTPException(422, f"'{recipe.stem}' is a {task.label.lower()} model; a video classification project is "
-                                 "pre-labelled with a video classifier")
-    if task.kit and not video:
-        raise HTTPException(422, f"a {task.label.lower()} model ('{recipe.stem}') cannot pre-label a project")
-    if project.get("task") == "keypoint" or task.name == "keypoint":
-        if project.get("task") != "keypoint":
-            raise HTTPException(422, f"'{recipe.stem}' is a keypoint model; this project labels "
-                                     f"{'image classes' if project.get('task') == 'classify' else 'other shapes'}")
-        if task.name != "keypoint":
-            raise HTTPException(422, f"'{recipe.stem}' is a {task.label.lower()} model; a keypoint project is "
-                                     "pre-labelled with a keypoint model (it fills the instance boxes you drew)")
-        if not weights:
-            raise HTTPException(422, "pre-labelling needs trained keypoint model weights (choose a training job)")
-        from cvlib.annotate.keypoints import project_skeleton
-        from cvlib.data.keypoints import SkeletonError, check_skeleton, checkpoint_skeleton
-
-        try:
-            model_sk = checkpoint_skeleton(weights) or (rec.get("skeleton") and rec["skeleton"])
-            if not model_sk:
-                raise ValueError("the checkpoint has no skeleton; use a checkpoint from cvlib training")
-            check_skeleton(model_sk, project_skeleton(project), "the keypoint model", "the project")
-        except (SkeletonError, ValueError) as e:
-            raise HTTPException(422, str(e)) from None
-        return
-    if project.get("task") == "semantic_seg" or task.name == "semantic_seg":
-        if project.get("task") != "semantic_seg":
-            raise HTTPException(422, f"'{recipe.stem}' is a semantic segmentation model; this project labels "
-                                     f"{'image classes' if project.get('task') == 'classify' else 'boxes'}")
-        if task.name != "semantic_seg":
-            raise HTTPException(422, f"'{recipe.stem}' is a {task.label.lower()} model; a semantic segmentation "
-                                     "project is pre-labelled with a semantic segmentation model")
-        if not weights:
-            raise HTTPException(422, "pre-labelling needs trained segmenter weights (choose a training job)")
-        try:
-            classes = resolve_classes(rec, weights)
-            if not classes:
-                raise ValueError("the checkpoint has no class map; use a checkpoint from cvlib training")
-            classifier_mapping(classes, [c["name"] for c in classes], project["labels"], what="segmenter")
-        except (ClassMapError, ValueError) as e:
-            raise HTTPException(422, str(e)) from None
-        return
-    classify = project.get("task") == "classify"
-    if classify and task.name != "classify":
-        raise HTTPException(422, f"'{recipe.stem}' is a {task.label.lower()} model; a classification project is "
-                                 "pre-labelled with an image classifier")
-    if not classify and not video and task.name == "classify":
-        raise HTTPException(422, f"'{recipe.stem}' is an image classifier; this project labels boxes: use a "
-                                 "detection or instance segmentation model")
-    if classify or video:
-        if not weights:
-            raise HTTPException(422, "pre-labelling needs trained classifier weights (choose a training job)")
-        try:
-            classes = resolve_classes(rec, weights)
-            classifier_mapping(classes, [c["name"] for c in classes or []], project["tags"]) if classes else None
-        except (ClassMapError, ValueError) as e:
-            raise HTTPException(422, str(e)) from None
-
-
 def annotate_router(store: AnnotationStore, scheduler: Any, recipe_path: Callable[[str], Path],
                     job_view: Callable[[Any], dict[str, Any]], assistant: Any = None) -> APIRouter:
     r = APIRouter(prefix="/annotate")
@@ -364,6 +272,11 @@ def annotate_router(store: AnnotationStore, scheduler: Any, recipe_path: Callabl
         from cvlib.annotate.practice import practice_dataset
 
         return guard(lambda: practice_dataset(store))
+
+    @r.get("/options")
+    def options() -> dict[str, Any]:
+        """What the interface offers for each kind of project: formats, models and the first recipe to try."""
+        return project_options()
 
     @r.get("/skeleton-templates")
     def skeleton_templates() -> dict[str, Any]:
@@ -589,23 +502,9 @@ def annotate_router(store: AnnotationStore, scheduler: Any, recipe_path: Callabl
 
     @r.post("/datasets/{dataset_id}/pending")
     def pending(dataset_id: int, body: PendingIn, request: Request) -> dict[str, Any]:
-        task = guard(lambda: store.get_dataset(dataset_id))["project"].get("task")
-
-        def done(fn: Callable[[], int]) -> dict[str, Any]:  # without ids nobody looked at the items one by one
-            return {"changed": signed(body.item_ids or [], named(request), fn)}
-
-        if task == "keypoint":
-            return done(lambda: store.resolve_keypoint_pending(dataset_id, body.accept, body.min_confidence,
-                                                               body.item_ids))
-        if task == "semantic_seg":
-            return done(lambda: store.resolve_mask_pending(dataset_id, body.accept, body.item_ids))
-        if task == "panoptic":
-            return done(lambda: store.resolve_segments_pending(dataset_id, body.accept, body.item_ids,
-                                                               body.min_confidence))
-        if task == "vos":
-            return done(lambda: store.resolve_videos_pending(dataset_id, body.accept, body.item_ids))
-        n = guard(lambda: store.resolve_pending(dataset_id, body.accept, body.min_confidence, body.label_ids))
-        return {"changed": n}
+        # without ids nobody looked at the items one by one
+        return {"changed": signed(body.item_ids or [], named(request), lambda: store.resolve_predictions(
+            dataset_id, body.accept, body.min_confidence, body.label_ids, body.item_ids))}
 
     @r.post("/datasets/{dataset_id}/snapshots", status_code=201)
     def snapshot(dataset_id: int, body: SnapshotIn) -> dict[str, Any]:
@@ -615,73 +514,14 @@ def annotate_router(store: AnnotationStore, scheduler: Any, recipe_path: Callabl
     @r.post("/snapshots/{snapshot_id}/train", status_code=201)
     def train(snapshot_id: int, body: TrainIn) -> dict[str, Any]:
         """Queue a training job on a snapshot: the recipe's data paths and num_classes are overridden."""
-        overrides = guard(lambda: store.snapshot_overrides(snapshot_id)) + body.overrides
-        if body.weights:
-            guard(lambda: check_weights(body.weights))
-        extra = ["--weights", body.weights] if body.weights else []
-        guard(lambda: _check_outlines(store.snapshot_counts(snapshot_id), recipe_path(body.recipe)))
-        name = body.name or guard(lambda: store.training_name(snapshot_id, body.recipe))
-        job = guard(lambda: scheduler.add(recipe_path(body.recipe), kind="train", name=name, gpus=body.gpus,
-                                          overrides=overrides, extra_args=extra))
+        job = guard(lambda: queue_training(store, scheduler, snapshot_id, recipe_path(body.recipe), body.name,
+                                           body.gpus, body.overrides, body.weights))
         return {**job_view(job), "warnings": getattr(job, "warnings", [])}
 
     @r.post("/datasets/{dataset_id}/prelabel", status_code=201)
     def prelabel(dataset_id: int, body: PrelabelIn) -> dict[str, Any]:
         """Queue a pre-labelling (or error analysis) job."""
-        if body.mode not in MODES:
-            raise HTTPException(422, f"mode must be one of {', '.join(MODES)}")
-        media_dataset(dataset_id, "pre-labelling")
-        ds = guard(lambda: store.get_dataset(dataset_id))
-        if ds["project"].get("task") == "semantic_seg" and body.mode == "analyze":
-            raise HTTPException(422, "error analysis compares boxes; a semantic segmentation dataset is checked with "
-                                     "the experiment's per-class IoU and error pixels")
-        if ds["project"].get("task") == "keypoint" and body.mode == "analyze":
-            raise HTTPException(422, "error analysis compares boxes; a keypoint dataset is checked with the "
-                                     "experiment's per-keypoint PCK and errors")
-        if ds["project"].get("task") in CLASS_TASKS and body.mode == "analyze":
-            raise HTTPException(422, "error analysis compares boxes; a classification dataset is checked with the "
-                                     "experiment's report of what is confused")
-        if ds["project"]["task"] in KIT_TASKS and body.mode == "analyze":
-            raise HTTPException(422, "error analysis compares upright boxes; use the report of the training job")
-        if body.stretch and ds["project"]["task"] != "video":
-            raise HTTPException(422, "stretch belongs to video classification projects")
-        overrides: list[str] = []
-        weights = body.weights
-        if body.item_id is not None:
-            if ds["project"]["task"] != "vos" or body.frame is None:
-                raise HTTPException(422, "item_id and frame belong together, in a video object project")
-            mask, state = guard(lambda: store.read_frame_mask(body.item_id, body.frame))
-            if guard(lambda: store.get_item(body.item_id))["dataset_id"] != dataset_id:
-                raise HTTPException(422, f"item {body.item_id} is not in dataset {dataset_id}")
-            if mask is None or state != "confirmed" or not mask.any():
-                raise HTTPException(422, f"frame {body.frame} has no confirmed mask with an object to start from")
-        if body.job_id is not None:
-            src = guard(lambda: scheduler.get(body.job_id))
-            best = Path(src.work_dir) / "best.pt"
-            ckpt = best if best.exists() else Path(src.work_dir) / "last.pt"
-            if src.kind != "train" or not ckpt.exists():
-                raise HTTPException(422, f"job {body.job_id} is not a train job with a checkpoint")
-            recipe, overrides, weights = Path(src.recipe), list(src.overrides or []), str(ckpt)
-        elif body.recipe:
-            recipe = recipe_path(body.recipe)
-        elif ds["project"]["task"] == "vos":  # the published model, which needs no training
-            recipe = recipe_path("builtin/recipes/stcn_davis.yaml")
-        else:
-            raise HTTPException(422, "give a recipe or a job_id")
-        _check_prelabel_model(ds["project"], recipe, overrides, weights)
-        if not weights and ds["project"]["task"] == "detect":
-            raise HTTPException(422, "give the weights: without them the model has random numbers")
-        extra = ["--dataset", str(dataset_id), "--conf", str(body.conf), "--mode", body.mode,
-                 "--video-step", str(body.video_step), "--files-dir", str(store.files_dir)]
-        if weights:
-            extra += ["--weights", weights]
-        if body.stretch:
-            extra += ["--stretch", str(body.stretch)]
-        if body.item_id is not None:
-            extra += ["--item", str(body.item_id), "--frame", str(body.frame), "--direction", body.direction]
-        name = f"{'analyze' if body.mode == 'analyze' else 'prelabel'} {ds['project']['name']}"
-        job = guard(lambda: scheduler.add(recipe, kind="prelabel", name=name, gpus=body.gpus,
-                                          overrides=overrides, extra_args=extra))
+        job = guard(lambda: queue_prelabel(store, scheduler, dataset_id, **body.model_dump()))
         return job_view(job)
 
     # ------------------------------------------------------------------ items

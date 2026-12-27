@@ -332,7 +332,7 @@ def test_least_sure_first(store, ds):
 
 
 def test_prelabel_leaves_items_finished_during_the_run(store, ds, monkeypatch):
-    from cvlib.server.inference import InferenceService
+    from cvlib.engine.inference import InferenceService
 
     first, second, third = (it["id"] for it in store.list_items(ds, limit=3)["items"])
     real, calls = InferenceService.predict, []

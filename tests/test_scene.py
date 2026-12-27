@@ -14,7 +14,6 @@ import pytest
 import torch
 
 from cvlib.cli.main import main
-from cvlib.cli.scene import practice
 from cvlib.external import ExternalError
 from cvlib.external.run import check as check_external
 from cvlib.external.run import evaluate, make_record
@@ -25,6 +24,7 @@ from cvlib.scene import image_metrics as M
 from cvlib.scene import scene as S
 from cvlib.scene.cameras import GL, Camera
 from cvlib.scene.check import check, overlay
+from cvlib.scene.practice import practice
 from cvlib.scene.shape_metrics import Protocol, compare
 from cvlib.scene.shapes import Shape, load_shape, write_ply
 from cvlib.scene.synthetic import _texture, make, mesh

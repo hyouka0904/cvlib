@@ -125,7 +125,7 @@ def scenes_router(sch: Any, job_out: Callable[[Any], dict[str, Any]],
     @api.post("/scenes/practice", status_code=201)
     def add_practice(body: PracticeIn) -> dict[str, Any]:
         """A small made-up scene with exact cameras."""
-        from cvlib.cli.scene import practice
+        from cvlib.scene.practice import practice
 
         return _try(lambda: _out(practice(body.name)))
 

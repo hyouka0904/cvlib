@@ -392,7 +392,7 @@ def test_inference_service_classifies_whole_image(cls_trained, synthetic_cls):
     """The GUI's single-image inference returns the class (not boxes) for a classifier."""
     import cv2
 
-    from cvlib.server.inference import InferenceService
+    from cvlib.engine.inference import InferenceService
 
     work, _ = cls_trained
     img = cv2.imread(str(next((synthetic_cls / "images").glob("val_*.jpg"))))

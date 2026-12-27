@@ -722,8 +722,8 @@ def _check_training(recipe: dict[str, Any]) -> list[str]:
 
 
 def _check_kit(task: Task, recipe: dict[str, Any], kind: str, errors: list[str]) -> tuple[list[str], list[str]]:
-    from cvlib.annotate.prelabel_kits import KIT_TASKS
     from cvlib.kits import kit_class
+    from cvlib.projects import KIT_TASKS
 
     if kind == "export" or (kind == "prelabel" and task.name not in (*KIT_TASKS, "video")):
         what = "exported to ONNX" if kind == "export" else "used for pre-labelling"

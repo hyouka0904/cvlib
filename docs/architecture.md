@@ -49,10 +49,14 @@ flowchart TB
   DATA --> CORE & OPS
 ```
 
-Arrows point from user to dependency. Some imports go upward inside functions (lazy imports), for example
-`engine.predictor` and `annotate.prelabel` use `server.inference.detection_polygons`, and `scheduler` imports
-`pipeline.spec` and `tasks` to validate jobs. Keep such imports local to the function so that importing a
-lower layer never loads FastAPI.
+Arrows point from user to dependency. The entry points (`server`, `cli`, `tui`, `app`) stand on the rest; nothing below imports
+one of them, the server imports none of the others, and FastAPI is imported only by `server`, `cli` and `app`
+(`tests/test_layers.py`). So what an interface offers is written below it: a route or a command reads its input, calls the function and
+shows the answer. Below that line some imports go upward inside functions (lazy imports), for example `scheduler` imports
+`pipeline.spec` and `tasks` to validate jobs.
+
+The GUI in `web/` is a program of its own that knows only the API
+([Server and GUI apart](features/server-and-gui.md#server-and-gui-apart)).
 
 | Package | Role | Document |
 |---|---|---|
@@ -60,7 +64,7 @@ lower layer never loads FastAPI.
 | `graph`, `modules`, `tasks` | Graph YAML → validated, shape-inferred `GraphModel`; components; task table | [Model graphs](features/model-graph.md) |
 | `detectors`, `ops` | Criterion + postprocess per family; box and mask operations | [Detectors](features/detectors.md) |
 | `data` | COCO datasets, augmentation pipelines, loaders; class-id masks; skeletons and keypoint crops; windows of pose tracks | [Training](features/data-and-training.md), [Semantic segmentation](features/semantic-segmentation.md), [Keypoints](features/keypoint-estimation.md), [Actions](features/action-recognition.md) |
-| `engine` | Trainer, evaluator, error breakdown, bench, provenance, predictor; classification, segmentation, keypoint and action trainers and reports | [Training](features/data-and-training.md), [Evaluation](features/evaluation-and-benchmarks.md), [Classification](features/classification.md), [Semantic segmentation](features/semantic-segmentation.md), [Keypoints](features/keypoint-estimation.md), [Actions](features/action-recognition.md) |
+| `engine` | Trainer, evaluator, error breakdown, bench, provenance, predictor, `inference` (loaded models for the server, `cvlib stream` and pre-labelling); classification, segmentation, keypoint and action trainers and reports | [Training](features/data-and-training.md), [Evaluation](features/evaluation-and-benchmarks.md), [Classification](features/classification.md), [Semantic segmentation](features/semantic-segmentation.md), [Keypoints](features/keypoint-estimation.md), [Actions](features/action-recognition.md) |
 | `weights`, `export`, `api` | Official checkpoints and converters, ONNX, recipe → detector | [Inference and export](features/inference-export-weights.md) |
 | `kits` | Newer tasks as one class each, with one shared trainer, evaluation, prediction and report | [Task kits](features/task-kits.md) |
 | `stream` | Newest-frame reading and a worker thread per live picture; used by the server and `cvlib stream` | [Live streams](features/live-stream.md) |
@@ -71,6 +75,9 @@ lower layer never loads FastAPI.
 | `pipeline` | Node graphs for video inference and tracking; crop, classification, segmentation and keypoint nodes; action nodes on finished pose tracks and their end-to-end score | [Pipelines](features/pipelines.md), [Classification](features/classification.md), [Semantic segmentation](features/semantic-segmentation.md), [Keypoints](features/keypoint-estimation.md), [Actions](features/action-recognition.md) |
 | `server`, `web/` | REST API, WebSocket, React GUI | [Server and GUI](features/server-and-gui.md) |
 | `tui` | Terminal interface on the scheduler database; no port | [Terminal interface](features/terminal-interface.md) |
+| `projects.py` | Formats, fitting models and first recipes of each kind of annotation project; used by `annotate`, `cli` and `server` | [Server and GUI](features/server-and-gui.md) |
+| `evaluation.py` | `cvlib eval` for every task, with its options; used by `cli` and `analysis` | [Evaluation](features/evaluation-and-benchmarks.md) |
+| `errors.py` | Wrong input or defect: what shows a traceback | |
 | `catalog.py` | Recipes, graphs, weights and published results; used by `server` and `tui` | [Evaluation](features/evaluation-and-benchmarks.md) |
 | `compare.py`, `fairness.py` | Several jobs and published models side by side, with what differs between them; used by `server` and `tui` | [Comparison report](features/comparison-report.md) |
 | `study.py`, `study_report.py`, `stats.py` | Several seeds and variants of a recipe as one table with intervals and tests; used by `server`, `cli` and `tui` | [Experiment design](features/experiment-design.md) |

@@ -250,8 +250,8 @@ def test_inference_cache_reloads_a_rewritten_checkpoint(tmp_path):
 
     from cvlib.api import detector_from_recipe
     from cvlib.core.config import load_recipe
+    from cvlib.engine.inference import InferenceService
     from cvlib.server.app import _recipe_path
-    from cvlib.server.inference import InferenceService
 
     recipe = _recipe_path(SMOKE)
     det = detector_from_recipe(load_recipe(recipe), with_criterion=False)

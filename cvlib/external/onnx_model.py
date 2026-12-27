@@ -13,7 +13,7 @@ import cv2
 import numpy as np
 
 from cvlib.external.evalset import listing
-from cvlib.external.spec import ExternalError, Input, Output
+from cvlib.external.spec import RESIZES, ExternalError, Input, Output
 
 _TYPES = {"tensor(float)": np.float32, "tensor(float16)": np.float16, "tensor(uint8)": np.uint8,
           "tensor(double)": np.float64}
@@ -137,8 +137,7 @@ class ForeignModel:
     def place(self, image: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
         """The resized BGR image and ``[sx, sy, ox, oy]``: input = image pixel * s + o."""
         (sh, sw), (h, w) = self.size, image.shape[:2]
-        mode = self.inp.resize or ("center_crop" if self.task == "classify" else "letterbox_center"
-                                   if self.task in ("detect", "instance_seg") else "stretch")
+        mode = self.inp.resize or RESIZES.get(self.task, ("stretch",))[0]
         cubic = cv2.INTER_CUBIC if self.inp.interpolation == "cubic" else cv2.INTER_LINEAR
         if mode == "stretch":
             return cv2.resize(image, (sw, sh), interpolation=cubic), np.array([sw / w, sh / h, 0, 0])

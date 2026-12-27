@@ -38,6 +38,7 @@ from cvlib.annotate.texts import TextStore, shape_text
 from cvlib.annotate.versions import VersionStore
 from cvlib.annotate.video import READER, VIDEO_SUFFIXES, annotated_frames, is_outside, shapes_at, tracks, video_info
 from cvlib.annotate.videomask import VideoMaskStore
+from cvlib.projects import CLASS_TASKS, PROJECT_TASKS
 from cvlib.scheduler.db import open_db
 
 IMAGE_SUFFIXES = (".jpg", ".jpeg", ".png", ".bmp", ".webp", ".tif", ".tiff")
@@ -54,9 +55,6 @@ DONE = ("done", "reviewed")
 # cvlib.annotate.anomaly), "panoptic" (a segment per pixel, cvlib.annotate.panoptic), "vos" (masks of objects in
 # video frames, cvlib.annotate.videomask) and "video" (like classify, with one class per whole video
 # or per labelled stretch of it)
-PROJECT_TASKS = ("detect", "classify", "semantic_seg", "keypoint", "action", "rotated", "ocr", "anomaly", "panoptic",
-                 "vos", "video")
-CLASS_TASKS = ("classify", "video")  # one class per file: the project's tags
 # the only kind of file these projects label
 FILE_KIND = {"rotated": "image", "ocr": "image", "anomaly": "image", "panoptic": "image", "vos": "video",
              "video": "video"}
@@ -757,15 +755,31 @@ class AnnotationStore(SegmentationStore, KeypointStore, PoseVideoStore, ActionSt
             s.flush()
             return {"item": it.to_dict(), "annotations": [r.to_dict() for r in rows]}
 
+    def resolve_predictions(self, dataset_id: int, accept: bool, min_confidence: float = 0.0,
+                            label_ids: Sequence[int] | None = None, item_ids: list[int] | None = None) -> int:
+        """Accept (or drop) what a model proposed, in the way of the project's task; ``item_ids``: only of these."""
+        task = self.get_dataset(dataset_id)["project"]["task"]
+        if task == "keypoint":
+            return self.resolve_keypoint_pending(dataset_id, accept, min_confidence, item_ids)
+        if task == "semantic_seg":
+            return self.resolve_mask_pending(dataset_id, accept, item_ids)
+        if task == "panoptic":
+            return self.resolve_segments_pending(dataset_id, accept, item_ids, min_confidence)
+        if task == "vos":
+            return self.resolve_videos_pending(dataset_id, accept, item_ids)
+        return self.resolve_pending(dataset_id, accept, min_confidence, label_ids, item_ids)
+
     def resolve_pending(self, dataset_id: int, accept: bool, min_confidence: float = 0.0,
-                        label_ids: Sequence[int] | None = None) -> int:
-        """Accept (or delete) pending predictions at or above a confidence, optionally for some labels only."""
+                        label_ids: Sequence[int] | None = None, item_ids: Sequence[int] | None = None) -> int:
+        """Accept (or delete) pending predictions at or above a confidence, optionally for some labels or items only."""
         with self.Session.begin() as s:
             items = select(Item.id).where(Item.dataset_id == dataset_id).scalar_subquery()
             cond = [Annotation.item_id.in_(items), Annotation.status == "pending",
                     or_(Annotation.confidence.is_(None), Annotation.confidence >= min_confidence)]
             if label_ids:
                 cond.append(Annotation.label_id.in_(list(label_ids)))
+            if item_ids is not None:
+                cond.append(Annotation.item_id.in_(list(item_ids)))
             touched = set(s.scalars(select(Annotation.item_id).where(*cond).distinct()))
             if not accept:  # a text read in a box somebody drew: the box stays
                 for r in list(s.scalars(select(Annotation).where(*cond))):

@@ -18,7 +18,6 @@ from cvlib.annotate.anomaly import GOOD
 from cvlib.annotate.shapes import mask_shape, shape_mask
 from cvlib.annotate.texts import quad_shape, shape_text, text_quad
 
-KIT_TASKS = ("rotated", "ocr", "anomaly", "panoptic", "vos")
 Progress = Callable[[int, int], None] | None
 
 

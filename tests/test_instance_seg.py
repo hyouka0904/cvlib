@@ -249,8 +249,8 @@ def test_train_predict_prelabel(synthetic_dataset, tmp_path):
     from cvlib.annotate.prelabel import prelabel
     from cvlib.annotate.store import AnnotationStore
     from cvlib.core.config import load_recipe
+    from cvlib.engine.inference import InferenceService
     from cvlib.engine.trainer import Trainer
-    from cvlib.server.inference import InferenceService
 
     torch.set_num_threads(2)
     ds = synthetic_dataset
@@ -290,7 +290,7 @@ def test_train_predict_prelabel(synthetic_dataset, tmp_path):
 def test_prelabel_turns_masks_into_polygons(synthetic_dataset, tmp_path, monkeypatch):
     from cvlib.annotate.prelabel import prelabel
     from cvlib.annotate.store import AnnotationStore
-    from cvlib.server.inference import InferenceService
+    from cvlib.engine.inference import InferenceService
 
     class Loaded:
         names, num_classes, weights = ["square", "circle", "triangle"], 3, "fake"

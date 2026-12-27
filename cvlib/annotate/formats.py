@@ -33,14 +33,7 @@ from cvlib.annotate.store import (
 )
 from cvlib.annotate.texts import read_icdar
 from cvlib.annotate.video import shapes_at, tracks
-
-# import and export; mot: video tracks; masks: semantic segmentation
-FORMATS = ("coco", "yolo", "voc", "mot", "masks", "dota", "icdar", "mvtec", "davis", "folders")
-EXPORT_FORMATS = (*FORMATS, "pose")  # pose: the videos of a keypoint project as pose tracks
-# what the projects of the other tasks exchange (boxes: coco, yolo, voc, mot)
-TASK_FORMATS = {"rotated": ("coco", "dota", "yolo"), "ocr": ("coco", "icdar"), "anomaly": ("mvtec", "coco"),
-                "panoptic": ("coco",), "vos": ("davis",), "classify": ("folders", "coco"), "video": ("folders", "coco"),
-                "semantic_seg": ("masks", "coco")}
+from cvlib.projects import EXPORT_FORMATS, FORMATS, TASK_FORMATS
 
 
 # ---------------------------------------------------------------------- bundles

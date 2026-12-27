@@ -23,7 +23,6 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, Response, StreamingResponse
-from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.requests import HTTPConnection
@@ -36,6 +35,7 @@ from cvlib.assist.sam import SamAssistant
 from cvlib.custom.errors import CustomError
 from cvlib.custom.helper import own_components
 from cvlib.custom.sources import add_source, check_enabled, enabled, remove_source, set_enabled
+from cvlib.engine.inference import InferenceService
 from cvlib.home import cvlib_home, share_dir
 from cvlib.scheduler import JOB_KINDS, Scheduler
 from cvlib.scheduler.scheduler import ACTIVE, SchedulerConfig
@@ -45,14 +45,12 @@ from cvlib.server.analysis_api import analysis_router, decode_image
 from cvlib.server.annotate_api import annotate_router
 from cvlib.server.auth import TokenAuth
 from cvlib.server.files import list_folder
-from cvlib.server.inference import InferenceService
+from cvlib.server.gui import mount_gui
 from cvlib.server.install_api import install_router
 from cvlib.server.pipeline_api import pipeline_router
 from cvlib.server.scenes_api import scenes_router
 from cvlib.server.system import gpu_status, system_info
 from cvlib.stream import LiveStream, StreamManager, source_kind
-
-STATIC_DIR = Path(__file__).parent / "static"
 
 
 @dataclass
@@ -64,6 +62,7 @@ class ServerConfig:
     ws_interval: float = 1.0
     results_dir: Path | None = None  # benchmark records; default <repo>/benchmarks/results
     infer_device: str | None = None
+    gui: bool = True  # serve the web GUI on /, beside the API
     static_dir: Path | None = None  # built web GUI; default cvlib/server/static
     own_modules: bool = True  # load and run the user's own modules (cvlib.custom)
     browse_files: bool = True  # list the folders of this machine, for choosing a file
@@ -234,7 +233,7 @@ def _load_modules() -> None:
     outside ``READY`` starts it, when the window already has its page."""
     for name in ("engine", "kits", "kits.run", "engine.preview", "study_report", "fairness", "pipeline.nodes",
                  "external.jobs",
-                 "engine.predictor", "custom.listing", "server.inference", "analysis.jobs", "analysis.explain",
+                 "engine.predictor", "custom.listing", "engine.inference", "analysis.jobs", "analysis.explain",
                  "analysis.figure", "scene.evaluate", "scene.estimate", "scene.viewer"):
         importlib.import_module(f"cvlib.{name}")
 
@@ -530,6 +529,13 @@ def create_app(cfg: ServerConfig | None = None) -> FastAPI:
         """Results of models from outside cvlib."""
         return catalog.external_records(results_dir, sch.list(("done",), limit=2000, kind="external"))
 
+    @api.get("/external/options")
+    def external_options() -> dict[str, Any]:
+        """What a form offers for each task: how a picture is fitted, and what an ONNX model may answer."""
+        from cvlib.external.spec import options
+
+        return options()
+
     @api.get("/external/data")
     def external_data() -> list[dict[str, Any]]:
         """Evaluation data on this machine that a form can offer."""
@@ -579,32 +585,14 @@ def create_app(cfg: ServerConfig | None = None) -> FastAPI:
 
     @api.post("/leaderboard/run", status_code=201)
     def run_leaderboard(body: BoardRunIn) -> dict[str, Any]:
-        """Queue the evaluation (or speed measurement) of several models of the table, each with its official
-        weights. A model whose recipe cannot run here (missing data) is reported, the others are queued."""
-        rows = {r["recipe"]: r for r in catalog.leaderboard(None, paper_file)}
-        unknown = [r for r in body.recipes if r not in rows]
-        if unknown:
-            raise HTTPException(422, f"not in the table: {', '.join(unknown)}")
-        jobs, errors = [], []
-        for name in dict.fromkeys(body.recipes):
-            row = rows[name]
-            extra = ["--weights", row["weights"]]
-            if body.kind == "eval":
-                extra += [str(share_dir() / a) if a.startswith("configs/") else a for a in row["eval_args"]]
-            if body.kind == "eval" and body.limit:
-                extra += ["--limit", str(body.limit)]
-            if body.kind == "bench" and body.half:
-                extra += ["--half"]
-            try:
-                path = _recipe_path(row["recipe_id"])
-                if body.kind == "eval" and (missing := catalog.missing_data(path)):
-                    raise ValueError(f"no validation data at {missing}")
-                label = "trial" if body.kind == "eval" and body.limit else body.kind
-                jobs.append(_job(sch.add(path, kind=body.kind, name=f"{row['name']} {label}", gpus=body.gpus,
-                                         extra_args=extra)))
-            except (ValueError, HTTPException) as e:
-                errors.append({"recipe": name, "error": str(getattr(e, "detail", e))})
-        return {"jobs": jobs, "errors": errors}
+        """Queue the evaluation (or speed measurement) of several models of the table; the ones that cannot run here
+        are reported."""
+        try:
+            jobs, errors = catalog.queue_models(sch, body.recipes, body.kind, body.limit, body.gpus, body.half,
+                                                paper_file)
+        except ValueError as e:
+            raise HTTPException(422, str(e)) from None
+        return {"jobs": [_job(j) for j in jobs], "errors": errors}
 
     @api.get("/weights")
     def weights() -> list[dict[str, Any]]:
@@ -1128,28 +1116,8 @@ def create_app(cfg: ServerConfig | None = None) -> FastAPI:
             reader.cancel()
 
     # ------------------------------------------------------------------ web GUI
-    static = cfg.static_dir or STATIC_DIR
     if cfg.token:
         app.add_middleware(TokenAuth, token=cfg.token)
-    if (static / "index.html").is_file():
-        index = static / "index.html"
-
-        class SPA(StaticFiles):
-            async def get_response(self, path: str, scope):  # unknown paths -> index.html (client routing)
-                try:
-                    return await super().get_response(path, scope)
-                except StarletteHTTPException as e:
-                    # StaticFiles hands over an os.path-normalised path: "api\\x" on Windows
-                    top = path.replace("\\", "/").split("/", 1)[0]
-                    if e.status_code != 404 or top == "api":
-                        raise  # an unknown API path is a 404, not the GUI
-                return FileResponse(index)
-
-        app.mount("/", SPA(directory=static, html=True), name="web")
-    else:
-        @app.get("/", response_class=PlainTextResponse)
-        def no_gui() -> str:
-            return ("cvlib server is running. The web GUI is not built into this installation; "
-                    "build it with `npm run build` in web/, or use the API at /docs.")
-
+    if cfg.gui:
+        mount_gui(app, cfg.static_dir)
     return app

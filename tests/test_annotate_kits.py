@@ -93,9 +93,9 @@ def members(blob):
 
 
 def test_command_line_lists_match():
-    from cvlib.annotate.store import PROJECT_TASKS
+    from cvlib.external.spec import TASKS
 
-    assert cli.PROJECT_TASKS == PROJECT_TASKS and cli.FORMATS == F.FORMATS
+    assert cli.EXTERNAL_TASKS == TASKS
 
 
 def test_shapes():

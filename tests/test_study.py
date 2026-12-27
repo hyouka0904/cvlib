@@ -440,7 +440,7 @@ with TestClient(create_app(ServerConfig(db={str(tmp_path / "p.db")!r}, run_sched
         assert c.get(u).status_code == 200, u
     assert loaded() == before
     threading.Timer(0.5, go.set).start()
-    assert c.get("/api/tasks").status_code == 200 and "cvlib.server.inference" in loaded()
+    assert c.get("/api/tasks").status_code == 200 and "cvlib.engine.inference" in loaded()
     before = loaded()
     for u in ("studies/parts?recipe=builtin/recipes/{CLS}.yaml", "compare", "external/data", "leaderboard", "modules"):
         assert c.get("/api/" + u).status_code == 200, u

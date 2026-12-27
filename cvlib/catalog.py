@@ -458,6 +458,35 @@ def published_weights(paper_file: Path | None) -> dict[str, str]:
     return {f"builtin/recipes/{r}.yaml": w for r, w in known.items()}
 
 
+def queue_models(scheduler: Any, recipes: list[str], kind: str = "eval", limit: int | None = None,
+                 gpus: int | None = None, half: bool = False,
+                 paper_file: Path | None = None) -> tuple[list[Any], list[dict[str, str]]]:
+    """Queue the evaluation (or speed measurement: ``bench``) of several models of the leaderboard, each with its
+    official weights. Returns the jobs, and the models that cannot run here (missing data) with the reason."""
+    rows = {r["recipe"]: r for r in leaderboard(None, paper_file)}
+    if unknown := [r for r in recipes if r not in rows]:
+        raise ValueError(f"not in the table: {', '.join(unknown)}")
+    jobs, errors = [], []
+    for name in dict.fromkeys(recipes):
+        row = rows[name]
+        extra = ["--weights", row["weights"]]
+        if kind == "eval":
+            extra += [str(share_dir() / a) if a.startswith("configs/") else a for a in row["eval_args"]]
+        if kind == "eval" and limit:
+            extra += ["--limit", str(limit)]
+        if kind == "bench" and half:
+            extra += ["--half"]
+        try:
+            path = resolve_config(row["recipe_id"])
+            if kind == "eval" and (missing := missing_data(path)):
+                raise ValueError(f"no validation data at {missing}")
+            label = "trial" if kind == "eval" and limit else kind
+            jobs.append(scheduler.add(path, kind=kind, name=f"{row['name']} {label}", gpus=gpus, extra_args=extra))
+        except (ValueError, KeyError) as e:
+            errors.append({"recipe": name, "error": str(e.args[0]) if e.args else str(e)})
+    return jobs, errors
+
+
 def leaderboard(results_dir: Path | None, paper_file: Path | None,
                 jobs: list[dict[str, Any]] | None = None) -> list[dict[str, Any]]:
     """Published numbers per model and task, joined with cvlib's own records: those in ``results_dir`` and the ones of

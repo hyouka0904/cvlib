@@ -4,15 +4,16 @@
 def test_practice_data(tmp_path, monkeypatch, capsys):
     monkeypatch.setenv("CVLIB_HOME", str(tmp_path))
     from cvlib.annotate import AnnotationStore
-    from cvlib.annotate.practice import RECIPE, practice_dataset
+    from cvlib.annotate.practice import practice_dataset
     from cvlib.cli.main import main
+    from cvlib.projects import PRACTICE_RECIPE
     from cvlib.scheduler import Scheduler
 
     store = AnnotationStore()
     d = practice_dataset(store)
     assert d["status_counts"]["done"] == 60 and d["status_counts"]["unlabeled"] == 6
     assert practice_dataset(store)["id"] == d["id"] and len(store.list_projects()) == 1
-    assert main(["annotate", "train", str(d["id"]), RECIPE, "--set", "schedule.epochs=1"]) == 0
+    assert main(["annotate", "train", str(d["id"]), PRACTICE_RECIPE, "--set", "schedule.epochs=1"]) == 0
     out = capsys.readouterr().out
     assert "queued job 1" in out and "starts from random weights" in out
     job = Scheduler().get(1)

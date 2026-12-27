@@ -14,8 +14,9 @@ from collections.abc import Callable, Iterable
 from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Any
 
-from cvlib.annotate.store import CLASS_TASKS, IMAGE_SUFFIXES, without_clashes
+from cvlib.annotate.store import IMAGE_SUFFIXES, without_clashes
 from cvlib.annotate.video import VIDEO_SUFFIXES
+from cvlib.projects import CLASS_TASKS
 
 if TYPE_CHECKING:
     from cvlib.annotate.store import AnnotationStore

@@ -422,7 +422,7 @@ def test_train_change_the_file_evaluate_resume_predict_export(own_recipe, tmp_pa
     spec["nodes"]["classifier"]["params"]["overrides"] = sets
     run_pipeline(PipelineSpec.from_dict(spec), tmp_path / "pipe", device="cpu", log=lambda *_: None)
     # weights away from their run use today's files, also when those change under a loaded model
-    from cvlib.server.inference import InferenceService
+    from cvlib.engine.inference import InferenceService
 
     shutil.copyfile(EXAMPLE / "blocks.py", file)
     alone = str(shutil.copyfile(run / "best.pt", tmp_path / "alone.pt"))

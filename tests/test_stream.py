@@ -192,7 +192,7 @@ def test_stream_api(clip, tmp_path, monkeypatch):
 @pytest.mark.parametrize("name", ["raft_synthetic_smoke", "midas_small_synthetic_smoke",
                                   "panoptic_deeplab_synthetic_smoke"])
 def test_kits_render_live_pictures(name):
-    from cvlib.server.inference import InferenceService
+    from cvlib.engine.inference import InferenceService
 
     render = InferenceService("cpu").renderer(RECIPES / f"{name}.yaml", None, 0.3, ["pretrained=null"])
     for _ in range(2):

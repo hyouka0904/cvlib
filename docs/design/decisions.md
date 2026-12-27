@@ -611,3 +611,16 @@ Add a new record at the end when a choice is made or changed; keep superseded re
   who move the same box have no right answer); a counter in the table (every job, import and script would have to raise it).
 - **Trade-offs**: saves without a version, from scripts and jobs, are not checked. The other person's name is only known when the same
   server saw the change.
+
+## D52. Server and GUI meet only at the API
+
+- **Background**: the GUI had its own copies of the server's rules (formats of each task, fitting models, first recipes), so a new format
+  needed two changes and nothing noticed a forgotten one. Pre-labelling and the analyses imported the server or the command line,
+  and checks before a job was queued existed only in the routes: `cvlib annotate train` accepted what the GUI refused.
+- **Decision**: the interfaces stand on the core, never the other way round. Rules are written once in the core; the GUI asks for them.
+  One file of the GUI knows the address and the errors of the server. A generated list of routes and fields is checked from both sides.
+- **Alternatives**: TypeScript types generated from OpenAPI (the routes answer plain dictionaries, so the answers would be `unknown`
+  until a response model is written for each of them); two repositories (every feature would need two releases that fit, for one user group);
+  CORS, for a GUI on another address (any page a user opens could then try the server; a web server in front needs none of it).
+- **Trade-offs**: the types of the answers are still written by hand; only the browser tests notice a changed one. The dataset page waits
+  for one small request more. Wording and layout per task stay in the GUI: a new kind of project still needs texts and an editor there.
