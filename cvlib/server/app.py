@@ -44,6 +44,7 @@ from cvlib.scheduler.service import status as service_status
 from cvlib.server.analysis_api import analysis_router, decode_image
 from cvlib.server.annotate_api import annotate_router
 from cvlib.server.auth import TokenAuth
+from cvlib.server.compress import Compress
 from cvlib.server.files import list_folder
 from cvlib.server.gui import mount_gui
 from cvlib.server.install_api import install_router
@@ -1118,6 +1119,7 @@ def create_app(cfg: ServerConfig | None = None) -> FastAPI:
     # ------------------------------------------------------------------ web GUI
     if cfg.token:
         app.add_middleware(TokenAuth, token=cfg.token)
+    app.add_middleware(Compress)
     if cfg.gui:
         mount_gui(app, cfg.static_dir)
     return app

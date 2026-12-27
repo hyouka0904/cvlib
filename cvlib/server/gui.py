@@ -14,17 +14,20 @@ STATIC_DIR = Path(__file__).parent / "static"  # written by `npm run build` in w
 
 
 class SPA(StaticFiles):
-    """The files of the GUI; an unknown path is a page of its router."""
+    """The files of the GUI; an unknown path is a page of its router. The names in ``assets/`` change with their
+    content, so a browser keeps those files; it asks for the page itself every time."""
 
     async def get_response(self, path: str, scope):
+        # StaticFiles hands over an os.path-normalised path: "api\\x" on Windows
+        top = path.replace("\\", "/").split("/", 1)[0]
         try:
-            return await super().get_response(path, scope)
+            answer = await super().get_response(path, scope)
         except HTTPException as e:
-            # StaticFiles hands over an os.path-normalised path: "api\\x" on Windows
-            top = path.replace("\\", "/").split("/", 1)[0]
-            if e.status_code != 404 or top == "api":
-                raise  # an unknown API path is a 404, not the GUI
-        return FileResponse(Path(self.directory) / "index.html")
+            if e.status_code != 404 or top in ("api", "assets"):
+                raise  # an unknown API path or a script of another version is a 404, not the GUI
+            answer = FileResponse(Path(self.directory) / "index.html")
+        answer.headers["Cache-Control"] = "public, max-age=31536000, immutable" if top == "assets" else "no-cache"
+        return answer
 
 
 def mount_gui(app: FastAPI, folder: Path | None = None) -> None:

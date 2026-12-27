@@ -1,29 +1,30 @@
 import { QueryClient, QueryClientProvider, useQueryClient } from "@tanstack/react-query";
-import { lazy, Suspense, type ReactNode } from "react";
+import { lazy, type ReactNode } from "react";
 import { BrowserRouter, Route, Routes } from "react-router-dom";
 
 import { Layout } from "./components/Layout";
 import { useLiveConnection } from "./lib/live";
-import { Compare } from "./pages/Compare";
-import { Components } from "./pages/Components";
-import { Annotate } from "./pages/Annotate";
-import { Data } from "./pages/Data";
-import { Dataset } from "./pages/Dataset";
-import { ExperimentDetail } from "./pages/ExperimentDetail";
-import { Experiments } from "./pages/Experiments";
-import { Inference } from "./pages/Inference";
-import { Live as LivePage } from "./pages/Live";
-import { ModelDetail, Models } from "./pages/Models";
-import { Overview } from "./pages/Overview";
-import { Pipelines } from "./pages/Pipelines";
-import { Study } from "./pages/Study";
-import { ScenePage } from "./pages/ScenePage";
-import { Shapes } from "./pages/Shapes";
-import { Settings } from "./pages/Settings";
-import { Settle } from "./pages/Settle";
-import { Tracking } from "./pages/Tracking";
 
-// React Flow is only needed by the editor, so it loads with that page
+// Every page is a file of its own: the first one is there sooner, and the drawing libraries load where they are used
+const Compare = lazy(() => import("./pages/Compare").then((m) => ({ default: m.Compare })));
+const Components = lazy(() => import("./pages/Components").then((m) => ({ default: m.Components })));
+const Annotate = lazy(() => import("./pages/Annotate").then((m) => ({ default: m.Annotate })));
+const Data = lazy(() => import("./pages/Data").then((m) => ({ default: m.Data })));
+const Dataset = lazy(() => import("./pages/Dataset").then((m) => ({ default: m.Dataset })));
+const ExperimentDetail = lazy(() => import("./pages/ExperimentDetail").then((m) => ({ default: m.ExperimentDetail })));
+const Experiments = lazy(() => import("./pages/Experiments").then((m) => ({ default: m.Experiments })));
+const Inference = lazy(() => import("./pages/Inference").then((m) => ({ default: m.Inference })));
+const LivePage = lazy(() => import("./pages/Live").then((m) => ({ default: m.Live })));
+const ModelDetail = lazy(() => import("./pages/Models").then((m) => ({ default: m.ModelDetail })));
+const Models = lazy(() => import("./pages/Models").then((m) => ({ default: m.Models })));
+const Overview = lazy(() => import("./pages/Overview").then((m) => ({ default: m.Overview })));
+const Pipelines = lazy(() => import("./pages/Pipelines").then((m) => ({ default: m.Pipelines })));
+const Study = lazy(() => import("./pages/Study").then((m) => ({ default: m.Study })));
+const ScenePage = lazy(() => import("./pages/ScenePage").then((m) => ({ default: m.ScenePage })));
+const Shapes = lazy(() => import("./pages/Shapes").then((m) => ({ default: m.Shapes })));
+const Settings = lazy(() => import("./pages/Settings").then((m) => ({ default: m.Settings })));
+const Settle = lazy(() => import("./pages/Settle").then((m) => ({ default: m.Settle })));
+const Tracking = lazy(() => import("./pages/Tracking").then((m) => ({ default: m.Tracking })));
 const Editor = lazy(() => import("./pages/Editor").then((m) => ({ default: m.Editor })));
 const PipelineEditor = lazy(() => import("./pages/PipelineEditor").then((m) => ({ default: m.PipelineEditor })));
 
@@ -58,8 +59,8 @@ export function AppRoutes() {
       </Route>
       <Route element={<Layout full />}>
         <Route path="annotate/:id" element={<Annotate />} />
-        <Route path="editor" element={<Suspense fallback={null}><Editor /></Suspense>} />
-        <Route path="pipelines/edit/:name" element={<Suspense fallback={null}><PipelineEditor /></Suspense>} />
+        <Route path="editor" element={<Editor />} />
+        <Route path="pipelines/edit/:name" element={<PipelineEditor />} />
       </Route>
     </Routes>
   );

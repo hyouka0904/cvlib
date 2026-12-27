@@ -24,6 +24,7 @@ A FastAPI server with the REST API under `/api`, live updates on `/api/ws`, and 
 | [`cvlib/server/gui.py`](../../cvlib/server/gui.py) | `mount_gui`: the built GUI on `/`, the only part of the server that knows it |
 | [`cvlib/projects.py`](../../cvlib/projects.py) | What each kind of project offers: formats, fitting models, first recipes; for the CLI and, through `GET /annotate/options`, the GUI |
 | [`cvlib/server/system.py`](../../cvlib/server/system.py) | GPU (nvidia-smi or torch), CPU and disk status |
+| [`cvlib/server/compress.py`](../../cvlib/server/compress.py) | `Compress`: gzip for text answers of a known length |
 | [`cvlib/server/scenes_api.py`](../../cvlib/server/scenes_api.py) | `/api/scenes...`, `/api/shape` ([3-D scenes](scenes.md)) |
 | [`web/`](../../web/) | The GUI (Vite, React, TypeScript); [`src/lib/http.ts`](../../web/src/lib/http.ts) is its only way to the server |
 
@@ -126,6 +127,16 @@ First steps and installation:
 - `GET /api/install` says whether the [installer](../guides/install.md) made this cvlib, `GET /api/install/latest` asks for the
   newest release, `POST /api/install {action: update|add|remove, package}` runs `cvlib self …` in the background; the result
   is in `GET /api/install`.
+
+### Speed
+
+- **Start**: `cvlib.server` loads without PyTorch. The page, `/api/health`, `/api/system` and `/api/jobs` are answered at once; the first
+  other request loads the model code (`_load_modules` in `app.py`) and waits for it. A module that a request needs and that loads
+  PyTorch belongs in that list: two requests must not import it at the same time.
+- **Transfer**: scripts and JSON from 1 KB are sent as gzip, pictures, streams and parts of files as they are. The files in `assets/`
+  have their content in the name, so a browser keeps them; `index.html` is asked for every time.
+- **Pages**: every page of the GUI is a file of its own (`lazy` in [`App.tsx`](../../web/src/App.tsx)), charts and 3-D come with the page that shows
+  them. A page left open during an update asks for a file that is gone; it then loads the new version by itself, once.
 
 ### Server and GUI apart
 

@@ -1,5 +1,5 @@
 import clsx from "clsx";
-import type { ComponentType } from "react";
+import { Suspense, type ComponentType } from "react";
 import { useTranslation } from "react-i18next";
 import { NavLink, Outlet, useLocation } from "react-router-dom";
 
@@ -11,6 +11,7 @@ import { ErrorBoundary } from "./ErrorBoundary";
 import { IconSearch, IconSettings, IconSwitch } from "./icons";
 import { NAV } from "./nav";
 import { Tour } from "./Tour";
+import { Loading } from "./ui";
 
 
 function RailLink({ to, label, Icon, tour }: { to: string; label: string; Icon: ComponentType<{ size?: number }>; tour?: string }) {
@@ -56,9 +57,9 @@ export function Layout({ full = false }: { full?: boolean }) {
         {!connected && (
           <div role="status" className={clsx("rounded-[10px] bg-gold-soft px-4 py-2 text-sm text-gold", full ? "absolute top-2 left-1/2 z-10 -translate-x-1/2" : "mx-auto mb-4 max-w-[1320px]")}>{t("common.offline")}</div>
         )}
-        {full ? <ErrorBoundary at={at}><Outlet /></ErrorBoundary> : (
+        {full ? <ErrorBoundary at={at}><Suspense fallback={null}><Outlet /></Suspense></ErrorBoundary> : (
           <div className="mx-auto flex max-w-[1320px] flex-col gap-5">
-            <ErrorBoundary at={at}><Outlet /></ErrorBoundary>
+            <ErrorBoundary at={at}><Suspense fallback={<Loading />}><Outlet /></Suspense></ErrorBoundary>
           </div>
         )}
       </main>
