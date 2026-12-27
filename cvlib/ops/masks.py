@@ -12,12 +12,13 @@ Conventions:
 from __future__ import annotations
 
 import math
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import cv2
 import numpy as np
-import torch
-import torch.nn.functional as F
+
+if TYPE_CHECKING:
+    import torch
 
 
 def segmentation_to_polygons(seg: Any, height: int, width: int) -> list[np.ndarray]:
@@ -99,6 +100,9 @@ def paste_masks(probs: torch.Tensor, stride: int, ratio: float | tuple[float, fl
     the top-left ``H * ry`` x ``W * rx`` region; it is cropped (in mask cells), resized to ``H x W``
     and thresholded. With ``boxes`` (``xyxy``, original pixels) pixels outside each box are cleared,
     as YOLACT does."""
+    import torch
+    import torch.nn.functional as F
+
     h, w = orig_size
     rx, ry = ratio if isinstance(ratio, (tuple, list)) else (ratio, ratio)
     n = probs.shape[0]
@@ -128,6 +132,9 @@ def paste_roi_masks(probs: torch.Tensor, boxes: torch.Tensor, orig_size: tuple[i
                     threshold: float = 0.5) -> torch.Tensor:
     """Mask probabilities ``[N, m, m]`` that span their boxes (``xyxy``, original pixels) -> ``bool [N, H, W]``.
     Sampled at the pixel centres; outside its box a mask is empty."""
+    import torch
+    import torch.nn.functional as F
+
     h, w = orig_size
     out = torch.zeros((len(probs), h, w), dtype=torch.bool, device=probs.device)
     for i, (p, b) in enumerate(zip(probs.float(), boxes.tolist())):

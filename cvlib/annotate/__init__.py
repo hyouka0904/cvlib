@@ -1,5 +1,12 @@
 """Annotation tool backend: projects, datasets, items and annotations (docs/PLAN.md §8.3)."""
 
-from cvlib.annotate.store import AnnotationStore
+from cvlib.core.lazy import lazy
 
-__all__ = ["AnnotationStore"]
+_NAMES = {
+    "AnnotationStore": "cvlib.annotate.store",
+}
+__getattr__, __dir__ = lazy(__name__, _NAMES)
+
+__all__ = [
+    "AnnotationStore",
+]

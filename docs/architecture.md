@@ -52,7 +52,8 @@ flowchart TB
 Arrows point from user to dependency. The entry points (`server`, `cli`, `tui`, `app`) stand on the rest; nothing below imports
 one of them, the server imports none of the others, and FastAPI is imported only by `server`, `cli` and `app`
 (`tests/test_layers.py`). So what an interface offers is written below it: a route or a command reads its input, calls the function and
-shows the answer. Below that line some imports go upward inside functions (lazy imports), for example `scheduler` imports
+shows the answer. The packages `annotate`, `assist`, `data`, `engine`, `graph` and `weights` import their public names on first use
+([D53](design/decisions.md#d53-pytorch-loads-only-where-it-is-used)). Below that line some imports go upward inside functions (lazy imports), for example `scheduler` imports
 `pipeline.spec` and `tasks` to validate jobs.
 
 The GUI in `web/` is a program of its own that knows only the API

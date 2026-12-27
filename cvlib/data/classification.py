@@ -20,18 +20,18 @@ whose map differs, with the first difference spelled out.
 from __future__ import annotations
 
 import random
-from functools import partial
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import cv2
 import numpy as np
-import torch
 
 from cvlib.core.files import read_json
-from cvlib.data import loader
 from cvlib.data.transforms import augment_hsv, resize_image
 from cvlib.imageio import as_input, imread
+
+if TYPE_CHECKING:
+    import torch
 
 IMAGE_SUFFIXES = (".jpg", ".jpeg", ".png", ".bmp", ".webp", ".tif", ".tiff")
 
@@ -262,15 +262,22 @@ class ClsValTransform:
 def prepare(image: np.ndarray, size: int | tuple[int, int], resize: str = "center_crop",
             crop: dict[str, Any] | None = None) -> torch.Tensor:
     """One BGR uint8 image → ``[1, 3, H, W]`` float tensor for a classifier."""
+    import torch
+
     size = (size, size) if isinstance(size, int) else tuple(size)
     img, _ = resize_image(image, size, resize, crop=crop)
     return torch.from_numpy(_chw(img))[None]
 
 
 def collate(batch: list[tuple[np.ndarray, int, dict[str, Any]]]):
+    import torch
+
     images = torch.from_numpy(np.stack([b[0] for b in batch]))
     targets = [{"labels": torch.tensor([b[1]], dtype=torch.int64)} for b in batch]
     return images, targets, [b[2] for b in batch]
 
 
-build_loader = partial(loader.build_loader, collate_fn=collate)
+def build_loader(*args: Any, **kwargs: Any):
+    from cvlib.data import loader
+
+    return loader.build_loader(*args, **{"collate_fn": collate, **kwargs})

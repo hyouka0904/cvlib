@@ -624,3 +624,17 @@ Add a new record at the end when a choice is made or changed; keep superseded re
   CORS, for a GUI on another address (any page a user opens could then try the server; a web server in front needs none of it).
 - **Trade-offs**: the types of the answers are still written by hand; only the browser tests notice a changed one. The dataset page waits
   for one small request more. Wording and layout per task stay in the GUI: a new kind of project still needs texts and an editor there.
+
+## D53. PyTorch loads only where it is used
+
+- **Background**: PyTorch and torchvision take 2 to 3 seconds to load, much longer on a network disk. `cvlib queue ls`, `annotate ls`,
+  `weights list` and the start of the server loaded them although they compute nothing, because the `__init__` of a package imported
+  its largest classes, and because PyTorch was asked for GPUs on machines without one.
+- **Decision**: the public names of a package are imported on first use (`cvlib/core/lazy.py`). Modules that work on files and NumPy arrays
+  import PyTorch inside the functions that make tensors. PyTorch is asked for GPUs only if `nvidia-smi` knows none *and* the system has
+  a device of a GPU driver. `tests/test_quick.py` starts these commands and fails when one loads PyTorch.
+- **Result** on a 4-core machine: `queue ls` 2.4 s to 0.5 s, `annotate ls` 2.8 s to 0.6 s, `import cvlib.server` 4.3 s to 0.7 s.
+- **Alternatives**: empty `__init__` files (breaks `from cvlib.data import COCODetection`, which own code may use); a process that stays
+  loaded for the commands (one more thing that can be old or hang).
+- **Trade-offs**: an import error of a class shows when it is used, not with the package. The first request that needs a model still waits
+  for PyTorch.

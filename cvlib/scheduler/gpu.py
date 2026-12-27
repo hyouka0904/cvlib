@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import glob
 import os
 import shutil
 import subprocess
+import sys
 import threading
 import time
 from pathlib import Path
@@ -58,13 +60,25 @@ def query_gpus() -> list[dict[str, Any]]:
     return gpus
 
 
+def may_have_gpu() -> bool:
+    """Whether PyTorch may find a GPU ``nvidia-smi`` did not tell of (ROCm, Jetson, WSL, a container without the
+    tool). Without any device of a driver there is none, and the seconds PyTorch takes to load can be saved."""
+    if sys.platform == "linux":
+        return any(glob.glob(f"/dev/{p}") for p in ("nvidia*", "nvhost*", "nvgpu*", "nvmap", "kfd", "dxg"))
+    if sys.platform == "win32":
+        import ctypes.util
+
+        return ctypes.util.find_library("nvcuda") is not None
+    return False  # macOS has no CUDA
+
+
 def gpu_status(max_age: float = 2.0) -> list[dict[str, Any]]:
     """GPUs of this machine, at most ``max_age`` seconds old."""
     with _lock:
         if time.time() - _cache["t"] < max_age:
             return _cache["gpus"]
         gpus = query_gpus()
-        if not gpus:
+        if not gpus and may_have_gpu():
             try:
                 import torch
 

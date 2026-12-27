@@ -34,7 +34,7 @@ report with error pixels, and pipeline nodes that write masks and overlays.
 | [`configs/models/resnet18_seg.yaml`](../../configs/models/resnet18_seg.yaml) | Baseline graph |
 | [`configs/recipes/resnet18_seg.yaml`](../../configs/recipes/resnet18_seg.yaml), [`resnet18_seg_synthetic_smoke.yaml`](../../configs/recipes/resnet18_seg_synthetic_smoke.yaml) | ImageNet-initialised recipe and the CPU smoke recipe (96 px) |
 | [`scripts/make_synthetic_seg.py`](../../scripts/make_synthetic_seg.py) | Reproducible dataset: non-square images, background / square / disc (ids 1, 2, 5), unlabelled strips, blank masks |
-| [`cvlib/assist/sam.py`](../../cvlib/assist/sam.py) | `Sam`, `SamAssistant`: Segment Anything for the mask editor |
+| [`cvlib/assist/sam.py`](../../cvlib/assist/sam.py) | `Sam`: the network of Segment Anything; `SamAssistant` in [`assistant.py`](../../cvlib/assist/assistant.py) loads it with the first click in the editor |
 | [`web/src/pages/MaskAnnotate.tsx`](../../web/src/pages/MaskAnnotate.tsx), [`web/src/lib/semseg.ts`](../../web/src/lib/semseg.ts) | Mask editor; polygon rasterisation, fill rules, accept / reject, mask transport |
 | [`web/src/components/SegmentationReport.tsx`](../../web/src/components/SegmentationReport.tsx), [`MaskResults.tsx`](../../web/src/components/MaskResults.tsx) | Experiment report and sample viewer; pipeline mask results |
 

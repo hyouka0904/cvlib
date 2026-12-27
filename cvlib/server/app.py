@@ -31,7 +31,7 @@ from starlette.websockets import WebSocketDisconnect
 from cvlib import catalog
 from cvlib.annotate import AnnotationStore
 from cvlib.annotate.holdout import holdout_overrides
-from cvlib.assist.sam import SamAssistant
+from cvlib.assist.assistant import SamAssistant
 from cvlib.custom.errors import CustomError
 from cvlib.custom.helper import own_components
 from cvlib.custom.sources import add_source, check_enabled, enabled, remove_source, set_enabled
@@ -231,8 +231,8 @@ def _load_modules() -> None:
     same time wait for each other; Python then hands one of them a half-loaded module, and the request fails. This
     takes a minute on a slow disk, and Python answers nothing while it loads a large library. So the first request
     outside ``READY`` starts it, when the window already has its page."""
-    for name in ("engine", "kits", "kits.run", "engine.preview", "study_report", "fairness", "pipeline.nodes",
-                 "external.jobs",
+    for name in ("engine.trainer", "assist.sam", "kits", "kits.run", "engine.preview", "study_report", "fairness",
+                 "pipeline.nodes", "external.jobs",
                  "engine.predictor", "custom.listing", "engine.inference", "analysis.jobs", "analysis.explain",
                  "analysis.figure", "scene.evaluate", "scene.estimate", "scene.viewer"):
         importlib.import_module(f"cvlib.{name}")

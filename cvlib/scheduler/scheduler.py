@@ -22,7 +22,7 @@ from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session, sessionmaker
 
 from cvlib.scheduler.db import Job, Metric, Sweep, open_db
-from cvlib.scheduler.gpu import gpu_status, query_gpus, taken_by_others
+from cvlib.scheduler.gpu import gpu_status, may_have_gpu, query_gpus, taken_by_others
 from cvlib.scheduler.proc import EXIT_NAME, is_locked, popen_kwargs, terminate_tree
 
 JOB_KINDS = ("train", "eval", "bench", "predict", "export", "prelabel", "pipeline", "track_eval",
@@ -67,6 +67,8 @@ def detect_gpus() -> list[int]:
         return out
     if gpus := query_gpus():
         return [g["index"] for g in gpus]
+    if not may_have_gpu():
+        return []
     try:
         import torch
 

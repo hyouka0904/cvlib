@@ -1,4 +1,13 @@
-from cvlib.engine.evaluator import COCOEvaluator
-from cvlib.engine.trainer import Trainer
+"""Training, evaluation, prediction and export."""
 
-__all__ = ["COCOEvaluator", "Trainer"]
+from cvlib.core.lazy import lazy
+
+_NAMES = {
+    "COCOEvaluator": "cvlib.engine.evaluator",
+    "Trainer": "cvlib.engine.trainer",
+}
+__getattr__, __dir__ = lazy(__name__, _NAMES)
+
+__all__ = [
+    "COCOEvaluator", "Trainer",
+]

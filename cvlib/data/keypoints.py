@@ -32,18 +32,18 @@ from __future__ import annotations
 import math
 import random
 from dataclasses import dataclass, field
-from functools import partial
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import cv2
 import numpy as np
-import torch
 
 from cvlib.core.files import read_json
-from cvlib.data import loader
 from cvlib.data.transforms import augment_hsv
 from cvlib.imageio import as_input, imread
+
+if TYPE_CHECKING:
+    import torch
 
 COORDINATES = "continuous pixel coordinates: (0, 0) is the top-left corner of the image, pixel centres at +0.5"
 VISIBILITY = {0: "not labelled", 1: "labelled, occluded", 2: "labelled, visible"}
@@ -325,6 +325,8 @@ def heatmap_targets(points: np.ndarray, weights: np.ndarray, heat_size: tuple[in
 
 def decode_heatmaps(heat: torch.Tensor | np.ndarray, stride: float) -> tuple[np.ndarray, np.ndarray]:
     """``([N, K, 2] input-space points, [N, K] confidence)`` from ``[N, K, Hh, Wh]`` heatmaps."""
+    import torch
+
     h = heat.detach().float().cpu().numpy() if isinstance(heat, torch.Tensor) else np.asarray(heat, np.float32)
     n, k, hh, wh = h.shape
     flat = h.reshape(n, k, -1)
@@ -606,13 +608,18 @@ class KptTransform:
 
 
 def collate(batch: list[tuple[np.ndarray, dict[str, np.ndarray], dict[str, Any]]]):
+    import torch
+
     images = torch.from_numpy(np.stack([b[0] for b in batch]))
     targets = [{"heatmaps": torch.from_numpy(b[1]["heatmaps"]), "weights": torch.from_numpy(b[1]["weights"])}
                for b in batch]
     return images, targets, [b[2] for b in batch]
 
 
-build_loader = partial(loader.build_loader, collate_fn=collate)
+def build_loader(*args: Any, **kwargs: Any):
+    from cvlib.data import loader
+
+    return loader.build_loader(*args, **{"collate_fn": collate, **kwargs})
 
 
 def build_dataset(cfg: dict[str, Any], transform: Any = None, use_occluded: bool = True,

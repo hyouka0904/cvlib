@@ -138,7 +138,7 @@ def test_video_masks(client, film):
 
 
 def test_smart_shapes(client, pictures, film, monkeypatch):
-    from cvlib.assist.sam import SamAssistant
+    from cvlib.assist import SamAssistant
 
     seen = []
 

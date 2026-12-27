@@ -8,6 +8,7 @@ import numpy as np
 import pytest
 import torch
 
+from cvlib.assist import SamAssistant
 from cvlib.assist import sam as S
 
 TINY = {"size": 128, "dim": 32, "depth": 2, "heads": 2, "global_blocks": (1,), "prompt_dim": 32, "hidden": 32}
@@ -33,7 +34,7 @@ def test_the_official_checkpoint_layout_is_kept():
 
 
 def test_masks_have_the_image_size_and_an_image_is_encoded_once(tiny):
-    a = S.SamAssistant(weights=tiny, device="cpu", keep=1)
+    a = SamAssistant(weights=tiny, device="cpu", keep=1)
     reads = []
     image = np.random.default_rng(0).integers(0, 255, (50, 90, 3), np.uint8)
 

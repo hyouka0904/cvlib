@@ -30,19 +30,19 @@ from __future__ import annotations
 
 import random
 from dataclasses import dataclass, field
-from functools import partial
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import cv2
 import numpy as np
-import torch
 
 from cvlib.core.files import read_json
-from cvlib.data import loader
 from cvlib.data.classification import IMAGE_SUFFIXES, ClassMapError, check_class_map  # noqa: F401
 from cvlib.data.transforms import PAD_VALUE, augment_hsv
 from cvlib.imageio import as_input, imread, imwrite
+
+if TYPE_CHECKING:
+    import torch
 
 IGNORE_VALUE = 0  # raw mask value of an unlabelled pixel
 IGNORE_INDEX = 255  # model-side index of ignored pixels
@@ -490,15 +490,22 @@ class SegValTransform:
 def prepare(image: np.ndarray, size: int | tuple[int, int], resize: str = "letterbox"
             ) -> tuple[torch.Tensor, tuple[float, float]]:
     """One BGR uint8 image → ``([1, 3, H, W]`` float tensor, ratio)."""
+    import torch
+
     size = (size, size) if isinstance(size, int) else tuple(size)
     img, _, ratio = resize_pair(image, None, size, resize)
     return torch.from_numpy(_chw(img))[None], ratio
 
 
 def collate(batch: list[tuple[np.ndarray, np.ndarray, dict[str, Any]]]):
+    import torch
+
     images = torch.from_numpy(np.stack([b[0] for b in batch]))
     targets = [{"mask": torch.from_numpy(b[1].astype(np.int64))} for b in batch]
     return images, targets, [b[2] for b in batch]
 
 
-build_loader = partial(loader.build_loader, collate_fn=collate)
+def build_loader(*args: Any, **kwargs: Any):
+    from cvlib.data import loader
+
+    return loader.build_loader(*args, **{"collate_fn": collate, **kwargs})
