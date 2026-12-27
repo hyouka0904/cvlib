@@ -398,6 +398,11 @@ class AnnotationStore(SegmentationStore, KeypointStore, PoseVideoStore, ActionSt
                 select(Snapshot).where(Snapshot.dataset_id == dataset_id).order_by(Snapshot.id.desc()))]
             return out
 
+    def task_of(self, dataset_id: int) -> str:
+        """The task of the dataset's project, without the counts of :meth:`get_dataset`."""
+        with self.Session() as s:
+            return self._project(s, self._dataset(s, dataset_id).project_id).task
+
     def delete_dataset(self, dataset_id: int) -> None:
         with self.Session.begin() as s:
             d = self._dataset(s, dataset_id)
@@ -758,7 +763,7 @@ class AnnotationStore(SegmentationStore, KeypointStore, PoseVideoStore, ActionSt
     def resolve_predictions(self, dataset_id: int, accept: bool, min_confidence: float = 0.0,
                             label_ids: Sequence[int] | None = None, item_ids: list[int] | None = None) -> int:
         """Accept (or drop) what a model proposed, in the way of the project's task; ``item_ids``: only of these."""
-        task = self.get_dataset(dataset_id)["project"]["task"]
+        task = self.task_of(dataset_id)
         if task == "keypoint":
             return self.resolve_keypoint_pending(dataset_id, accept, min_confidence, item_ids)
         if task == "semantic_seg":
@@ -836,23 +841,30 @@ class AnnotationStore(SegmentationStore, KeypointStore, PoseVideoStore, ActionSt
                          include_pending: bool = False,
                          batch: int = 500) -> Iterator[tuple[dict[str, Any], list[dict[str, Any]]]]:
         """Yield ``(item_dict, [annotation dicts])`` for every item, in id order, ``batch`` items at a time (two
-        queries per batch, not one per item)."""
+        queries per batch, not one per item). The rows are read as they are: making an object of the ORM of each takes
+        most of the time in a large dataset."""
+        item_cols = [c for c in Item.__table__.columns if c.name != "before"]  # as Item.to_dict
+        ann_cols = list(Annotation.__table__.columns)
+        item_keys, ann_keys = [c.name for c in item_cols], [c.name for c in ann_cols]
         after = 0
         while True:
             with self.Session() as s:
-                stmt = select(Item).where(self._in_dataset(dataset_id), Item.id > after).order_by(Item.id).limit(batch)
+                stmt = (select(*item_cols).where(self._in_dataset(dataset_id), Item.id > after)
+                        .order_by(Item.id).limit(batch))
                 if statuses:
                     stmt = stmt.where(Item.status.in_(list(statuses)))
-                items = [it.to_dict() for it in s.scalars(stmt)]
+                items = [dict(zip(item_keys, row)) for row in s.execute(stmt)]
                 if not items:
                     return
                 after = items[-1]["id"]
-                q = select(Annotation).where(Annotation.item_id.in_([it["id"] for it in items])).order_by(Annotation.id)
+                q = (select(*ann_cols).where(Annotation.item_id.in_([it["id"] for it in items]))
+                     .order_by(Annotation.id))
                 if not include_pending:
                     q = q.where(Annotation.status == "accepted")
                 rows: dict[int, list[dict[str, Any]]] = {}
-                for a in s.scalars(q):
-                    rows.setdefault(a.item_id, []).append(a.to_dict())
+                for row in s.execute(q):
+                    a = dict(zip(ann_keys, row))
+                    rows.setdefault(a["item_id"], []).append(a)
             for it in items:
                 yield it, rows.get(it["id"], [])
 

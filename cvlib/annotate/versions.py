@@ -28,7 +28,7 @@ class VersionStore:
 
     def version(self, item_id: int, frame: int | None = None) -> str:
         it = self.get_item(item_id)  # type: ignore[attr-defined]
-        task = self.get_dataset(it["dataset_id"])["project"]["task"]  # type: ignore[attr-defined]
+        task = self.task_of(it["dataset_id"])  # type: ignore[attr-defined]
         if task in MASK_TASKS or task == "vos":
             if task == "vos":
                 files = [self.frame_mask_path(item_id, frame or 0, sure) for sure in (True, False)]  # type: ignore

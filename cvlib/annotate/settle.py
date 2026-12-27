@@ -143,7 +143,7 @@ class SettleStore:
             if it.settled_with is None:
                 raise ValueError(f"{it.name} was not settled")
             before = dict(it.before)
-        task = self.get_dataset(self.get_item(item_id)["dataset_id"])["project"]["task"]  # type: ignore
+        task = self.task_of(self.get_item(item_id)["dataset_id"])  # type: ignore
         self._write_labels(item_id, item_id, before["annotations"], before["status"], task, pending=True)
         self._forget([item_id])
         with self.Session.begin() as s:

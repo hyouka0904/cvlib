@@ -50,7 +50,7 @@ class PeopleStore:
         people = list(dict.fromkeys(person(n) for n in names))
         if not people or ("" in people and len(people) > 1):
             raise ValueError("give the names of the people")
-        if self.get_dataset(dataset_id)["project"]["task"] == "action":  # type: ignore[attr-defined]
+        if self.task_of(dataset_id) == "action":  # type: ignore[attr-defined]
             return self._assign_sources(dataset_id, people, q, status, ids, only_free)  # type: ignore[attr-defined]
         cond = self._chosen(dataset_id, q, status, None, NOBODY if only_free else None)  # type: ignore[attr-defined]
         if ids is not None:
@@ -68,7 +68,7 @@ class PeopleStore:
     def people(self, dataset_id: int) -> list[dict[str, Any]]:
         """For everyone who has work or did some: items assigned, how many of them are finished, items labelled and
         reviewed. The entry with the name "" counts the items assigned to nobody."""
-        action = self.get_dataset(dataset_id)["project"]["task"] == "action"  # type: ignore[attr-defined]
+        action = self.task_of(dataset_id) == "action"  # type: ignore[attr-defined]
         rows: dict[str, dict[str, Any]] = {}
 
         def of(name: str) -> dict[str, Any]:
