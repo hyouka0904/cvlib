@@ -7,6 +7,7 @@ import { Link, useNavigate } from "react-router-dom";
 
 import { analysisApi } from "../lib/analysis";
 import { api, parseGrid, splitArgs, type JobKind } from "../lib/api";
+import { useProjectOptions } from "../lib/options";
 import { ExploreDialog } from "./ExploreDialog";
 import { FineTune, NO_TUNING, useTeachers, writeTuning } from "./FineTune";
 import { OwnTerms, readTerms, writeTerms, type Section, type Term } from "./OwnTerms";
@@ -26,6 +27,7 @@ export function NewJobDialog({ open, onOpenChange, initialRecipe }: { open: bool
   const recipes = useQuery({ queryKey: ["recipes"], queryFn: api.recipes, enabled: open });
   const system = useQuery({ queryKey: ["system"], queryFn: api.system, enabled: open });
   const [mode, setMode] = useState<"single" | "sweep" | "study">("single");
+  const options = useProjectOptions();
   const [recipe, setRecipe] = useState(initialRecipe ?? "");
   const [kind, setKind] = useState<JobKind>("train");
   const [name, setName] = useState("");
@@ -39,8 +41,8 @@ export function NewJobDialog({ open, onOpenChange, initialRecipe }: { open: bool
     if (initialRecipe) setRecipe(initialRecipe);
   }, [initialRecipe]);
   useEffect(() => {
-    if (!recipe && recipes.data?.length) setRecipe((recipes.data.find((r) => r.name === "yolox_synthetic_smoke") ?? recipes.data.find((r) => r.name.endsWith("_smoke")) ?? recipes.data[0]).id);
-  }, [recipes.data, recipe]);
+    if (!recipe && recipes.data?.length && !options.isPending) setRecipe((recipes.data.find((r) => r.id === options.data?.practice?.recipe) ?? recipes.data.find((r) => r.name.endsWith("_smoke")) ?? recipes.data[0]).id);
+  }, [recipes.data, recipe, options.isPending, options.data]);
 
   const gridParsed = useMemo(() => {
     if (mode !== "sweep") return null;

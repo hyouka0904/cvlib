@@ -100,6 +100,14 @@ After each milestone: a round of debugging, repeated until it finds nothing new.
   2026-12-24. The user has not decided on the 3-D subject (object,
   scene or body). Next: the release, try-outs by the user and 3–5 others, then M7.
 
+- **Server and GUI separated** (2026-12-27, on `claude`): decision D52. Core packages no longer import `server` or `cli`
+  (`inference` → `engine`, `cvlib eval` → `evaluation.py`, practice scene → `scene`), rules per task in `cvlib/projects.py`, queueing
+  checks in `annotate/queue.py`, one HTTP layer in the GUI, `web/src/contract.json` checked from both sides, `cvlib serve --no-gui`,
+  development server with the key. Found on the way: `cvlib annotate train` did not check weights and outlines as the GUI does;
+  `POST …/pending` with `item_ids` answered for the whole dataset in box and class projects. Not covered: the fields of answers.
+  Checked: `pytest` 1414 passed, 2 skipped; Vitest 339 passed; Playwright 27 passed; the development server and `--no-gui` with a
+  key by hand. Next: merge into `main` when the user asks.
+
 ## Where things are
 Module map, architecture and one document per feature: [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
 

@@ -226,10 +226,7 @@ function ErrorsView({ job }: { job: Job }) {
   const res = useQuery({
     queryKey: ["errors", job.id],
     queryFn: async (): Promise<ErrorBreakdown | null> => {
-      if (train) {
-        const r = await fetch(api.fileUrl(job.id, "errors.json"));
-        return r.ok ? ((await r.json()) as ErrorBreakdown) : null;
-      }
+      if (train) return api.fileText(job.id, "errors.json").then((s) => JSON.parse(s) as ErrorBreakdown, () => null);
       return ((await api.result(job.id)).errors as ErrorBreakdown | undefined) ?? null;
     },
     // a train job writes errors.json only for detectors whose final evaluation ran; an eval job keeps it in result.json

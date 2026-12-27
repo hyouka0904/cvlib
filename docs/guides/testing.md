@@ -32,6 +32,10 @@ npm run build          # type-check + production bundle into cvlib/server/static
 Track editing has property tests (`videoTracks.property.test.ts`); a test checks that every locale key the code
 uses exists in both `en.json` and `zh-TW.json`.
 
+`contract.test.ts` calls every client function with all its options and compares the requests with `src/contract.json`, the
+server's routes. After changing a route run `python scripts/api_contract.py` (a Python test fails until then), and give a new
+client function its line in `contract.test.ts`. Tests that need the server's options take them from that file.
+
 ## Browser flows
 
 [`web/e2e/`](../../web/e2e/) drives the built GUI in Chromium (Playwright) against a real server, scheduler and small CPU

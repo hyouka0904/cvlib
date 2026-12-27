@@ -7,21 +7,14 @@ import { Link, useNavigate, useSearchParams } from "react-router-dom";
 
 import { api, type ExternalBody, type ExternalData, type FileKind } from "../lib/api";
 import { fmtParams } from "../lib/format";
+import { useExternalOptions, type ExternalOption } from "../lib/options";
 import { Browse } from "./Browse";
 import { Modal } from "./Modal";
 import { Button, Card, Empty, ErrorBox, Field, Loading, Tag, inputCls, textareaCls } from "./ui";
 
-const TASKS = ["detect", "instance_seg", "classify", "semantic_seg", "keypoint", "novel_view", "shape"] as const;
-type Task = (typeof TASKS)[number];
-const BOXES = ["yolo", "yolo_obj", "boxes_scores", "detr", "boxes_scores_labels", "detections"];
-const FORMATS: Record<Task, string[]> = { detect: BOXES, instance_seg: BOXES, classify: [], semantic_seg: [], keypoint: ["heatmap", "points", "simcc"], novel_view: [], shape: [] };
-const RESIZE: Record<Task, string[]> = {
-  detect: ["letterbox_center", "letterbox", "stretch"], instance_seg: ["letterbox_center", "letterbox", "stretch"],
-  classify: ["center_crop", "stretch"], semantic_seg: ["stretch", "letterbox"], keypoint: [], novel_view: [], shape: [],
-};
+type Task = "detect" | "instance_seg" | "classify" | "semantic_seg" | "keypoint" | "novel_view" | "shape";
 const PIXELS = { unit: { divide: 255 }, raw: { divide: 1 }, imagenet: { divide: 255, mean: [0.485, 0.456, 0.406], std: [0.229, 0.224, 0.225] } };
 type Pixels = keyof typeof PIXELS;
-const SPACE: readonly string[] = ["novel_view", "shape"]; // scored without a model that runs here
 
 export interface ExternalForm {
   source: "predictions" | "onnx"; task: Task; name: string; file: string; data: string; // index in the list, or "other"
@@ -37,7 +30,7 @@ const EMPTY: ExternalForm = {
 };
 
 /** The description (docs/features/external-models.md) a filled form stands for. */
-export function externalBody(f: ExternalForm, known: ExternalData | undefined): ExternalBody {
+export function externalBody(f: ExternalForm, known: ExternalData | undefined, o: ExternalOption): ExternalBody {
   const onnx = f.source === "onnx";
   const names = f.classes.split("\n").map((s) => s.trim());
   while (names.length && !names[names.length - 1]) names.pop();
@@ -49,13 +42,13 @@ export function externalBody(f: ExternalForm, known: ExternalData | undefined): 
   };
   if (f.task === "novel_view") spec.views = { order: f.order, ssim: f.ssim, lpips: f.lpips };
   if (f.task === "shape") spec.shape = { points: Number(f.points), ...(f.threshold ? { threshold: Number(f.threshold) } : {}), align: f.align, ...(f.unit.trim() ? { unit: f.unit.trim() } : {}) };
-  if (SPACE.includes(f.task)) return { spec, limit: null };
+  if (!o.runs) return { spec, limit: null };
   if (names.length) spec.classes = names.map((n) => (n && n !== "-" ? n : null));
   if (f.labels) spec.labels = f.labels;
   if (f.empty && !onnx) spec.allow_empty = true;
   if (onnx && !f.own) {
-    spec.input = { ...(size.length ? { size: size.length > 1 ? size.slice(0, 2) : size[0] } : {}), ...(f.resize && RESIZE[f.task].includes(f.resize) ? { resize: f.resize } : {}), color: f.color, ...PIXELS[f.pixels] };
-    const output = { ...(FORMATS[f.task].includes(f.format) ? { format: f.format } : {}), ...(f.activation ? { activation: f.activation } : {}), ...(f.nms && FORMATS[f.task] === BOXES ? { nms: Number(f.nms) } : {}) };
+    spec.input = { ...(size.length ? { size: size.length > 1 ? size.slice(0, 2) : size[0] } : {}), ...(f.resize && o.resize.includes(f.resize) ? { resize: f.resize } : {}), color: f.color, ...PIXELS[f.pixels] };
+    const output = { ...(o.formats.includes(f.format) ? { format: f.format } : {}), ...(f.activation ? { activation: f.activation } : {}), ...(f.nms && o.nms ? { nms: Number(f.nms) } : {}) };
     if (Object.keys(output).length) spec.output = output;
   }
   return { spec, limit: onnx && f.limit ? Number(f.limit) : null };
@@ -78,10 +71,12 @@ export function ExternalDialog({ open, onOpenChange, task }: { open: boolean; on
   const navigate = useNavigate();
   const [f, setForm] = useState<ExternalForm>(task ? { ...EMPTY, task } : EMPTY);
   const sets = useQuery({ queryKey: ["external-data"], queryFn: api.externalData, enabled: open });
+  const all = useExternalOptions(open);
+  const o: ExternalOption = all.data?.[f.task] ?? { runs: true, formats: [], nms: false, resize: [] };
   const own = (sets.data ?? []).filter((d) => d.task === f.task);
   const pick = f.data === "" ? (own.length ? "0" : "other") : f.data;
   const known = pick === "other" ? undefined : own[Number(pick)];
-  const body = () => externalBody(f, known);
+  const body = () => externalBody(f, known, o);
   const check = useMutation({ mutationFn: () => api.checkExternal(body()) });
   const add = useMutation({
     mutationFn: () => api.addExternal(body()),
@@ -93,9 +88,9 @@ export function ExternalDialog({ open, onOpenChange, task }: { open: boolean; on
     },
   });
   const set = (change: Partial<ExternalForm>) => { setForm((old) => ({ ...old, ...change })); check.reset(); add.reset(); };
-  const onnx = f.source === "onnx", space = SPACE.includes(f.task);
+  const onnx = f.source === "onnx", space = !o.runs;
   const badLimit = onnx && f.limit !== "" && !(Number.isInteger(Number(f.limit)) && Number(f.limit) >= 1);
-  const ready = f.file.trim() !== "" && (known !== undefined || f.ann.trim() !== "") && !badLimit && !add.isPending && !check.isPending;
+  const ready = !!all.data && f.file.trim() !== "" && (known !== undefined || f.ann.trim() !== "") && !badLimit && !add.isPending && !check.isPending;
   const path = (id: string, key: "file" | "ann" | "images", label: string, kind: FileKind, orFolder = false, hint?: string) => (
     <Field label={label} htmlFor={id} hint={hint}>
       <div className="flex gap-2">
@@ -119,7 +114,7 @@ export function ExternalDialog({ open, onOpenChange, task }: { open: boolean; on
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <Field label={t("ext.task")} htmlFor="ex-task">
             <select id="ex-task" className={inputCls} value={f.task} onChange={(e) => set({ task: e.target.value as Task, data: "", format: "", resize: "", pixels: "unit" })}>
-              {TASKS.filter((k) => !onnx || !SPACE.includes(k)).map((k) => <option key={k} value={k}>{t(`task.${k}`)}</option>)}
+              {Object.entries(all.data ?? {}).filter(([, x]) => !onnx || x.runs).map(([k]) => <option key={k} value={k}>{t(`task.${k}`)}</option>)}
             </select>
           </Field>
           <Field label={t("exp.name")} htmlFor="ex-name"><input id="ex-name" className={inputCls} maxLength={120} value={f.name} onChange={(e) => set({ name: e.target.value })} /></Field>
@@ -160,12 +155,12 @@ export function ExternalDialog({ open, onOpenChange, task }: { open: boolean; on
         {onnx && !f.own && (
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <Field label={t("ext.size")} htmlFor="ex-size"><input id="ex-size" className={inputCls} value={f.size} placeholder={t("ext.size_ph")} onChange={(e) => set({ size: e.target.value })} /></Field>
-            {RESIZE[f.task].length > 0 && select("ex-resize", "resize", t("ext.resize"), [["", t("ext.default")], ...RESIZE[f.task].map((v): [string, string] => [v, t(`ext.resize_${v}`)])])}
+            {o.resize.length > 0 && select("ex-resize", "resize", t("ext.resize"), [["", t("ext.default")], ...o.resize.map((v): [string, string] => [v, t(`ext.resize_${v}`)])])}
             {select("ex-color", "color", t("ext.color"), [["rgb", "RGB"], ["bgr", "BGR"]])}
             {select("ex-pixels", "pixels", t("ext.pixels"), (Object.keys(PIXELS) as Pixels[]).map((v) => [v, t(`ext.pixels_${v}`)]))}
-            {FORMATS[f.task].length > 0 && select("ex-format", "format", t("ext.format"), [["", t("ext.default")], ...FORMATS[f.task].map((v): [string, string] => [v, t(`ext.out_${v}`)])])}
+            {o.formats.length > 0 && select("ex-format", "format", t("ext.format"), [["", t("ext.default")], ...o.formats.map((v): [string, string] => [v, t(`ext.out_${v}`)])])}
             {f.task !== "keypoint" && select("ex-act", "activation", t("ext.activation"), [["", t("ext.default")], plain("none"), plain("sigmoid"), plain("softmax")])}
-            {FORMATS[f.task] === BOXES && <Field label={t("ext.nms")} htmlFor="ex-nms"><input id="ex-nms" type="number" min={0.01} max={1} step={0.01} className={inputCls} value={f.nms} onChange={(e) => set({ nms: e.target.value })} /></Field>}
+            {o.nms && <Field label={t("ext.nms")} htmlFor="ex-nms"><input id="ex-nms" type="number" min={0.01} max={1} step={0.01} className={inputCls} value={f.nms} onChange={(e) => set({ nms: e.target.value })} /></Field>}
           </div>
         )}
         {!space && <details>
@@ -181,7 +176,7 @@ export function ExternalDialog({ open, onOpenChange, task }: { open: boolean; on
             {onnx && <Field label={t("ext.limit")} htmlFor="ex-limit" hint={t("ext.limit_hint")}><input id="ex-limit" type="number" min={1} className={inputCls} value={f.limit} onChange={(e) => set({ limit: e.target.value })} /></Field>}
           </div>
         </details>}
-        {(add.error || check.error) && <ErrorBox error={add.error ?? check.error} />}
+        {(add.error || check.error || all.error) && <ErrorBox error={add.error ?? check.error ?? all.error} />}
         {check.data && (
           <p role="status" className="m-0 text-sm text-accent">
             {t(space ? "ext.checked_space" : "ext.checked", { images: check.data.images, classes: check.data.classes.length, metric: check.data.metric })}
@@ -204,6 +199,7 @@ export function ExternalCard() {
   const { t } = useTranslation();
   const wanted = useSearchParams()[0].get("external"); // a link may ask for the dialog, with its task
   const [open, setOpen] = useState(!!wanted);
+  const all = useExternalOptions(!!wanted);
   const rows = useQuery({ queryKey: ["external"], queryFn: api.external });
   return (
     <Card title={t("ext.title")} extra={<Button onClick={() => setOpen(true)}>{t("ext.add")}</Button>}>
@@ -239,7 +235,7 @@ export function ExternalCard() {
           </table>
         </div>
       )}
-      <ExternalDialog open={open} onOpenChange={setOpen} task={wanted && wanted in FORMATS ? (wanted as Task) : undefined} />
+      {(!wanted || all.data) && <ExternalDialog open={open} onOpenChange={setOpen} task={wanted && all.data?.[wanted] ? (wanted as Task) : undefined} />}
     </Card>
   );
 }

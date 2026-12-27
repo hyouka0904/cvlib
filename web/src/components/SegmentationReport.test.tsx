@@ -7,7 +7,8 @@ import "../i18n";
 import { setLang } from "../i18n";
 import { AppRoutes } from "../App";
 import type { SegmentationReport } from "../lib/api";
-import { fitsProject } from "../pages/Dataset";
+import contract from "../contract.json";
+import { fitsProject, type TaskOptions } from "../lib/options";
 import { hasArtifact } from "../pages/ExperimentDetail";
 import { maskOutputs, sameImage } from "./MaskResults";
 import { absentClasses, SegmentationReportView, sortSamples } from "./SegmentationReport";
@@ -31,6 +32,8 @@ const report: SegmentationReport = {
   best_metric: "mIoU", epoch: 3, best_epoch: 2,
 };
 
+const tasks = contract.project_options.tasks as Record<string, TaskOptions>;
+
 describe("segmentation report helpers", () => {
   it("orders samples worst first, by wrong pixels or by name", () => {
     expect(sortSamples(report.samples, "worst").map((s) => s.index)).toEqual([2, 1, 0]);
@@ -41,12 +44,12 @@ describe("segmentation report helpers", () => {
     expect(absentClasses(report)).toEqual(["disc"]);
   });
   it("matches recipes to project kinds", () => {
-    expect(fitsProject("semantic_seg", "semantic_seg")).toBe(true);
-    expect(fitsProject("detect", "semantic_seg")).toBe(false);
-    expect(fitsProject("semantic_seg", "detect")).toBe(false);
-    expect(fitsProject("instance_seg", "detect")).toBe(true);
-    expect(fitsProject(undefined, "detect")).toBe(true);
-    expect(fitsProject("classify", "classify")).toBe(true);
+    expect(fitsProject("semantic_seg", tasks.semantic_seg)).toBe(true);
+    expect(fitsProject("detect", tasks.semantic_seg)).toBe(false);
+    expect(fitsProject("semantic_seg", tasks.detect)).toBe(false);
+    expect(fitsProject("instance_seg", tasks.detect)).toBe(true);
+    expect(fitsProject(undefined, tasks.detect)).toBe(true);
+    expect(fitsProject("classify", tasks.classify)).toBe(true);
   });
   it("asks for a report only when the job wrote it", () => {
     const job = { artifacts: ["segmentation.json"] } as never;

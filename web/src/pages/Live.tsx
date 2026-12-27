@@ -144,7 +144,7 @@ function StreamView({ s, result, onStop, stopping }: { s: LiveStream; result: un
       <Card title={s.recipe.split("/").pop()} extra={active(s) ? <Button onClick={onStop} disabled={stopping}>{t("live.stop")}</Button> : undefined}>
         {s.error && <ErrorBox error={new Error(s.error)} />}
         {s.state === "starting" ? <Empty>{t("live.starting")}</Empty> : s.frames > 0 && (
-          <img src={`/api/streams/${s.id}/${active(s) ? "video" : "picture"}`} alt={t("live.picture")} data-testid="live-picture" className="block h-auto w-full rounded-lg" />
+          <img src={api.streamUrl(s.id, active(s))} alt={t("live.picture")} data-testid="live-picture" className="block h-auto w-full rounded-lg" />
         )}
         <dl className="mt-4 mb-0 grid grid-cols-2 gap-3 sm:grid-cols-4">
           {facts.map(([k, v, note]) => (

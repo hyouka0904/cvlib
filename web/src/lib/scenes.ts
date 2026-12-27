@@ -1,5 +1,6 @@
 // Scenes and 3-D files (cvlib/server/scenes_api.py).
-import { ApiError, post, request, type Job } from "./api";
+import type { Job } from "./api";
+import { apiUrl, ask, json, post, request } from "./http";
 
 export type Split = "train" | "test" | "unused";
 export interface SceneRow { name: string; views: number; train?: number; test?: number; unused?: number; source?: string; created?: number; error: string | null; snapshots: Snapshot[] }
@@ -33,16 +34,8 @@ export const viewerUrl = (...s: Source[]) => `/3d?${new URLSearchParams(s.map((x
 const at = (name: string, more = "") => `/scenes/${encodeURIComponent(name)}${more}`;
 const snap = (s?: string) => (s ? `snapshot=${encodeURIComponent(s)}` : "");
 
-async function bytes(url: string): Promise<ArrayBuffer> {
-  const res = await fetch(`/api${url}`);
-  if (!res.ok) {
-    const body = (await res.json().catch(() => ({}))) as { detail?: unknown };
-    throw new ApiError(res.status, typeof body.detail === "string" ? body.detail : res.statusText);
-  }
-  return res.arrayBuffer();
-}
-
-const put = (body: unknown) => ({ method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+const bytes = async (path: string): Promise<ArrayBuffer> => (await ask(path)).arrayBuffer();
+const put = (body: unknown) => json("PUT", body);
 
 export const scenesApi = {
   list: () => request<SceneRow[]>("/scenes"),
@@ -57,7 +50,7 @@ export const scenesApi = {
   snapshot: (name: string) => post<Scene>(at(name, "/snapshots"), {}),
   exportTo: (name: string, body: { out: string; format: string; undistort: boolean; snapshot?: string | null }) => post<{ path: string }>(at(name, "/export"), body),
   photo: (name: string, view: string, o: { points?: boolean; size?: number; snapshot?: string } = {}) =>
-    `/api${at(name, `/photo?view=${encodeURIComponent(view)}&points=${o.points ? "true" : "false"}&size=${o.size ?? 0}&${snap(o.snapshot)}`)}`,
+    apiUrl(at(name, `/photo?view=${encodeURIComponent(view)}&points=${o.points ? "true" : "false"}&size=${o.size ?? 0}&${snap(o.snapshot)}`)),
   points: async (name: string, s?: string) => unpack(await bytes(at(name, `/points?${snap(s)}`))),
   shape: async (s: Source) => unpack(await bytes(`/shape?${query(s)}`)),
   raw: (s: Source) => bytes(`/shape/raw?${query(s)}`),

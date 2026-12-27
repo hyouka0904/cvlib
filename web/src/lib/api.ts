@@ -1,5 +1,6 @@
 // Typed client for the cvlib server API (cvlib/server/app.py).
 import type { ActionResults, ActionRun, PoseJob } from "./actions";
+import { ApiError, apiUrl, ask, post, request } from "./http";
 import type { NodeCatalog, PIssue, PSpec } from "./pipeline";
 import type { Skeleton } from "./keypoints";
 
@@ -204,33 +205,6 @@ export interface PredictResult {
 export interface KptPoint { name: string; x: number; y: number; score: number }
 export interface KptInstance { index: number; box: [number, number, number, number]; keypoints: KptPoint[]; score: number }
 
-export class ApiError extends Error {
-  /** ``by``: who changed what a save was refused for (409). */
-  constructor(public status: number, message: string, public by = "") {
-    super(message);
-  }
-}
-
-export async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(`/api${path}`, init);
-  if (!res.ok) {
-    let msg = res.statusText;
-    try {
-      const body = await res.json();
-      msg = typeof body.detail === "string" ? body.detail : JSON.stringify(body.detail ?? body);
-    } catch {
-      /* not JSON */
-    }
-    throw new ApiError(res.status, msg);
-  }
-  if (res.status === 204) return undefined as T; // the server calls the empty answer JSON
-  const type = res.headers.get("content-type") ?? "";
-  return (type.includes("json") ? res.json() : res.text()) as Promise<T>;
-}
-
-export const post = <T>(path: string, body: unknown) =>
-  request<T>(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
-
 export interface PipelineFile { name: string; modified: number; path: string; description?: string; nodes?: Record<string, string>; error?: string }
 export interface PipelineDoc { name: string; yaml: string; spec: PSpec | null; modified: number; issues: PIssue[] }
 export interface PipelineTemplate { name: string; description: string; nodes: Record<string, string> }
@@ -288,7 +262,7 @@ export const pipelines = {
   validate: (spec: PSpec, deep = false) => post<{ valid: boolean; issues: PIssue[] }>("/pipeline/validate", { spec, deep }),
   list: () => request<PipelineFile[]>("/pipelines"),
   get: (name: string) => request<PipelineDoc>(`/pipelines/${encodeURIComponent(name)}`),
-  exportUrl: (name: string) => `/api/pipelines/${encodeURIComponent(name)}?raw=true`,
+  exportUrl: (name: string) => apiUrl(`/pipelines/${encodeURIComponent(name)}?raw=true`),
   save: (name: string, body: { spec?: PSpec; yaml?: string; overwrite?: boolean; modified?: number | null }) =>
     send<{ name: string; modified: number; spec: PSpec; issues: PIssue[] }>("PUT", `/pipelines/${encodeURIComponent(name)}`, body),
   duplicate: (name: string, to: string) => post<{ name: string }>(`/pipelines/${encodeURIComponent(name)}/duplicate`, { name: to }),
@@ -303,12 +277,12 @@ export const pipelines = {
   poses: (job: number, sequence: string, node?: string, raw = false) =>
     request<PoseFrames>(`/jobs/${job}/tracking/poses?${new URLSearchParams({ sequence, ...(node ? { node } : {}), ...(raw ? { raw: "true" } : {}) })}`),
   poseSeriesUrl: (job: number, sequence: string, track: number, node?: string, format: "csv" | "json" = "csv", raw = false) =>
-    `/api/jobs/${job}/tracking/poses/series?${new URLSearchParams({ sequence, track: String(track), format, ...(node ? { node } : {}), ...(raw ? { raw: "true" } : {}) })}`,
-  poseExportUrl: (job: number, node?: string) => `/api/jobs/${job}/tracking/poses/export${node ? `?${new URLSearchParams({ node })}` : ""}`,
+    apiUrl(`/jobs/${job}/tracking/poses/series?${new URLSearchParams({ sequence, track: String(track), format, ...(node ? { node } : {}), ...(raw ? { raw: "true" } : {}) })}`),
+  poseExportUrl: (job: number, node?: string) => apiUrl(`/jobs/${job}/tracking/poses/export${node ? `?${new URLSearchParams({ node })}` : ""}`),
   poseJobs: () => request<PoseJob[]>("/pose-jobs"),
   actionRuns: (job: number, node?: string) => request<ActionRun[]>(`/jobs/${job}/tracking/actions${node ? `?${new URLSearchParams({ node })}` : ""}`),
   actions: (job: number, sequence?: string) => request<ActionResults>(`/jobs/${job}/actions?${new URLSearchParams({ windows: "false", ...(sequence ? { sequence } : {}) })}`),
-  frameUrl: (job: number, sequence: string, f: number, maxSide = 1280) => `/api/jobs/${job}/tracking/frame?${new URLSearchParams({ sequence, f: String(f), max_side: String(maxSide) })}`,
+  frameUrl: (job: number, sequence: string, f: number, maxSide = 1280) => apiUrl(`/jobs/${job}/tracking/frame?${new URLSearchParams({ sequence, f: String(f), max_side: String(maxSide) })}`),
   toAnnotation: (job: number, body: { dataset_id: number; sequence: string; node?: string; include_lost?: boolean; tolerance?: number }) =>
     post<{ item_id: number; dataset_id: number; project_id: number; tracks: number; keyframes: number; id_offset: number }>(`/jobs/${job}/tracking/to-annotation`, body),
 };
@@ -360,6 +334,8 @@ export interface StudyTable {
 
 const compareQuery = (jobs: number[], papers: string[], lang: string) => new URLSearchParams({ jobs: jobs.join(","), papers: papers.join(","), lang }).toString();
 
+const filePath = (id: number, name: string) => `/jobs/${id}/files/${name.split("/").map(encodeURIComponent).join("/")}`;
+
 export const api = {
   system: () => request<SystemInfo>("/system"),
   recipes: () => request<Recipe[]>("/recipes"),
@@ -389,7 +365,7 @@ export const api = {
   latestVersion: () => request<{ version: string }>("/install/latest"),
   changeInstall: (action: "update" | "add" | "remove", pkg = "") => post<Installation>("/install", { action, package: pkg }),
   compare: (jobs: number[], papers: string[], lang: string) => request<Comparison>(`/compare?${compareQuery(jobs, papers, lang)}`),
-  compareExportUrl: (jobs: number[], papers: string[], lang: string, format: "md" | "csv") => `/api/compare/export?${compareQuery(jobs, papers, lang)}&format=${format}`,
+  compareExportUrl: (jobs: number[], papers: string[], lang: string, format: "md" | "csv") => apiUrl(`/compare/export?${compareQuery(jobs, papers, lang)}&format=${format}`),
   leaderboard: () => request<LeaderRow[]>("/leaderboard"),
   runLeaderboard: (body: { recipes: string[]; kind: "eval" | "bench"; limit: number | null }) =>
     post<{ jobs: Job[]; errors: { recipe: string; error: string }[] }>("/leaderboard/run", body),
@@ -418,7 +394,7 @@ export const api = {
   studyExportUrl: (id: number, format: "tex" | "md" | "csv", lang: string, metrics: string[]) => {
     const q = new URLSearchParams({ format, lang });
     metrics.forEach((m) => q.append("metrics", m));
-    return `/api/studies/${id}/export?${q}`;
+    return apiUrl(`/studies/${id}/export?${q}`);
   },
   scoreTest: (id: number) => post<Job>(`/jobs/${id}/test`, {}),
   action: (id: number, action: "pause" | "resume" | "cancel") => post<Job>(`/jobs/${id}/${action}`, {}),
@@ -432,26 +408,26 @@ export const api = {
   },
   // file names come from the user's images: "#", "?" and "%" must not end up as URL syntax
   /** The same video as pictures, for a browser without its codec. */
-  playUrl: (id: number, name: string) => `/api/jobs/${id}/play/${name.split("/").map(encodeURIComponent).join("/")}`,
-  fileUrl: (id: number, name: string) => `/api/jobs/${id}/files/${name.split("/").map(encodeURIComponent).join("/")}`,
+  playUrl: (id: number, name: string) => apiUrl(`/jobs/${id}/play/${name.split("/").map(encodeURIComponent).join("/")}`),
+  fileUrl: (id: number, name: string) => apiUrl(filePath(id, name)),
   /** A text file of a job's folder; an ApiError when the server does not have it. */
   fileText: async (id: number, name: string) => {
-    const res = await fetch(api.fileUrl(id, name));
-    if (!res.ok) throw new ApiError(res.status, `${name}: ${res.statusText || res.status}`);
+    const res = await ask(filePath(id, name)).catch((e: ApiError) => { throw new ApiError(e.status, `${name}: ${e.message || e.status}`); });
     return res.text();
   },
   result: (id: number) => request<Record<string, unknown>>(`/jobs/${id}/result`),
   classification: (id: number) => request<ClassificationReport>(`/jobs/${id}/classification`),
-  sampleUrl: (id: number, index: number) => `/api/jobs/${id}/classification/samples/${index}`,
+  sampleUrl: (id: number, index: number) => apiUrl(`/jobs/${id}/classification/samples/${index}`),
   segmentation: (id: number) => request<SegmentationReport>(`/jobs/${id}/segmentation`),
   report: (id: number) => request<TaskReport>(`/jobs/${id}/files/report.json`),
   keypoints: (id: number) => request<KeypointReport>(`/jobs/${id}/keypoints`),
-  kptSampleUrl: (id: number, index: number) => `/api/jobs/${id}/keypoints/samples/${index}/image`,
-  segSampleUrl: (id: number, index: number, kind: SegSampleKind) => `/api/jobs/${id}/segmentation/samples/${index}/${kind}`,
+  kptSampleUrl: (id: number, index: number) => apiUrl(`/jobs/${id}/keypoints/samples/${index}/image`),
+  segSampleUrl: (id: number, index: number, kind: SegSampleKind) => apiUrl(`/jobs/${id}/segmentation/samples/${index}/${kind}`),
   streams: () => request<LiveStream[]>("/streams"),
   stream: (id: string) => request<LiveStream & { result: unknown }>(`/streams/${id}`),
   startStream: (body: NewStream) => post<LiveStream>("/streams", body),
   stopStream: (id: string) => post<LiveStream>(`/streams/${id}/stop`, {}),
+  streamUrl: (id: string, live: boolean) => apiUrl(`/streams/${id}/${live ? "video" : "picture"}`),
   removeStream: (id: string) => request<void>(`/streams/${id}`, { method: "DELETE" }),
   predict: (file: Blob, recipe: string, weights: string, conf: number, boxes?: string, second?: Blob, overrides?: string) => {
     const form = new FormData();

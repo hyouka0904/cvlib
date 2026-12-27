@@ -4,6 +4,7 @@ import { useEffect } from "react";
 import { create } from "zustand";
 
 import type { Gpu, Job, MetricPoint } from "./api";
+import { socketUrl } from "./http";
 
 type MetricListener = (points: MetricPoint[], last: number) => void;
 
@@ -47,8 +48,7 @@ export function connectLive(queryClient: QueryClient): () => void {
   let timer: ReturnType<typeof setTimeout> | undefined;
 
   const open = () => {
-    const proto = location.protocol === "https:" ? "wss" : "ws";
-    const ws = new WebSocket(`${proto}://${location.host}/api/ws`);
+    const ws = new WebSocket(socketUrl("/ws"));
     socket = ws;
     ws.onopen = () => {
       retry = 1000;

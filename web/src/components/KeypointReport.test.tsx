@@ -4,7 +4,8 @@ import { describe, expect, it } from "vitest";
 import "../i18n";
 import { setLang } from "../i18n";
 import type { KeypointReport, KptSample } from "../lib/api";
-import { fitsProject } from "../pages/Dataset";
+import contract from "../contract.json";
+import { fitsProject, type TaskOptions } from "../lib/options";
 import { metricCharts } from "../pages/ExperimentDetail";
 import { imageOutputs, type ImageRecord } from "./ImageResults";
 import { KeypointReportView, sortKptSamples } from "./KeypointReport";
@@ -34,6 +35,8 @@ const report: KeypointReport = {
   pck_rule: { thr: 0.1, norm: "max(w, h) of the ground-truth box", counted: "visibility 2 and 1", misses: "a ground truth without a matched detection counts all its points as wrong" },
   oks: { sigmas: [0.1, 0.2, 0.2], keypoints: ["top", "left", "right"], area: "ground-truth box area" },
 };
+
+const tasks = contract.project_options.tasks as Record<string, TaskOptions>;
 
 describe("keypoint report", () => {
   it("orders images: misses, then lowest PCK, then largest error", () => {
@@ -75,10 +78,10 @@ describe("keypoint report", () => {
 
 describe("keypoint wiring", () => {
   it("matches keypoint models to keypoint projects only", () => {
-    expect(fitsProject("keypoint", "keypoint")).toBe(true);
-    expect(fitsProject("detect", "keypoint")).toBe(false);
-    expect(fitsProject("keypoint", "detect")).toBe(false);
-    expect(fitsProject("detect", "keypoint", true)).toBe(true); // training a detector on the instance boxes
+    expect(fitsProject("keypoint", tasks.keypoint)).toBe(true);
+    expect(fitsProject("detect", tasks.keypoint)).toBe(false);
+    expect(fitsProject("keypoint", tasks.detect)).toBe(false);
+    expect(fitsProject("detect", tasks.keypoint, true)).toBe(true); // training a detector on the instance boxes
   });
   it("charts PCK at every threshold together", () => {
     const charts = metricCharts(["PCK", "PCK@0.05", "PCK@0.2", "val_loss"], false, (k) => k);

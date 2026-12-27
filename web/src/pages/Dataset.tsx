@@ -17,6 +17,7 @@ import { api, type Job, type Recipe } from "../lib/api";
 import { about, ann, ITEM_STATUSES, oneClass, parseNames, queueOf, STATUS_TONE, type AttrDef, type ClassificationStats, type DatasetInfo, type Item, type ItemOrder, type KeypointStats, type GroupBy, type Readiness, type KptIssueKey, type Label, type SegmentationStats, type Snapshot, type SnapshotSplit, type TagDef } from "../lib/annotate";
 import type { Skeleton } from "../lib/keypoints";
 import { useLive } from "../lib/live";
+import { fitsProject, useProjectOptions } from "../lib/options";
 import { annotator, NOBODY } from "../lib/people";
 import { ActionDataset } from "./ActionDataset";
 
@@ -27,17 +28,23 @@ type DialogName = "explore" | "add" | "import" | "export" | "prelabel" | "train"
 export const trainsOn = (j: Job, d?: DatasetInfo) =>
   j.kind === "train" && j.overrides.some((o) => o.includes("/snapshots/") && d?.snapshots.some((s) => o.includes(s.path.replace(/\\/g, "/"))));
 
+/** The options of a kind of project; everything inside ``Dataset`` is shown once they are here. */
+const useTaskOptions = (task: string) => useProjectOptions().data!.tasks[task];
+
 export function Dataset() {
   const id = Number(useParams().id);
   const info = useQuery({ queryKey: ["ann", "dataset", id], queryFn: () => ann.dataset(id), staleTime: 0 }); // labelling changed it a moment ago
-  if (info.isLoading) return <Loading />;
+  const options = useProjectOptions();
+  if (info.isLoading || options.isLoading) return <Loading />;
   if (info.error || !info.data) return <ErrorBox error={info.error} onRetry={() => info.refetch()} />;
+  if (!options.data) return <ErrorBox error={options.error} onRetry={() => options.refetch()} />;
   return info.data.project.task === "action" ? <ActionDataset d={info.data} /> : <MediaDataset key={id} id={id} />;
 }
 
 /** A dataset of images and videos. */
 function MediaDataset({ id }: { id: number }) {
   const { t } = useTranslation();
+  const every = useProjectOptions().data!.tasks;
   const navigate = useNavigate();
   const qc = useQueryClient();
   const info = useQuery({ queryKey: ["ann", "dataset", id], queryFn: () => ann.dataset(id), staleTime: 0 }); // labelling changed it a moment ago
@@ -164,7 +171,7 @@ function MediaDataset({ id }: { id: number }) {
         <div className="flex min-w-0 flex-col gap-5">
           <ProgressCard d={d} />
           {mine.length > 0 && <JobsCard jobs={mine} />}
-          {oneClass(d.project.task) ? <ClassReadinessCard id={id} d={d} /> : d.project.task === "semantic_seg" ? <SegReadinessCard id={id} d={d} /> : d.project.task === "keypoint" ? <KptReadinessCard id={id} d={d} /> : READY_TASKS.includes(d.project.task) ? <ReadinessCard id={id} d={d} /> : <StatsCard id={id} items={d.items} />}
+          {oneClass(d.project.task) ? <ClassReadinessCard id={id} d={d} /> : d.project.task === "semantic_seg" ? <SegReadinessCard id={id} d={d} /> : d.project.task === "keypoint" ? <KptReadinessCard id={id} d={d} /> : every[d.project.task].readiness ? <ReadinessCard id={id} d={d} /> : <StatsCard id={id} items={d.items} />}
           {!["semantic_seg", "panoptic", "vos"].includes(d.project.task) && <ChecksCard id={id} />}
           {d.items > 0 && d.project.task !== "anomaly" && <SplitCard id={id} />}
           {d.items > 0 && <PeopleCard d={d} />}
@@ -466,9 +473,6 @@ function KptReadinessCard({ id, d }: { id: number; d: DatasetInfo }) {
   );
 }
 
-/** Projects whose readiness the server reports in one form. */
-const READY_TASKS = ["ocr", "anomaly", "panoptic", "vos"];
-
 /** What a snapshot of a text, anomaly, panoptic or video object dataset uses, and what is left out and why. */
 export function ReadinessList({ c, task, compact = false }: { c: Readiness; task: string; compact?: boolean }) {
   const { t } = useTranslation();
@@ -572,17 +576,13 @@ function AddImagesDialog({ open, onClose, id, task }: { open: boolean; onClose: 
   );
 }
 
-const FORMATS = ["coco", "yolo", "voc", "mot"] as const;
-/** Formats a project can exchange: image classes travel only in COCO-style classification files. */
-const TASK_FORMATS: Record<string, readonly string[]> = { rotated: ["coco", "dota", "yolo"], ocr: ["icdar", "coco"], anomaly: ["mvtec", "coco"], panoptic: ["coco"], vos: ["davis"], classify: ["folders", "coco"], video: ["folders", "coco"], semantic_seg: ["masks", "coco"] };
-const formatsFor = (task: string): readonly string[] => TASK_FORMATS[task] ?? (task === "keypoint" ? (["coco"] as const) : FORMATS);
-const exportFormatsFor = (task: string): readonly string[] => (task === "keypoint" ? (["coco", "pose"] as const) : task === "semantic_seg" ? (["masks"] as const) : task === "video" ? (["coco"] as const) : formatsFor(task));
-const formatHint = (task: string, format: string) => (format === "folders" ? "data.format_hint_folders" : oneClass(task) ? "data.format_hint_classes" : task === "keypoint" ? "data.format_hint_keypoints" : task === "semantic_seg" ? (format === "coco" ? "data.format_hint_outlines" : "data.format_hint_masks") : TASK_FORMATS[task] ? `data.format_hint_${task}_${format}` : `data.format_hint_${format}`);
+const formatHint = (task: string, format: string) => (format === "folders" ? "data.format_hint_folders" : oneClass(task) ? "data.format_hint_classes" : task === "keypoint" ? "data.format_hint_keypoints" : task === "semantic_seg" ? (format === "coco" ? "data.format_hint_outlines" : "data.format_hint_masks") : task === "detect" ? `data.format_hint_${format}` : `data.format_hint_${task}_${format}`);
 
 function ImportDialog({ open, onClose, id, task }: { open: boolean; onClose: () => void; id: number; task: string }) {
   const { t } = useTranslation();
+  const formats = useTaskOptions(task).import_formats;
   const classify = oneClass(task);
-  const [format, setFormat] = useState<string>(formatsFor(task)[0]);
+  const [format, setFormat] = useState<string>(formats[0]);
   const [mode, setMode] = useState<"replace" | "append">("replace");
   const [file, setFile] = useState<File | null>(null);
   const [polygons, setPolygons] = useState(true); // a detector is trained on the boxes around them
@@ -592,7 +592,7 @@ function ImportDialog({ open, onClose, id, task }: { open: boolean; onClose: () 
       <form className="flex flex-col gap-4" onSubmit={(e) => { e.preventDefault(); if (file) run.mutate(); }}>
         <Field label={t("data.format")} htmlFor="im-format" hint={t(formatHint(task, format), about(task))}>
           <select id="im-format" value={format} onChange={(e) => setFormat(e.target.value)} className={inputCls}>
-            {formatsFor(task).map((f) => <option key={f} value={f}>{t(`data.fmt_${f}`)}</option>)}
+            {formats.map((f) => <option key={f} value={f}>{t(`data.fmt_${f}`)}</option>)}
           </select>
         </Field>
         <Field label={t("data.file")} htmlFor="im-file">
@@ -617,7 +617,8 @@ function ImportDialog({ open, onClose, id, task }: { open: boolean; onClose: () 
 
 function ExportDialog({ open, onClose, id, task }: { open: boolean; onClose: () => void; id: number; task: string }) {
   const { t } = useTranslation();
-  const [format, setFormat] = useState<string>(exportFormatsFor(task)[0]);
+  const formats = useTaskOptions(task).export_formats;
+  const [format, setFormat] = useState<string>(formats[0]);
   const [allItems, setAll] = useState(false);
   const [step, setStep] = useState(1);
   const [pending, setPending] = useState(false);
@@ -626,7 +627,7 @@ function ExportDialog({ open, onClose, id, task }: { open: boolean; onClose: () 
       <div className="flex flex-col gap-4">
         <Field label={t("data.format")} htmlFor="ex-format">
           <select id="ex-format" value={format} onChange={(e) => setFormat(e.target.value)} className={inputCls}>
-            {exportFormatsFor(task).map((f) => <option key={f} value={f}>{t(`data.fmt_${f}`)}</option>)}
+            {formats.map((f) => <option key={f} value={f}>{t(`data.fmt_${f}`)}</option>)}
           </select>
         </Field>
         <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={allItems} onChange={(e) => setAll(e.target.checked)} />{t("data.export_all")}</label>
@@ -638,19 +639,6 @@ function ExportDialog({ open, onClose, id, task }: { open: boolean; onClose: () 
       </div>
     </Modal>
   );
-}
-
-// tasks a project's labels also serve in training: a keypoint project's instance boxes train the detector of a
-// detect → keypoints pipeline, the classes of a box project's images a multi-label classifier, ...
-const ALSO_TRAINS: Record<string, string[]> = { keypoint: ["detect"], detect: ["multilabel", "rotated"], classify: ["retrieval"], action: ["video", "interaction"] };
-// their pre-labelling needs a model of the task, not a detector
-const KIT_TASKS = ["rotated", "ocr", "anomaly", "panoptic", "vos"];
-
-/** Whether a recipe of ``recipeTask`` can pre-label (or, with ``training``, train on) a project of ``projectTask``. */
-export function fitsProject(recipeTask: string | undefined | null, projectTask: string, training = false): boolean {
-  const r = recipeTask ?? "detect";
-  if (training && ALSO_TRAINS[projectTask]?.includes(r)) return true;
-  return r === projectTask || (projectTask === "detect" && r === "instance_seg");
 }
 
 function useRecipes(open: boolean) {
@@ -665,29 +653,31 @@ function publishedFirst(rows: Recipe[]): Recipe[] {
 
 function PrelabelDialog({ open, onClose, d }: { open: boolean; onClose: () => void; d: DatasetInfo }) {
   const { t } = useTranslation();
+  const options = useTaskOptions(d.project.task);
   const qc = useQueryClient();
   const recipes = useRecipes(open);
   const trained = useQuery({ queryKey: ["jobs", "trained"], queryFn: () => api.jobs({ status: ["done"], limit: 100 }), enabled: open });
   const [picked, setSource] = useState<"job" | "recipe" | null>(null);
   const [jobId, setJobId] = useState<number | null>(null);
-  const [recipe, setRecipe] = useState("builtin/recipes/yolox_s_coco.yaml");
-  const [weights, setWeights] = useState("yolox_s");
+  const [recipe, setRecipe] = useState(options.prelabel_recipe ?? "");
+  const [typed, setWeights] = useState<string | null>(null); // null: what is known for the recipe
   const classify = oneClass(d.project.task);
   const seg = d.project.task === "semantic_seg";
   const kpt = d.project.task === "keypoint";
-  const kit = KIT_TASKS.includes(d.project.task), vos = d.project.task === "vos";
-  const imageLevel = classify || seg || kpt || kit; // no video frames or error analysis (keypoints: points inside drawn boxes)
+  const vos = d.project.task === "vos";
+  const imageLevel = !options.analyze, kit = imageLevel && !classify && !seg && !kpt; // imageLevel: no video frames or error analysis; kit: with words of its own
   // models of the project's kind (a job whose recipe is unknown stays listed)
   const taskOf = new Map((recipes.data ?? []).map((r) => [r.id, r.task ?? "detect"]));
   const onThis = (j: Job) => j.overrides.some((o) => d.snapshots.some((s) => o.includes(s.path.replace(/\\/g, "/") + "/")));
   const trainJobs = (trained.data?.jobs ?? []).filter((j) => j.kind === "train"
-    && (!j.recipe_id || !taskOf.has(j.recipe_id) || fitsProject(taskOf.get(j.recipe_id), d.project.task)))
+    && (!j.recipe_id || !taskOf.has(j.recipe_id) || fitsProject(taskOf.get(j.recipe_id), options)))
     .sort((a, b) => Number(onThis(b)) - Number(onThis(a))); // trained on this dataset first
   // until a model was trained on this dataset, and for video objects, a published one is the better guess
   // (a class list of its own is known only to a model trained on it)
-  const ownOnly = classify || seg || ["rotated", "panoptic", "anomaly"].includes(d.project.task);
+  const ownOnly = options.own_model_only;
   const source = picked ?? (ownOnly ? "job" : d.project.task === "vos" || (trained.data && !(trainJobs.length && (d.project.task !== "detect" || onThis(trainJobs[0])))) ? "recipe" : "job");
-  const chooseRecipe = (id: string) => { setRecipe(id); setWeights(recipes.data?.find((r) => r.id === id)?.weights ?? ""); };
+  const weights = typed ?? (vos ? "" : recipes.data?.find((r) => r.id === recipe)?.weights ?? "");
+  const chooseRecipe = (id: string) => { setRecipe(id); setWeights(null); };
   const [conf, setConf] = useState(classify ? 0 : seg ? 0.5 : kpt ? 0.2 : 0.3);
   const [videoStep, setVideoStep] = useState(5);
   const [mode, setMode] = useState("unlabeled");
@@ -695,10 +685,10 @@ function PrelabelDialog({ open, onClose, d }: { open: boolean; onClose: () => vo
   const [seconds, setSeconds] = useState("2");
   const stretch = d.project.task === "video" && pieces ? Number(seconds) || 0 : undefined;
   const useJob = source === "job" && trainJobs.length > 0;
-  const fitting = (recipes.data ?? []).filter((r) => fitsProject(r.task, d.project.task));
+  const fitting = (recipes.data ?? []).filter((r) => fitsProject(r.task, options));
   useEffect(() => {
-    if (open && imageLevel && fitting.length && !fitting.some((r) => r.id === recipe)) { const first = (vos && fitting.find((r) => r.id.endsWith("stcn_davis.yaml"))) || publishedFirst(fitting)[0]; setRecipe(first.id); setWeights(vos ? "" : first.weights ?? ""); }
-  }, [open, imageLevel, fitting, recipe, vos]);
+    if (open && fitting.length && !fitting.some((r) => r.id === recipe)) { setRecipe(publishedFirst(fitting)[0].id); setWeights(null); }
+  }, [open, fitting, recipe]);
   const run = useMutation({
     mutationFn: () => ann.prelabel(d.id, useJob ? { job_id: jobId ?? trainJobs[0].id, conf, mode, video_step: videoStep, stretch } : { recipe, weights: weights || undefined, conf, mode, video_step: videoStep, stretch }),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["jobs"] }),
@@ -758,16 +748,6 @@ function PrelabelDialog({ open, onClose, d }: { open: boolean; onClose: () => vo
   );
 }
 
-/** The dataset of the first steps (cvlib/annotate/practice.py) and the tiny model that trains on it without a GPU. */
-const PRACTICE = "Practice shapes";
-const PRACTICE_RECIPE = "builtin/recipes/yolox_synthetic_smoke.yaml";
-
-/** Small recipes made for own data, the first choice of their tasks (detection: see TrainDialog). */
-const START_WITH: Record<string, string> = { classify: "builtin/recipes/resnet18_cls.yaml", video: "builtin/recipes/r2plus1d_r18_video.yaml", semantic_seg: "builtin/recipes/resnet18_seg.yaml", keypoint: "builtin/recipes/resnet18_kpt.yaml" };
-
-/** Published weights of another model that fit all but the new parts of a recipe without weights of its own. */
-const CLOSE_WEIGHTS: Record<string, string> = { "builtin/recipes/yolox_s_seg_coco.yaml": "yolox_s" };
-
 /** The other datasets of the project, with their counts. */
 function useSiblings(d: DatasetInfo, enabled: boolean): DatasetInfo[] {
   const projects = useQuery({ queryKey: ["ann", "projects"], queryFn: ann.projects, enabled, staleTime: 0 });
@@ -777,6 +757,7 @@ function useSiblings(d: DatasetInfo, enabled: boolean): DatasetInfo[] {
 
 export function TrainDialog({ open, onClose, d, snapshot }: { open: boolean; onClose: () => void; d: DatasetInfo; snapshot: Snapshot | null }) {
   const { t } = useTranslation();
+  const known = useProjectOptions().data!, options = known.tasks[d.project.task];
   const qc = useQueryClient();
   const recipes = useRecipes(open);
   const [val, setVal] = useState(0.2);
@@ -785,7 +766,7 @@ export function TrainDialog({ open, onClose, d, snapshot }: { open: boolean; onC
   const [step, setStep] = useState(5);
   const [also, setAlso] = useState<number[]>([]);
   const more = useSiblings(d, open && !snapshot);
-  const [recipe, setRecipe] = useState(d.project.name === PRACTICE ? PRACTICE_RECIPE : START_WITH[d.project.task] ?? "builtin/recipes/yolox_s_voc.yaml");
+  const [recipe, setRecipe] = useState((d.project.name === known.practice.project ? known.practice.recipe : options.train_recipe) ?? "");
   const [typed, setWeights] = useState<string | null>(null); // null: what is known for the recipe
   const [epochs, setEpochs] = useState("");
   const [size, setSize] = useState(""); // of a batch
@@ -793,18 +774,18 @@ export function TrainDialog({ open, onClose, d, snapshot }: { open: boolean; onC
   const seg = d.project.task === "semantic_seg";
   const kpt = d.project.task === "keypoint";
   const action = d.project.task === "action";
-  const kit = KIT_TASKS.includes(d.project.task), counted = READY_TASKS.includes(d.project.task);
+  const counted = options.readiness;
   const [partial, setPartial] = useState(false);
-  const small = START_WITH[d.project.task];
-  const fitting = (recipes.data ?? []).filter((r) => fitsProject(r.task, d.project.task, true))
+  const small = options.train_recipe;
+  const fitting = (recipes.data ?? []).filter((r) => fitsProject(r.task, options, true))
     .sort((a, b) => Number(b.id === small) - Number(a.id === small) || Number((a.task ?? "detect") !== d.project.task) - Number((b.task ?? "detect") !== d.project.task) || Number(a.id.includes("_smoke")) - Number(b.id.includes("_smoke"))); // the project's own task first, recipes that only try a path last
   useEffect(() => {
-    if (open && (classify || seg || kpt || action || kit) && fitting.length && !fitting.some((r) => r.id === recipe)) setRecipe(fitting[0].id);
+    if (open && fitting.length && !fitting.some((r) => r.id === recipe)) setRecipe(fitting[0].id);
     // a keypoint project trains its keypoint model or, on the same boxes, a detector
-  }, [open, classify, seg, kpt, action, kit, fitting, recipe]);
+  }, [open, fitting, recipe]);
   const chosen = recipes.data?.find((r) => r.id === recipe);
   const start = chosen?.pretrained;
-  const official = chosen?.weights || CLOSE_WEIGHTS[recipe] || "";
+  const official = chosen?.weights || known.close_weights[recipe] || "";
   const weights = typed ?? official;
   const own = weights.trim() || start?.source || start?.path;
   const stats = useQuery({ queryKey: ["ann", "stats", d.id, "train", open, also], queryFn: () => ann.stats(d.id, also), placeholderData: (p) => p, enabled: open && (classify || seg || kpt || counted) && !snapshot });
@@ -859,7 +840,7 @@ export function TrainDialog({ open, onClose, d, snapshot }: { open: boolean; onC
         )}
         {!snapshot && done > 0 && (val === 0 || done === 1) && <p role="alert" className="m-0 text-sm text-gold">{t(done === 1 ? "data.no_val_single" : "data.no_val")}</p>}
         {d.project.task === "detect" && !snapshot && pending > 0 && <p role="alert" className="m-0 text-sm text-gold">{t("data.pending_done", { count: pending })}</p>}
-        {!snapshot && !classify && !seg && !kpt && !action && !kit && videos && <FrameStep id="tr-step" value={step} onChange={setStep} />}
+        {!snapshot && options.analyze && videos && <FrameStep id="tr-step" value={step} onChange={setStep} />}
         <Field label={t("inf.recipe")} htmlFor="tr-recipe" hint={t(kpt ? "data.recipe_hint_kpt" : action ? "act.recipe_hint" : "data.recipe_hint")}>
           <select id="tr-recipe" value={recipe} onChange={(e) => { setRecipe(e.target.value); setWeights(null); }} className={inputCls}>
             {fitting.map((r) => <option key={r.id} value={r.id}>{r.name}{r.task && r.task !== "detect" ? ` · ${t(`task.${r.task}`)}` : ""}</option>)}

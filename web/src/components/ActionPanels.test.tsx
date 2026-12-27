@@ -7,7 +7,8 @@ import { setLang } from "../i18n";
 import type { ActionResults, ActionRun, ActionSegment } from "../lib/actions";
 import type { ClassificationReport } from "../lib/api";
 import { ActionDataset } from "../pages/ActionDataset";
-import { fitsProject } from "../pages/Dataset";
+import contract from "../contract.json";
+import { fitsProject, type TaskOptions } from "../lib/options";
 import { ActionPanel, LabelPanel, RecogniseDialog, useActionLabels } from "./ActionPanels";
 import { ClassificationReportView } from "./ClassificationReport";
 
@@ -33,12 +34,18 @@ beforeEach(() => {
     return new Response(JSON.stringify(body), { headers: { "content-type": "application/json" } });
   }));
 });
-const show = (el: React.ReactNode) => render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><MemoryRouter>{el}</MemoryRouter></QueryClientProvider>);
+const show = (el: React.ReactNode) => {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  client.setQueryData(["project-options"], contract.project_options); // the dataset page waits for them
+  return render(<QueryClientProvider client={client}><MemoryRouter>{el}</MemoryRouter></QueryClientProvider>);
+};
 
 function Labels({ frame, track = 1 }: { frame: number; track?: number | null }) {
   const labels = useActionLabels(5, "a", "json", 3);
   return <LabelPanel labels={labels} job={5} seq="a" node="json" track={track} frame={frame} span={{ start: 0, end: 59 }} fps={10} onJump={() => undefined} />;
 }
+
+const tasks = contract.project_options.tasks as Record<string, TaskOptions>;
 
 describe("action labels", () => {
   it("saves a segment of the selected track with both frames and the class", async () => {
@@ -135,9 +142,9 @@ describe("action dataset", () => {
     expect(links.map((a) => a.getAttribute("href"))).toEqual(["/tracking/5?seq=b&dataset=3"]);
   });
   it("trains with action recipes only", () => {
-    expect(fitsProject("action", "action")).toBe(true);
-    expect(fitsProject("keypoint", "action", true)).toBe(false);
-    expect(fitsProject("action", "detect")).toBe(false);
+    expect(fitsProject("action", tasks.action, true)).toBe(true);
+    expect(fitsProject("keypoint", tasks.action, true)).toBe(false);
+    expect(fitsProject("action", tasks.detect)).toBe(false);
   });
 });
 

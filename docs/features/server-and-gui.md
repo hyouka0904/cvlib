@@ -21,10 +21,11 @@ A FastAPI server with the REST API under `/api`, live updates on `/api/ws`, and 
 | [`cvlib/server/annotate_api.py`](../../cvlib/server/annotate_api.py) | `/api/annotate/...` ([Annotation](annotation.md)) |
 | [`cvlib/server/pipeline_api.py`](../../cvlib/server/pipeline_api.py) | `/api/pipeline...`, `/api/pipelines...`, `/api/jobs/{id}/tracking...` ([Pipelines](pipelines.md)) |
 | [`cvlib/catalog.py`](../../cvlib/catalog.py) | Recipes, graphs, components, benchmark records, weights, leaderboard |
-| [`cvlib/server/inference.py`](../../cvlib/server/inference.py) | `InferenceService` ([Inference](inference-export-weights.md)) |
+| [`cvlib/server/gui.py`](../../cvlib/server/gui.py) | `mount_gui`: the built GUI on `/`, the only part of the server that knows it |
+| [`cvlib/projects.py`](../../cvlib/projects.py) | What each kind of project offers: formats, fitting models, first recipes; for the CLI and, through `GET /annotate/options`, the GUI |
 | [`cvlib/server/system.py`](../../cvlib/server/system.py) | GPU (nvidia-smi or torch), CPU and disk status |
 | [`cvlib/server/scenes_api.py`](../../cvlib/server/scenes_api.py) | `/api/scenes...`, `/api/shape` ([3-D scenes](scenes.md)) |
-| [`web/`](../../web/) | The GUI (Vite, React, TypeScript) |
+| [`web/`](../../web/) | The GUI (Vite, React, TypeScript); [`src/lib/http.ts`](../../web/src/lib/http.ts) is its only way to the server |
 
 ## API
 
@@ -35,7 +36,7 @@ A FastAPI server with the REST API under `/api`, live updates on `/api/ws`, and 
 | Comparison | `GET /compare`, `GET /compare/export` ([Comparison report](comparison-report.md)) |
 | Studies | `GET /studies`, `POST /studies`, `GET /studies/parts`, `POST /studies/check`, `GET /studies/{id}`, `GET /studies/{id}/export`, `POST /studies/{id}/cancel` ([Experiment design](experiment-design.md)) |
 | Analyses | `GET /analysis/options`, `POST /analysis`, `GET /analysis/{id}`, `POST /analysis/{id}/figure`, `GET /compare/samples`, `POST /explain`, `POST /explain/parts` ([Model analysis](model-analysis.md)); `POST /preview` ([Data exploration](data-exploration.md)) |
-| External models | `GET /external`, `POST /external`, `POST /external/check`, `GET /external/data`, `GET /external/template` ([External models](external-models.md)) |
+| External models | `GET /external`, `POST /external`, `POST /external/check`, `GET /external/options` (per task: `runs`, `formats`, `nms`, `resize`), `GET /external/data`, `GET /external/template` ([External models](external-models.md)) |
 | 3-D scenes and files | `/scenes…`, `/colmap`, `/shape` ([3-D scenes](scenes.md#api)) |
 | Jobs | `GET /jobs`, `POST /jobs`, `POST /sweeps`, `GET /jobs/{id}` (with `command`, the recipe's model `task` and `artifacts`, the report files the job has written; a training also has `checkpoint`, its best or last weights), `POST /jobs/{id}/{action}` (cancel / pause / resume), `GET /jobs/{id}/log`, `/metrics`, `/result`, `/files/{name}` |
 | Classification reports | `GET /jobs/{id}/classification` (confusion matrix, per-class counts, every validation image's prediction; `include_predictions=false` leaves those out), `GET /jobs/{id}/classification/samples/{index}` (the image of one prediction) |
@@ -45,7 +46,7 @@ A FastAPI server with the REST API under `/api`, live updates on `/api/ws`, and 
 | Actions | `GET /pose-jobs`, `/annotate/datasets/{id}/actions…`, `/annotate/actions/…`, `GET /jobs/{id}/tracking/actions`, `GET /jobs/{id}/actions` ([details](action-recognition.md#api)) |
 | Inference | `POST /predict` (a classifier answers with `classification`, a segmenter with `segmentation`: classes with pixel shares and a colour mask; neither with detections; a keypoint model takes an optional `boxes` field, JSON `[[x, y, w, h], ...]`, and answers with `keypoints` per box and the `skeleton`), `POST /uploads` |
 | Live streams | `POST /streams`, `GET /streams`, `GET /streams/{id}`, `/video` (Motion JPEG), `/picture`, `POST /streams/{id}/stop`, `DELETE /streams/{id}` ([details](live-stream.md#api)) |
-| Annotation | `/annotate/projects…` (`task`: `detect`, `classify`, `semantic_seg`, `keypoint` with a `skeleton`, `action`, `rotated`, `ocr`, `anomaly`, `panoptic` or `vos`), `GET /annotate/skeleton-templates`, `/annotate/datasets…` (item listings carry each image's accepted and pending `tags`), `/annotate/items…` (semantic segmentation: `GET/PUT /annotate/items/{id}/mask?layer=label|pending`, zlib bytes with `X-Width` / `X-Height`; `GET …/mask.png`; `POST …/assist`: the object at clicks or a box, as a mask or, with `shape`, as a box, polygon or rotated box; panoptic: `PUT …/segments`; objects in videos: `GET/POST …/mask-frames`, `GET/PUT/DELETE …/frame/{n}/mask`; keypoints in videos: `?frame=` on `GET /annotate/items/{id}` and `PUT …/annotations`, `GET …/keypoint-frames`, `POST …/tracks`, `POST /annotate/datasets/{id}/poses`), `/annotate/snapshots/{id}/train` |
+| Annotation | `/annotate/projects…` (`task`: `detect`, `classify`, `semantic_seg`, `keypoint` with a `skeleton`, `action`, `rotated`, `ocr`, `anomaly`, `panoptic` or `vos`), `GET /annotate/skeleton-templates`, `GET /annotate/options` (per task: `import_formats`, `export_formats`, `train_tasks`, `prelabel_tasks`, `train_recipe`, `prelabel_recipe`, `own_model_only`, `analyze`, `readiness`; also `practice` and `close_weights`), `/annotate/datasets…` (item listings carry each image's accepted and pending `tags`), `/annotate/items…` (semantic segmentation: `GET/PUT /annotate/items/{id}/mask?layer=label|pending`, zlib bytes with `X-Width` / `X-Height`; `GET …/mask.png`; `POST …/assist`: the object at clicks or a box, as a mask or, with `shape`, as a box, polygon or rotated box; panoptic: `PUT …/segments`; objects in videos: `GET/POST …/mask-frames`, `GET/PUT/DELETE …/frame/{n}/mask`; keypoints in videos: `?frame=` on `GET /annotate/items/{id}` and `PUT …/annotations`, `GET …/keypoint-frames`, `POST …/tracks`, `POST /annotate/datasets/{id}/poses`), `/annotate/snapshots/{id}/train` |
 | Pipelines and tracking | `/pipeline/nodes`, `/pipeline/templates`, `/pipeline/validate`, `/pipeline/run`, `/pipelines/{name}`, `/jobs/{id}/tracking…` |
 
 All paths are under `/api`. FastAPI's generated docs are at `/docs` while the server runs.
@@ -90,7 +91,7 @@ uv sync --extra server
 cvlib serve                     # prints http://127.0.0.1:8765/?token=…
 ```
 
-Options: `--host`, `--port`, `--db`, `--reserve`, `--max-cpu-jobs`, `--others-mb`, `--ignore-others`, `--no-scheduler`,
+Options: `--host`, `--port`, `--db`, `--reserve`, `--max-cpu-jobs`, `--others-mb`, `--ignore-others`, `--no-scheduler`, `--no-gui`,
 `--no-token`, `--own-modules`, `--infer-device`, `--sam` and `--sam-weights` (smart selection in the mask editor).
 
 When another program runs the queue already ([Scheduler](scheduler.md#one-scheduler-per-queue)), the server shows it and
@@ -126,7 +127,19 @@ First steps and installation:
   newest release, `POST /api/install {action: update|add|remove, package}` runs `cvlib self …` in the background; the result
   is in `GET /api/install`.
 
-GUI development: start the server with `--no-token`, then `cd web && npm ci && npm run dev` (Vite proxies `/api` and the WebSocket to port 8765).
+### Server and GUI apart
+
+The GUI knows the server only by its HTTP API and WebSocket, and the server's code knows the GUI only in `gui.py` ([D52](../design/decisions.md#d52-server-and-gui-meet-only-at-the-api)):
+
+- Rules of a task (formats, fitting models, first recipes) come from the server; the GUI has no copy.
+- [`web/src/contract.json`](../../web/src/contract.json) lists every route with its parameters and fields. It is written by
+  [`scripts/api_contract.py`](../../scripts/api_contract.py); run that after changing a route. `tests/test_contract.py` fails when it is
+  old, and `web/src/lib/contract.test.ts` holds every request of the GUI against it. The fields of *answers* are not in it.
+- `cvlib serve --no-gui` gives the API alone. Any web server can then serve the files of `cvlib/server/static/`: it answers unknown
+  paths with `index.html` and passes `/api` (with the WebSocket `/api/ws`) on to `cvlib serve`, adding `Authorization: Bearer <key>`.
+  That web server then has to decide who may come in. `VITE_API_BASE=/other/path npm run build` makes a GUI that asks under another path.
+
+GUI development needs the key too: [Development setup](../guides/setup.md#web-gui).
 `npm run build` writes the bundle to `cvlib/server/static/`, which is git-ignored; without it `/` shows a short
 text hint. Setup details: [Development setup](../guides/setup.md).
 

@@ -1,5 +1,6 @@
 // The analyses of cvlib/analysis: types and requests (cvlib/server/analysis_api.py).
-import { ApiError, post, request, type Job } from "./api";
+import type { Job } from "./api";
+import { apiUrl, ask, json, post, request } from "./http";
 
 export type AnalysisKind = "robust" | "features" | "pictures"; // of models
 export type OtherKind = "explore" | "profile"; // of data and trainings
@@ -75,17 +76,13 @@ export const analysisApi = {
   add: (body: { analysis: AnalysisKind | OtherKind; jobs: number[]; options: Record<string, unknown> }) => post<Job>("/analysis", body),
   get: (id: number) => request<AnalysisResult>(`/analysis/${id}`),
   samples: (a: number, b: number) => request<SampleComparison>(`/compare/samples?a=${a}&b=${b}`),
-  samplesCsv: (a: number, b: number) => `/api/compare/samples.csv?a=${a}&b=${b}`,
+  samplesCsv: (a: number, b: number) => apiUrl(`/compare/samples.csv?a=${a}&b=${b}`),
   parts: (ask: ExplainAsk) => request<{ parts: ModelPart[]; classes: string[] }>("/explain/parts", form(ask)),
   explain: (ask: ExplainAsk, node: string, method: HeatMethod, wanted: number | null) =>
     request<HeatMap>("/explain", form(ask, { node, method, wanted: wanted == null ? undefined : String(wanted) })),
   /** The file of a figure and the remarks about it. */
   figure: async (id: number, format: FigureFormat, options: FigureOptions): Promise<{ file: Blob; notes: string[] }> => {
-    const res = await fetch(`/api/analysis/${id}/figure`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ format, options }) });
-    if (!res.ok) {
-      const body = (await res.json().catch(() => ({}))) as { detail?: unknown };
-      throw new ApiError(res.status, typeof body.detail === "string" ? body.detail : res.statusText);
-    }
+    const res = await ask(`/analysis/${id}/figure`, json("POST", { format, options }));
     return { file: await res.blob(), notes: JSON.parse(decodeURIComponent(res.headers.get("X-Cvlib-Notes") ?? "%5B%5D")) as string[] };
   },
 };

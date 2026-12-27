@@ -35,10 +35,12 @@ Run commands inside the environment with `uv run --no-sync <command>` or after a
 ```bash
 cd web
 npm ci
-npm run dev        # Vite dev server; /api and the WebSocket are proxied to 127.0.0.1:8765
+CVLIB_TOKEN=$(cat ~/.cvlib/server_token) npm run dev   # Vite dev server; passes /api and the WebSocket on
 ```
 
-Start the API at the same time with `cvlib serve --no-token` (port 8765). `npm run build` type-checks and writes the bundle
+Start the API at the same time with `cvlib serve` (`--no-gui` leaves out the built GUI). `CVLIB_TOKEN` is its key, which the
+first start writes to `$CVLIB_HOME/server_token`; `CVLIB_SERVER` is its address when that is not `http://127.0.0.1:8765`. Whoever
+reaches the Vite server uses that key, so keep it on this machine. `npm run build` type-checks and writes the bundle
 to `cvlib/server/static/`, which `cvlib serve` then serves at `/`. The bundle is git-ignored.
 
 ## Data and working directories

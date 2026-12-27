@@ -2,7 +2,8 @@
 import { careful } from "./conflict";
 import { annotatorHeader } from "./people";
 import { trackingLink, type ActionOverview, type LabelSegment, type PoseSource } from "./actions";
-import { ApiError, type Job } from "./api";
+import type { Job } from "./api";
+import { ApiError, apiUrl, ask, json, request } from "./http";
 import type { Skeleton } from "./keypoints";
 import { deflate, inflate, type MaskLayer } from "./semseg";
 
@@ -175,25 +176,13 @@ export const queueOf = (from: URLSearchParams | { status?: string; order?: strin
 export const queueParts = (queue?: string): { status?: string; order?: ItemOrder; who?: string } => Object.fromEntries(new URLSearchParams(queue));
 const QUEUE = ["status", "order", "who"];
 
-const BASE = "/api/annotate";
-
-async function req<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(BASE + path, { ...init, headers: { ...init?.headers, ...annotatorHeader() } });
-  if (!res.ok) {
-    let msg = res.statusText;
-    try {
-      const body = await res.json();
-      msg = typeof body.detail === "string" ? body.detail : JSON.stringify(body.detail ?? body);
-    } catch {
-      /* not JSON */
-    }
-    throw new ApiError(res.status, msg, decodeURIComponent(res.headers.get("x-changed-by") ?? ""));
-  }
-  if (res.status === 204) return undefined as T;
-  return res.json() as Promise<T>;
-}
+const BASE = "/annotate";
+const url = (path: string) => apiUrl(BASE + path);
+/** Every request says who is working. */
+const signed = (init?: RequestInit): RequestInit => ({ ...init, headers: { ...init?.headers, ...annotatorHeader() } });
+const req = <T>(path: string, init?: RequestInit) => request<T>(BASE + path, signed(init));
 const send = <T>(method: string, path: string, body: unknown, headers: Record<string, string> = {}) =>
-  req<T>(path, { method, headers: { "content-type": "application/json", ...headers }, body: JSON.stringify(body) });
+  req<T>(path, json(method, body, headers));
 /** A mask as the body of a save. */
 const bytes = async (data: Uint8Array) => ({ type: { "content-type": "application/octet-stream" }, body: (await deflate(data)) as BodyInit });
 type Versioned = { version?: string };
@@ -236,7 +225,7 @@ export const ann = {
     return req<{ items: number; annotations: number; added?: number; unmatched: string[]; unmatched_count: number }>(`/datasets/${id}/import`, { method: "POST", body: form });
   },
   exportUrl: (id: number, format: string, all: boolean, frameStep = 1, pending = false) =>
-    `${BASE}/datasets/${id}/export?format=${format}&all=${all}${frameStep > 1 ? `&frame_step=${frameStep}` : ""}${pending ? "&pending=true" : ""}`,
+    url(`/datasets/${id}/export?format=${format}&all=${all}${frameStep > 1 ? `&frame_step=${frameStep}` : ""}${pending ? "&pending=true" : ""}`),
   /** ``also``: counted together with these datasets of the project, a file they share once. */
   stats: (id: number, also: number[] = []) => req<Stats>(`/datasets/${id}/stats${also.length ? `?${also.map((x) => `also=${x}`).join("&")}` : ""}`),
   checks: (id: number) => req<Checks>(`/datasets/${id}/checks`),
@@ -283,8 +272,7 @@ export const ann = {
   deleteSource: (source: number) => req<void>(`/actions/sources/${source}`, { method: "DELETE" }),
   /** A class mask (semantic segmentation): zeros when the image has none yet. */
   mask: async (id: number, layer: MaskLayerName = "label"): Promise<MaskLayer> => {
-    const res = await fetch(`${BASE}/items/${id}/mask?layer=${layer}`);
-    if (!res.ok) throw new ApiError(res.status, (await res.json().catch(() => ({}))).detail ?? res.statusText);
+    const res = await ask(`${BASE}/items/${id}/mask?layer=${layer}`, signed());
     const width = Number(res.headers.get("x-width")), height = Number(res.headers.get("x-height"));
     const data = await inflate(new Uint8Array(await res.arrayBuffer()));
     if (data.length !== width * height) throw new ApiError(500, `mask of ${data.length} pixels for a ${width}x${height} image`);
@@ -307,8 +295,7 @@ export const ann = {
   maskFrames: (id: number) => req<MaskFrames>(`/items/${id}/mask-frames`),
   resolveFrames: (id: number, body: { accept: boolean; start?: number; end?: number }) => send<{ changed: number }>("POST", `/items/${id}/mask-frames`, body),
   frameMask: async (id: number, frame: number): Promise<{ data: Uint8Array; state: "confirmed" | "propagated" | ""; version?: string }> => {
-    const res = await fetch(`${BASE}/items/${id}/frame/${frame}/mask`);
-    if (!res.ok) throw new ApiError(res.status, (await res.json().catch(() => ({}))).detail ?? res.statusText);
+    const res = await ask(`${BASE}/items/${id}/frame/${frame}/mask`, signed());
     return { data: await inflate(new Uint8Array(await res.arrayBuffer())), state: (res.headers.get("x-state") ?? "") as "confirmed" | "propagated" | "", version: res.headers.get("x-version") ?? "" };
   },
   saveFrameMask: async (id: number, frame: number, data: Uint8Array) => {
@@ -321,15 +308,14 @@ export const ann = {
     (await send<{ geometry: number[] | null }>("POST", `/items/${id}/assist`, { points, box, shape, frame })).geometry,
   /** The object at the clicks ``[x, y, 1 | 0]`` and / or box ``xyxy`` (Segment Anything): a 0/1 mask, nothing is stored. */
   assist: async (id: number, points: [number, number, number][], box: number[] | null, frame = 0): Promise<Uint8Array> => {
-    const res = await fetch(`${BASE}/items/${id}/assist`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ points, box, frame }) });
-    if (!res.ok) throw new ApiError(res.status, (await res.json().catch(() => ({}))).detail ?? res.statusText);
+    const res = await ask(`${BASE}/items/${id}/assist`, signed(json("POST", { points, box, frame })));
     return inflate(new Uint8Array(await res.arrayBuffer()));
   },
-  maskPngUrl: (id: number, layer: MaskLayerName = "label", color = false) => `${BASE}/items/${id}/mask.png?layer=${layer}${color ? "&color=true" : ""}`,
-  imageUrl: (id: number, thumb?: 128 | 256 | 512) => `${BASE}/items/${id}/image${thumb ? `?thumb=${thumb}` : ""}`,
+  maskPngUrl: (id: number, layer: MaskLayerName = "label", color = false) => url(`/items/${id}/mask.png?layer=${layer}${color ? "&color=true" : ""}`),
+  imageUrl: (id: number, thumb?: 128 | 256 | 512) => url(`/items/${id}/image${thumb ? `?thumb=${thumb}` : ""}`),
   /** The mask its annotator had made, also after the item was settled. */
-  answerMaskUrl: (id: number, frame?: number) => `${BASE}/items/${id}/mask.png?color=true&original=true${frame == null ? "" : `&frame=${frame}`}`,
-  frameUrl: (id: number, frame: number) => `${BASE}/items/${id}/frame/${frame}`,
+  answerMaskUrl: (id: number, frame?: number) => url(`/items/${id}/mask.png?color=true&original=true${frame == null ? "" : `&frame=${frame}`}`),
+  frameUrl: (id: number, frame: number) => url(`/items/${id}/frame/${frame}`),
   skeletonTemplates: () => req<{ templates: Record<string, Skeleton>; coordinates: string; visibility: Record<string, string> }>("/skeleton-templates"),
 };
 

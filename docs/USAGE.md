@@ -220,7 +220,7 @@ cvlib serve             # prints the address with your key: http://127.0.0.1:876
 - Open the printed address. Its key keeps other users of the machine out; do not share it. From another machine use an SSH
   tunnel. Programs send `Authorization: Bearer <key>`; `--no-token` turns the check off
   ([details](features/server-and-gui.md#access)).
-- Frontend development: `npm run dev` in `web/` next to `cvlib serve --no-token` (Vite proxies `/api`).
+- `cvlib serve --no-gui` serves the API only; frontend development: [Development setup](guides/setup.md#web-gui).
 - A guided tour starts on the first visit (desktop only). *Skip tour* or Esc ends it for good; arrow keys step through it, and Settings → *Start the tour* or the command palette runs it again.
 - Ctrl+K opens the command palette on every page.
 

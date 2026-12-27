@@ -1,0 +1,1418 @@
+{
+ "routes": {
+  "DELETE /annotate/actions/segments/{segment_id}": {
+   "query": {}
+  },
+  "DELETE /annotate/actions/sources/{source_id}": {
+   "query": {}
+  },
+  "DELETE /annotate/actions/sources/{source_id}/settle": {
+   "query": {}
+  },
+  "DELETE /annotate/datasets/{dataset_id}": {
+   "query": {}
+  },
+  "DELETE /annotate/items/{item_id}/frame/{frame}/mask": {
+   "query": {}
+  },
+  "DELETE /annotate/items/{item_id}/settle": {
+   "query": {}
+  },
+  "DELETE /annotate/projects/{project_id}": {
+   "query": {}
+  },
+  "DELETE /modules/{name}": {
+   "query": {}
+  },
+  "DELETE /pipelines/{name}": {
+   "query": {}
+  },
+  "DELETE /scenes/{name}": {
+   "query": {}
+  },
+  "DELETE /streams/{stream_id}": {
+   "query": {}
+  },
+  "GET /analysis/options": {
+   "query": {}
+  },
+  "GET /analysis/{job_id}": {
+   "query": {}
+  },
+  "GET /annotate/actions/sources/{source_id}/differences": {
+   "query": {
+    "other": true
+   }
+  },
+  "GET /annotate/datasets/{dataset_id}": {
+   "query": {}
+  },
+  "GET /annotate/datasets/{dataset_id}/actions": {
+   "query": {}
+  },
+  "GET /annotate/datasets/{dataset_id}/actions/segments": {
+   "query": {
+    "job_id": true,
+    "node": false,
+    "sequence": true
+   }
+  },
+  "GET /annotate/datasets/{dataset_id}/agreement": {
+   "query": {
+    "iou": false,
+    "other": true
+   }
+  },
+  "GET /annotate/datasets/{dataset_id}/checks": {
+   "query": {
+    "dup_iou": false,
+    "min_size": false
+   }
+  },
+  "GET /annotate/datasets/{dataset_id}/export": {
+   "query": {
+    "all": false,
+    "format": false,
+    "frame_step": false,
+    "pending": false
+   }
+  },
+  "GET /annotate/datasets/{dataset_id}/items": {
+   "query": {
+    "after": false,
+    "limit": false,
+    "order": false,
+    "q": false,
+    "split": false,
+    "status": false,
+    "who": false
+   }
+  },
+  "GET /annotate/datasets/{dataset_id}/people": {
+   "query": {}
+  },
+  "GET /annotate/datasets/{dataset_id}/split": {
+   "query": {
+    "group_by": false
+   }
+  },
+  "GET /annotate/datasets/{dataset_id}/stats": {
+   "query": {
+    "also": false
+   }
+  },
+  "GET /annotate/items/{item_id}": {
+   "query": {
+    "frame": false,
+    "order": false,
+    "status": false,
+    "who": false
+   }
+  },
+  "GET /annotate/items/{item_id}/differences": {
+   "query": {
+    "other": true
+   }
+  },
+  "GET /annotate/items/{item_id}/frame/{frame}": {
+   "query": {
+    "thumb": false
+   }
+  },
+  "GET /annotate/items/{item_id}/frame/{frame}/mask": {
+   "query": {}
+  },
+  "GET /annotate/items/{item_id}/image": {
+   "query": {
+    "thumb": false
+   }
+  },
+  "GET /annotate/items/{item_id}/keypoint-frames": {
+   "query": {}
+  },
+  "GET /annotate/items/{item_id}/mask": {
+   "query": {
+    "layer": false
+   }
+  },
+  "GET /annotate/items/{item_id}/mask-frames": {
+   "query": {}
+  },
+  "GET /annotate/items/{item_id}/mask.png": {
+   "query": {
+    "color": false,
+    "frame": false,
+    "layer": false,
+    "original": false
+   }
+  },
+  "GET /annotate/options": {
+   "query": {}
+  },
+  "GET /annotate/projects": {
+   "query": {}
+  },
+  "GET /annotate/projects/{project_id}": {
+   "query": {}
+  },
+  "GET /annotate/skeleton-templates": {
+   "query": {}
+  },
+  "GET /benchmarks": {
+   "query": {}
+  },
+  "GET /colmap": {
+   "query": {}
+  },
+  "GET /compare": {
+   "query": {
+    "jobs": false,
+    "lang": false,
+    "papers": false
+   }
+  },
+  "GET /compare/export": {
+   "query": {
+    "format": false,
+    "jobs": false,
+    "lang": false,
+    "papers": false
+   }
+  },
+  "GET /compare/samples": {
+   "query": {
+    "a": true,
+    "b": true,
+    "limit": false
+   }
+  },
+  "GET /compare/samples.csv": {
+   "query": {
+    "a": true,
+    "b": true
+   }
+  },
+  "GET /components": {
+   "query": {}
+  },
+  "GET /external": {
+   "query": {}
+  },
+  "GET /external/data": {
+   "query": {}
+  },
+  "GET /external/options": {
+   "query": {}
+  },
+  "GET /external/template": {
+   "query": {
+    "onnx": false,
+    "task": true
+   }
+  },
+  "GET /files": {
+   "query": {
+    "kind": false,
+    "path": false
+   }
+  },
+  "GET /graphs": {
+   "query": {}
+  },
+  "GET /graphs/{ref}": {
+   "query": {
+    "params": false,
+    "raw": false,
+    "scale": false
+   }
+  },
+  "GET /health": {
+   "query": {}
+  },
+  "GET /install": {
+   "query": {}
+  },
+  "GET /install/latest": {
+   "query": {}
+  },
+  "GET /jobs": {
+   "query": {
+    "before": false,
+    "limit": false,
+    "status": false,
+    "sweep": false
+   }
+  },
+  "GET /jobs/{job_id}": {
+   "query": {}
+  },
+  "GET /jobs/{job_id}/actions": {
+   "query": {
+    "node": false,
+    "sequence": false,
+    "windows": false
+   }
+  },
+  "GET /jobs/{job_id}/classification": {
+   "query": {
+    "include_predictions": false
+   }
+  },
+  "GET /jobs/{job_id}/classification/samples/{index}": {
+   "query": {}
+  },
+  "GET /jobs/{job_id}/files/{name}": {
+   "query": {}
+  },
+  "GET /jobs/{job_id}/keypoints": {
+   "query": {
+    "include_samples": false
+   }
+  },
+  "GET /jobs/{job_id}/keypoints/samples/{index}/image": {
+   "query": {}
+  },
+  "GET /jobs/{job_id}/log": {
+   "query": {
+    "offset": false
+   }
+  },
+  "GET /jobs/{job_id}/metrics": {
+   "query": {
+    "after": false,
+    "limit": false,
+    "name": false
+   }
+  },
+  "GET /jobs/{job_id}/play/{name}": {
+   "query": {}
+  },
+  "GET /jobs/{job_id}/result": {
+   "query": {}
+  },
+  "GET /jobs/{job_id}/segmentation": {
+   "query": {
+    "include_samples": false
+   }
+  },
+  "GET /jobs/{job_id}/segmentation/samples/{index}/{kind}": {
+   "query": {}
+  },
+  "GET /jobs/{job_id}/tracking": {
+   "query": {}
+  },
+  "GET /jobs/{job_id}/tracking/actions": {
+   "query": {
+    "node": false
+   }
+  },
+  "GET /jobs/{job_id}/tracking/errors": {
+   "query": {
+    "sequence": true
+   }
+  },
+  "GET /jobs/{job_id}/tracking/frame": {
+   "query": {
+    "f": true,
+    "max_side": false,
+    "sequence": true
+   }
+  },
+  "GET /jobs/{job_id}/tracking/gt": {
+   "query": {
+    "sequence": true
+   }
+  },
+  "GET /jobs/{job_id}/tracking/poses": {
+   "query": {
+    "end": false,
+    "node": false,
+    "raw": false,
+    "sequence": true,
+    "start": false
+   }
+  },
+  "GET /jobs/{job_id}/tracking/poses/export": {
+   "query": {
+    "node": false
+   }
+  },
+  "GET /jobs/{job_id}/tracking/poses/series": {
+   "query": {
+    "format": false,
+    "node": false,
+    "raw": false,
+    "sequence": true,
+    "track": true
+   }
+  },
+  "GET /jobs/{job_id}/tracking/tracks": {
+   "query": {
+    "end": false,
+    "node": false,
+    "sequence": true,
+    "start": false
+   }
+  },
+  "GET /leaderboard": {
+   "query": {}
+  },
+  "GET /modules": {
+   "query": {}
+  },
+  "GET /pipeline/nodes": {
+   "query": {}
+  },
+  "GET /pipeline/templates": {
+   "query": {}
+  },
+  "GET /pipelines": {
+   "query": {}
+  },
+  "GET /pipelines/{name}": {
+   "query": {
+    "raw": false
+   }
+  },
+  "GET /pose-jobs": {
+   "query": {
+    "limit": false
+   }
+  },
+  "GET /recipes": {
+   "query": {}
+  },
+  "GET /recipes/{ref}": {
+   "query": {}
+  },
+  "GET /scenes": {
+   "query": {}
+  },
+  "GET /scenes/{name}": {
+   "query": {
+    "snapshot": false
+   }
+  },
+  "GET /scenes/{name}/check": {
+   "query": {
+    "snapshot": false
+   }
+  },
+  "GET /scenes/{name}/photo": {
+   "query": {
+    "points": false,
+    "size": false,
+    "snapshot": false,
+    "view": true
+   }
+  },
+  "GET /scenes/{name}/points": {
+   "query": {
+    "limit": false,
+    "snapshot": false
+   }
+  },
+  "GET /shape": {
+   "query": {
+    "file": false,
+    "job": false,
+    "limit": false,
+    "path": false
+   }
+  },
+  "GET /shape/raw": {
+   "query": {
+    "file": false,
+    "job": false,
+    "path": false
+   }
+  },
+  "GET /streams": {
+   "query": {}
+  },
+  "GET /streams/{stream_id}": {
+   "query": {}
+  },
+  "GET /streams/{stream_id}/picture": {
+   "query": {}
+  },
+  "GET /streams/{stream_id}/video": {
+   "query": {}
+  },
+  "GET /studies": {
+   "query": {
+    "limit": false
+   }
+  },
+  "GET /studies/parts": {
+   "query": {
+    "recipe": true,
+    "set": false
+   }
+  },
+  "GET /studies/{study_id}": {
+   "query": {
+    "lang": false
+   }
+  },
+  "GET /studies/{study_id}/export": {
+   "query": {
+    "format": false,
+    "lang": false,
+    "metrics": false
+   }
+  },
+  "GET /system": {
+   "query": {}
+  },
+  "GET /tasks": {
+   "query": {}
+  },
+  "GET /weights": {
+   "query": {}
+  },
+  "PATCH /annotate/actions/sources/{source_id}": {
+   "query": {},
+   "body": {
+    "accept": false,
+    "finished": false,
+    "group": false
+   }
+  },
+  "PATCH /annotate/projects/{project_id}": {
+   "query": {},
+   "body": {
+    "labels": false,
+    "name": false,
+    "tags": false
+   }
+  },
+  "POST /analysis": {
+   "query": {},
+   "body": {
+    "analysis": true,
+    "gpus": false,
+    "jobs": false,
+    "models": false,
+    "options": false,
+    "priority": false
+   }
+  },
+  "POST /analysis/{job_id}/figure": {
+   "query": {},
+   "body": {
+    "format": false,
+    "options": false
+   }
+  },
+  "POST /annotate/actions/sources/{source_id}/settle": {
+   "query": {},
+   "body": {
+    "other": true,
+    "take": true
+   }
+  },
+  "POST /annotate/datasets/{dataset_id}/actions/segments": {
+   "query": {},
+   "body": {
+    "end_frame": true,
+    "job_id": true,
+    "label_id": true,
+    "node": false,
+    "sequence": true,
+    "start_frame": true,
+    "track_id": true
+   }
+  },
+  "POST /annotate/datasets/{dataset_id}/actions/sources": {
+   "query": {},
+   "body": {
+    "job_id": true,
+    "node": false,
+    "sequences": false
+   }
+  },
+  "POST /annotate/datasets/{dataset_id}/assign": {
+   "query": {},
+   "body": {
+    "ids": false,
+    "names": true,
+    "only_free": false,
+    "q": false,
+    "status": false
+   }
+  },
+  "POST /annotate/datasets/{dataset_id}/folder": {
+   "query": {},
+   "body": {
+    "classes": false,
+    "path": true,
+    "recursive": false
+   }
+  },
+  "POST /annotate/datasets/{dataset_id}/import": {
+   "query": {},
+   "body": {
+    "file": true,
+    "format": true,
+    "mode": false,
+    "polygons": false,
+    "status": false
+   }
+  },
+  "POST /annotate/datasets/{dataset_id}/pending": {
+   "query": {},
+   "body": {
+    "accept": true,
+    "item_ids": false,
+    "label_ids": false,
+    "min_confidence": false
+   }
+  },
+  "POST /annotate/datasets/{dataset_id}/poses": {
+   "query": {},
+   "body": {
+    "conf": false,
+    "job_id": true,
+    "node": false,
+    "sequences": false
+   }
+  },
+  "POST /annotate/datasets/{dataset_id}/prelabel": {
+   "query": {},
+   "body": {
+    "conf": false,
+    "direction": false,
+    "frame": false,
+    "gpus": false,
+    "item_id": false,
+    "job_id": false,
+    "mode": false,
+    "recipe": false,
+    "stretch": false,
+    "video_step": false,
+    "weights": false
+   }
+  },
+  "POST /annotate/datasets/{dataset_id}/second": {
+   "query": {},
+   "body": {
+    "assignee": false,
+    "name": false,
+    "seed": false,
+    "share": false,
+    "status": false
+   }
+  },
+  "POST /annotate/datasets/{dataset_id}/snapshots": {
+   "query": {},
+   "body": {
+    "also": false,
+    "frame_step": false,
+    "group_by": false,
+    "include_partial": false,
+    "name": false,
+    "seed": false,
+    "test_fraction": false,
+    "val_fraction": false
+   }
+  },
+  "POST /annotate/datasets/{dataset_id}/split": {
+   "query": {},
+   "body": {
+    "group": false,
+    "ids": false,
+    "q": false,
+    "split": false,
+    "status": false
+   }
+  },
+  "POST /annotate/datasets/{dataset_id}/upload": {
+   "query": {},
+   "body": {
+    "files": true
+   }
+  },
+  "POST /annotate/items/delete": {
+   "query": {},
+   "body": {
+    "ids": true
+   }
+  },
+  "POST /annotate/items/status": {
+   "query": {},
+   "body": {
+    "ids": true,
+    "status": true
+   }
+  },
+  "POST /annotate/items/{item_id}/assist": {
+   "query": {},
+   "body": {
+    "box": false,
+    "frame": false,
+    "points": false,
+    "shape": false
+   }
+  },
+  "POST /annotate/items/{item_id}/mask-frames": {
+   "query": {},
+   "body": {
+    "accept": true,
+    "end": false,
+    "start": false
+   }
+  },
+  "POST /annotate/items/{item_id}/settle": {
+   "query": {},
+   "body": {
+    "other": true,
+    "take": true
+   }
+  },
+  "POST /annotate/items/{item_id}/tracks": {
+   "query": {},
+   "body": {
+    "end": false,
+    "start": false,
+    "to": true,
+    "track_id": true
+   }
+  },
+  "POST /annotate/practice": {
+   "query": {}
+  },
+  "POST /annotate/projects": {
+   "query": {},
+   "body": {
+    "dataset": false,
+    "labels": false,
+    "name": true,
+    "skeleton": false,
+    "tags": false,
+    "task": false
+   }
+  },
+  "POST /annotate/projects/{project_id}/datasets": {
+   "query": {},
+   "body": {
+    "name": true
+   }
+  },
+  "POST /annotate/snapshots/{snapshot_id}/train": {
+   "query": {},
+   "body": {
+    "gpus": false,
+    "name": false,
+    "overrides": false,
+    "recipe": true,
+    "weights": false
+   }
+  },
+  "POST /explain": {
+   "query": {},
+   "body": {
+    "file": true,
+    "method": false,
+    "node": false,
+    "overrides": false,
+    "recipe": true,
+    "second": false,
+    "wanted": false,
+    "weights": false
+   }
+  },
+  "POST /explain/parts": {
+   "query": {},
+   "body": {
+    "file": true,
+    "overrides": false,
+    "recipe": true,
+    "second": false,
+    "weights": false
+   }
+  },
+  "POST /external": {
+   "query": {},
+   "body": {
+    "file": false,
+    "gpus": false,
+    "limit": false,
+    "spec": false
+   }
+  },
+  "POST /external/check": {
+   "query": {},
+   "body": {
+    "file": false,
+    "gpus": false,
+    "limit": false,
+    "spec": false
+   }
+  },
+  "POST /graph/validate": {
+   "query": {},
+   "body": {
+    "params": false,
+    "scale": false,
+    "yaml": true
+   }
+  },
+  "POST /graphs": {
+   "query": {},
+   "body": {
+    "name": true,
+    "overwrite": false,
+    "yaml": true
+   }
+  },
+  "POST /install": {
+   "query": {},
+   "body": {
+    "action": true,
+    "package": false
+   }
+  },
+  "POST /jobs": {
+   "query": {},
+   "body": {
+    "extra_args": false,
+    "gpus": false,
+    "kind": false,
+    "name": false,
+    "overrides": false,
+    "priority": false,
+    "recipe": true
+   }
+  },
+  "POST /jobs/{job_id}/test": {
+   "query": {}
+  },
+  "POST /jobs/{job_id}/tracking/to-annotation": {
+   "query": {},
+   "body": {
+    "dataset_id": true,
+    "include_lost": false,
+    "node": false,
+    "sequence": true,
+    "tolerance": false
+   }
+  },
+  "POST /jobs/{job_id}/{action}": {
+   "query": {}
+  },
+  "POST /leaderboard/run": {
+   "query": {},
+   "body": {
+    "gpus": false,
+    "half": false,
+    "kind": false,
+    "limit": false,
+    "recipes": true
+   }
+  },
+  "POST /modules": {
+   "query": {},
+   "body": {
+    "name": false,
+    "path": true
+   }
+  },
+  "POST /modules/recipes": {
+   "query": {},
+   "body": {
+    "experiment": true,
+    "name": true,
+    "overwrite": false,
+    "scene": false
+   }
+  },
+  "POST /pipeline/run": {
+   "query": {},
+   "body": {
+    "gpus": false,
+    "grid": false,
+    "job_name": false,
+    "name": false,
+    "overrides": false,
+    "priority": false,
+    "spec": false,
+    "yaml": false
+   }
+  },
+  "POST /pipeline/templates/{name}": {
+   "query": {},
+   "body": {
+    "action_job": false,
+    "action_recipe": false,
+    "action_weights": false,
+    "classifier_job": false,
+    "classifier_recipe": false,
+    "classifier_weights": false,
+    "ground_truth": false,
+    "images": false,
+    "job": false,
+    "keypoint_job": false,
+    "keypoint_recipe": false,
+    "keypoint_weights": false,
+    "pose_job": false,
+    "pose_node": false,
+    "pose_path": false,
+    "pose_sequence": false,
+    "recipe": false,
+    "threshold": false,
+    "tracker": false,
+    "video": false,
+    "weights": false
+   }
+  },
+  "POST /pipeline/validate": {
+   "query": {},
+   "body": {
+    "deep": false,
+    "spec": false,
+    "yaml": false
+   }
+  },
+  "POST /pipelines/{name}/duplicate": {
+   "query": {},
+   "body": {
+    "name": true
+   }
+  },
+  "POST /predict": {
+   "query": {},
+   "body": {
+    "boxes": false,
+    "conf": false,
+    "file": true,
+    "overrides": false,
+    "recipe": true,
+    "second": false,
+    "weights": false
+   }
+  },
+  "POST /preview": {
+   "query": {},
+   "body": {
+    "count": false,
+    "overrides": false,
+    "recipe": true
+   }
+  },
+  "POST /recipes": {
+   "query": {},
+   "body": {
+    "base": true,
+    "graph": true,
+    "name": true,
+    "overwrite": false
+   }
+  },
+  "POST /scenes": {
+   "query": {},
+   "body": {
+    "copy_photos": false,
+    "every": false,
+    "images": false,
+    "name": false,
+    "source": true,
+    "unit": false
+   }
+  },
+  "POST /scenes/estimate": {
+   "query": {},
+   "body": {
+    "gpus": false,
+    "priority": false,
+    "spec": true
+   }
+  },
+  "POST /scenes/practice": {
+   "query": {},
+   "body": {
+    "name": false
+   }
+  },
+  "POST /scenes/{name}/export": {
+   "query": {},
+   "body": {
+    "format": false,
+    "out": true,
+    "snapshot": false,
+    "undistort": false
+   }
+  },
+  "POST /scenes/{name}/snapshots": {
+   "query": {},
+   "body": {
+    "name": false
+   }
+  },
+  "POST /streams": {
+   "query": {},
+   "body": {
+    "conf": false,
+    "loop": false,
+    "overrides": false,
+    "recipe": true,
+    "source": true,
+    "weights": false
+   }
+  },
+  "POST /streams/{stream_id}/stop": {
+   "query": {}
+  },
+  "POST /studies": {
+   "query": {},
+   "body": {
+    "gpus": false,
+    "priority": false,
+    "study": true,
+    "try_first": false
+   }
+  },
+  "POST /studies/check": {
+   "query": {},
+   "body": {
+    "gpus": false,
+    "priority": false,
+    "study": true,
+    "try_first": false
+   }
+  },
+  "POST /studies/{study_id}/cancel": {
+   "query": {}
+  },
+  "POST /sweeps": {
+   "query": {},
+   "body": {
+    "extra_args": false,
+    "gpus": false,
+    "grid": true,
+    "kind": false,
+    "name": false,
+    "overrides": false,
+    "priority": false,
+    "recipe": true
+   }
+  },
+  "POST /try": {
+   "query": {},
+   "body": {
+    "overrides": false,
+    "recipe": true
+   }
+  },
+  "POST /uploads": {
+   "query": {},
+   "body": {
+    "file": true
+   }
+  },
+  "PUT /annotate/actions/segments/{segment_id}": {
+   "query": {},
+   "body": {
+    "end_frame": true,
+    "label_id": true,
+    "start_frame": true,
+    "track_id": true
+   }
+  },
+  "PUT /annotate/items/{item_id}/annotations": {
+   "query": {
+    "frame": false
+   },
+   "body": {
+    "annotations": true,
+    "status": false
+   }
+  },
+  "PUT /annotate/items/{item_id}/frame/{frame}/mask": {
+   "query": {}
+  },
+  "PUT /annotate/items/{item_id}/mask": {
+   "query": {
+    "layer": false,
+    "status": false
+   }
+  },
+  "PUT /annotate/items/{item_id}/segments": {
+   "query": {
+    "segments": true,
+    "status": false
+   }
+  },
+  "PUT /pipelines/{name}": {
+   "query": {},
+   "body": {
+    "modified": false,
+    "overwrite": false,
+    "spec": false,
+    "yaml": false
+   }
+  },
+  "PUT /scenes/{name}/split": {
+   "query": {},
+   "body": {
+    "every": false,
+    "test": false,
+    "unused": false
+   }
+  }
+ },
+ "job_kinds": [
+  "train",
+  "eval",
+  "bench",
+  "predict",
+  "export",
+  "prelabel",
+  "pipeline",
+  "track_eval",
+  "external",
+  "analyze",
+  "cameras"
+ ],
+ "job_statuses": {
+  "waiting": [
+   "queued"
+  ],
+  "active": [
+   "running",
+   "pausing",
+   "cancelling"
+  ],
+  "stopped": [
+   "paused"
+  ],
+  "final": [
+   "done",
+   "failed",
+   "cancelled"
+  ]
+ },
+ "item_statuses": [
+  "unlabeled",
+  "in_progress",
+  "done",
+  "reviewed"
+ ],
+ "project_options": {
+  "tasks": {
+   "detect": {
+    "import_formats": [
+     "coco",
+     "yolo",
+     "voc",
+     "mot"
+    ],
+    "export_formats": [
+     "coco",
+     "yolo",
+     "voc",
+     "mot"
+    ],
+    "train_tasks": [
+     "detect",
+     "instance_seg",
+     "multilabel",
+     "rotated"
+    ],
+    "prelabel_tasks": [
+     "detect",
+     "instance_seg"
+    ],
+    "train_recipe": "builtin/recipes/yolox_s_voc.yaml",
+    "prelabel_recipe": "builtin/recipes/yolox_s_coco.yaml",
+    "own_model_only": false,
+    "analyze": true,
+    "readiness": false
+   },
+   "classify": {
+    "import_formats": [
+     "folders",
+     "coco"
+    ],
+    "export_formats": [
+     "folders",
+     "coco"
+    ],
+    "train_tasks": [
+     "classify",
+     "retrieval"
+    ],
+    "prelabel_tasks": [
+     "classify"
+    ],
+    "train_recipe": "builtin/recipes/resnet18_cls.yaml",
+    "prelabel_recipe": null,
+    "own_model_only": true,
+    "analyze": false,
+    "readiness": false
+   },
+   "semantic_seg": {
+    "import_formats": [
+     "masks",
+     "coco"
+    ],
+    "export_formats": [
+     "masks"
+    ],
+    "train_tasks": [
+     "semantic_seg"
+    ],
+    "prelabel_tasks": [
+     "semantic_seg"
+    ],
+    "train_recipe": "builtin/recipes/resnet18_seg.yaml",
+    "prelabel_recipe": null,
+    "own_model_only": true,
+    "analyze": false,
+    "readiness": false
+   },
+   "keypoint": {
+    "import_formats": [
+     "coco"
+    ],
+    "export_formats": [
+     "coco",
+     "pose"
+    ],
+    "train_tasks": [
+     "keypoint",
+     "detect"
+    ],
+    "prelabel_tasks": [
+     "keypoint"
+    ],
+    "train_recipe": "builtin/recipes/resnet18_kpt.yaml",
+    "prelabel_recipe": null,
+    "own_model_only": false,
+    "analyze": false,
+    "readiness": false
+   },
+   "action": {
+    "import_formats": [],
+    "export_formats": [],
+    "train_tasks": [
+     "action",
+     "video",
+     "interaction"
+    ],
+    "prelabel_tasks": [],
+    "train_recipe": null,
+    "prelabel_recipe": null,
+    "own_model_only": false,
+    "analyze": false,
+    "readiness": false
+   },
+   "rotated": {
+    "import_formats": [
+     "coco",
+     "dota",
+     "yolo"
+    ],
+    "export_formats": [
+     "coco",
+     "dota",
+     "yolo"
+    ],
+    "train_tasks": [
+     "rotated"
+    ],
+    "prelabel_tasks": [
+     "rotated"
+    ],
+    "train_recipe": null,
+    "prelabel_recipe": null,
+    "own_model_only": true,
+    "analyze": false,
+    "readiness": false
+   },
+   "ocr": {
+    "import_formats": [
+     "icdar",
+     "coco"
+    ],
+    "export_formats": [
+     "icdar",
+     "coco"
+    ],
+    "train_tasks": [
+     "ocr"
+    ],
+    "prelabel_tasks": [
+     "ocr"
+    ],
+    "train_recipe": null,
+    "prelabel_recipe": null,
+    "own_model_only": false,
+    "analyze": false,
+    "readiness": true
+   },
+   "anomaly": {
+    "import_formats": [
+     "mvtec",
+     "coco"
+    ],
+    "export_formats": [
+     "mvtec",
+     "coco"
+    ],
+    "train_tasks": [
+     "anomaly"
+    ],
+    "prelabel_tasks": [
+     "anomaly"
+    ],
+    "train_recipe": null,
+    "prelabel_recipe": null,
+    "own_model_only": true,
+    "analyze": false,
+    "readiness": true
+   },
+   "panoptic": {
+    "import_formats": [
+     "coco"
+    ],
+    "export_formats": [
+     "coco"
+    ],
+    "train_tasks": [
+     "panoptic"
+    ],
+    "prelabel_tasks": [
+     "panoptic"
+    ],
+    "train_recipe": null,
+    "prelabel_recipe": null,
+    "own_model_only": true,
+    "analyze": false,
+    "readiness": true
+   },
+   "vos": {
+    "import_formats": [
+     "davis"
+    ],
+    "export_formats": [
+     "davis"
+    ],
+    "train_tasks": [
+     "vos"
+    ],
+    "prelabel_tasks": [
+     "vos"
+    ],
+    "train_recipe": null,
+    "prelabel_recipe": "builtin/recipes/stcn_davis.yaml",
+    "own_model_only": false,
+    "analyze": false,
+    "readiness": true
+   },
+   "video": {
+    "import_formats": [
+     "folders",
+     "coco"
+    ],
+    "export_formats": [
+     "coco"
+    ],
+    "train_tasks": [
+     "video"
+    ],
+    "prelabel_tasks": [
+     "video"
+    ],
+    "train_recipe": "builtin/recipes/r2plus1d_r18_video.yaml",
+    "prelabel_recipe": null,
+    "own_model_only": true,
+    "analyze": false,
+    "readiness": false
+   }
+  },
+  "practice": {
+   "project": "Practice shapes",
+   "recipe": "builtin/recipes/yolox_synthetic_smoke.yaml"
+  },
+  "close_weights": {
+   "builtin/recipes/yolox_s_seg_coco.yaml": "yolox_s"
+  }
+ },
+ "external_options": {
+  "detect": {
+   "runs": true,
+   "formats": [
+    "yolo",
+    "yolo_obj",
+    "boxes_scores",
+    "detr",
+    "boxes_scores_labels",
+    "detections"
+   ],
+   "nms": true,
+   "resize": [
+    "letterbox_center",
+    "letterbox",
+    "stretch"
+   ]
+  },
+  "instance_seg": {
+   "runs": true,
+   "formats": [
+    "yolo",
+    "yolo_obj",
+    "boxes_scores",
+    "detr",
+    "boxes_scores_labels",
+    "detections"
+   ],
+   "nms": true,
+   "resize": [
+    "letterbox_center",
+    "letterbox",
+    "stretch"
+   ]
+  },
+  "classify": {
+   "runs": true,
+   "formats": [],
+   "nms": false,
+   "resize": [
+    "center_crop",
+    "stretch"
+   ]
+  },
+  "semantic_seg": {
+   "runs": true,
+   "formats": [],
+   "nms": false,
+   "resize": [
+    "stretch",
+    "letterbox"
+   ]
+  },
+  "keypoint": {
+   "runs": true,
+   "formats": [
+    "heatmap",
+    "points",
+    "simcc"
+   ],
+   "nms": false,
+   "resize": []
+  },
+  "novel_view": {
+   "runs": false,
+   "formats": [],
+   "nms": false,
+   "resize": []
+  },
+  "shape": {
+   "runs": false,
+   "formats": [],
+   "nms": false,
+   "resize": []
+  }
+ }
+}

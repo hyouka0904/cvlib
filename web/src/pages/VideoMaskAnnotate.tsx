@@ -11,7 +11,7 @@ import { ItemPeople } from "../components/PeoplePanel";
 import { Button, compactCls, ErrorBox, Loading, Tag } from "../components/ui";
 import { ann, STATUS_TONE, type DatasetInfo, type Item, type ItemStatus } from "../lib/annotate";
 import { adopt, inConflict, Superseded } from "../lib/conflict";
-import { api } from "../lib/api";
+import { UNFINISHED, api } from "../lib/api";
 import { fillChanges, fillRegion, histogram, maskRgba, UNLABELLED, type OverlapRule } from "../lib/semseg";
 import { fmtTime } from "../lib/video";
 import { nextOf, objectColor, objectList, spans } from "../lib/videomask";
@@ -21,7 +21,6 @@ type Tool = "fill" | "erase";
 const TOOLS: readonly Tool[] = ["fill", "erase"];
 const TOOL_KEYS: Record<Tool, string> = { fill: "f", erase: "e" };
 const HISTORY = 30, MAX_OBJECTS = 254;
-const ACTIVE = ["queued", "running", "pausing", "cancelling", "paused"];
 const DIRECTIONS = ["forward", "backward", "both"] as const;
 type SaveState = "saved" | "dirty" | "saving" | "error";
 type FrameState = "confirmed" | "propagated" | "";
@@ -229,9 +228,9 @@ export function VideoMaskAnnotate({ id, walk, dataset }: { id: number; walk?: st
   useEffect(() => { setJobId(null); }, [id]);
   const job = useQuery({
     queryKey: ["job", jobId, "propagate"], queryFn: () => api.job(jobId!), enabled: jobId != null,
-    refetchInterval: (q) => (q.state.data && !ACTIVE.includes(q.state.data.status) ? false : 1000),
+    refetchInterval: (q) => (q.state.data && !UNFINISHED.includes(q.state.data.status) ? false : 1000),
   });
-  const running = job.data && ACTIVE.includes(job.data.status);
+  const running = job.data && UNFINISHED.includes(job.data.status);
   const progress = job.data?.latest?.progress;
   useEffect(() => { // new masks arrive while the job runs
     if (jobId == null) return;

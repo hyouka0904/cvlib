@@ -3,6 +3,7 @@ import { act, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import contract from "../contract.json";
 import "../i18n";
 import { setLang } from "../i18n";
 import { AppRoutes } from "../App";
@@ -18,6 +19,7 @@ beforeEach(() => {
     const path = url.split("?")[0];
     calls.push(path);
     const body = path === "/api/jobs" ? { jobs: [job], next: null }
+      : path === "/api/annotate/options" ? contract.project_options
       : path === "/api/annotate/datasets/3" ? dataset
       : path === "/api/annotate/datasets/3/items" ? { items: [], next: null }
       : path === "/api/annotate/datasets/3/stats" ? { labels: [], tags: [], boxes: 0, sizes: { small: 0, medium: 0, large: 0 }, size_hist: [], imbalance: null, status_counts: dataset.status_counts }

@@ -6,13 +6,14 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import "../i18n";
 import { setLang } from "../i18n";
 import { AppRoutes } from "../App";
+import contract from "../contract.json";
 
 type Answer = { status?: number; body: unknown } | Promise<{ status?: number; body: unknown }>;
 let routes: Record<string, (body: unknown) => Answer>; // "METHOD /path" -> answer; anything else is []
 
 beforeEach(() => {
   setLang("en");
-  routes = {};
+  routes = { "GET /api/annotate/options": () => ({ body: contract.project_options }) };
   vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
     const body = typeof init?.body === "string" ? JSON.parse(init.body) : undefined;
     const r = await (routes[`${init?.method ?? "GET"} ${url.split("?")[0]}`]?.(body) ?? { body: [] });
