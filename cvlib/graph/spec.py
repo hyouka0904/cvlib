@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any
 
 import yaml
-from pydantic import BaseModel, ConfigDict, Field, PrivateAttr
+from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, ValidationError
 
 
 class Scale(BaseModel):
@@ -87,6 +87,14 @@ def load_graph_spec(source: str | Path | dict[str, Any]) -> GraphSpec:
     if isinstance(source, dict):
         return GraphSpec.model_validate(source)
     path = Path(source)
-    with path.open("r", encoding="utf-8") as f:
-        data = yaml.safe_load(f)
-    return GraphSpec.model_validate(data)
+    try:
+        data = yaml.safe_load(path.read_text(encoding="utf-8"))
+    except (UnicodeDecodeError, yaml.YAMLError) as e:
+        raise ValueError(f"{path.name} is no valid YAML: {e}") from None
+    if not isinstance(data, dict) or "nodes" not in data:
+        raise ValueError(f"{path.name} is no model graph: it has no nodes")
+    try:
+        return GraphSpec.model_validate(data)
+    except ValidationError as e:
+        found = "; ".join(f"{'.'.join(map(str, x['loc']))}: {x['msg']}" for x in e.errors()[:5])
+        raise ValueError(f"{path.name} is no valid model graph: {found}") from None

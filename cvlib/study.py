@@ -34,7 +34,7 @@ from typing import TYPE_CHECKING, Any
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
 
-from cvlib.core.config import load_recipe, parse_overrides
+from cvlib.core.config import load_recipe, parse_overrides, recipe_model
 from cvlib.graph.spec import GraphSpec, NodeSpec, load_graph_spec
 
 if TYPE_CHECKING:
@@ -274,7 +274,7 @@ def _task(p: Planned) -> str:
     recipe = load_recipe(p.recipe, p.overrides)
     if recipe.get("experiment"):
         return "own"
-    return yaml.safe_load(p.graph)["task"] if p.graph else load_graph_spec(recipe["model"]).task
+    return yaml.safe_load(p.graph)["task"] if p.graph else load_graph_spec(recipe_model(recipe)).task
 
 
 def _planned(name: str, base: str, common: list[str], v: Variant | None, count: bool) -> Planned:
@@ -286,7 +286,7 @@ def _planned(name: str, base: str, common: list[str], v: Variant | None, count: 
             p.recipe = str(find(v.recipe))
             p.changes.append({"part": "recipe", "value": Path(p.recipe).stem})
         recipe = _loaded(p.recipe, p.overrides)
-        spec = spec_before = None if recipe.get("experiment") else load_graph_spec(recipe["model"])
+        spec = spec_before = None if recipe.get("experiment") else load_graph_spec(recipe_model(recipe))
         if v:
             p.warnings += _new_keys(recipe, v.set)
             changed = _apply(p, v, recipe, spec)
@@ -365,7 +365,7 @@ def _side_effects(p: Planned, info: dict[str, Any]) -> list[str]:
     from cvlib import catalog
 
     recipe = load_recipe(p.recipe, p.overrides)
-    before = {n["id"]: n for n in catalog.graph_info(load_graph_spec(recipe["model"]).with_scale(
+    before = {n["id"]: n for n in catalog.graph_info(load_graph_spec(recipe_model(recipe)).with_scale(
         recipe.get("scale")).model_dump(by_alias=True))["nodes"]}
     now = {n["id"]: n for n in info["nodes"]}
     gone = [n for n in before if n not in now]
@@ -527,7 +527,7 @@ def parts(recipe_name: str, overrides: list[str] | None = None) -> dict[str, Any
     recipe = _loaded(str(path), list(overrides or []))
     out: dict[str, Any] = {"recipe": Path(path).stem, "nodes": [], "losses": [], "augment": [], "settings": []}
     if not recipe.get("experiment"):
-        spec = load_graph_spec(recipe["model"])
+        spec = load_graph_spec(recipe_model(recipe))
         built = catalog.graph_info(graph_spec_from_recipe(recipe).model_dump(by_alias=True))
         shapes = {n["id"]: n for n in built["nodes"]}
         for n in spec.nodes:

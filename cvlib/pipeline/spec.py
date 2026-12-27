@@ -127,7 +127,11 @@ class PipelineSpec:
 
     @classmethod
     def load(cls, path: str | Path, overrides: list[str] | None = None) -> PipelineSpec:
-        spec = cls.from_yaml(Path(path).read_text(encoding="utf-8"))
+        try:
+            text = Path(path).read_text(encoding="utf-8")
+        except UnicodeDecodeError:
+            raise PipelineError([Issue("error", f"{Path(path).name} is no text file")]) from None
+        spec = cls.from_yaml(text)
         return spec.with_overrides(overrides) if overrides else spec
 
     def save(self, path: str | Path) -> Path:

@@ -43,3 +43,25 @@ def test_wrong_input_is_one_line_and_a_defect_keeps_its_traceback(tmp_path, caps
     monkeypatch.setattr(cli, "cmd_export", lambda args: int("x"))
     with pytest.raises(ValueError, match="invalid literal"):
         cli.main(["export", recipe])
+
+
+@pytest.mark.parametrize("command", [["graph"], ["train"],
+                                     ["train"], ["report"], ["pipeline", "validate"], ["track", "eval", "FILE"]])
+@pytest.mark.parametrize("content", [b"", b"\xff\xfe\x00\x81", b"a: [1", b'{"a": 1}', b"hello"])
+def test_a_file_of_another_kind_is_told_in_words(command, content, tmp_path, capsys):
+    import cvlib.cli.main as cli
+
+    f = tmp_path / "file.yaml"
+    f.write_bytes(content)
+    code = cli.main([str(f) if x == "FILE" else x for x in command] + [str(f)])  # a defect would raise
+    out = capsys.readouterr()
+    assert code or command == ["report"] or not content or command[0] == "track", out
+
+
+def test_a_graph_with_a_wrong_key_names_it(tmp_path, capsys):
+    import cvlib.cli.main as cli
+
+    f = tmp_path / "g.yaml"
+    f.write_text("name: g\ntask: detect\ninputs: {}\nnodes: []\nnode: 1\n", encoding="utf-8")
+    assert cli.main(["graph", str(f)]) == 2
+    assert "g.yaml is no valid model graph" in (err := capsys.readouterr().err) and "node: " in err

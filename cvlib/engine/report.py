@@ -59,7 +59,10 @@ def load_records(paths: list[str | Path]) -> list[dict[str, Any]]:
         files.extend(sorted(p.rglob("*.json")) if p.is_dir() else [p])
     out = []
     for f in files:
-        rec = json.loads(f.read_text(encoding="utf-8"))
+        try:
+            rec = json.loads(f.read_text(encoding="utf-8"))
+        except ValueError as e:
+            raise ValueError(f"{f} is no JSON result: {e}") from None
         if isinstance(rec, dict) and rec.get("kind") in ("eval", "bench"):
             rec["_file"] = str(f)
             out.append(rec)

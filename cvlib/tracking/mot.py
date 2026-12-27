@@ -91,7 +91,11 @@ def read_mot(path: str | Path, frames: int | None = None) -> SequenceTracks:
                 key, _, value = line.partition("=")
                 if key.strip().lower() == "seqlength":
                     frames = int(value)
-    return parse_mot(path.read_text(encoding="utf-8"), frames)
+    try:
+        text = path.read_text(encoding="utf-8")
+    except UnicodeDecodeError:
+        raise ValueError(f"{path} is no MOT file: it is no text") from None
+    return parse_mot(text, frames)
 
 
 def format_mot(seq: SequenceTracks, gt: bool = False) -> str:

@@ -19,6 +19,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from cvlib.core.config import recipe_model
 from cvlib.custom.sources import is_own
 
 
@@ -113,7 +114,7 @@ def recipe_task(recipe: dict[str, Any]) -> Task:
 
     if recipe.get("experiment"):
         return TASKS["own"]
-    return get_task(load_graph_spec(recipe["model"]).task)
+    return get_task(load_graph_spec(recipe_model(recipe)).task)
 
 
 def _fits(value: str, own: tuple[str, ...], claimed: set[str]) -> bool:
@@ -500,7 +501,7 @@ def check_recipe(recipe: dict[str, Any], kind: str = "train", scan_limit: int | 
     if recipe.get("experiment"):
         return _check_experiment(recipe, kind)
     try:
-        spec = load_graph_spec(recipe["model"])
+        spec = load_graph_spec(recipe_model(recipe))
         task = get_task(spec.task)
         if task.name == "own":
             raise ValueError("an own experiment is no model graph: name its class in the recipe with experiment:")

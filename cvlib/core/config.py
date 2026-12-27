@@ -107,6 +107,13 @@ def parse_overrides(items: list[str] | None) -> list[tuple[str, Any]]:
     return out
 
 
+def recipe_model(recipe: dict[str, Any]) -> Any:
+    """The recipe's ``model`` section: a path to a model graph, or the graph itself."""
+    if not recipe.get("model"):
+        raise ValueError(f"{Path(recipe.get('_recipe_path') or 'this').name} is no recipe: it has no model section")
+    return recipe["model"]
+
+
 def load_recipe(path: str | Path, overrides: list[str] | None = None, weights: str | Path | None = None
                 ) -> dict[str, Any]:
     """``weights``: the checkpoint the recipe is used with. Own modules then come from the copy its run keeps
@@ -117,6 +124,8 @@ def load_recipe(path: str | Path, overrides: list[str] | None = None, weights: s
             cfg = load_yaml(f) or {}
         except UnicodeDecodeError:
             cfg = None
+        except yaml.YAMLError as e:
+            raise ValueError(f"{path.name} is no valid YAML: {e}") from None
     if not isinstance(cfg, dict):
         raise ValueError(f"{path.name} is no recipe: a recipe is a YAML file with sections such as model and data")
     for k, v in parse_overrides(overrides):
