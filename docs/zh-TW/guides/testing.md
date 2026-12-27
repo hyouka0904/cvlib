@@ -81,7 +81,7 @@ npm run e2e                       # E2E_PYTHON、E2E_HOME、E2E_PORT 可改變�
 
 [`release.yml`](../../../.github/workflows/release.yml) 在沒有 Node.js 的機器上安裝建置好的正式版，用它訓練練習資料集，再把它移除（[何時執行](install.md#製作正式版)）。
 
-只改 Markdown、`docs/` 或 `LICENSE` 的推送不會執行 CI；這種推送之前請自己執行 `pytest tests/test_docs.py`（檢查指令、連結，並比對兩種語言）。推送到 `main` 與 `claude` 會執行；其他分支由它們的 pull request 測試，所以一個 commit 只測一次。
+只改 Markdown、`docs/` 或 `LICENSE` 的推送不會執行 CI。只要文件有變動就會執行 [`docs.yml`](../../../.github/workflows/docs.yml)：以 `tests/test_docs.py` 檢查指令與連結，並比對兩種語言。推送到 `main` 與 `claude` 會執行；其他分支由它們的 pull request 測試，所以一個 commit 只測一次。
 
 一次執行的所有工作合計不超過 GitHub 對公開專案同時執行的上限 20 個。
 

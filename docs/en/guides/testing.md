@@ -92,8 +92,9 @@ Each task trains for a few steps on synthetic data and is then evaluated, predic
 [`release.yml`](../../../.github/workflows/release.yml) installs the built release on machines without Node.js, trains the
 practice dataset with it and removes it again ([when it runs](install.md#making-a-release)).
 
-Pushes that change only Markdown, `docs/` or `LICENSE` do not run CI; run `pytest tests/test_docs.py` yourself before
-such a push (commands, links, and both languages side by side). Pushes run CI on `main` and `claude`;
+Pushes that change only Markdown, `docs/` or `LICENSE` do not run CI. Every change of a document runs
+[`docs.yml`](../../../.github/workflows/docs.yml) instead: `tests/test_docs.py`, which checks the commands and links and
+compares both languages. Pushes run CI on `main` and `claude`;
 other branches are tested by their pull request, so a commit is tested once.
 
 All jobs of a run together stay below the 20 that GitHub runs at a time for a public repository.
