@@ -26,7 +26,7 @@ queue, checkpoints, resuming, curves, reports and comparisons.
             return {"mse": ((self.net(x) - y) ** 2).mean()}
 
 An experiment is an ``nn.Module``: what is a parameter, a buffer or in ``get_extra_state`` is in the checkpoint. The
-recipe names it with ``experiment: <file>.<Class>``. See docs/features/own-training.md.
+recipe names it with ``experiment: <file>.<Class>``. See docs/en/features/own-training.md.
 """
 
 from __future__ import annotations

@@ -14,7 +14,7 @@
 
 The recipe names the scene (``data: {train: {scene: my-scene}, val: {scene: my-scene}}``) and says how long to train
 (``train: {steps: 20000}``). The test photos are never given to the training, and are measured by the same code as
-results from outside cvlib, so that the scores compare. See docs/features/scenes.md.
+results from outside cvlib, so that the scores compare. See docs/en/features/scenes.md.
 """
 
 from __future__ import annotations

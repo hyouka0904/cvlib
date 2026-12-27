@@ -106,7 +106,7 @@ def test_truth_is_checked():
 
 
 def test_real_footage_files_agree():
-    """The manifest and the truth of docs/guides/real-action-check.md: test groups appear in no other split."""
+    """The manifest and the truth of docs/en/guides/real-action-check.md: test groups appear in no other split."""
     import yaml
 
     vids = yaml.safe_load((ROOT / "benchmarks/real_action/videos.yaml").read_text(encoding="utf-8"))["videos"]

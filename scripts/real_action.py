@@ -5,7 +5,7 @@
     python scripts/real_action.py score --poses poses.jsonl --actions actions.jsonl --truth truth.json
 
 The videos, their licences and the split are in benchmarks/real_action/videos.yaml; the whole procedure is in
-docs/guides/real-action-check.md.
+docs/en/guides/real-action-check.md.
 """
 
 from __future__ import annotations

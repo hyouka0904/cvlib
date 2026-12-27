@@ -1,4 +1,4 @@
-"""Tiny synthetic datasets for the CPU smoke runs of the task kits (docs/features/task-kits.md).
+"""Tiny synthetic datasets for the CPU smoke runs of the task kits (docs/en/features/task-kits.md).
 
     python scripts/make_synthetic_kits.py OUT_DIR [--only anomaly ...]
 

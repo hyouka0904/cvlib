@@ -1,6 +1,6 @@
 # Skeleton action recognition with the temporal CNN on a snapshot of labelled track segments. Point data.train /
 # data.val at a snapshot (the GUI's "Snapshot & train" does it). The sequence section is stored in the checkpoint and
-# inference uses it unchanged; see docs/features/action-recognition.md.
+# inference uses it unchanged; see docs/en/features/action-recognition.md.
 model: ../models/pose_tcn.yaml
 criterion: {type: ClassificationCriterion, label_smoothing: 0.0}
 postprocess: {type: ClassificationPostprocess}

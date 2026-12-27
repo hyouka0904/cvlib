@@ -1,5 +1,5 @@
 // The one place that knows where the server is and how it answers. Every other file asks through these functions
-// (http.test.ts checks that), so the interface can be hosted apart from the server: see docs/guides/setup.md.
+// (http.test.ts checks that), so the interface can be hosted apart from the server: see docs/en/guides/setup.md.
 
 /** The address of the API: a path of the page's own host unless the build says otherwise. */
 export const API = (import.meta.env.VITE_API_BASE || "/api").replace(/\/+$/, "");

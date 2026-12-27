@@ -29,7 +29,7 @@ const EMPTY: ExternalForm = {
   order: false, ssim: "valid", lpips: "vgg", points: "100000", threshold: "", unit: "", align: "none",
 };
 
-/** The description (docs/features/external-models.md) a filled form stands for. */
+/** The description (docs/en/features/external-models.md) a filled form stands for. */
 export function externalBody(f: ExternalForm, known: ExternalData | undefined, o: ExternalOption): ExternalBody {
   const onnx = f.source === "onnx";
   const names = f.classes.split("\n").map((s) => s.trim());

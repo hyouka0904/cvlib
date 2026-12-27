@@ -1,4 +1,4 @@
-"""Import and export of annotations: COCO JSON, YOLO txt, Pascal VOC XML (docs/PLAN.md §8.3.8) and
+"""Import and export of annotations: COCO JSON, YOLO txt, Pascal VOC XML (docs/en/PLAN.md §8.3.8) and
 MOTChallenge tracks for videos.
 
 The internal format is COCO-like (see ``AnnotationStore.coco``); YOLO and VOC are

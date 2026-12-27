@@ -2,8 +2,8 @@
 
 `walking` / `standing` on real videos of people, from the video file to the recognised segments. One small round:
 it shows how the pipeline behaves on people, not how well the method can do. How to repeat it, the split and the
-rules: [docs/guides/real-action-check.md](../../docs/guides/real-action-check.md). Synthetic results are kept apart in
-[action-recognition.md](../../docs/features/action-recognition.md#measured).
+rules: [docs/en/guides/real-action-check.md](../../docs/en/guides/real-action-check.md). Synthetic results are kept apart in
+[action-recognition.md](../../docs/en/features/action-recognition.md#measured).
 
 ## Setup
 
@@ -89,7 +89,7 @@ people beside furniture and people who move their arms while they walk. The pres
 
 IDF1 and PCK are not given: these videos have no complete identities and no keypoint truth. The accuracy of the
 keypoint weights on COCO is in
-[keypoint-estimation.md](../../docs/features/keypoint-estimation.md#human-keypoints-with-official-weights).
+[keypoint-estimation.md](../../docs/en/features/keypoint-estimation.md#human-keypoints-with-official-weights).
 
 ## Speed on the CPU
 

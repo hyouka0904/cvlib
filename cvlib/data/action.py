@@ -272,7 +272,7 @@ def track_windows(series: dict[str, Any], num_keypoints: int, fps: float, cfg: S
 
 class ActionDataset:
     """Windows of the labelled segments of an action snapshot (``train.json`` / ``val.json``; see
-    ``docs/features/action-recognition.md``). Items: ``(x [3, window, K], label index, meta)``.
+    ``docs/en/features/action-recognition.md``). Items: ``(x [3, window, K], label index, meta)``.
 
     ``skipped`` counts the segments that give no window: ``no_keypoints`` (no valid point in the segment) and
     ``too_little_data`` (every window is below ``min_valid``); ``dropped_windows`` counts the windows below

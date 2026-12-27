@@ -1,4 +1,4 @@
-"""Own experiments for cvlib: what is no built-in task (docs/features/own-training.md).
+"""Own experiments for cvlib: what is no built-in task (docs/en/features/own-training.md).
 
     cvlib modules add examples/own_training/curves.py
     cvlib train examples/own_training/fit_picture.yaml

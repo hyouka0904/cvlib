@@ -168,7 +168,7 @@ def test_poses_per_frame_follow_tracks(kpt_trained, stub_keypoints, tmp_path):
     # IDs: crossing kites keep theirs; 3 hidden frames keep the ID; the kite leaving through the border keeps its
     # ID; 16 missing frames (> the 10-frame buffer) give a new one. The kite entering through the top edge starts
     # as a thin strip: ByteTrack's Kalman filter (aspect ratio + height) overshoots its width as it grows and it
-    # gets a second ID (a tracker limitation, recorded in docs/features/video-pose-tracking.md)
+    # gets a second ID (a tracker limitation, recorded in docs/en/features/video-pose-tracking.md)
     assert all(len(gid_of[g]) == 1 for g in (1, 2, 3, 4)), {g: sorted(v) for g, v in gid_of.items()}
     assert len(gid_of[6]) == 2 and len(gid_of[5]) <= 2
     ids_used = set().union(*gid_of.values())

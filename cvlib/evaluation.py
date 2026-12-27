@@ -44,7 +44,7 @@ def _limited(dataset: Any, n: int | None) -> tuple[Any, int]:
 
 
 def _write_predictions(path: str, **content: Any) -> None:
-    """The file ``cvlib external`` reads (docs/features/external-models.md)."""
+    """The file ``cvlib external`` reads (docs/en/features/external-models.md)."""
     out = Path(path)
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(content), encoding="utf-8")

@@ -1,6 +1,6 @@
 # Installs cvlib with a Python of its own; needs neither Python nor Node.js.
 #   irm https://github.com/hyouka0904/cvlib/releases/latest/download/install.ps1 | iex
-# Options of the installer (docs/guides/install.md) go into $env:CVLIB_OPTIONS, e.g. "--no-app --torch cpu".
+# Options of the installer (docs/en/guides/install.md) go into $env:CVLIB_OPTIONS, e.g. "--no-app --torch cpu".
 & {
     $ErrorActionPreference = 'Stop'
     $ProgressPreference = 'SilentlyContinue'  # the progress bar makes downloads slow

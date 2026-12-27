@@ -1,4 +1,4 @@
-"""Annotation tool backend: projects, datasets, items and annotations (docs/PLAN.md §8.3)."""
+"""Annotation tool backend: projects, datasets, items and annotations (docs/en/PLAN.md §8.3)."""
 
 from cvlib.core.lazy import lazy
 

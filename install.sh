@@ -1,7 +1,7 @@
 #!/bin/sh
 # Installs cvlib with a Python of its own; needs neither Python nor Node.js.
 #   curl -LsSf https://github.com/hyouka0904/cvlib/releases/latest/download/install.sh | sh
-# Options go after "sh -s --": --no-app, --app, --torch cpu, --version X. See docs/guides/install.md.
+# Options go after "sh -s --": --no-app, --app, --torch cpu, --version X. See docs/en/guides/install.md.
 set -eu
 
 releases="${CVLIB_RELEASES:-https://github.com/hyouka0904/cvlib/releases}"

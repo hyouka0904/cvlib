@@ -1,5 +1,5 @@
 """Read the predictions another program wrote and refuse what would give a wrong score: missing images, other classes,
-boxes in another unit. The formats are described in ``docs/features/external-models.md``."""
+boxes in another unit. The formats are described in ``docs/en/features/external-models.md``."""
 
 from __future__ import annotations
 

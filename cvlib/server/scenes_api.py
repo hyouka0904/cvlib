@@ -163,7 +163,7 @@ def scenes_router(sch: Any, job_out: Callable[[Any], dict[str, Any]],
 
     @api.get("/scenes/{name}/points")
     def points(name: str, snapshot: str | None = None, limit: int = 0) -> Response:
-        """The point cloud in the viewer's format (docs/features/scenes.md)."""
+        """The point cloud in the viewer's format (docs/en/features/scenes.md)."""
         from cvlib.scene.shapes import Shape
         from cvlib.scene.viewer import pack
 

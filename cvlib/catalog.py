@@ -351,7 +351,7 @@ def experiment_recipe(kind: str, name: str | None = None, overwrite: bool = Fals
         raise ValueError(f"{kind} is no experiment on scenes")
     path = _user_file("recipes", name or kind.rsplit(".", 1)[-1], overwrite)
     needed = [k for k, v in found["args"].items() if v is None]
-    text = f"# Trains {kind} (docs/features/own-training.md).\nexperiment: {kind}\n"
+    text = f"# Trains {kind} (docs/en/features/own-training.md).\nexperiment: {kind}\n"
     args = {k: v for k, v in found["args"].items() if v is not None}
     text += yaml.safe_dump({"args": args}, sort_keys=False, allow_unicode=True) if args or not needed else "args:\n"
     text += "".join(f"  # {k}: ...\n" for k in needed)

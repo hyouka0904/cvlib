@@ -1,26 +1,26 @@
 # HANDOFF
 
 ## Task goal
-cvlib: reproduce computer-vision papers in pure PyTorch, compare them with the published numbers, and run the whole loop (graph editor → queue → benchmark → annotation → pre-label → error analysis → retrain) from one web GUI. Design and rules: `docs/PLAN.md`; commands: `docs/USAGE.md`.
+cvlib: reproduce computer-vision papers in pure PyTorch, compare them with the published numbers, and run the whole loop (graph editor → queue → benchmark → annotation → pre-label → error analysis → retrain) from one web GUI. Design and rules: `docs/en/PLAN.md`; commands: `docs/en/USAGE.md`.
 
 ## Now: milestones of the delivery plan
-Working through [docs/design/delivery-plan.md](docs/design/delivery-plan.md) in the order M1 → M2 → M3 → M4 → M5 → M6 → M8 → M10 → M11 → M12 → M9 → M13 (M7 waits for a GPU).
+Working through [docs/en/design/delivery-plan.md](docs/en/design/delivery-plan.md) in the order M1 → M2 → M3 → M4 → M5 → M6 → M8 → M10 → M11 → M12 → M9 → M13 (M7 waits for a GPU).
 After each milestone: a round of debugging, repeated until it finds nothing new.
 
 - **M1 done** (terminal interface, background service, key of the server, GPUs of other people): decisions D30–D32,
-  [terminal-interface.md](docs/features/terminal-interface.md). Left for a real machine: G11 and G11b in the GPU list.
-- **M2 done** (own modules): decision D33, [own-modules.md](docs/features/own-modules.md).
-- **M3 done** (desktop app): decision D34, [desktop-app.md](docs/features/desktop-app.md). Left for the user's own computer:
+  [terminal-interface.md](docs/en/features/terminal-interface.md). Left for a real machine: G11 and G11b in the GPU list.
+- **M2 done** (own modules): decision D33, [own-modules.md](docs/en/features/own-modules.md).
+- **M3 done** (desktop app): decision D34, [desktop-app.md](docs/en/features/desktop-app.md). Left for the user's own computer:
   look and feel, macOS, the Windows notification.
 - **M4 done** (dataset making: rotated boxes, texts, anomalies, panoptic segments, video object masks, smart tool): decision
-  D35, [annotation.md](docs/features/annotation.md). Each type was run through the GUI from files to predictions with the
+  D35, [annotation.md](docs/en/features/annotation.md). Each type was run through the GUI from files to predictions with the
   smoke recipes, and the smart tool and propagation with the published SAM and STCN weights on a CPU.
 - **M5 done** (external models: prediction files, ONNX files): decision D36,
-  [external-models.md](docs/features/external-models.md). Checked with small synthetic models: the same model scored by
+  [external-models.md](docs/en/features/external-models.md). Checked with small synthetic models: the same model scored by
   `cvlib eval`, from its predictions and from its ONNX file gives the same numbers for all five tasks. Found on the way: a
   detection recipe without `num_classes` was exported with a random head of 80 classes.
 - **M6 done** (comparison report: groups of the same data, what differs, Markdown and CSV): decision D37,
-  [comparison-report.md](docs/features/comparison-report.md).
+  [comparison-report.md](docs/en/features/comparison-report.md).
 - **First walk with real photos done** (2026-12-25; 90 COCO photos of animals, only in a temporary folder; CPU, 1 epoch, so no
   statement on accuracy): project, import, pre-labelling with YOLOX-S, review, training, comparison, trying the model. Fixed on
   the way: finishing over open predictions lost them silently; weights of another model were accepted; official weights now
@@ -54,7 +54,7 @@ After each milestone: a round of debugging, repeated until it finds nothing new.
   was trained on made-up figures only (Human3.6M needs a licence). Training a video classifier on folders
   of videos was not possible in the GUI: done since, see the next entry.
 - **Video classification in the GUI done** (2026-12-26): project task `video` (D46), recipe `r2plus1d_r18_video`,
-  [video-classification.md](docs/features/video-classification.md#your-own-videos). Walked with 12 clips cut from two sample videos (standing,
+  [video-classification.md](docs/en/features/video-classification.md#your-own-videos). Walked with 12 clips cut from two sample videos (standing,
   walking; 2 epochs on the CPU, so no statement on accuracy): folder with classes, training, suggestions for two more clips,
   correcting one. Checks: the full pytest run had one failure (the wording of a message), fixed and its files repeated;
   308 vitest, 19 Playwright.
@@ -65,33 +65,33 @@ After each milestone: a round of debugging, repeated until it finds nothing new.
 - **Working together done** (2026-12-26): saves over changed labels are noticed (D51); another `--db` has its own files; two people's
   labels are settled side by side into one version (D50); one training on several datasets of a project; assignment, agreement and
   settling for action projects; browser tests in `web/e2e/together.spec.ts`; COMPARISON.md now names Geti and Ultralytics
-  Platform. See [several people](docs/features/annotation.md#several-people). Checked with random edits against a plain re-count, in the GUI for every task, and with a database made by the version before. Not
+  Platform. See [several people](docs/en/features/annotation.md#several-people). Checked with random edits against a plain re-count, in the GUI for every task, and with a database made by the version before. Not
   tried with two real people yet.
-- **M8 done** (installer, updates, first steps): decision D38, [install.md](docs/guides/install.md). `release.yml` installs the
+- **M8 done** (installer, updates, first steps): decision D38, [install.md](docs/en/guides/install.md). `release.yml` installs the
   built files on a clean Ubuntu image and on Windows (into a folder with Chinese characters), trains the practice dataset and
   removes everything again. Left for the user:
-  - how to make a release: [install.md](docs/guides/install.md#making-a-release); v0.1.0 is prepared but not
+  - how to make a release: [install.md](docs/en/guides/install.md#making-a-release); v0.1.0 is prepared but not
     published (the user postponed it on 2026-12-25). `__version__` is 0.1.0 and the trial run passed. The cloud session may not push
     tags, so the user pushes `v0.1.0` from their own computer. Then remove the notes "from the first release on" in both
     READMEs and in install.md;
   - `--torch auto` on a computer with an NVIDIA card, macOS, `cvlib-setup.exe` on a real desktop;
   - 3–5 people trying the first steps; whether to buy a signature for the Windows installer.
 - **M10 done** (own losses, metrics and training loops, trying one batch): decision D40,
-  [own-training.md](docs/features/own-training.md). Every task recipe was trained and evaluated with an own loss and metric; an own
+  [own-training.md](docs/en/features/own-training.md). Every task recipe was trained and evaluated with an own loss and metric; an own
   experiment that was paused and resumed ends with the same weights as one that ran through. The NeRF
   example came with M9.
 - **M11 done** (seeds, ablations, early stopping, significance, tables): decision D41,
-  [experiment-design.md](docs/features/experiment-design.md). Real studies on a CPU: classification, detection, video object
+  [experiment-design.md](docs/en/features/experiment-design.md). Real studies on a CPU: classification, detection, video object
   segmentation and an own experiment (there early stopping ended 2 of 9 trainings). Every node that is offered for removal was removed from
   every smoke recipe and trained one batch.
 - **M12 done** (sample by sample, robustness, feature maps, heat maps, figures): decision D42,
-  [model-analysis.md](docs/features/model-analysis.md). Every tool was run over all 24 smoke models and an own experiment; each works or says why not.
+  [model-analysis.md](docs/en/features/model-analysis.md). Every tool was run over all 24 smoke models and an own experiment; each works or says why not.
 - **M9 done** (3-D scenes: import, COLMAP jobs, check, snapshots, viewer, metrics of new views and surfaces, `SceneExperiment` with the
-  NeRF example of M10): decision D43, [scenes.md](docs/features/scenes.md). Tried with the real COLMAP 3.9.1 through the GUI, and with
+  NeRF example of M10): decision D43, [scenes.md](docs/en/features/scenes.md). Tried with the real COLMAP 3.9.1 through the GUI, and with
   2000 rounds of damaged files and requests. Left for a real machine: speed of large files in the desktop window, LPIPS with the
   published weights (their host is blocked here; the code was compared with the `lpips` package on made-up weights).
 - **M13 done** (ViT with DINO weights, LoRA, distillation, input preview, data exploration, profile): decision D44,
-  [fine-tuning.md](docs/features/fine-tuning.md), [data-exploration.md](docs/features/data-exploration.md). All 7 published weights
+  [fine-tuning.md](docs/en/features/fine-tuning.md), [data-exploration.md](docs/en/features/data-exploration.md). All 7 published weights
   load and give the numbers of the official code (difference 0 for DINOv2, at most 1e-4 for DINO). Explore and profile ran on all smoke
   recipes and own experiments; planted copies are found, no false ones. Left for a GPU: G28 in the GPU list, and any accuracy.
 - All milestones that need no GPU are done. M7 waits for the user's GPU. M1 to M6 and M8 to M13 were merged into `main` on
@@ -114,12 +114,17 @@ After each milestone: a round of debugging, repeated until it finds nothing new.
   Fixed: an edit made while "Load theirs" was still loading was lost without a word (all annotation editors). Checked: `pytest` 1422 passed, 2 skipped; Vitest
   339 passed; Playwright 27 passed. Disk: a full test run needs several GB free.
 
-- **Annotation canvas with thousands of shapes** (2026-12-27, on `claude`): decision D54, `web/src/components/Shapes.tsx`. 5000 boxes: zoom
+- **Annotation canvas with thousands of shapes** (2026-12-27): decision D54, `web/src/components/Shapes.tsx`. 5000 boxes: zoom
   251 to 35 ms, mouse move 63 to 23 ms. Measured without a GPU in headless Chromium, images and box videos only; the skeleton and mask
-  editors were not measured. Checked: Vitest 342 passed; Playwright 27 passed. Next: merge into `main` when the user asks.
+  editors were not measured. Checked: Vitest 342 passed; Playwright 27 passed.
+
+- **Bug hunt and documentation in two languages** (2026-12-27): random requests to the API (2030, no 5xx), 618 command lines, a crawl of 59
+  GUI pages; fixed: files and recipes of another kind now give a message instead of a traceback (9d400f4), statements in the
+  documents that no longer held. `docs/en/` and `docs/zh-TW/` hold the same documents (D55), compared by `tests/test_docs.py`; pictures
+  stay in `docs/images/`. Messages of the backend stay English by the user's choice.
 
 ## Where things are
-Module map, architecture and one document per feature: [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
+Module map, architecture and one document per feature: [docs/en/DEVELOPMENT.md](docs/en/DEVELOPMENT.md).
 
 P1 (hyouka0904/cvlib#1) and instance segmentation (hyouka0904/cvlib#2) are merged into `main`.
 
@@ -165,7 +170,7 @@ Plan (phases): 1 tracker core + synthetic data · 2 tracking inference, CLI, eva
 
 ## Image classification (merged into `main`)
 Single-label, multi-class classification of still images, wired into annotation, training, the GUI and pipelines.
-Design: [docs/features/classification.md](docs/features/classification.md); decisions D12 (class map) and D13
+Design: [docs/en/features/classification.md](docs/en/features/classification.md); decisions D12 (class map) and D13
 (`best.pt` = top-1, still images and single labels first).
 
 - Core: `classify` task, `GlobalPool` / `ClassifierHead`, `ClassificationCriterion` / `ClassificationPostprocess`,
@@ -205,7 +210,7 @@ Design: [docs/features/classification.md](docs/features/classification.md); deci
 
 ## Semantic segmentation + faster CI (merged into `main`)
 Per-pixel classes for still images, wired into annotation, training, the GUI and pipelines. Design:
-[docs/features/semantic-segmentation.md](docs/features/semantic-segmentation.md); decisions D14 (mask encoding,
+[docs/en/features/semantic-segmentation.md](docs/en/features/semantic-segmentation.md); decisions D14 (mask encoding,
 0 = ignore) and D15 (mIoU rule, `best.pt` = mIoU).
 
 - CI: pytest runs in duration-balanced shards (`CVLIB_SHARD=i/n`, `tests/durations.json`; at first two on Ubuntu, three on
@@ -241,7 +246,7 @@ Per-pixel classes for still images, wired into annotation, training, the GUI and
 
 ## Keypoint estimation (merged into `main`)
 Top-down 2D keypoints for still images, wired into annotation, training, the GUI and pipelines. Design:
-[docs/features/keypoint-estimation.md](docs/features/keypoint-estimation.md); decisions D16 (top-down, continuous
+[docs/en/features/keypoint-estimation.md](docs/en/features/keypoint-estimation.md); decisions D16 (top-down, continuous
 pixel coordinates, skeleton order as label format) and D17 (PCK normaliser, OKS only with sigmas, `best.pt` = PCK).
 
 - Core: `keypoint` task, `Skeleton` (names, edges, flip pairs, sigmas; templates `coco_person`, `kite5`) and
@@ -277,7 +282,7 @@ pixel coordinates, skeleton order as label format) and D17 (PCK normaliser, OKS 
 
 ## Skeleton action recognition (merged into `main`)
 Label segments of pose tracks → snapshot split by video → temporal CNN → report → offline recognition on another pose
-job. Design: [docs/features/action-recognition.md](docs/features/action-recognition.md); decisions D18 and D19.
+job. Design: [docs/en/features/action-recognition.md](docs/en/features/action-recognition.md); decisions D18 and D19.
 
 - Done: task `action`, `cvlib/data/action.py`, `cvlib/engine/action.py`, `modules/temporal.py`, `pose_tcn` graph and
   recipes, `annotate/actions.py` + API, nodes `pose_input` / `action_model` / `action_output`, template
@@ -293,7 +298,7 @@ job. Design: [docs/features/action-recognition.md](docs/features/action-recognit
   interactions, live inference.
 
 ## Video pose tracking (merged into `main`)
-Keypoints per track over a video. Design and conventions: [docs/features/video-pose-tracking.md](docs/features/video-pose-tracking.md).
+Keypoints per track over a video. Design and conventions: [docs/en/features/video-pose-tracking.md](docs/en/features/video-pose-tracking.md).
 The task spec asked for branch `feat/video-pose-tracking` and a PR; per CLAUDE.md the work is on `claude`, no PR.
 
 - Done:
@@ -344,8 +349,8 @@ packages, scripts and web pages were read through. Commits: `git log --oneline 5
 
 ## Developer documentation (branch `docs/development-docs`)
 - Added `AGENTS.md` (documentation rules, responsibilities, definition of done) and `@AGENTS.md` in `CLAUDE.md`.
-- Added `docs/DEVELOPMENT.md` (entry point), `docs/architecture.md`, `docs/design/decisions.md`,
-  `docs/guides/{setup,testing}.md` and ten `docs/features/*.md`; README (en, zh-TW) link to them.
+- Added `docs/en/DEVELOPMENT.md` (entry point), `docs/en/architecture.md`, `docs/en/design/decisions.md`,
+  `docs/en/guides/{setup,testing}.md` and ten `docs/en/features/*.md`; README (en, zh-TW) link to them.
 - Developer docs are in English like the code and USAGE.md; AGENTS.md rules are in Chinese (the standard template).
 - Code examples in the feature docs were run on CPU (synthetic data, cached `yolox_s` weights); links and source
   paths are checked with a script. No code changed.
@@ -382,7 +387,7 @@ Goal: a repeatable run from real video to recognised actions, tested on a separa
 
 - Done: official human keypoint weights (SimpleBaseline from GluonCV); six public videos labelled in the GUI (33
   `walking`, 13 `standing` segments); `pose_tcn_action` trained from the dataset page; two test videos recognised in the
-  GUI and compared with CSV / JSONL; end-to-end score; guide `docs/guides/real-action-check.md`.
+  GUI and compared with CSV / JSONL; end-to-end score; guide `docs/en/guides/real-action-check.md`.
 - Test (MEVA, two cameras): macro F1 0.820, 1684 / 291 / 68 / 80 of 2123 person-frames correct / wrong / unknown / no
   track, 25 of 28 segments. Failures and timing: `benchmarks/real_action/RESULTS.md`.
 - Problems fixed on the way: the pipeline check refused official keypoint weights; a plain COCO keypoint file was refused
@@ -415,8 +420,8 @@ cvlib is a GUI tool that implements published models. Paper numbers are reproduc
 reference for users' own models. No own models, no tuning for better scores; without a GPU a feature only has to run.
 The purpose, restated by the user: in one visual interface, make a dataset (import and label your own images and videos), choose a
 model (built-in components and models, or your own code), queue the training on the scheduler and judge it on a benchmark. Annotation and the scheduler are core parts.
-Order of work: [docs/PLAN.md](docs/PLAN.md), "開發計畫". Everything that needs a GPU:
-[docs/guides/gpu-verification.md](docs/guides/gpu-verification.md).
+Order of work: [docs/en/PLAN.md](docs/en/PLAN.md), "開發計畫". Everything that needs a GPU:
+[docs/en/guides/gpu-verification.md](docs/en/guides/gpu-verification.md).
 
 - The real-footage check of action recognition is closed. An independent recount of the saved files gave the same numbers
   (239 exported segments, 28 truth segments, 2123 person-frames, coverage 0.930, macro F1 0.820). Weak on `standing`
@@ -451,7 +456,7 @@ The steps below are those of the previous plan; the current plan starts at "Next
   when they fail. A CPU pipeline job, its cancellation included, runs through the real scheduler on Windows.
 
 ### Step 4: new tasks (done on `claude`)
-- Shared base for new tasks (D28): [docs/features/task-kits.md](docs/features/task-kits.md). One published model each:
+- Shared base for new tasks (D28): [docs/en/features/task-kits.md](docs/en/features/task-kits.md). One published model each:
   multi-label (ResNet-101 + ASL), retrieval (Proxy-Anchor), anomaly (PatchCore), depth (MiDaS v2.1 small), flow (RAFT), video
   (R(2+1)D), interaction (ST-GCN), rotated boxes (Rotated FCOS), panoptic (Panoptic-DeepLab), multi-task, OCR (CRAFT + CRNN),
   video objects (STCN), 3-D pose (lifting network). Live streams (D29): `cvlib stream`, GUI page *Live*.
@@ -478,8 +483,8 @@ predictions over videos and live pictures, random API requests. Fixed:
 The last round found nothing new.
 
 ## Key decisions
-Technical decisions with reasons and trade-offs: [docs/design/decisions.md](docs/design/decisions.md);
-product decisions: [docs/PLAN.md](docs/PLAN.md).
+Technical decisions with reasons and trade-offs: [docs/en/design/decisions.md](docs/en/design/decisions.md);
+product decisions: [docs/en/PLAN.md](docs/en/PLAN.md).
 
 ## Verification results
 | Check | Result |
@@ -529,13 +534,13 @@ product decisions: [docs/PLAN.md](docs/PLAN.md).
 - TrackEval cross-check (separate Python 3.10 venv with numpy < 1.24): `python scripts/check_trackeval.py --trackeval <TrackEval> --python <venv>/bin/python [--files name=gt,pred ...]` — matches.
 
 ## Next steps
-The plan in [docs/PLAN.md](docs/PLAN.md) was rewritten at the user's request; details and acceptance per step: [docs/design/delivery-plan.md](docs/design/delivery-plan.md); none of its eight steps has started, and the user has
+The plan in [docs/en/PLAN.md](docs/en/PLAN.md) was rewritten at the user's request; details and acceptance per step: [docs/en/design/delivery-plan.md](docs/en/design/delivery-plan.md); none of its eight steps has started, and the user has
 not approved its order yet. The user works on lab machines without a screen over SSH: `cvlib` alone should open a terminal interface
 with text art and its own commands, and a desktop app should replace the browser as the graphical entry.
 - Found while planning: the scheduler does not notice GPUs used by other people's processes (`detect_gpus`, `_free_gpus`), and the
   server has no login, so other users of a shared host can reach it on `127.0.0.1`. Both belong to step 1.
 - Users cannot load their own `nn.Module` without editing `cvlib/modules/` (step 2), nor score a model from outside cvlib (step 5).
-- Step 7 needs a GPU: [docs/guides/gpu-verification.md](docs/guides/gpu-verification.md). Merge `claude` into `main` when the user asks.
+- Step 7 needs a GPU: [docs/en/guides/gpu-verification.md](docs/en/guides/gpu-verification.md). Merge `claude` into `main` when the user asks.
 - The PyPI package named `cvlib` is an unrelated project. The user decided to ignore it and keep our name: release from GitHub.
 - With `download.pytorch.org` / `download.openmmlab.com` reachable: fetch `fcos_r50_fpn_torchvision`, `resnet18_imagenet_tv`
   and `rtmdet_*`, record the full SHA-256 and check that every tensor loads.

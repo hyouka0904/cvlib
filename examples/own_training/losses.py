@@ -1,4 +1,4 @@
-"""Own losses and metrics for cvlib: plain PyTorch, nothing of cvlib in it (docs/features/own-training.md).
+"""Own losses and metrics for cvlib: plain PyTorch, nothing of cvlib in it (docs/en/features/own-training.md).
 
     cvlib modules add examples/own_training/losses.py
     cvlib train <recipe> --set "losses=[criterion, {type: losses.dice, weight: 0.5}]"
@@ -30,7 +30,7 @@ def dice(logits, mask, ignore=255):
 class ObjectCount(nn.Module):
     """Detection with YOLOX: the number of objects that the model expects in a picture should be the true one.
 
-    The raw output of a head has a format of its own (docs/features/detectors.md); that of YOLOX has
+    The raw output of a head has a format of its own (docs/en/features/detectors.md); that of YOLOX has
     ``preds``, a list of maps ``[B, 4 + 1 + classes, H, W]``, one per stride."""
 
     def __init__(self, scale=0.1):

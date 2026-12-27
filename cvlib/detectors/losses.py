@@ -8,8 +8,8 @@
       - {type: my_losses.Focal, args: {gamma: 3}, name: focal}
       - {type: my_losses.sparse, node: neck, weight: 0.01}   # gets the output of a node instead of the model's
 
-Without the section the criterion alone is used. See docs/features/own-training.md. The terms of a ``distill`` section
-(:mod:`cvlib.distill`) join them.
+Without the section the criterion alone is used. See docs/en/features/own-training.md. The terms of a ``distill``
+section (:mod:`cvlib.distill`) join them.
 """
 
 from __future__ import annotations

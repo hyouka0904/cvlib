@@ -3,7 +3,7 @@
 Image models take ``images``: float32 ``[B, 3, H, W]``, BGR, 0-255 (the same input as the PyTorch model;
 normalisation is inside the graph). Action models take ``skeletons``: float32 ``[B, 3, T, K]`` from
 :func:`cvlib.data.action.window_input`. The outputs are the postprocess's ``deploy`` outputs, listed with their
-meaning in ``docs/features/inference-export-weights.md``.
+meaning in ``docs/en/features/inference-export-weights.md``.
 
 Everything around the graph (resize rule, class names, thresholds, skeleton) is written into the file's metadata
 under the key ``cvlib`` as JSON (:func:`describe`); :mod:`cvlib.export.runtime` runs a file from that alone.

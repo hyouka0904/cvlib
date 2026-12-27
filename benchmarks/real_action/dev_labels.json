@@ -1,6 +1,6 @@
 {
  "format": "cvlib-action-labels/1",
- "about": "Training and validation labels, made by eye on the tracks of scripts/real_action.py track (YOLOX-S, ByteTrack, simplepose_r18_coco). Track IDs hold for exactly that result; check them after any change. Rules: docs/guides/real-action-check.md.",
+ "about": "Training and validation labels, made by eye on the tracks of scripts/real_action.py track (YOLOX-S, ByteTrack, simplepose_r18_coco). Track IDs hold for exactly that result; check them after any change. Rules: docs/en/guides/real-action-check.md.",
  "classes": [
   "walking",
   "standing"

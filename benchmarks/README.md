@@ -18,7 +18,7 @@ Speed is reported per device and precision and never mixed across hardware.
   input size (multiply-add = 2 FLOPs), the convention used by the papers.
 - **Accuracy**: pending a GPU machine. The commands, the acceptance bar
   (|AP − official| ≤ 0.3) and what is prepared are in
-  [`docs/guides/gpu-verification.md`](../docs/guides/gpu-verification.md).
+  [`docs/en/guides/gpu-verification.md`](../docs/en/guides/gpu-verification.md).
 - **Speed**: pending a GPU machine (PyTorch FP16, batch 1, 640, 100 warm-up
   and 1000 timed iterations).
 

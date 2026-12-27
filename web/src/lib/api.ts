@@ -124,7 +124,7 @@ export type FileKind = "folder" | "image" | "video" | "media" | "python" | "weig
 export interface FolderList { path: string; parent: string | null; separator: string; folders: string[]; files: string[]; more: boolean; places: { name: string; path: string }[] }
 export interface SchemaProp { type?: string; default?: unknown; anyOf?: SchemaProp[]; enum?: unknown[]; items?: SchemaProp; title?: string; description?: string }
 
-/** The description of an external model (docs/features/external-models.md). */
+/** The description of an external model (docs/en/features/external-models.md). */
 export interface ExternalBody { spec: Record<string, unknown>; limit?: number | null; gpus?: number | null }
 export interface ExternalData { label: string; task: string; data: Record<string, string>; source: "snapshot" | "recipe" }
 export interface ExternalCheck { task: string; images: number; classes: string[]; dataset: string; metric: string; empty: number }

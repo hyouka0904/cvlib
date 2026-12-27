@@ -1,4 +1,4 @@
-"""Own modules for cvlib: plain PyTorch, nothing of cvlib in it (docs/features/own-modules.md).
+"""Own modules for cvlib: plain PyTorch, nothing of cvlib in it (docs/en/features/own-modules.md).
 
     cvlib modules add examples/own_modules/blocks.py
 """

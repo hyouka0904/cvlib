@@ -96,17 +96,17 @@ the annotation editor, fix them and export a MOTChallenge dataset.
 | **Training** | effective-batch planning with gradient accumulation, AMP, EMA, warmup + cosine / multi-step / flat-cosine, mosaic / mixup and DETR-style augmentation, resume, DDP on Linux |
 | **Tracking** | SORT, ByteTrack (default); detections cached per video so trackers are compared without re-running the model; detector, tracker and visualization timed separately |
 | **Terminal interface** | `cvlib` over SSH: GPUs, queue, curves and commands in colour; training goes on after the connection ends |
-| **Desktop app** | `cvlib app` opens the GUI in its own window, for this computer or a lab machine over SSH ([guide](docs/features/desktop-app.md)) |
-| **Your own training** | own losses and metrics in the built-in tasks; whole experiments with your data, training step, optimizers and evaluation; one batch is tried before it is queued ([guide](docs/features/own-training.md)) |
-| **Your own modules** | plain `nn.Module` classes from your files as components of the model editor; every run keeps a copy of the code ([guide](docs/features/own-modules.md)) |
+| **Desktop app** | `cvlib app` opens the GUI in its own window, for this computer or a lab machine over SSH ([guide](docs/en/features/desktop-app.md)) |
+| **Your own training** | own losses and metrics in the built-in tasks; whole experiments with your data, training step, optimizers and evaluation; one batch is tried before it is queued ([guide](docs/en/features/own-training.md)) |
+| **Your own modules** | plain `nn.Module` classes from your files as components of the model editor; every run keeps a copy of the code ([guide](docs/en/features/own-modules.md)) |
 | **Experiment queue** | jobs start by priority on free GPUs, survive restarts and resume; pause, cancel, sweeps (e.g. SORT vs ByteTrack); live curves and logs |
-| **Experiment design** | several random seeds, ablations that take out nodes, losses or augmentation, early stopping, confidence intervals and tests; tables as LaTeX, Markdown and CSV ([guide](docs/features/experiment-design.md)) |
-| **Model analysis** | which samples got better or worse, robustness against noise, blur, weather and compression, feature maps, Grad-CAM and attention, comparison figures as PNG, SVG and PDF ([guide](docs/features/model-analysis.md)) |
-| **Fine-tuning** | ViT backbones with DINO and DINOv2 weights for any head; LoRA and distillation for built-in and own models ([guide](docs/features/fine-tuning.md)) |
-| **Before training** | preview of the augmented input with its labels; duplicates across training and validation data, odd pictures, what to label next; where a training step spends its time and memory ([guide](docs/features/data-exploration.md)) |
-| **3-D scenes** | photos with cameras from COLMAP or `transforms.json`, or estimated by COLMAP; camera check, fixed test views; point clouds, meshes and Gaussian splats side by side; PSNR, SSIM, LPIPS, Chamfer, F-score ([guide](docs/features/scenes.md)) |
-| **External models** | score a prediction file or an ONNX file from elsewhere with the same evaluation, next to your own models ([guide](docs/features/external-models.md)) |
-| **Comparison report** | accuracy, speed, size and error types side by side; differences in data, input, training and hardware are pointed out; Markdown and CSV ([guide](docs/features/comparison-report.md)) |
+| **Experiment design** | several random seeds, ablations that take out nodes, losses or augmentation, early stopping, confidence intervals and tests; tables as LaTeX, Markdown and CSV ([guide](docs/en/features/experiment-design.md)) |
+| **Model analysis** | which samples got better or worse, robustness against noise, blur, weather and compression, feature maps, Grad-CAM and attention, comparison figures as PNG, SVG and PDF ([guide](docs/en/features/model-analysis.md)) |
+| **Fine-tuning** | ViT backbones with DINO and DINOv2 weights for any head; LoRA and distillation for built-in and own models ([guide](docs/en/features/fine-tuning.md)) |
+| **Before training** | preview of the augmented input with its labels; duplicates across training and validation data, odd pictures, what to label next; where a training step spends its time and memory ([guide](docs/en/features/data-exploration.md)) |
+| **3-D scenes** | photos with cameras from COLMAP or `transforms.json`, or estimated by COLMAP; camera check, fixed test views; point clouds, meshes and Gaussian splats side by side; PSNR, SSIM, LPIPS, Chamfer, F-score ([guide](docs/en/features/scenes.md)) |
+| **External models** | score a prediction file or an ONNX file from elsewhere with the same evaluation, next to your own models ([guide](docs/en/features/external-models.md)) |
+| **Comparison report** | accuracy, speed, size and error types side by side; differences in data, input, training and hardware are pointed out; Markdown and CSV ([guide](docs/en/features/comparison-report.md)) |
 | **Benchmarks** | COCO evaluation, error breakdown, parameters, GFLOPs and latency, Markdown tables from saved records |
 | **Deployment** | ONNX export checked against onnxruntime |
 | **GUI** | English and Traditional Chinese, dark and light themes, command palette (Ctrl+K), guided tour, phone view for monitoring |
@@ -127,18 +127,18 @@ Per-model numbers and their sources: [`benchmarks/paper.yaml`](benchmarks/paper.
 prototype masks. It is a cvlib baseline with no official weights, and it reports Mask AP
 and Box AP separately. The whole loop runs from the GUI: polygons → template →
 editor → queue → Mask AP → pre-label → fix. See
-[Instance segmentation](docs/USAGE.md#instance-segmentation).
+[Instance segmentation](docs/en/USAGE.md#instance-segmentation).
 
 **Image classification.** ResNet-18 (`resnet18_cls`, torchvision ImageNet weights) for single-label
 classes: label whole images in a classification project, train from the Dataset page, read top-1 / macro F1 /
 the confusion matrix with the misclassified images, pre-label and fix. Pipelines classify whole images or
-each detector box (detect → crop → classify). See [Image classification](docs/USAGE.md#image-classification).
+each detector box (detect → crop → classify). See [Image classification](docs/en/USAGE.md#image-classification).
 
 **Semantic segmentation.** ResNet-18 with an FPN decoder (`resnet18_seg`) for per-pixel classes: paint
 class masks with polygons in the mask editor (unlabelled pixels are ignored), train, read mIoU / pixel accuracy /
 per-class IoU with each image's error pixels, pre-label and fix only the pixels you want. Masks import and
 export at the original resolution with their class map; the `segment-images` pipeline writes class masks and
-colour overlays. See [Semantic segmentation](docs/USAGE.md#semantic-segmentation).
+colour overlays. See [Semantic segmentation](docs/en/USAGE.md#semantic-segmentation).
 
 **Keypoint estimation.** Top-down 2D keypoints with ResNet-18 and a heatmap head (`resnet18_kpt`). Human keypoints
 (COCO-17) work out of the box with official weights (`simplepose_r18_coco`, `simplepose_r50_coco`). Build a
@@ -146,33 +146,33 @@ skeleton from a template or your own (names in order, edges, left / right pairs)
 with per-point visibility. Train, then read PCK per keypoint and each image's ground truth, prediction and error
 lines. Pre-label, then accept, reject or drag the predicted points one by one. The `detect-keypoints` pipeline
 runs a detector and a keypoint model and writes skeleton overlays and JSON in original pixels. See
-[Keypoint estimation](docs/USAGE.md#keypoint-estimation).
+[Keypoint estimation](docs/en/USAGE.md#keypoint-estimation).
 
 **Video pose tracking.** The `track-keypoints` pipeline tracks each object (ByteTrack or SORT) and estimates its
 keypoints on every frame it is detected. It writes a skeleton video with track IDs and one JSON line per frame,
 which can be read back as one keypoint series per ID (CSV, JSON or NumPy). Lost frames stay empty and are never
-filled in. See [Video pose tracking](docs/USAGE.md#video-pose-tracking).
+filled in. See [Video pose tracking](docs/en/USAGE.md#video-pose-tracking).
 
 **Skeleton action recognition.** Label time segments of tracks on the tracking page, train a light temporal CNN on a
 CPU with a split by source video, and open each misclassified window in its video. The `recognize-actions` pipeline
 then gives every track of another pose-tracking run its actions with time ranges and scores, on the video and as CSV
 or JSON Lines. Checked on synthetic videos and in one small round on real footage
 ([results](benchmarks/real_action/RESULTS.md)). See
-[Skeleton action recognition](docs/USAGE.md#skeleton-action-recognition).
+[Skeleton action recognition](docs/en/USAGE.md#skeleton-action-recognition).
 
 **More tasks.** One published model each, trained, evaluated and run from the same pages: multi-label classification,
 image retrieval, anomaly detection, monocular depth, optical flow, video classification, two-person interaction,
 rotated boxes, panoptic segmentation, segmentation with depth, text recognition, video object segmentation and 3-D
 pose. They run on small data; no published accuracy has been reproduced yet. See
-[Task kits](docs/features/task-kits.md#tasks).
+[Task kits](docs/en/features/task-kits.md#tasks).
 
 **Live streams.** Run a model on a camera, an RTSP stream or a playing video and watch the result in the browser. See
-[Live streams](docs/features/live-stream.md).
+[Live streams](docs/en/features/live-stream.md).
 
 **Tracking.** Measured on synthetic videos with trained YOLOX-Tiny weights (CPU, not an official benchmark):
 ByteTrack HOTA 79.4 / IDF1 89.4, SORT 68.6 / 68.7. See
 [`benchmarks/tracking_synthetic.md`](benchmarks/tracking_synthetic.md) and
-[Multi-object tracking](docs/USAGE.md#multi-object-tracking-and-pipelines).
+[Multi-object tracking](docs/en/USAGE.md#multi-object-tracking-and-pipelines).
 
 ## Install
 
@@ -188,8 +188,8 @@ Windows: `cvlib-setup.exe` from the [releases](https://github.com/hyouka0904/cvl
 irm https://github.com/hyouka0904/cvlib/releases/latest/download/install.ps1 | iex
 ```
 
-This works from the first release on; until then use a [working copy](docs/guides/setup.md). Options, updates, adding
-packages, removal: [Installing cvlib](docs/guides/install.md).
+This works from the first release on; until then use a [working copy](docs/en/guides/setup.md). Options, updates, adding
+packages, removal: [Installing cvlib](docs/en/guides/install.md).
 
 ## Quick start
 
@@ -232,7 +232,7 @@ cvlib track run video.mp4 --recipe recipe.yaml --weights best.pt --tracker bytet
 ```
 
 Evaluation, benchmarks, the queue, annotation, tracking, pipelines, export and keyboard shortcuts
-are covered in **[docs/USAGE.md](docs/USAGE.md)**.
+are covered in **[docs/en/USAGE.md](docs/en/USAGE.md)**.
 
 > [!NOTE]
 > `cvlib serve` prints an address with your key, so that other users of the machine stay out. To reach a remote machine use
@@ -242,15 +242,15 @@ are covered in **[docs/USAGE.md](docs/USAGE.md)**.
 
 | | |
 | --- | --- |
-| [docs/USAGE.md](docs/USAGE.md) | every command, the GUI, annotation shortcuts, ONNX outputs |
-| [docs/COMPARISON.md](docs/COMPARISON.md) | cvlib next to mmdetection, detectron2, CVAT, Label Studio and others (Traditional Chinese) |
-| [docs/PLAN.md](docs/PLAN.md) | design and roadmap (Traditional Chinese) |
+| [docs/en/USAGE.md](docs/en/USAGE.md) | every command, the GUI, annotation shortcuts, ONNX outputs |
+| [docs/en/COMPARISON.md](docs/en/COMPARISON.md) | cvlib next to mmdetection, detectron2, CVAT, Label Studio and others |
+| [docs/en/PLAN.md](docs/en/PLAN.md) | design and roadmap |
 | [benchmarks/](benchmarks/README.md) | benchmark rules and result tables |
 
 ## Developer Documentation
 
 Architecture, one document per module, setup and testing guides, and design decisions start at
-**[docs/DEVELOPMENT.md](docs/DEVELOPMENT.md)**. Rules for changes (documentation and definition of done) are in
+**[docs/en/DEVELOPMENT.md](docs/en/DEVELOPMENT.md)**. Rules for changes (documentation and definition of done) are in
 [AGENTS.md](AGENTS.md).
 
 ## License

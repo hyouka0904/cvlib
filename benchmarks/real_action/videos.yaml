@@ -1,4 +1,4 @@
-# Videos of the real-footage check of skeleton action recognition (docs/guides/real-action-check.md).
+# Videos of the real-footage check of skeleton action recognition (docs/en/guides/real-action-check.md).
 # scripts/real_action.py fetch downloads them, checks the hashes and cuts the clips. No footage is stored in the
 # repository. "group": videos that may show the same people; a group is never on two sides of a split.
 intel: &intel https://raw.githubusercontent.com/intel-iot-devkit/sample-videos/57978890822836f2b4743852f04f62fc511757e4

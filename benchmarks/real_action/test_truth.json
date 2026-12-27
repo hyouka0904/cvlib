@@ -1,6 +1,6 @@
 {
  "format": "cvlib-action-truth/1",
- "about": "Made by eye from the videos, before any recognition run on them. Boxes [frame, x1, y1, x2, y2] in original pixels at key frames, linear in between. Rules: docs/guides/real-action-check.md.",
+ "about": "Made by eye from the videos, before any recognition run on them. Boxes [frame, x1, y1, x2, y2] in original pixels at key frames, linear in between. Rules: docs/en/guides/real-action-check.md.",
  "classes": [
   "walking",
   "standing"

@@ -17,7 +17,7 @@ Every variant is trained with every seed. The file form::
     stop: {after: 0.3, margin: 0.1}  # end clearly worse trainings early; without it none is
 
 :func:`plan` checks all of it before anything is queued, :func:`queue` queues it. The results are read by
-:mod:`cvlib.study_report`. See docs/features/experiment-design.md.
+:mod:`cvlib.study_report`. See docs/en/features/experiment-design.md.
 """
 
 from __future__ import annotations
