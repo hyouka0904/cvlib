@@ -204,12 +204,14 @@ def test_mask_rcnn_has_a_fixed_number_of_rows(tmp_path):
     boxes, scores, labels, masks = model.run(x.numpy())
     assert 0 < n < len(scores[0]) and (scores[0][n:] == 0).all()
     np.testing.assert_allclose(scores[0][:n], want.scores, atol=1e-4)
-    np.testing.assert_allclose(boxes[0][:n], want.boxes, atol=1e-2)
-    assert (labels[0][:n] == want.labels.numpy()).all()
-    np.testing.assert_allclose(masks[0][:n], want.masks, atol=1e-3)
+    far = np.abs(boxes[0][:n, None] - want.boxes.numpy()[None]).max(2)
+    far += 1e3 * (labels[0][:n, None] != want.labels.numpy())
+    pair = far.argmin(0)  # rows whose scores are nearly the same may have changed places
+    assert sorted(pair) == list(range(n)) and far.min(0).max() < 1e-2
+    np.testing.assert_allclose(masks[0][pair], want.masks, atol=1e-3)
     got = model.predict(image, conf=0)
     assert got["masks"].shape == (n, *size)
-    assert (got["masks"] == want.image_masks(1.0, size).numpy()).mean() > 0.999
+    assert (got["masks"][pair] == want.image_masks(1.0, size).numpy()).mean() > 0.999
     assert len(model.predict(image, conf=1.1)["masks"]) == 0
     with pytest.raises(ValueError, match="fixed number of images"):
         export_onnx(det, tmp_path / "d.onnx", size, dynamic="batch")
