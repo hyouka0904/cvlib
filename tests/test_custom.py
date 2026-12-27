@@ -554,10 +554,11 @@ class Aux(nn.Module):
         model.train()(torch.zeros(2, 3, 16, 16))
 
 
-def test_the_tutorial_in_the_documentation(tmp_path, capsys):
+@pytest.mark.parametrize("lang", ["en", "zh-TW"])
+def test_the_tutorial_in_the_documentation(lang, tmp_path, capsys):
     import re
 
-    text = (ROOT / "docs" / "features" / "own-modules.md").read_text(encoding="utf-8")
+    text = (ROOT / "docs" / lang / "features" / "own-modules.md").read_text(encoding="utf-8")
     first, second = re.findall(r"```python\n(.*?)```", text, re.S)
     (tmp_path / "attention.py").write_text(first, encoding="utf-8")
     assert cli_main(["modules", "add", str(tmp_path / "attention.py")]) == 0
