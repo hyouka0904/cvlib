@@ -178,7 +178,11 @@ def up(run: str, models: bool) -> int:
         end = time.time() + (600 if models else 180)
         while not usable(state):
             if p.poll() is not None or time.time() > end:
-                raise SystemExit(f"the server did not start:\n{log_file.read_text(errors='replace')[-3000:]}")
+                logs = [log_file, *Path(home).glob("*.log"), *Path(home).glob("*/*.log")]
+                raise SystemExit("\n".join([
+                    "the server did not start", f"/api/system: {get(state, '/api/system')}",
+                    f"/api/annotate/projects: {get(state, '/api/annotate/projects')}",
+                    *(f"--- {p.name}\n{p.read_text(errors='replace')[-2000:]}" for p in logs)]))
             time.sleep(0.5)
         subprocess.run(["node", str(HERE / "browser.mjs"), str(out / "state.json"), "start"], check=True)
     except BaseException:
