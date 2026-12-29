@@ -18,6 +18,7 @@ from fastapi import APIRouter, HTTPException, Query
 from fastapi.responses import PlainTextResponse, Response
 from pydantic import BaseModel, ConfigDict, Field
 
+from cvlib import run_folder
 from cvlib.home import cvlib_home
 from cvlib.pipeline.pose import pose_outputs
 
@@ -424,11 +425,7 @@ def pipeline_router(sch: Any, job_dict: Callable[[Any], dict[str, Any]], store: 
     # ------------------------------------------------------------------ action recognition on pose tracks
     def action_outputs(job: Any) -> list[dict[str, Any]]:
         """The action outputs of a finished pipeline job, with the pose run they were made from."""
-        try:
-            res = json.loads((Path(job.work_dir) / "result.json").read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            return []
-        return [{"node": nid, **s} for nid, s in res["nodes"].items()
+        return [{"node": nid, **s} for nid, s in run_folder.read(job.work_dir).get("nodes", {}).items()
                 if isinstance(s, dict) and str(s.get("format", "")).startswith("cvlib-actions/")]
 
     def pose_input_of(job: Any) -> dict[str, Any] | None:

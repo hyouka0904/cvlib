@@ -11,7 +11,7 @@ from typing import Any
 
 from sqlalchemy import func, select
 
-from cvlib import catalog
+from cvlib import catalog, run_folder
 from cvlib.core.config import load_recipe
 from cvlib.home import share_dir
 from cvlib.job_kinds import MODEL_KINDS
@@ -143,14 +143,6 @@ def clean_record(data: Any) -> dict[str, Any]:
     return out
 
 
-def _read(path: Path) -> dict[str, Any]:
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return {}
-    return data if isinstance(data, dict) else {}
-
-
 def published_weights(recipe: str, paper_file: Path | None = None) -> str | None:
     """The name of the weights published for a recipe."""
     models = catalog.published(paper_file or PAPER_FILE)
@@ -218,7 +210,7 @@ class Results:
             rec = self.result(job)
             info = (rec.get("own_metrics") or {}).get(rec.get("metric")) or {}
             return {"metric": rec.get("metric") or "", "better": info.get("better", "higher")}
-        said = _read(Path(job.work_dir) / "run_info.json").get("metrics")
+        said = run_folder.read(job.work_dir, "run_info.json").get("metrics")
         metric = next(iter(said), "") if isinstance(said, dict) else ""
         return {"metric": metric, "better": "lower" if metric and said[metric] == "lower" else "higher"}
 
@@ -226,7 +218,7 @@ class Results:
         """``{"code", "data"}``: what identifies the user's own code behind ``metric`` and behind the data of an own
         experiment; empty for a metric of cvlib."""
         if job.kind == "train":
-            report = _read(Path(job.work_dir) / "report.json")
+            report = run_folder.read(job.work_dir, "report.json")
             infos = report.get("metric_info")
         else:
             report = self.result(job)
@@ -259,11 +251,7 @@ class Results:
     @staticmethod
     def result(job: Job) -> dict[str, Any]:
         """The record an evaluation or a speed measurement wrote."""
-        try:
-            data = json.loads((Path(job.work_dir) / "result.json").read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            return {}
-        return clean_record(data)
+        return clean_record(run_folder.read(job.work_dir))
 
     def best(self, job: Job) -> tuple[float | None, int | None]:
         """Best value of the task's main metric, and the training step it was measured at."""

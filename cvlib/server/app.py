@@ -28,7 +28,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.requests import HTTPConnection
 from starlette.websockets import WebSocketDisconnect
 
-from cvlib import catalog
+from cvlib import catalog, run_folder
 from cvlib.annotate import AnnotationStore
 from cvlib.annotate.holdout import holdout_overrides
 from cvlib.assist.assistant import SamAssistant
@@ -758,7 +758,7 @@ def create_app(cfg: ServerConfig | None = None) -> FastAPI:
         wd = Path(j.work_dir)
         d["artifacts"] = [n for n in JOB_ARTIFACTS if (wd / n).is_file()]
         if j.kind == "train":
-            d["checkpoint"] = next((str(wd / n) for n in ("best.pt", "last.pt") if (wd / n).is_file()), None)
+            d["checkpoint"] = str(p) if (p := run_folder.checkpoint(wd)) else None
             d["has_test"] = holdout_overrides(j.overrides or []) is not None  # its snapshot has a test part
         return d
 

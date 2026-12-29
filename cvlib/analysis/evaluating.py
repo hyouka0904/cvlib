@@ -10,6 +10,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from cvlib import run_folder
 from cvlib.analysis import AnalysisError
 from cvlib.engine import probe as probes
 from cvlib.tasks import TASKS
@@ -57,7 +58,7 @@ def model_of(text: str) -> Model:
     recipe, _, weights = text.partition("=")
     p = Path(recipe)
     if p.is_dir():
-        found = next((f for n in ("best.pt", "last.pt") if (f := p / n).is_file()), None)
+        found = run_folder.checkpoint(p)
         if not (p / "recipe.yaml").is_file() or not (found or weights):
             raise AnalysisError(f"{p} is no folder of a training (it needs recipe.yaml and best.pt)")
         return Model(str((p / "recipe.yaml").resolve()), weights or str(found.resolve()), [], p.resolve().name)

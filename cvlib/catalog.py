@@ -7,7 +7,6 @@ directory and ``user/...`` for ``$CVLIB_HOME/configs``. Ids never escape their r
 
 from __future__ import annotations
 
-import json
 import os
 import re
 from fractions import Fraction
@@ -17,6 +16,7 @@ from typing import Any
 
 import yaml
 
+from cvlib import run_folder
 from cvlib.core.config import PATH_KEYS, expand_vars, load_recipe, load_yaml
 from cvlib.home import cvlib_home, share_dir
 
@@ -545,11 +545,8 @@ def job_records(jobs: list[Any]) -> list[dict[str, Any]]:
         ref = config_id(Path(j.recipe))
         if not ref or not ref.startswith("builtin/"):
             continue
-        try:
-            rec = json.loads((Path(j.work_dir) / "result.json").read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            continue
-        if isinstance(rec, dict) and rec.get("kind") in ("eval", "bench"):
+        rec = run_folder.read(j.work_dir)
+        if rec.get("kind") in ("eval", "bench"):
             out.append({**rec, "_job": j.id})
     return out
 
@@ -560,11 +557,8 @@ def external_records(results_dir: Path | None, jobs: list[Any]) -> list[dict[str
     for j in jobs:
         if j.kind != "external" or j.status != "done":
             continue
-        try:
-            rec = json.loads((Path(j.work_dir) / "result.json").read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            continue
-        if isinstance(rec, dict) and rec.get("external"):
+        rec = run_folder.read(j.work_dir)
+        if rec.get("external"):
             out.append({**rec, "_job": j.id})
     out += [r for r in benchmark_records(results_dir) if r.get("external")]
     keep = ("name", "task", "metric", "metrics", "dataset", "images", "trial", "protocol", "external", "size", "speed",

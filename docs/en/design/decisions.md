@@ -776,3 +776,14 @@ Add a new record at the end when a choice is made or changed; keep superseded re
   points to kits ([D28](#d28-new-tasks-are-kits-on-one-shared-trainer)).
 - **Trade-offs**: the pictures of a segmentation and of the kits are written while the model runs, so the options have to name the folder
   before. The records of box models still name no task, as every existing record.
+
+## D65. Two rules about the folder of a job, not an object for it
+
+- **Background**: which weights of a training to use (`best.pt`, else `last.pt`) was written out in four places, and reading `result.json` of a
+  job that may still run in five, with small differences in what counts as damaged.
+- **Decision**: `cvlib/run_folder.py` holds these two rules: `checkpoint(folder)`, and `read(folder, name)`, for which a file that is missing or
+  half written counts as not there.
+- **Alternatives**: a class for the folder with a property for each file. It would rename paths without deciding anything: the readers of the
+  log (all of it, its end, from a byte on) and of the reports need different things.
+- **Trade-offs**: names such as `job.log` still appear where they are used. The score on the test part takes `best.pt` only and a pipeline
+  the checkpoint its user chose, so neither asks `checkpoint`.

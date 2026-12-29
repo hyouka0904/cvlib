@@ -15,8 +15,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from cvlib import __version__
-from cvlib.compare import Results, _read, clean_record, data_id
+from cvlib import __version__, run_folder
+from cvlib.compare import Results, clean_record, data_id
 from cvlib.job_kinds import argument
 from cvlib.scheduler import Job
 
@@ -157,7 +157,7 @@ class Reporter:
         if not kept.is_file() and job is None:
             return {}
         r = load_recipe(kept) if kept.is_file() or job is None else load_recipe(job.recipe, job.overrides)
-        info = _read(run / "run_info.json")
+        info = run_folder.read(run, "run_info.json")
         optim, data = r.get("optim") or {}, (r.get("data") or {}).get("train") or {}
         out: dict[str, str] = {}
         if (epochs := (r.get("schedule") or {}).get("epochs")) is not None:
@@ -275,7 +275,7 @@ class Reporter:
             row.source = self.t("job", id=job.id)
         errors = record.get("errors")
         if job.kind == "train":
-            errors = clean_record({"errors": _read(Path(job.work_dir) / "errors.json")})["errors"]
+            errors = clean_record({"errors": run_folder.read(job.work_dir, "errors.json")})["errors"]
         if errors and errors.get("dap"):
             row.errors = {k: float(errors["dap"].get(k) or 0) for k in ERRORS}
         return row

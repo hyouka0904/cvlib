@@ -6,6 +6,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from cvlib import run_folder
 from cvlib.annotate.prelabel import MODES
 from cvlib.annotate.prelabel_kits import check_kit_model
 from cvlib.catalog import resolve_config
@@ -59,9 +60,8 @@ def queue_prelabel(store: AnnotationStore, scheduler: Scheduler, dataset_id: int
     overrides: list[str] = []
     if job_id is not None:
         src = scheduler.get(job_id)
-        best = Path(src.work_dir) / "best.pt"
-        ckpt = best if best.exists() else Path(src.work_dir) / "last.pt"
-        if src.kind != "train" or not ckpt.exists():
+        ckpt = run_folder.checkpoint(src.work_dir)
+        if src.kind != "train" or not ckpt:
             raise ValueError(f"job {job_id} is not a train job with a checkpoint")
         file, overrides, weights = Path(src.recipe), list(src.overrides or []), str(ckpt)
     else:

@@ -17,6 +17,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Protocol
 
+from cvlib import run_folder
 from cvlib.custom.errors import Problem
 from cvlib.scheduler import Job, service
 from cvlib.tui.data import FILTERS, Backend
@@ -239,7 +240,7 @@ def _model_of(ctx: Context, word: str) -> tuple[Path, list[str], str | None, str
     if word.lstrip("#").isdigit() and not Path(word).exists():
         job = ctx.backend.sch.get(int(word.lstrip("#")))
         extra = job.extra_args or []
-        weights = next((str(p) for n in ("best.pt", "last.pt") if (p := Path(job.work_dir) / n).is_file()), None)
+        weights = str(p) if (p := run_folder.checkpoint(job.work_dir)) else None
         if weights is None and "--weights" in extra[:-1]:
             weights = extra[extra.index("--weights") + 1]
         return Path(job.recipe), list(job.overrides or []), weights, job.name

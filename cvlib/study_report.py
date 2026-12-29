@@ -17,8 +17,8 @@ from typing import Any
 import numpy as np
 from sqlalchemy import select
 
-from cvlib import stats
-from cvlib.compare import Results, _read, number
+from cvlib import run_folder, stats
+from cvlib.compare import Results, number
 from cvlib.core.config import parse_overrides
 from cvlib.engine import scores
 from cvlib.fairness import _cell
@@ -139,7 +139,7 @@ def _infos(results: Results, job: Job | None) -> dict[str, Any]:
         return {}
     if job.kind == "train":
         for name in ("report.json", "classification.json", "segmentation.json", "keypoints.json"):
-            if isinstance(found := _read(Path(job.work_dir) / name).get("metric_info"), dict):
+            if isinstance(found := run_folder.read(job.work_dir, name).get("metric_info"), dict):
                 return found
         return {}
     return results.result(job).get("own_metrics") or {}

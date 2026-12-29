@@ -29,6 +29,8 @@ from typing import Any
 
 import numpy as np
 
+from cvlib import run_folder
+
 POSE_FORMAT = "cvlib-pose-tracks/1"
 
 CONVENTIONS = {
@@ -330,10 +332,9 @@ def run_poses(work_dir: str | Path, node: str | None = None, job: int | None = N
     """The pose tracks of a finished pipeline run (``node``: which JSON output, when it has several)."""
     wd = Path(work_dir)
     what = f"job {job}" if job is not None else f"'{wd}'"
-    try:
-        result = json.loads((wd / "result.json").read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        raise ValueError(f"{what} is not a finished pipeline run") from None
+    result = run_folder.read(wd)
+    if not result:
+        raise ValueError(f"{what} is not a finished pipeline run")
     found = pose_outputs(result, wd / "outputs")
     if not found:
         raise ValueError(f"{what} wrote no keypoints of tracks (use a track-keypoints pipeline)")
