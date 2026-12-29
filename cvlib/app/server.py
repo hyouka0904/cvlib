@@ -11,6 +11,7 @@ import os
 import socket
 import sys
 import threading
+import time
 from typing import Any
 
 PROTOCOL = 1
@@ -33,6 +34,29 @@ def _listen(port: int) -> socket.socket:
         s.close()
         raise
     return s
+
+
+def _wait_until_closed() -> None:
+    """Return when the app has closed our input, or is gone.
+
+    Windows works through the operations on a pipe one after another, so a read that waits also holds up everybody who
+    only asks what kind of file the input is. Every C library does that when it is loaded, and the first request that
+    needs one (OpenCV, PyTorch) would never be answered. There the pipe is looked at now and then instead."""
+    if sys.platform == "win32":
+        import ctypes
+        import msvcrt
+        from ctypes import wintypes
+
+        k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        k32.GetFileType.argtypes = [wintypes.HANDLE]
+        k32.PeekNamedPipe.argtypes = [wintypes.HANDLE, *[ctypes.c_void_p] * 5]
+        pipe = msvcrt.get_osfhandle(sys.stdin.fileno())
+        if k32.GetFileType(pipe) == 3:  # FILE_TYPE_PIPE; a console or a file is read below
+            while k32.PeekNamedPipe(pipe, None, None, None, None, None):
+                time.sleep(0.25)
+            return
+    while sys.stdin.buffer.read(4096):
+        pass
 
 
 def serve_for_app(port: int, db: str | None = None) -> int:
@@ -76,8 +100,7 @@ def serve_for_app(port: int, db: str | None = None) -> int:
     server = Server(uvicorn.Config(app, log_level="warning", timeout_graceful_shutdown=3))
 
     def until_closed() -> None:
-        while sys.stdin.buffer.read(4096):
-            pass
+        _wait_until_closed()
         app.state.streams.stop_all()
         server.should_exit = True
 

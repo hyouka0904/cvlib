@@ -115,6 +115,20 @@ def test_a_server_on_this_computer(home):
     assert hosts.entry("")["port"] == port
 
 
+def test_the_server_loads_libraries_while_it_waits_for_the_app(home):
+    """On Windows a read that waits on the input stopped every library from being loaded, and the page hung."""
+    conn = Connection()
+    conn.open()
+    try:
+        assert get(conn, "/api/annotate/projects") == []
+        assert get(conn, "/api/components") and get(conn, "/api/graphs")
+        assert conn.alive()
+    finally:
+        proc = conn._proc
+        conn.close()
+    assert proc.poll() == 0  # it saw that its input was closed, nobody had to end it
+
+
 def test_a_port_that_is_taken(home):
     import socket
 

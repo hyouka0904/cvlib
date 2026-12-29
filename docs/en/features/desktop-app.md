@@ -65,6 +65,7 @@ flowchart LR
   only. On this computer the server is started directly.
 - The server prints one JSON line (`cvlib_app`, `port`, `token`, `version`, `host`, `pid`, or `error`) and ends when its
   input closes, so none is left behind when the connection breaks.
+  On Windows it looks at the input four times a second and never waits in a read, which would stop libraries from loading.
 - The port on this computer stays the same per machine (a second window takes the next one), so the pages keep their settings and go on after a reconnect.
 - `ssh` starts `cvlib-askpass`, which hands the question to the window over a local socket protected by a random secret.
 - Every window has its own storage folder in `$CVLIB_HOME/app/`. `app.json` (readable by its owner only) holds names,
