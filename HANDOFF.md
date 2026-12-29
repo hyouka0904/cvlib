@@ -17,7 +17,7 @@ Scope and plan: [PLAN.md](docs/en/PLAN.md), [delivery-plan.md](docs/en/design/de
 feature: [DEVELOPMENT.md](docs/en/DEVELOPMENT.md).
 
 ## Completed items
-Everything below is merged into `main`.
+Everything below is merged into `main`, except the last point, which is on `claude`.
 
 - Milestones M1 to M6 and M8 to M13 of the delivery plan: terminal interface, own modules, desktop app, dataset making, external models,
   comparison report, installer, own training, experiment design, model analysis, 3-D scenes, fine-tuning and data exploration.
@@ -28,6 +28,7 @@ Everything below is merged into `main`.
 - Documents in English and Traditional Chinese with the same parts (D55), checked in CI also when only they change.
 - ONNX files for every task but video object segmentation and own experiments (D58).
 - The feature map of the skill `verify-cvlib` is replayed on Linux and Windows by `verify-map.yml`; the desktop app and finished jobs work on Windows (D59).
+- One module each for the editing session, job kinds, pre-labelling rounds, labelling tasks, evaluation and the rules of a job's folder (D60 to D65).
 
 ## Unfinished items
 **Waiting for a GPU (M7)**: commands and data per item in [gpu-verification.md](docs/en/guides/gpu-verification.md).
@@ -72,13 +73,13 @@ CPU only. Comparisons with other code; numbers of papers wait for a GPU.
 | Action recognition on two real videos | macro F1 0.820 |
 
 ## Test commands and results
-Last full run on 2026-12-27, all green. CI passed at 65ae656, the present `main` when this was written.
+Last full run on 2026-12-29 on `claude`, all green. CI passed at 13c9183 on `claude` and at 0c22d5d, the present `main` when this was written.
 
 | Command | Result |
 |---|---|
-| `uv run --no-sync pytest -n 4 --dist worksteal` (about 8 min, several GB of disk) | 1523 passed, 2 skipped |
+| `uv run --no-sync pytest -n 4 --dist worksteal` (about 6 min, several GB of disk) | 1567 passed, 4 skipped |
 | `uvx ruff check .` | passed |
-| `cd web && npm run typecheck && npm test && npm run build` | 345 passed |
+| `cd web && npm run typecheck && npm test && npm run build` | 357 passed |
 | `cd web && npm run e2e` (after a build) | 27 passed |
 | `pytest tests/test_docs.py` (after changing a document) | passed |
 
@@ -94,6 +95,7 @@ Tracking metrics against TrackEval need a separate Python 3.10 environment with 
 - Starlette's `StaticFiles` hands over `os.path`-normalised paths (`api\x` on Windows).
 - Windows CI: `test_upload_and_video_predict_job` fails now and then; the log ends with `Could not open codec libopenh264`. Probably the `avc1`
   attempt in `cvlib/viz.py` kills the process. Not proven; to try on Windows: `cv2.CAP_MSMF` with `H264`, or no `avc1` there.
+- `tests/test_profile.py` measures time: next to other heavy work on the same machine it can fail.
 - `tests/conftest.py` gives each pytest worker one torch thread: more run slower.
 - RT-DETR-R18: compare with 46.4 from `rtdetr_pytorch`, not 46.5 from the paper.
 - Blocked in the cloud container: images.cocodataset.org, download.pytorch.org, huggingface.co, download.openmmlab.com. Reachable: COCO images through
