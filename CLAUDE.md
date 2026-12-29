@@ -50,11 +50,11 @@ Types: feat, fix, docs, style, refactor, perf, test, build, ci, chore, revert.
 
 ### Issue tracker
 
-Issues and specs live in GitHub Issues of `hyouka0904/cvlib`; pull requests are not a request surface. See `docs/agents/issue-tracker.md`.
+Issues and specs are Markdown files under `.scratch/<feature>/`, committed with the work; pull requests are not a request surface. See `docs/agents/issue-tracker.md`.
 
 ### Triage labels
 
-The five default labels: `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`. See `docs/agents/triage-labels.md`.
+The five default labels, written as a `Status:` line in the issue file: `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`. See `docs/agents/triage-labels.md`.
 
 ### Domain docs
 
