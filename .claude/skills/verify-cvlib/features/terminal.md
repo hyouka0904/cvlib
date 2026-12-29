@@ -1,0 +1,50 @@
+# Terminal interface
+
+`cvlib` alone opens a full-screen view for machines without a screen: GPUs, system, queue, the curves of a run and a command line. It works on the
+same queue as the GUI.
+
+## Sub-features
+
+- `tui-view` shows the five panels and the jobs.
+- `tui-train` queues a training with `/train`.
+- `tui-compare` compares jobs with `/compare`.
+- `tui-shared` shows jobs from the GUI, and the other way round.
+
+## How to get to it (user POV)
+
+- `cvlib` (or `cvlib ui`) in a terminal, also over SSH.
+
+## Driving it with control.py
+
+Preconditions: `tmux` is installed; two finished jobs, 1 and 2, made as in [compare](compare.md).
+
+- **Open.** The queue panel lists the jobs that other surfaces queued.
+  ```bash
+  $C tui $RUN start
+  $C tui $RUN show "verify 1"
+  ```
+- **Compare.** The page has `Can they be compared?` and one row per job.
+  ```bash
+  $C tui $RUN send / "compare 1 2" Enter
+  $C tui $RUN show "Can they be compared?"
+  ```
+- **Queue a training.** The command panel says `queued job 3: verify-tui`.
+  ```bash
+  $C tui $RUN send Escape / "train pose_tcn_action_synthetic_smoke --name verify-tui --set schedule.epochs=2" Enter
+  $C tui $RUN show "queued job 3"
+  ```
+- **Second view.** The GUI lists the same job, and it ends with `done`.
+  ```bash
+  B open /experiments
+  B wait --role main --has verify-tui
+  B job 3
+  ```
+- **Proof.** The screens are in `steps.jsonl` (`tui_screen`).
+
+## Gotchas
+
+- `/` opens the command line and is sent on its own; the line follows without it.
+- On a page such as the comparison, `Escape` goes back first.
+- While the command line has the focus, letters are text and not shortcuts.
+- `show` finds text only on the visible 160 × 48 screen; long names are cut.
+- A GPU panel cannot be verified here: the run hides GPUs.

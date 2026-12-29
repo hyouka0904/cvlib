@@ -62,6 +62,13 @@ The server is the one behind the window of the [desktop app](../features/desktop
 Any error in the browser console fails the flow. [`scripts/e2e_home.py`](../../../scripts/e2e_home.py) prepares the data and
 trains the models (one to two minutes, reused while `web/e2e-home/` exists; it downloads the official YOLOX-tiny weights). Only `flows.spec.ts` needs the models: with `E2E_NO_MODELS=1` the other files start at once.
 
+## Driving the app by hand
+
+[`.claude/skills/verify-cvlib/`](../../../.claude/skills/verify-cvlib/SKILL.md) is a skill for coding agents, usable by hand too: it starts a
+disposable cvlib with its own data, port and browser, performs single user actions in the GUI, the CLI and the terminal interface, and
+keeps the evidence in `runs/verify/`. Its [feature map](../../../.claude/skills/verify-cvlib/features/README.md) has the steps per feature.
+Linux and macOS only (tried on Linux). It proves one change; a flow that should stay checked belongs in `web/e2e/`.
+
 ## CPU regression per task
 
 Each task trains for a few steps on synthetic data and is then evaluated, predicted, exported and used in a pipeline:

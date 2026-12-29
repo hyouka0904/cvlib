@@ -28,6 +28,10 @@ Everything below is merged into `main`.
 - Documents in English and Traditional Chinese with the same parts (D55), checked in CI also when only they change.
 - ONNX files for every task but video object segmentation and own experiments (D58).
 
+On `claude`, not merged yet:
+- Skill `verify-cvlib` (`.claude/skills/verify-cvlib/`): drives a disposable cvlib as a user does. All five feature files of its map were run
+  literally in fresh instances on Linux.
+
 ## Unfinished items
 **Waiting for a GPU (M7)**: commands and data per item in [gpu-verification.md](docs/en/guides/gpu-verification.md).
 - No published number is reproduced yet, for any task; speed, AMP, NCCL and TensorRT are unmeasured.
@@ -53,6 +57,8 @@ Everything below is merged into `main`.
 - Zooming the keypoint editor with 300 persons takes about 450 ms per step.
 - An ONNX file with a fixed input size changes results; `--dynamic size` avoids it where the task allows it.
 - No licence check of the dependencies in CI.
+- `cvlib queue add NAME` accepts a recipe that does not exist (it wants the path of the YAML file); the job then fails with `No such file or
+  directory`. `/train NAME` in the terminal interface takes names. Found on 2026-12-29, not fixed.
 
 ## Key decisions
 Technical, with reasons and trade-offs: [decisions.md](docs/en/design/decisions.md) (the last one is D58). Product: [PLAN.md](docs/en/PLAN.md).

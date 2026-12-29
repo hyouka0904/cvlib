@@ -50,6 +50,10 @@ npm run e2e                       # E2E_PYTHON、E2E_HOME、E2E_PORT 可改變�
 
 伺服器就是[桌面 APP](../features/desktop-app.md) 視窗背後的那一個，開啟方式也相同。瀏覽器主控台出現任何錯誤，流程就算失敗。[`scripts/e2e_home.py`](../../../scripts/e2e_home.py) 準備資料並訓練模型（一到兩分鐘，`web/e2e-home/` 還在就會重用；會下載官方的 YOLOX-tiny 權重）。只有 `flows.spec.ts` 需要模型：設定 `E2E_NO_MODELS=1` 時其他檔案可以立刻開始。
 
+## 手動操作 APP
+
+[`.claude/skills/verify-cvlib/`](../../../.claude/skills/verify-cvlib/SKILL.md) 是給寫程式的 agent 用的 skill，也可以手動使用：它會啟動一個用完即丟的 cvlib（有自己的資料、連接埠和瀏覽器），在圖形介面、CLI 和終端介面逐步執行使用者的操作，並把證據留在 `runs/verify/`。各功能的步驟寫在它的[功能地圖](../../../.claude/skills/verify-cvlib/features/README.md)。只支援 Linux 與 macOS（只在 Linux 試過）。它用來證明單一修改；需要持續檢查的流程應該寫進 `web/e2e/`。
+
 ## 各任務的 CPU 回歸測試
 
 每個任務都用合成資料訓練幾步，再評估、預測、匯出，並用在 pipeline 裡：
