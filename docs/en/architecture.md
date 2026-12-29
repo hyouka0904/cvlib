@@ -77,7 +77,7 @@ The GUI in `web/` is a program of its own that knows only the API
 | `server`, `web/` | REST API, WebSocket, React GUI | [Server and GUI](features/server-and-gui.md) |
 | `tui` | Terminal interface on the scheduler database; no port | [Terminal interface](features/terminal-interface.md) |
 | `projects.py` | Formats, fitting models and first recipes of each kind of annotation project; used by `annotate`, `cli` and `server` | [Server and GUI](features/server-and-gui.md) |
-| `evaluation.py` | `cvlib eval` for every task, with its options; used by `cli` and `analysis` | [Evaluation](features/evaluation-and-benchmarks.md) |
+| `evaluation.py` | `evaluate`: the score of a model for every task, as a value; used by `cli` and `analysis` | [Evaluation](features/evaluation-and-benchmarks.md) |
 | `errors.py` | Wrong input or defect: what shows a traceback | |
 | `catalog.py` | Recipes, graphs, weights and published results; used by `server` and `tui` | [Evaluation](features/evaluation-and-benchmarks.md) |
 | `compare.py`, `fairness.py` | Several jobs and published models side by side, with what differs between them; used by `server` and `tui` | [Comparison report](features/comparison-report.md) |

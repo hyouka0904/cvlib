@@ -2,14 +2,12 @@
 
 from __future__ import annotations
 
-import argparse
 import hashlib
 import inspect
 import itertools
 import json
 import math
 import shutil
-import sys
 import time
 from collections.abc import Callable, Iterator, Mapping
 from pathlib import Path
@@ -32,7 +30,8 @@ from cvlib.engine.base import BaseTrainer, build_lr_schedule, build_optimizer, r
 from cvlib.engine.ema import ModelEMA
 from cvlib.engine.logger import MetricLogger
 from cvlib.engine.precision import autocast, resolve_amp
-from cvlib.engine.report import save_record, write_json_atomic
+from cvlib.engine.report import write_json_atomic
+from cvlib.evaluation import Evaluated, EvaluationError, Options, Say
 from cvlib.experiment import Experiment, Run
 from cvlib.kits.base import REPORT_NAME, BestSoFar, Kit, Metric, Prediction, Sample, write_samples
 from cvlib.weights.lora import merged
@@ -743,35 +742,28 @@ class OwnModel:
         return self.kit.predict(self.det, source, self.device)
 
 
-def evaluate_command(args: argparse.Namespace, recipe: dict[str, Any]) -> int:
+def evaluate(o: Options, recipe: dict[str, Any], say: Say) -> Evaluated:
+    """:func:`cvlib.evaluation.evaluate` for an own experiment."""
     from cvlib.engine.bench import count_params
-    from cvlib.engine.provenance import provenance
 
-    m = OwnModel(recipe, args.weights, args.device)
+    m = OwnModel(recipe, o.weights, o.device)
     if not (m.kit.own("evaluate") or m.kit.own("validation_step")):
-        raise ValueError(f"{m.kit.kind} has neither evaluate nor validation_step")
-    print(f"weights: {m.summary}")
+        raise EvaluationError(f"{m.kit.kind} has neither evaluate nor validation_step")
+    say(f"weights: {m.summary}")
     dataset = m.kit.data(m.det, "val")
-    if dataset is not None and args.limit and hasattr(dataset, "__len__") and args.limit < len(dataset):
+    if dataset is not None and o.limit and hasattr(dataset, "__len__") and o.limit < len(dataset):
         n = len(dataset)
-        dataset = torch.utils.data.Subset(dataset, [i * n // args.limit for i in range(args.limit)])
-    loader = None if dataset is None else m.kit.loader(m.det, dataset, args.batch, False, args.workers, 0)
-    out = Path(args.save).parent if args.save else None
+        dataset = torch.utils.data.Subset(dataset, [i * n // o.limit for i in range(o.limit)])
+    loader = None if dataset is None else m.kit.loader(m.det, dataset, o.batch, False, o.workers, 0)
     torch.manual_seed(int((recipe.get("train") or {}).get("seed", 0)))  # an evaluation may draw samples
-    amp = "fp32" if args.amp == "auto" else args.amp  # as in the training, which does not mix precision unasked
-    report = m.kit.measure(m.det, loader, m.device, resolve_amp(amp, m.device), out)
-    print(json.dumps(report["metrics"], indent=2))
+    amp = "fp32" if o.amp == "auto" else o.amp  # as in the training, which does not mix precision unasked
+    report = m.kit.measure(m.det, loader, m.device, resolve_amp(amp, m.device), o.folder)
     samples = scores.take(report)
-    if args.save:
-        write_json_atomic(Path(args.save).with_name(REPORT_NAME), {**report, "split": "val"})
-        val = (recipe.get("data") or {}).get("val")
-        source = next((str(val[k]) for k in ("ann_file", "root", "path") if val.get(k)), "") \
-            if isinstance(val, dict) else ""
-        record = {"kind": "eval", "name": args.name or Path(args.recipe).stem, "recipe": str(args.recipe),
-                  "weights": args.weights, "dataset": Path(source).stem, "images": report["num_samples"], "task": TASK,
-                  "metric": m.kit.best, "metrics": report["metrics"], "size": {"params": count_params(m.det)},
-                  "data_code": report["data_code"],
-                  "own_metrics": {k: {"type": m.kit.kind, **v} for k, v in report["metric_info"].items()},
-                  "provenance": provenance(recipe, args.recipe)}
-        print(f"saved {save_record(args.save, record, samples)}", file=sys.stderr)
-    return 0
+    val = (recipe.get("data") or {}).get("val")
+    source = next((str(val[k]) for k in ("ann_file", "root", "path") if val.get(k)), "") \
+        if isinstance(val, dict) else ""
+    fields = {"metric": m.kit.best, "data_code": report["data_code"],
+              "own_metrics": {k: {"type": m.kit.kind, **v} for k, v in report["metric_info"].items()}}
+    return Evaluated(o, recipe, TASK, report["metrics"], source, report["num_samples"],
+                     lambda: {"params": count_params(m.det)}, fields=fields, report={**report, "split": "val"},
+                     report_name=REPORT_NAME, scores=samples)

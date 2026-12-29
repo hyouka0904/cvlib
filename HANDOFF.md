@@ -57,7 +57,7 @@ Everything below is merged into `main`.
 - No licence check of the dependencies in CI.
 
 ## Key decisions
-Technical, with reasons and trade-offs: [decisions.md](docs/en/design/decisions.md) (the last one is D63). Product: [PLAN.md](docs/en/PLAN.md).
+Technical, with reasons and trade-offs: [decisions.md](docs/en/design/decisions.md) (the last one is D64). Product: [PLAN.md](docs/en/PLAN.md).
 
 ## Verification results
 CPU only. Comparisons with other code; numbers of papers wait for a GPU.

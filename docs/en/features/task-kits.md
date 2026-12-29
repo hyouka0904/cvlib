@@ -6,7 +6,7 @@ prediction, scheduler jobs, GUI pages) is shared, so a new task is one module, a
 | File | Role |
 |---|---|
 | [`cvlib/kits/base.py`](../../../cvlib/kits/base.py) | `Kit` (what a task implements), `Prediction`, `Metric`, `Sample`, the report format |
-| [`cvlib/kits/run.py`](../../../cvlib/kits/run.py) | `KitTrainer`, `KitModel` (a model with weights), the `eval` and `predict` commands |
+| [`cvlib/kits/run.py`](../../../cvlib/kits/run.py) | `KitTrainer`, `KitModel` (a model with weights), `evaluate` and the `predict` command |
 | [`cvlib/tasks.py`](../../../cvlib/tasks.py) | `Task.kit` names the class (`module:Class`); allowed criteria and output heads |
 | [`web/src/components/TaskReport.tsx`](../../../web/src/components/TaskReport.tsx) | Report on the experiment page |
 | [`tests/test_kits.py`](../../../tests/test_kits.py), [`test_kit_tasks.py`](../../../tests/test_kit_tasks.py) | The shared code; every task from data to prediction with its smoke recipe |

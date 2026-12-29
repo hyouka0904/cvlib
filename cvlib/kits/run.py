@@ -21,7 +21,8 @@ from cvlib.engine.ema import ModelEMA
 from cvlib.engine.logger import MetricLogger
 from cvlib.engine.own_metrics import OwnMetrics
 from cvlib.engine.precision import resolve_amp
-from cvlib.engine.report import save_record, write_json_atomic
+from cvlib.engine.report import write_json_atomic
+from cvlib.evaluation import Evaluated, EvaluationError, Options, Say
 from cvlib.kits import kit_class
 from cvlib.kits.base import REPORT_NAME, VIDEO_SUFFIXES, Kit, Prediction
 from cvlib.tasks import check_recipe, recipe_task
@@ -201,41 +202,32 @@ def kit_model(recipe: dict[str, Any], weights: str | None, device: str | None = 
     return KitModel(recipe, weights, device, conf)
 
 
-def evaluate_command(args: argparse.Namespace, recipe: dict[str, Any]) -> int:
+def evaluate(o: Options, recipe: dict[str, Any], say: Say, warn: Say) -> Evaluated:
+    """:func:`cvlib.evaluation.evaluate` for a kit."""
+    from cvlib.engine.bench import count_params
+
     if recipe.get("experiment"):
         from cvlib.kits import own
 
-        return own.evaluate_command(args, recipe)
-    m = KitModel(recipe, args.weights, args.device)
-    print(f"weights: {m.summary}")
-    dataset = m.kit.dataset(recipe["data"]["val"], False)
+        return own.evaluate(o, recipe, say)
+    m = KitModel(recipe, o.weights, o.device)
+    say(f"weights: {m.summary}")
+    val = recipe["data"]["val"]
+    dataset = m.kit.dataset(val, False)
     if len(dataset) == 0:
-        print("error: the evaluation set is empty", file=sys.stderr)
-        return 2
+        raise EvaluationError("the evaluation set is empty")
     m.kit.adopt(dataset, None)
-    dataset, n = probe.limited(dataset, args.limit, not m.kit.one_by_one)
-    loader = build_loader(dataset, args.batch, shuffle=False, num_workers=args.workers, collate_fn=m.kit.collate)
-    out = Path(args.save).parent if args.save else None
-    own = OwnMetrics(recipe, m.det)
+    dataset, n = probe.limited(dataset, o.limit, not m.kit.one_by_one)
+    loader = build_loader(dataset, o.batch, shuffle=False, num_workers=o.workers, collate_fn=m.kit.collate)
+    metrics = OwnMetrics(recipe, m.det)
     with torch.no_grad():
-        report = own.add_to_report(m.kit.evaluate(m.det, own.watch(loader), m.device, resolve_amp(args.amp, m.device),
-                                                  out))
-    print(format_report(report))
-    print(json.dumps(report["metrics"], indent=2))
+        report = metrics.add_to_report(m.kit.evaluate(m.det, metrics.watch(loader), m.device,
+                                                      resolve_amp(o.amp, m.device), o.folder))
     samples = scores.take(report)
-    if args.save:
-        from cvlib.engine.bench import count_params
-        from cvlib.engine.provenance import provenance
-
-        val = recipe["data"]["val"]
-        source = next((str(val[k]) for k in ("ann_file", "root") if val.get(k)), "")
-        write_json_atomic(Path(args.save).with_name(REPORT_NAME), {**report, "split": "val"})
-        record = {"kind": "eval", "name": args.name or Path(args.recipe).stem, "recipe": str(args.recipe),
-                  "weights": args.weights, "dataset": Path(source).stem, "images": n, "task": m.kit.task,
-                  "metrics": report["metrics"], "size": {"params": count_params(m.det.model)},
-                  "provenance": provenance(recipe, args.recipe), **own.record()}
-        print(f"saved {save_record(args.save, record, samples)}", file=sys.stderr)
-    return 0
+    source = next((str(val[k]) for k in ("ann_file", "root") if val.get(k)), "")
+    return Evaluated(o, recipe, m.kit.task, report["metrics"], source, n,
+                     lambda: {"params": count_params(m.det.model)}, format_report(report), metrics.record(),
+                     {**report, "split": "val"}, REPORT_NAME, samples)
 
 
 def predict_command(args: argparse.Namespace, recipe: dict[str, Any]) -> int:

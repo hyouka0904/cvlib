@@ -5,7 +5,7 @@
 | 檔案 | 職責 |
 |---|---|
 | [`cvlib/kits/base.py`](../../../cvlib/kits/base.py) | `Kit`（任務要實作的內容）、`Prediction`、`Metric`、`Sample`、報告格式 |
-| [`cvlib/kits/run.py`](../../../cvlib/kits/run.py) | `KitTrainer`、`KitModel`（帶權重的模型）、`eval` 與 `predict` 指令 |
+| [`cvlib/kits/run.py`](../../../cvlib/kits/run.py) | `KitTrainer`、`KitModel`（帶權重的模型）、`evaluate` 與 `predict` 指令 |
 | [`cvlib/tasks.py`](../../../cvlib/tasks.py) | `Task.kit` 指定類別（`module:Class`）；允許的 criterion 與輸出 head |
 | [`web/src/components/TaskReport.tsx`](../../../web/src/components/TaskReport.tsx) | 實驗頁上的報告 |
 | [`tests/test_kits.py`](../../../tests/test_kits.py)、[`test_kit_tasks.py`](../../../tests/test_kit_tasks.py) | 共用程式；用各任務的試跑 recipe 從資料走到預測 |

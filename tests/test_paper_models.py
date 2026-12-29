@@ -298,9 +298,9 @@ def test_queue_evaluations_of_several_models(tmp_path, monkeypatch):
 
 def test_eval_limit_takes_images_from_the_whole_set(tmp_path, capsys):
     from cvlib.cli.main import main
-    from cvlib.evaluation import _limited
+    from cvlib.engine.probe import limited
 
-    subset, n = _limited(list(range(10)), 3)
+    subset, n = limited(list(range(10)), 3)
     assert n == 3 and [subset[i] for i in range(3)] == [0, 3, 6]
-    assert _limited([1, 2], None) == ([1, 2], 2) and _limited([1, 2], 9) == ([1, 2], 2)
+    assert limited([1, 2], None) == ([1, 2], 2) and limited([1, 2], 9) == ([1, 2], 2)
     assert main(["eval", str(RECIPES / "yolox_s_coco.yaml"), "--weights", "x", "--limit", "0"]) == 2

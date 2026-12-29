@@ -764,3 +764,15 @@ Add a new record at the end when a choice is made or changed; keep superseded re
 - **Trade-offs**: pre-labelling and the comparison of two people still choose by task. They depend on the kind of model or on how two answers
   are compared (classes, shapes, pixels), which several tasks share. `cvlib/projects.py` stays a table without imports for the command line; a
   test compares it with the classes.
+
+## D64. An evaluation is a value, the command line prints it
+
+- **Background**: `cvlib eval` evaluated, printed and wrote its record in one function per task. The analyses need the numbers of many
+  evaluations: they built a command line, parsed it, caught what was printed, searched that for `error:` and read the files back.
+- **Decision**: `cvlib.evaluation.evaluate(Options)` returns an `Evaluated` and raises `EvaluationError`. It prints nothing: two functions that
+  the caller may give hear which weights were loaded and what the user should know, before the long part. One place builds the record of all
+  tasks. `cmd_eval` prints the numbers first and then saves, so that a full disk does not cost the result.
+- **Alternatives**: one class per task (the tasks share the frame, not the state); moving detection, classification, segmentation and key
+  points to kits ([D28](#d28-new-tasks-are-kits-on-one-shared-trainer)).
+- **Trade-offs**: the pictures of a segmentation and of the kits are written while the model runs, so the options have to name the folder
+  before. The records of box models still name no task, as every existing record.

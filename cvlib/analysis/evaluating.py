@@ -1,11 +1,9 @@
-"""One evaluation as ``cvlib eval`` does it, for an analysis to watch: the same checks, data and metrics."""
+"""One evaluation for an analysis to watch: :mod:`cvlib.evaluation` with a probe, its result in a few numbers."""
 
 from __future__ import annotations
 
-import argparse
 import contextlib
 import io
-import json
 import tempfile
 from collections.abc import Iterator
 from dataclasses import dataclass, field
@@ -14,7 +12,6 @@ from typing import Any
 
 from cvlib.analysis import AnalysisError
 from cvlib.engine import probe as probes
-from cvlib.engine import scores
 from cvlib.tasks import TASKS
 
 # where an analysis looks at another number than the main one of the task: the samples are scored as right or wrong
@@ -72,38 +69,30 @@ def model_of(text: str) -> Model:
     return Model(str(p.resolve()), str(Path(weights).resolve()) if Path(weights).exists() else weights)
 
 
-def arguments(model: Model, settings: Settings, save: Path, predictions: Path | None = None) -> list[str]:
-    out = ["eval", model.recipe, "--save", str(save), "--name", model.name]
-    if not model.weights:
-        raise AnalysisError(f"{model.name} has no weights: only a trained model can be analysed")
-    out += ["--weights", model.weights]
-    for k in ("limit", "batch", "workers", "device"):
-        v = getattr(settings, k)
-        if v is not None:
-            out += [f"--{k}", str(v)]
-    if predictions:
-        out += ["--predictions", str(predictions)]
-    return [*out, *(["--set", *model.overrides] if model.overrides else [])]
-
-
 def evaluate(model: Model, settings: Settings, folder: Path, probe: probes.Probe | None = None,
              predictions: bool = False) -> Evaluation:
-    """Evaluates into ``folder``: ``result.json``, the task's report and, on request, ``predictions.json``."""
-    from cvlib.evaluation import eval_arguments, evaluate_command
+    """Evaluates; ``folder`` gets the task's report, its pictures and, on request, ``predictions.json``."""
+    from cvlib import evaluation
 
+    if not model.weights:
+        raise AnalysisError(f"{model.name} has no weights: only a trained model can be analysed")
+    given = {k: v for k, v in vars(settings).items() if v is not None}
+    options = evaluation.Options(model.recipe, model.weights, model.overrides, name=model.name,
+                                 save=folder / "result.json", predictions=folder / "predictions.json" if predictions
+                                 else None, **given)
     folder.mkdir(parents=True, exist_ok=True)
-    parser = argparse.ArgumentParser()
-    eval_arguments(parser)
-    args = parser.parse_args(arguments(model, settings, folder / "result.json",
-                                       folder / "predictions.json" if predictions else None)[1:])
-    said = io.StringIO()
-    with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(said), \
-            probes.active(probe or probes.Probe()):
-        code = evaluate_command(args)
-    if code:
-        errors = [s for s in said.getvalue().splitlines() if s.startswith("error:")]
-        raise AnalysisError(f"{model.name}: {errors[-1][6:].strip() if errors else 'the evaluation failed'}")
-    return read(folder)
+    quiet = io.StringIO()  # what own code and libraries print
+    with contextlib.redirect_stdout(quiet), contextlib.redirect_stderr(quiet), probes.active(probe or probes.Probe()):
+        try:
+            done = evaluation.evaluate(options)
+        except evaluation.EvaluationError as e:
+            raise AnalysisError(f"{model.name}: {e}") from None
+        done.save_report()
+    report = done.report or {}
+    metric = METRIC.get(done.task) or report.get("best_metric") or TASKS[done.task].primary_metric
+    info = (report.get("metric_info") or {}).get(metric) or {}
+    return Evaluation(done.task, metric, info.get("better", "higher"), bool(info.get("percent", True)),
+                      {k: v for k, v in done.metrics.items() if isinstance(v, (int, float))}, done.samples, done.scores)
 
 
 @contextlib.contextmanager
@@ -111,20 +100,6 @@ def scratch() -> Iterator[Path]:
     """A folder for what nobody needs after the analysis."""
     with tempfile.TemporaryDirectory(prefix="cvlib-analysis-") as d:
         yield Path(d)
-
-
-def read(folder: Path) -> Evaluation:
-    record = json.loads((folder / "result.json").read_text(encoding="utf-8"))
-    report = {}
-    with contextlib.suppress(OSError, ValueError):
-        report = json.loads((folder / "report.json").read_text(encoding="utf-8"))
-    masks = TASKS["instance_seg"].primary_metric in record["metrics"]
-    task = record.get("task") or ("instance_seg" if masks else "detect")
-    metric = report.get("best_metric") or METRIC.get(task, TASKS[task].primary_metric)
-    info = (report.get("metric_info") or {}).get(metric) or {}
-    return Evaluation(task, metric, info.get("better", "higher"), bool(info.get("percent", True)),
-                      {k: v for k, v in record["metrics"].items() if isinstance(v, (int, float))},
-                      int(record.get("images") or 0), scores.load(folder))
 
 
 def improvement(value: float, reference: float, better: str) -> float:

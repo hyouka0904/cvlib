@@ -18,6 +18,7 @@ the benchmark tables. Tracking metrics are documented with [Tracking](tracking.m
 
 | File | Role |
 |---|---|
+| [`cvlib/evaluation.py`](../../../cvlib/evaluation.py) | `evaluate(Options) -> Evaluated`: numbers, report and record of any task, printing nothing; `EvaluationError` says what cannot be evaluated |
 | [`cvlib/engine/evaluator.py`](../../../cvlib/engine/evaluator.py) | `COCOEvaluator` (`predict`, `score`, `evaluate`, `errors`), `stat_names`, `merge_ranks` |
 | [`cvlib/engine/errors.py`](../../../cvlib/engine/errors.py) | `analyze`, `format_table`: where the AP50 goes (TIDE-style) |
 | [`cvlib/engine/bench.py`](../../../cvlib/engine/bench.py) | `count_params`, `count_flops`, `measure_speed` |

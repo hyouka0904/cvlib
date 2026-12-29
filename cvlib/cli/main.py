@@ -121,10 +121,54 @@ def cmd_preview(args: argparse.Namespace) -> int:
     return 0
 
 
-def cmd_eval(args: argparse.Namespace) -> int:
-    from cvlib.evaluation import evaluate_command
+def _eval_arguments(e: argparse.ArgumentParser) -> None:
+    e.add_argument("recipe")
+    e.add_argument("--weights", required=True, help="source name (e.g. yolox_s), cvlib checkpoint, or path:converter")
+    e.add_argument("--device")
+    e.add_argument("--batch", type=int, default=8)
+    e.add_argument("--workers", type=int, default=2)
+    e.add_argument("--amp", default="auto")
+    e.add_argument("--set", nargs="*")
+    e.add_argument("--save", help="write a result record (JSON) here, for `cvlib report`")
+    e.add_argument("--name", help="model name in the result record (default: recipe file name)")
+    e.add_argument("--predictions", metavar="FILE", help="also write every prediction (semantic segmentation: a folder "
+                   "of masks), in the format 'cvlib external' reads")
+    e.add_argument("--errors", action="store_true",
+                   help="also break AP50 down into error types (cls / loc / both / dupe / bkg / miss)")
+    e.add_argument("--limit", type=int, metavar="N", help="use only N images (or samples), spread over the set: a "
+                   "trial run, never a benchmark number")
+    e.add_argument("--det-boxes", help="keypoint models: crop at these detections (COCO results JSON) instead of "
+                   "the ground-truth boxes; each ground truth takes the best detection with IoU >= --iou")
+    e.add_argument("--iou", type=float, default=0.5, help="IoU to match --det-boxes to ground truth")
+    e.add_argument("--protocol", choices=["matched", "coco"], default="matched", help="keypoint models: 'coco' "
+                   "measures AP as papers do (all person detections, flip test, rescoring, OKS suppression)")
+    e.add_argument("--det-recipe", help="keypoint models: find the persons with this detector "
+                   "(implies --protocol coco)")
+    e.add_argument("--det-weights")
 
-    return evaluate_command(args)
+
+def cmd_eval(args: argparse.Namespace) -> int:
+    from cvlib.evaluation import Options, evaluate
+
+    options = Options(
+        args.recipe, args.weights, args.set, device=args.device, batch=args.batch, workers=args.workers, amp=args.amp,
+        limit=args.limit, name=args.name, save=Path(args.save) if args.save else None,
+        predictions=Path(args.predictions) if args.predictions else None, errors=args.errors, det_boxes=args.det_boxes,
+        iou=args.iou, protocol=args.protocol, det_recipe=args.det_recipe, det_weights=args.det_weights)
+    done = evaluate(options, print, lambda text: print(f"WARNING: {text}", file=sys.stderr))
+    if done.text is not None:
+        print(done.text)
+    print(json.dumps(done.metrics, indent=2))
+    if errors := done.fields.get("errors"):
+        from cvlib.engine.errors import format_table
+
+        print(format_table(errors))
+    done.save()  # after the numbers are on the screen
+    if options.predictions and done.predictions is not None:
+        print(f"predictions: {options.predictions}", file=sys.stderr)
+    if options.save:
+        print(f"saved {options.save}", file=sys.stderr)
+    return 0
 
 
 # ---------------------------------------------------------------------- external models
@@ -1603,9 +1647,7 @@ def build_parser() -> argparse.ArgumentParser:
     pv.set_defaults(func=cmd_preview)
 
     e = sub.add_parser("eval", help="evaluate weights on the recipe's validation set")
-    from cvlib.evaluation import eval_arguments
-
-    eval_arguments(e)
+    _eval_arguments(e)
     e.set_defaults(func=cmd_eval)
 
     ex = sub.add_parser("external", help="evaluate a model from outside cvlib: its predictions or its ONNX file")

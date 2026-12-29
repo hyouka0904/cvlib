@@ -13,6 +13,7 @@ COCO 評估、偵測錯誤分解、模型大小與速度的測量、來源紀錄
 
 | 檔案 | 職責 |
 |---|---|
+| [`cvlib/evaluation.py`](../../../cvlib/evaluation.py) | `evaluate(Options) -> Evaluated`：任一任務的分數、報告與紀錄，不印出任何內容；`EvaluationError` 說明為何無法評估 |
 | [`cvlib/engine/evaluator.py`](../../../cvlib/engine/evaluator.py) | `COCOEvaluator`（`predict`、`score`、`evaluate`、`errors`）、`stat_names`、`merge_ranks` |
 | [`cvlib/engine/errors.py`](../../../cvlib/engine/errors.py) | `analyze`、`format_table`：AP50 損失在哪裡（TIDE 風格） |
 | [`cvlib/engine/bench.py`](../../../cvlib/engine/bench.py) | `count_params`, `count_flops`, `measure_speed` |
