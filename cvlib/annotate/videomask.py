@@ -18,20 +18,24 @@ from __future__ import annotations
 import io
 import time
 from collections import Counter
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Sequence
 from pathlib import Path, PurePosixPath
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
 from cvlib.annotate.anomaly import place
+from cvlib.annotate.db import DONE
+from cvlib.annotate.label_task import Labels, LabelTask, Statuses, digests
 from cvlib.annotate.semseg import _LOCK
 from cvlib.annotate.snapshot import SplitPlan, divide, write_snapshot
 from cvlib.annotate.video import READER
 from cvlib.core.files import remove_dir, remove_file
 from cvlib.data.segmentation import default_color, read_mask
 
-DONE = ("done", "reviewed")
+if TYPE_CHECKING:
+    from cvlib.annotate.store import AnnotationStore
+
 MAX_OBJECTS = 254
 MIN_FRAMES = 3  # confirmed frames a video needs for training and for the evaluation
 
@@ -179,7 +183,47 @@ class VideoMaskStore:
         return sum(self.resolve_frames(i, accept) for i in ids)
 
     # ------------------------------------------------------------------ readiness, snapshots
-    def _confirmed(self, anns: list[dict[str, Any]]) -> list[int]:
+    # ------------------------------------------------------------------ DAVIS folders
+class VideoObjects(LabelTask):
+    file_kind = "video"
+    whole = True
+    numbered = True
+
+    def starting(self, labels: Labels, tags: Labels) -> tuple[Labels, Labels]:
+        return [], []
+
+    def check_shape(self, shape: str) -> None:
+        super().check_shape(shape)
+        raise ValueError("a vos project labels pixels: save masks, not shapes")
+
+    def content(self, store: AnnotationStore, item_id: int, frame: int | None) -> Any:
+        return digests(store.frame_mask_path(item_id, frame or 0, sure) for sure in (True, False))
+
+    def replace(self, store: AnnotationStore, view: AnnotationStore, target: int, source: int, shapes: Labels,
+                status: str, pending: bool) -> None:
+        frames = [f for f in view.mask_frames(source)["frames"] if pending or f["state"] == "confirmed"]
+        masks = [(f["frame"], *view.read_frame_mask(source, f["frame"])) for f in frames]
+        for f in store.mask_frames(target)["frames"]:
+            store.save_frame_mask(target, f["frame"], None)
+        for n, m, state in masks:
+            store.save_frame_mask(target, n, m, state == "confirmed")
+        store.set_status([target], status)
+
+    def resolve(self, store: AnnotationStore, dataset_id: int, accept: bool, min_confidence: float = 0.0,
+                label_ids: Sequence[int] | None = None, item_ids: list[int] | None = None) -> int:
+        return store.resolve_videos_pending(dataset_id, accept, item_ids)
+
+    def export(self, store: AnnotationStore, dataset_id: int, fmt: str, statuses: Statuses, include_pending: bool,
+               frame_step: int) -> tuple[bytes, str]:
+        from cvlib.annotate.formats import pack
+
+        return pack(self._davis(store, dataset_id, statuses)), "davis.zip"
+
+    def files(self, fmt: str) -> str:
+        return "DAVIS files"
+
+    @staticmethod
+    def _confirmed(anns: list[dict[str, Any]]) -> list[int]:
         """The confirmed frames that count: from the first one that shows an object on."""
         frames: dict[int, bool] = {}
         for a in anns:
@@ -188,7 +232,7 @@ class VideoMaskStore:
         first = min((f for f, seen in frames.items() if seen), default=None)
         return [] if first is None else sorted(f for f in frames if f >= first)
 
-    def vos_readiness(self, dataset_id: int) -> dict[str, Any]:
+    def readiness(self, store: AnnotationStore, dataset_id: int) -> dict[str, Any]:
         n: Counter[str] = Counter()
         first: dict[str, int] = {}
 
@@ -196,7 +240,7 @@ class VideoMaskStore:
             n[key] += count
             first.setdefault(key, item)
 
-        for it, anns in self.iter_annotations(dataset_id):  # type: ignore[attr-defined]
+        for it, anns in store.iter_annotations(dataset_id):
             n["total"] += 1
             if it["n_pending"]:
                 note("frames_pending", it["id"], it["n_pending"])
@@ -212,13 +256,14 @@ class VideoMaskStore:
                 "rows": [{"key": k, "count": n[k], "example": first.get(k)}
                          for k in ("too_few_frames", "not_done", "frames_pending")], "classes": []}
 
-    def _vos_snapshot(self, dataset_id: int, name: str | None, plan: SplitPlan) -> dict[str, Any]:
-        chosen = [(it, f) for it, anns in self.iter_annotations(dataset_id, DONE)  # type: ignore[attr-defined]
+    def snapshot(self, store: AnnotationStore, dataset_id: int, name: str | None, plan: SplitPlan,
+                 **_: Any) -> dict[str, Any]:
+        chosen = [(it, f) for it, anns in store.iter_annotations(dataset_id, DONE)
                   if len(f := self._confirmed(anns)) >= MIN_FRAMES]
         if not chosen:
             raise ValueError(f"no video is ready: a finished video with at least {MIN_FRAMES} confirmed frames "
                              "is needed")
-        held = divide(self.Session, dataset_id, [it["id"] for it, _ in chosen], plan)  # type: ignore[attr-defined]
+        held = divide(store.Session, dataset_id, [it["id"] for it, _ in chosen], plan)
 
         def build(keep: Callable[[int], bool], out: Path, part: str) -> tuple[dict[str, Any], dict[str, Any]]:
             videos = []
@@ -227,23 +272,23 @@ class VideoMaskStore:
                     continue
                 folder = f"{it['id']:05d}"
                 for f in range(frames[0], frames[-1] + 1):
-                    src = self.frame_path(it, f)  # type: ignore[attr-defined]
+                    src = store.frame_path(it, f)
                     place(src, out / "images" / folder / f"{f:06d}.jpg")
                 for f in frames:
-                    place(self.frame_mask_path(it["id"], f), out / "masks" / folder / f"{f:06d}.png")
+                    place(store.frame_mask_path(it["id"], f), out / "masks" / folder / f"{f:06d}.png")
                 videos.append({"id": it["id"], "folder": folder, "file_name": it["path"], "frames": frames})
             (out / f"{part}.txt").write_text("".join(v["folder"] + "\n" for v in videos), encoding="utf-8")
             return {"task": "vos", "videos": videos}, {"videos": len(videos),
                                                        "frames": sum(len(v["frames"]) for v in videos)}
 
-        snap = write_snapshot(self.Session, self.files_dir, dataset_id, name, plan, held, build,  # type: ignore
+        snap = write_snapshot(store.Session, store.files_dir, dataset_id, name, plan, held, build,
                               {"task": "vos"})
         val = Path(snap["path"]) / "val.txt"
         if not val.is_file():  # nothing was held out
             val.write_bytes((Path(snap["path"]) / "train.txt").read_bytes())
         return snap
 
-    def _vos_overrides(self, folder: Path) -> list[str]:
+    def overrides(self, folder: Path, classes: int) -> list[str]:
         out = []
         for split in ("train", "val"):
             out += [f"data.{split}.img_dir={(folder / 'images').as_posix()}",
@@ -251,13 +296,12 @@ class VideoMaskStore:
                     f"data.{split}.list={(folder / f'{split}.txt').as_posix()}"]
         return out
 
-    # ------------------------------------------------------------------ DAVIS folders
-    def export_davis(self, dataset_id: int, statuses: tuple[str, ...] | None) -> dict[str, bytes]:
+    def _davis(self, store: AnnotationStore, dataset_id: int, statuses: Statuses) -> dict[str, str | bytes]:
         """``Annotations/<video>/<frame>.png`` for confirmed frames and ``JPEGImages/<video>/<frame>.jpg`` for every
         frame between the first and the last of them."""
-        files: dict[str, bytes] = {}
+        files: dict[str, str | bytes] = {}
         seen: set[str] = set()
-        for it, anns in self.iter_annotations(dataset_id, statuses):  # type: ignore[attr-defined]
+        for it, anns in store.iter_annotations(dataset_id, statuses):
             frames = self._confirmed(anns)
             if not frames:
                 continue
@@ -268,22 +312,22 @@ class VideoMaskStore:
                 name = f"{stem}-{n}"
             seen.add(name)
             for f in range(frames[0], frames[-1] + 1):
-                files[f"JPEGImages/{name}/{f:05d}.jpg"] = self.frame_path(it, f).read_bytes()  # type: ignore
+                files[f"JPEGImages/{name}/{f:05d}.jpg"] = store.frame_path(it, f).read_bytes()
             for f in frames:
                 files[f"Annotations/{name}/{f:05d}.png"] = palette_png(
-                    read_mask(self.frame_mask_path(it["id"], f), (it["height"], it["width"])))
+                    read_mask(store.frame_mask_path(it["id"], f), (it["height"], it["width"])))
         if not files:
             raise ValueError("no video has confirmed frames to export")
         return files
 
-    def import_davis(self, dataset_id: int, files: dict[str, bytes], mode: str = "replace", status: str | None = "done",
-                     progress: Callable[[int], None] | None = None) -> dict[str, Any]:
+    def read(self, store: AnnotationStore, dataset_id: int, fmt: str, files: dict[str, bytes], mode: str,
+             status: str | None, progress: Callable[[int], None] | None, polygons: bool) -> dict[str, Any]:
         """Masks ``<video>/<frame number>.png`` for the videos of the dataset; every one counts as confirmed. The masks
         are checked before anything is stored."""
-        from cvlib.annotate.formats import _Matcher
+        from cvlib.annotate.formats import Matcher
         from cvlib.kits.vos import read_object_mask
 
-        match = _Matcher(self, dataset_id)  # type: ignore[arg-type]
+        match = Matcher(store, dataset_id)
         found: dict[int, tuple[dict[str, Any], list[tuple[int, np.ndarray]]]] = {}
         unmatched: list[str] = []
         for k in sorted(files):
@@ -306,13 +350,13 @@ class VideoMaskStore:
         frames = 0
         for n, (it, masks) in enumerate(found.values(), 1):
             if mode == "replace":
-                self.drop_frame_masks([it["id"]])
-                self._replace_rows(it["id"], 0, 1 << 30, [])
+                store.drop_frame_masks([it["id"]])
+                store._replace_rows(it["id"], 0, 1 << 30, [])
             for f, m in masks:
-                self.save_frame_mask(it["id"], f, m)
+                store.save_frame_mask(it["id"], f, m)
                 frames += 1
             if status:
-                self.set_status([it["id"]], status)  # type: ignore[attr-defined]
+                store.set_status([it["id"]], status)
             if progress:
                 progress(n)
         return {"items": len(found), "annotations": frames, "unmatched": unmatched[:100],

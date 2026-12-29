@@ -111,13 +111,13 @@ def test_outlines_become_class_masks(store, tmp_path):
 
 def test_label_files_find_uploaded_pictures(store, tmp_path):
     """Uploads once got a random prefix; such pictures are still found by the name they had."""
-    from cvlib.annotate.formats import _Matcher
+    from cvlib.annotate.formats import Matcher
 
     dataset = project(store, "detect", ["a"])
     for n, name in enumerate(["0123abcd-1.png", "0123abcd-2.png", "2.png", "0123abcd-3.png", "4567abcd-3.png"]):
         (tmp_path / name).write_bytes(png(n))
         store.add_files(dataset, [tmp_path / name])
-    match = _Matcher(store, dataset)
+    match = Matcher(store, dataset)
     assert match.file("1.png")["name"] == match.stem("labels/1.txt")["name"] == "0123abcd-1.png"
     assert match.file("2.png")["name"] == "2.png"
     assert match.file("3.png") is None  # which of the two?

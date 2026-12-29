@@ -751,3 +751,16 @@ Add a new record at the end when a choice is made or changed; keep superseded re
   item while the model runs (a crashed job would leave locks).
 - **Trade-offs**: an item is checked right before it is saved, not in the same transaction: an edit in those milliseconds still loses. The
   propagation of video object masks keeps its own rule, because it decides per frame of one video.
+
+## D63. One class says what a labelling task means
+
+- **Background**: eleven tasks share one store. What a task allows, counts, freezes, imports and exports was decided in about sixty places in
+  `store.py`, `formats.py`, `settle.py` and `versions.py`, each with its own list of task names. A new task had to find all of them.
+- **Decision**: `LabelTask` (`cvlib/annotate/label_task.py`) answers these questions. It is the project of boxes and polygons; each other task
+  derives from it in the file that describes its labels and overrides what differs. The store looks the class up in `LABEL_TASKS` and names no
+  task, which a test checks. The store keeps what every task needs: items, annotations, masks, and its public methods.
+- **Alternatives**: a table of functions per question (still one place per question, not per task); one store class per task (a database
+  holds projects of every task, and the interfaces work with one store).
+- **Trade-offs**: pre-labelling and the comparison of two people still choose by task. They depend on the kind of model or on how two answers
+  are compared (classes, shapes, pixels), which several tasks share. `cvlib/projects.py` stays a table without imports for the command line; a
+  test compares it with the classes.

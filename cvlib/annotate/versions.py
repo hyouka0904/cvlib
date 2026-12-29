@@ -12,8 +12,6 @@ import json
 import threading
 from typing import Any
 
-MASK_TASKS = ("semantic_seg", "panoptic")
-
 
 class Conflict(Exception):
     """The labels are not the ones the save was made from. ``by`` is who changed them, "" when it is not known."""
@@ -27,24 +25,8 @@ class VersionStore:
     """Mixin of :class:`cvlib.annotate.store.AnnotationStore`."""
 
     def version(self, item_id: int, frame: int | None = None) -> str:
-        it = self.get_item(item_id)  # type: ignore[attr-defined]
-        task = self.task_of(it["dataset_id"])  # type: ignore[attr-defined]
-        if task in MASK_TASKS or task == "vos":
-            if task == "vos":
-                files = [self.frame_mask_path(item_id, frame or 0, sure) for sure in (True, False)]  # type: ignore
-            else:
-                files = [self.mask_path(item_id, layer) for layer in ("label", "pending")]  # type: ignore
-            what: Any = []
-            for f in files:
-                try:
-                    what.append(hashlib.sha1(f.read_bytes()).hexdigest())
-                except FileNotFoundError:
-                    what.append("")
-            if task == "panoptic":  # the same pixels can get another class
-                what.append(sorted(self.segments(item_id).items()))  # type: ignore[attr-defined]
-        else:
-            what = [[a[k] for k in ("frame", "shape_type", "geometry", "label_id", "attributes", "track_id", "status")]
-                    for a in self.get_annotations(item_id, frame)]  # type: ignore[attr-defined]
+        task = self.label_task(self.get_item(item_id)["dataset_id"])  # type: ignore[attr-defined]
+        what = task.content(self, item_id, frame)
         return hashlib.sha1(json.dumps(what, sort_keys=True).encode()).hexdigest()[:16]
 
 

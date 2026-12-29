@@ -18,14 +18,14 @@ from pydantic import BaseModel, Field
 from cvlib.annotate import AnnotationStore
 from cvlib.annotate.agreement import agreement
 from cvlib.annotate.folders import import_class_folders
-from cvlib.annotate.formats import FORMATS, bundle_from_bytes, export, import_annotations
+from cvlib.annotate.formats import bundle_from_bytes, export, import_annotations
 from cvlib.annotate.people import person
 from cvlib.annotate.queue import queue_prelabel, queue_training
 from cvlib.annotate.shapes import mask_shape
 from cvlib.annotate.store import ORDERS, cache_key
 from cvlib.annotate.versions import Conflict, Watch
 from cvlib.annotate.video import READER
-from cvlib.projects import project_options
+from cvlib.projects import FORMATS, project_options
 
 THUMB_SIZES = (128, 256, 512)
 
@@ -691,7 +691,7 @@ def annotate_router(store: AnnotationStore, scheduler: Any, recipe_path: Callabl
         import cv2
         import numpy as np
 
-        from cvlib.annotate.store import PALETTE
+        from cvlib.annotate.label_task import PALETTE
         from cvlib.data.segmentation import colorize
 
         it = guard(lambda: store.get_item(item_id))

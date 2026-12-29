@@ -23,7 +23,7 @@ detection crops.
 | [`cvlib/engine/classify.py`](../../../cvlib/engine/classify.py) | `ClassificationTrainer`, `classification_report`, `evaluate_classifier`, `confusion_matrix` |
 | [`cvlib/engine/predictor.py`](../../../cvlib/engine/predictor.py) | `ClassifierPredictor`, `resolve_classes` |
 | [`cvlib/tasks.py`](../../../cvlib/tasks.py) | The `classify` task and its compatibility checks |
-| [`cvlib/annotate/store.py`](../../../cvlib/annotate/store.py), [`prelabel.py`](../../../cvlib/annotate/prelabel.py) | Classification projects, readiness counts, snapshots, `prelabel_classify` |
+| [`cvlib/annotate/classes.py`](../../../cvlib/annotate/classes.py), [`prelabel.py`](../../../cvlib/annotate/prelabel.py) | Classification projects, readiness counts, snapshots, `prelabel_classify` |
 | [`cvlib/pipeline/classify_nodes.py`](../../../cvlib/pipeline/classify_nodes.py) | `crop_detections`, nodes `crop`, `classification_model`, `image_output` |
 | [`cvlib/viz.py`](../../../cvlib/viz.py) | `draw_classification`, `draw_box_classifications` |
 | [`configs/models/resnet18_cls.yaml`](../../../configs/models/resnet18_cls.yaml) | Baseline graph (torchvision ResNet-18 layout) |

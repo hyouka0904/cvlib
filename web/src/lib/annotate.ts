@@ -46,7 +46,7 @@ export interface Snapshot {
   counts: { train?: SnapshotSplit; val?: SnapshotSplit; test?: SnapshotSplit; split?: { fixed: number; kept: number }; datasets?: number[]; task?: string; skipped?: Record<string, number>; missing_classes?: { train: string[]; val: string[] } };
   created_at: number;
 }
-/** Readiness of a classification dataset (store.classification_stats). */
+/** Readiness of a classification dataset (cvlib.annotate.classes.Classes.readiness). */
 export interface ClassificationStats {
   counts: { total: number; labeled: number; segments?: number; unlabeled: number; pending: number; multiple: number; not_done: number; videos: number };
   examples: Record<"unlabeled" | "pending" | "multiple" | "not_done" | "videos", number[]>;
@@ -54,7 +54,7 @@ export interface ClassificationStats {
   empty_classes: string[];
 }
 export type SegReadinessKey = "all_ignore" | "partial" | "unlabeled" | "pending" | "invalid" | "videos";
-/** Readiness of a semantic segmentation dataset (SegmentationStore.segmentation_stats). */
+/** Readiness of a semantic segmentation dataset (cvlib.annotate.semseg.ClassMasks.readiness). */
 export interface SegmentationStats {
   counts: { total: number; valid: number; not_done: number } & Record<SegReadinessKey, number>;
   examples: Partial<Record<SegReadinessKey | "not_done", number[]>>;
@@ -123,7 +123,7 @@ export interface Stats {
   readiness?: Readiness;
 }
 export type KptIssueKey = "no_box" | "no_keypoints" | "pending_only" | "wrong_length" | "other_label";
-/** Readiness of a keypoint dataset (see cvlib.annotate.keypoints.KeypointStore.keypoint_stats). */
+/** Readiness of a keypoint dataset (see cvlib.annotate.keypoints.Keypoints.readiness). */
 export interface KeypointStats {
   skeleton: Skeleton;
   items: { total: number; done: number; not_done: number; videos: number; frames: number; with_instances: number };

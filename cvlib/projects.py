@@ -95,7 +95,7 @@ def project_options() -> dict[str, Any]:
             # only a model trained on the project's own classes knows them
             "own_model_only": task in (*CLASS_TASKS, "semantic_seg", "rotated", "panoptic", "anomaly"),
             "analyze": task != "action" and not no_analysis(task),
-            "readiness": task in ("ocr", "anomaly", "panoptic", "vos"),  # AnnotationStore.readiness reports on it
+            "readiness": task in ("ocr", "anomaly", "panoptic", "vos"),  # AnnotationStore.stats has a list of it
         }
     return {"tasks": tasks, "practice": {"project": PRACTICE_PROJECT, "recipe": builtin(PRACTICE_RECIPE)},
             "close_weights": {builtin(r): w for r, w in _CLOSE_WEIGHTS.items()}}

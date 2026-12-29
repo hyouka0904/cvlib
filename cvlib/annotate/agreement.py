@@ -25,10 +25,10 @@ import cv2
 import numpy as np
 
 from cvlib.annotate.anomaly import image_state
-from cvlib.annotate.shapes import outline
+from cvlib.annotate.db import DONE
+from cvlib.annotate.shapes import box_iou, outline
 from cvlib.annotate.video import annotated_frames, shapes_at
 
-DONE = ("done", "reviewed")
 NONE = "-"  # stands for "no class" and "no partner"
 CLOSE = 0.7  # paired shapes that overlap less are the same object, but one of them is drawn better
 FRAME_STEP = 10  # tracks are compared on every keyframe and every tenth frame
@@ -56,8 +56,6 @@ def _frame(points: np.ndarray) -> list[float]:
 
 def overlap(a: dict[str, Any], b: dict[str, Any]) -> float:
     """IoU of two shapes. A polygon and an upright box are compared by the box around the polygon."""
-    from cvlib.annotate.store import box_iou
-
     kinds = {a["shape_type"], b["shape_type"]}
     if kinds == {"mask"}:
         inter = np.count_nonzero(a["mask"] & b["mask"])

@@ -14,17 +14,22 @@ import os
 import re
 import shutil
 from collections import Counter
-from collections.abc import Callable
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import replace
 from pathlib import Path, PurePosixPath
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
+from cvlib.annotate.db import DONE
+from cvlib.annotate.label_task import Labels, LabelTask, Statuses
 from cvlib.annotate.shapes import outline, shape_mask
 from cvlib.annotate.snapshot import SplitPlan, divide, write_snapshot
 
-DONE = ("done", "reviewed")
+if TYPE_CHECKING:
+    from cvlib.annotate.formats import Matcher, Put, Reader
+    from cvlib.annotate.store import AnnotationStore
+
 GOOD = 1  # the tag id of a normal image; the tag of a defect is its label id + 1
 
 
@@ -70,17 +75,50 @@ def place(src: str | Path, dest: Path) -> None:
         shutil.copyfile(src, dest)
 
 
-class AnomalyStore:
-    """Mixin of :class:`cvlib.annotate.store.AnnotationStore`."""
+    # ------------------------------------------------------------------ MVTec folders
 
-    files_dir: Path
 
-    def _defects(self, dataset_id: int) -> dict[int, str]:
-        project = self.get_dataset(dataset_id)["project"]  # type: ignore[attr-defined]
+class Anomalies(LabelTask):
+    file_kind = "image"
+    folders_split = False  # train/ and test/ of the MVTec layout say something else
+    shapes = ("bbox", "polygon", "tag")
+    whole = True
+
+    def starting(self, labels: Labels, tags: Labels) -> tuple[Labels, Labels]:
+        return labels or [{"name": "defect"}], []
+
+    def tags(self, labels: Labels, tags: Iterable[dict[str, Any]], floor: int = 0) -> Labels:
+        return defect_tags(labels)
+
+    def coco_rows(self, store: AnnotationStore, dataset_id: int, name: str, coco: dict[str, Any], polygons: bool
+                 ) -> Iterator[tuple[dict[str, Any], Labels]]:
+        """The ``tags`` of the file say good, or name a defect."""
+        names = {int(t["id"]): t["name"] for t in coco.get("tags") or []}
+        ids: dict[int, int] | None = None
+        for im, rows in super().coco_rows(store, dataset_id, name, coco, True):
+            if ids is None:  # the labels of the file are in the project now
+                known = {n: k for k, n in self._defects(store, dataset_id).items()}
+                ids = {k: GOOD if n == "good" else known[n] + 1 for k, n in names.items() if n == "good" or n in known}
+            yield im, rows + [{"shape_type": "tag", "geometry": [], "label_id": ids[t], "source": "import"}
+                              for t in im.get("tags") or [] if t in ids]
+
+    def export(self, store: AnnotationStore, dataset_id: int, fmt: str, statuses: Statuses, include_pending: bool,
+               frame_step: int) -> tuple[bytes, str]:
+        from cvlib.annotate.formats import pack
+
+        if fmt == "mvtec":
+            return pack(self._mvtec(store, dataset_id, statuses)), "mvtec.zip"
+        return super().export(store, dataset_id, fmt, statuses, include_pending, frame_step)
+
+    def reader(self, fmt: str) -> Reader:
+        return self._read_mvtec if fmt == "mvtec" else super().reader(fmt)
+
+    def _defects(self, store: AnnotationStore, dataset_id: int) -> dict[int, str]:
+        project = store.get_dataset(dataset_id)["project"]
         return {int(lb["id"]): lb["name"] for lb in project["labels"]}
 
-    def anomaly_readiness(self, dataset_id: int) -> dict[str, Any]:
-        labels = self._defects(dataset_id)
+    def readiness(self, store: AnnotationStore, dataset_id: int) -> dict[str, Any]:
+        labels = self._defects(store, dataset_id)
         n: Counter[str] = Counter()
         kinds: Counter[str] = Counter()
         first: dict[str, int] = {}
@@ -89,7 +127,7 @@ class AnomalyStore:
             n[key] += 1
             first.setdefault(key, item)
 
-        for it, anns in self.iter_annotations(dataset_id, include_pending=True):  # type: ignore[attr-defined]
+        for it, anns in store.iter_annotations(dataset_id, include_pending=True):
             n["total"] += 1
             if any(a["status"] == "pending" for a in anns):
                 note("pending", it["id"])
@@ -114,20 +152,21 @@ class AnomalyStore:
                          for k in ("undecided", "conflict", "not_done", "no_region", "pending")],
                 "classes": [{"name": k, "count": kinds[k]} for k in ("good", *labels.values())]}
 
-    def _decided(self, dataset_id: int, statuses: tuple[str, ...] | None = DONE
-                 ) -> list[tuple[dict[str, Any], str, list[dict[str, Any]]]]:
-        labels = self._defects(dataset_id)
+    def _decided(self, store: AnnotationStore, dataset_id: int, statuses: Statuses = DONE
+                ) -> list[tuple[dict[str, Any], str, list[dict[str, Any]]]]:
+        labels = self._defects(store, dataset_id)
         out = []
-        for it, anns in self.iter_annotations(dataset_id, statuses):  # type: ignore[attr-defined]
+        for it, anns in store.iter_annotations(dataset_id, statuses):
             state = image_state(anns, labels)
             if state not in (None, "conflict") and it["kind"] != "video":
                 out.append((it, state, [a for a in anns if a["shape_type"] != "tag" and a["label_id"] in labels]))
         return out
 
-    def _anomaly_snapshot(self, dataset_id: int, name: str | None, plan: SplitPlan) -> dict[str, Any]:
+    def snapshot(self, store: AnnotationStore, dataset_id: int, name: str | None, plan: SplitPlan,
+                 **_: Any) -> dict[str, Any]:
         from cvlib.imageio import imwrite
 
-        rows = self._decided(dataset_id)
+        rows = self._decided(store, dataset_id)
         good = [it["id"] for it, s, _ in rows if s == "good"]
         bad = [it["id"] for it, s, _ in rows if s != "good"]
         if len(good) < 2 or not bad:
@@ -137,7 +176,7 @@ class AnomalyStore:
             raise ValueError("the validation part of an anomaly dataset is its test: it has every defective "
                              "image, which no training sees; a second test part is not made")
         plan = replace(plan, val=max(plan.val, 1e-9))  # the test needs a normal image
-        chosen = divide(self.Session, dataset_id, good, plan)  # type: ignore[attr-defined]
+        chosen = divide(store.Session, dataset_id, good, plan)
         held = chosen.val | chosen.test
         if not held:
             raise ValueError("every normal image is fixed for training; an anomaly model needs one to be tested on")
@@ -164,21 +203,20 @@ class AnomalyStore:
                 per[state] += 1
             return {"task": "anomaly", "images": images}, {"images": len(images), "per_class": dict(per)}
 
-        return write_snapshot(self.Session, self.files_dir, dataset_id, name, plan,  # type: ignore
+        return write_snapshot(store.Session, store.files_dir, dataset_id, name, plan,
                               replace(chosen, val=held | set(bad), test=set()), build, {"task": "anomaly"})
 
-    def _anomaly_overrides(self, folder: Path) -> list[str]:
+    def overrides(self, folder: Path, classes: int) -> list[str]:
         return [f"data.train.root={folder.as_posix()}", "data.train.split=train",
                 f"data.val.root={folder.as_posix()}", "data.val.split=test"]
 
-    # ------------------------------------------------------------------ MVTec folders
-    def export_mvtec(self, dataset_id: int, statuses: tuple[str, ...] | None) -> dict[str, bytes]:
+    def _mvtec(self, store: AnnotationStore, dataset_id: int, statuses: Statuses) -> dict[str, str | bytes]:
         """The images in the MVTec AD layout with the masks. Normal images that came from ``test/good`` stay there,
         all others are training images."""
         import cv2
 
-        files: dict[str, bytes] = {}
-        for it, state, shapes in self._decided(dataset_id, statuses):
+        files: dict[str, str | bytes] = {}
+        for it, state, shapes in self._decided(store, dataset_id, statuses):
             p = PurePosixPath(it["name"].replace("\\", "/"))
             kind = "good" if state == "good" else folder_name(state)
             stem, n = p.stem, 1
@@ -194,13 +232,13 @@ class AnomalyStore:
                 files[f"ground_truth/{kind}/{stem}_mask.png"] = png.tobytes()
         return files
 
-    def read_mvtec(self, dataset_id: int, files: dict[str, bytes], match: Any
-                   ) -> list[tuple[dict[str, Any] | None, str, list[dict[str, Any]]]]:
+    def _read_mvtec(self, store: AnnotationStore, dataset_id: int, files: dict[str, bytes], match: Matcher, put: Put,
+                    polygons: bool) -> None:
         """The labels an MVTec AD folder gives to the images of the dataset: the folder says good or which defect, and
         the masks of ``ground_truth`` become polygons."""
         import cv2
 
-        from cvlib.annotate.formats import _labels_by_name
+        from cvlib.annotate.formats import labels_by_name
         from cvlib.annotate.store import IMAGE_SUFFIXES
         from cvlib.ops.masks import _contours, polygon_area
 
@@ -211,8 +249,7 @@ class AnomalyStore:
                 found.append((p, p.parts[-2]))
         if not found:
             raise ValueError("no images in train/good, test/good or test/<defect>: this is not the MVTec layout")
-        ids = _labels_by_name(self, dataset_id, [k for _, k in found if k != "good"])  # type: ignore[arg-type]
-        out = []
+        ids = labels_by_name(store, dataset_id, [k for _, k in found if k != "good"])
         for p, kind in found:
             it = match.picture(str(p))
             tag = {"shape_type": "tag", "geometry": [], "source": "import",
@@ -228,5 +265,4 @@ class AnomalyStore:
                 if polys:
                     rows = [{"shape_type": "polygon", "geometry": [round(float(v), 1) for v in c.reshape(-1)],
                              "label_id": ids[kind], "source": "import"} for c in polys]
-            out.append((it, str(p), rows))
-        return out
+            put(it, str(p), rows)

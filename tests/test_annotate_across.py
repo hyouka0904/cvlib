@@ -84,8 +84,8 @@ def test_classes_and_masks(store, tmp_path):
     two = fill(store, tmp_path, p, ["b0.png", "b1.png"], shape={**tag, "label_id": 2})
     snap = store.snapshot(one, val_fraction=0.5, also=[two])
     assert snap["counts"]["train"]["per_class"] == snap["counts"]["val"]["per_class"] == {"a": 1, "b": 1}
-    assert store.across(one, [two]).classification_stats(one)["counts"]["labeled"] == 4
-    assert store.classification_stats(one)["counts"]["labeled"] == 2
+    assert store.across(one, [two]).stats(one)["classification"]["counts"]["labeled"] == 4
+    assert store.stats(one)["classification"]["counts"]["labeled"] == 2
 
     p = store.create_project("m", task="semantic_seg", labels=["a", "b"])["id"]
     ds = []

@@ -14,9 +14,9 @@ from collections.abc import Callable, Iterable
 from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Any
 
-from cvlib.annotate.store import IMAGE_SUFFIXES, without_clashes
+from cvlib.annotate.classes import without_clashes
+from cvlib.annotate.store import IMAGE_SUFFIXES
 from cvlib.annotate.video import VIDEO_SUFFIXES
-from cvlib.projects import CLASS_TASKS
 
 if TYPE_CHECKING:
     from cvlib.annotate.store import AnnotationStore
@@ -68,20 +68,20 @@ def import_class_folders(store: AnnotationStore, dataset_id: int, source: str | 
                          progress: Callable[[int], None] | None = None) -> dict[str, Any]:
     """Take the classes (and the pictures that are new) from the folders of ``source``: a folder, whose files stay where
     they are, or the content of an archive, whose new pictures are copied next to uploaded ones."""
-    from cvlib.annotate.formats import _tags_by_name
+    from cvlib.annotate.formats import tags_by_name
 
     if mode not in ("replace", "append"):
         raise ValueError("mode must be replace or append")
-    task = store.get_dataset(dataset_id)["project"].get("task")
-    if task not in CLASS_TASKS:
+    task = store.label_task(dataset_id)
+    if not task.by_file:
         raise ValueError("one folder per class (format folders) is for classification projects")
-    suffixes, what = (VIDEO_SUFFIXES, "videos") if task == "video" else (IMAGE_SUFFIXES, "pictures")
+    suffixes, what = (VIDEO_SUFFIXES, "videos") if task.stretches else (IMAGE_SUFFIXES, "pictures")
     copied = isinstance(source, dict)
     if isinstance(source, dict):
         names = [n for n in source if _wanted(PurePosixPath(n), suffixes)]
         if not any(len(PurePosixPath(n).parts) > 1 for n in names):
             raise ValueError(f"no {what} in folders: the archive needs one folder per class, for example "
-                             f"{'run/0001.mp4' if task == 'video' else 'zebra/0001.jpg'}")
+                             f"{'run/0001.mp4' if task.stretches else 'zebra/0001.jpg'}")
         root = store.files_dir / "files" / f"{dataset_id:05d}" / uuid.uuid4().hex[:8]
         for n in names:
             (root / n).parent.mkdir(parents=True, exist_ok=True)
@@ -95,7 +95,7 @@ def import_class_folders(store: AnnotationStore, dataset_id: int, source: str | 
                        if f.is_file() and _wanted(PurePosixPath(f.relative_to(root).as_posix()), suffixes))
         if all(f.parent == root for f in found):
             raise ValueError(f"{root} has no folders with {what}: it needs one folder per class")
-        return _take(store, dataset_id, root, found, copied, mode, status, progress, _tags_by_name)
+        return _take(store, dataset_id, root, found, copied, mode, status, progress, tags_by_name)
     except BaseException:
         if copied and not any(Path(p).is_relative_to(root) for p in store.item_paths(dataset_id)):
             shutil.rmtree(root, ignore_errors=True)
@@ -148,11 +148,12 @@ def _take(store: AnnotationStore, dataset_id: int, root: Path, files: list[Path]
             "unmatched_count": len(left)}
 
 
-def export_class_folders(store: AnnotationStore, dataset_id: int, statuses: tuple[str, ...] | None) -> dict[str, bytes]:
+def export_class_folders(store: AnnotationStore, dataset_id: int, statuses: tuple[str, ...] | None
+                         ) -> dict[str, str | bytes]:
     """The pictures with exactly one accepted class, each in the folder of its class."""
     names = {c["id"]: str(c["name"]).replace("/", "_").replace("\\", "_")
              for c in store.get_dataset(dataset_id)["project"]["tags"]}
-    out: dict[str, bytes] = {}
+    out: dict[str, str | bytes] = {}
     for it, anns in store.iter_annotations(dataset_id, statuses, include_pending=False):
         mine = {a["label_id"] for a in anns if a["shape_type"] == "tag" and a["label_id"] in names}
         path = Path(it["path"])

@@ -21,7 +21,8 @@ from sqlalchemy import update
 from cvlib.annotate.db import Item
 from cvlib.annotate.prelabel_kits import prelabel_kit
 from cvlib.annotate.rounds import MODES, Progress, Round, Work, without_predictions
-from cvlib.annotate.store import AnnotationStore, box_iou, shape_box
+from cvlib.annotate.shapes import box_iou, shape_box
+from cvlib.annotate.store import AnnotationStore
 from cvlib.annotate.video import LOW_CONF, READER, is_outside, link_tracks, shapes_at, tracks
 from cvlib.projects import CLASS_TASKS, KIT_TASKS
 

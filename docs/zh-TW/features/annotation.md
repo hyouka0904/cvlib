@@ -17,10 +17,11 @@
 | 檔案 | 職責 |
 |---|---|
 | [`cvlib/annotate/db.py`](../../../cvlib/annotate/db.py) | 資料表 `ann_projects`、`ann_datasets`、`ann_items`、`ann_annotations`、`ann_snapshots`（與排程器同一個資料庫） |
-| [`cvlib/annotate/store.py`](../../../cvlib/annotate/store.py) | `AnnotationStore`：介面與指令共用的每個操作 |
+| [`cvlib/annotate/store.py`](../../../cvlib/annotate/store.py) | `AnnotationStore`：介面與指令共用的每個操作；`LABEL_TASKS`：每種任務的類別 |
 | [`cvlib/annotate/formats.py`](../../../cvlib/annotate/formats.py) | `import_annotations`、`export`；COCO、YOLO、VOC、MOT、類別遮罩、DOTA、ICDAR、MVTec AD、DAVIS |
 | [`cvlib/annotate/shapes.py`](../../../cvlib/annotate/shapes.py) | 旋轉框的角；把遮罩轉成框、多邊形或旋轉框 |
-| [`texts.py`](../../../cvlib/annotate/texts.py)、[`anomaly.py`](../../../cvlib/annotate/anomaly.py)、[`panoptic.py`](../../../cvlib/annotate/panoptic.py)、[`videomask.py`](../../../cvlib/annotate/videomask.py) | 文字、正常與有瑕疵的圖片、區段、影格的物件遮罩：儲存、可用數量、快照、格式 |
+| [`cvlib/annotate/label_task.py`](../../../cvlib/annotate/label_task.py) | `LabelTask`：一種任務的專案代表什麼；它本身是方框與多邊形的專案，`Rotated` 是旋轉框的專案 |
+| [`classes.py`](../../../cvlib/annotate/classes.py)、[`semseg.py`](../../../cvlib/annotate/semseg.py)、[`keypoints.py`](../../../cvlib/annotate/keypoints.py)、[`actions.py`](../../../cvlib/annotate/actions.py)、[`texts.py`](../../../cvlib/annotate/texts.py)、[`anomaly.py`](../../../cvlib/annotate/anomaly.py)、[`panoptic.py`](../../../cvlib/annotate/panoptic.py)、[`videomask.py`](../../../cvlib/annotate/videomask.py) | 其他任務：每個檔案有該任務的類別，包含可用數量、快照、訓練設定與格式；標籤是像素的任務還包含儲存方式 |
 | [`cvlib/annotate/queue.py`](../../../cvlib/annotate/queue.py) | `queue_training`、`queue_prelabel`：資料集的工作排入之前的檢查，介面與指令共用 |
 | [`cvlib/projects.py`](../../../cvlib/projects.py) | 各任務的格式、適用的模型與第一份 recipe |
 | [`cvlib/annotate/prelabel_kits.py`](../../../cvlib/annotate/prelabel_kits.py) | 這些專案的預標註 |
@@ -210,8 +211,9 @@ cvlib prelabel configs/recipes/stcn_davis.yaml --dataset 4 --weights stcn --item
 
 ## 擴充
 
-- 新格式：加入 `FORMATS`，在 `formats.py` 寫匯入與匯出分支，並加上往返測試。
-- 新的形狀工具：在 `SHAPES` 中列入可使用它的任務；在 `Annotate.tsx` 加上繪製、在 `AnnotationStore.coco` 加上轉換，並支援匯出。
+- 新格式：加入 `FORMATS`。方框與多邊形的格式：在 `formats.py` 的 `READERS` 加上讀取函式，在 `export_shapes` 加上分支。只屬於一種任務的格式：寫在該任務類別的 `export` 與 `reader`。並加上往返測試。
+- 新的形狀工具：在可使用它的任務的 `shapes` 中列入；在 `Annotate.tsx` 加上繪製、在 `AnnotationStore.coco` 加上轉換，並支援匯出。
+- 新的任務：從 `LabelTask` 衍生一個類別，只覆寫與方框不同的部分，並在 `LABEL_TASKS` 與 [`cvlib/projects.py`](../../../cvlib/projects.py) 各加一筆（[D63](../design/decisions.md#d63-一個類別說明一種標註任務)）。
 
 ## 相關文件
 

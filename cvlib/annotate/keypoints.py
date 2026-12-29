@@ -30,16 +30,24 @@ from __future__ import annotations
 
 import json
 import math
+import re
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from pathlib import Path, PurePosixPath
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from cvlib.annotate.db import DONE, Annotation, Dataset, Item, Project
+from cvlib.annotate.label_task import Labels, LabelTask, Statuses, with_ids
 from cvlib.annotate.snapshot import SplitPlan, coco_part, divide, write_snapshot
 from cvlib.annotate.video import is_outside
 from cvlib.data.keypoints import TEMPLATES, Skeleton, SkeletonError, compare_skeletons
 
-DONE = ("done", "reviewed")
+if TYPE_CHECKING:
+    from cvlib.annotate.store import AnnotationStore
+
 KP_STATES = ("", "manual", "pending", "rejected")
 
 
@@ -162,10 +170,132 @@ def has_pending(attrs: dict[str, Any]) -> bool:
 class KeypointStore:
     """Mixin of :class:`cvlib.annotate.store.AnnotationStore`."""
 
-    def _keypoint_pictures(self, dataset_id: int, statuses: tuple[str, ...] | None = None
-                           ) -> Iterator[tuple[dict[str, Any], int | None, list[dict[str, Any]]]]:
+    # ------------------------------------------------------------------ readiness
+    # ------------------------------------------------------------------ COCO keypoints
+    # ------------------------------------------------------------------ snapshot
+    # ------------------------------------------------------------------ pending points
+    def resolve_keypoint_pending(self, dataset_id: int, accept: bool, min_confidence: float = 0.0,
+                                 item_ids: list[int] | None = None) -> int:
+        """Accept (confirm) or reject the pending points of a dataset at or above ``min_confidence``;
+        returns the number of points changed."""
+        n = 0
+        for it, anns in list(self.iter_annotations(dataset_id, include_pending=True)):  # type: ignore
+            if (item_ids is not None and it["id"] not in item_ids) or not it["n_pending"]:
+                continue
+            changed = False
+            for a in anns:
+                attrs = a.get("attributes") or {}
+                if a["shape_type"] != "keypoints" or not has_pending(attrs):
+                    continue
+                state, conf, kps = list(attrs["kp_state"]), list(attrs.get("kp_conf") or []), list(attrs["keypoints"])
+                for i, st in enumerate(state):
+                    c = conf[i] if i < len(conf) else None
+                    if st != "pending" or (c is not None and c < min_confidence):
+                        continue
+                    if accept:
+                        state[i] = ""
+                    else:
+                        state[i] = "rejected"
+                        kps[3 * i:3 * i + 3] = [0.0, 0.0, 0]
+                    n += 1
+                    changed = True
+                a["attributes"] = {**attrs, "kp_state": state, "keypoints": kps}
+            if changed:
+                self.save_annotations(it["id"], anns)  # type: ignore[attr-defined]
+        return n
+
+
+class Keypoints(LabelTask):
+    report = "keypoints"
+
+    def labels(self, labels: Iterable[dict[str, Any]], floor: int = 0, skeleton: Any = None) -> Labels:
+        named = with_ids(labels, colours=True, floor=floor)
+        return with_ids(normalise_labels(named, skeleton), colours=True, floor=floor)
+
+    def edited(self, store: AnnotationStore, s: Session, project: Project, labels: Labels, floor: int) -> Labels:
+        """Validate a skeleton edit; pad stored instances with the appended points."""
+        new = normalise_labels(labels)
+        if project.labels and project.labels[0].get("skeleton"):
+            if new[0].get("id") is None:
+                new[0]["id"] = project.labels[0]["id"]
+            old_sk = project_skeleton({"labels": project.labels})
+            new_sk = project_skeleton({"labels": new})
+            rows = list(s.scalars(select(Annotation).join(Item, Item.id == Annotation.item_id)
+                                  .join(Dataset, Dataset.id == Item.dataset_id)
+                                  .where(Dataset.project_id == project.id, Annotation.shape_type == "keypoints")))
+            if rows:
+                errors = check_skeleton_edit(old_sk, new_sk)
+                if errors:
+                    raise ValueError("; ".join(errors))
+                extra = new_sk.num_keypoints - old_sk.num_keypoints
+                if extra > 0:
+                    for r in rows:
+                        a = dict(r.attributes or {})
+                        k0 = old_sk.num_keypoints
+                        a["keypoints"] = list(a.get("keypoints") or [0.0] * 3 * k0) + [0.0] * 3 * extra
+                        a["kp_state"] = list(a.get("kp_state") or [""] * old_sk.num_keypoints) + [""] * extra
+                        a["kp_conf"] = list(a.get("kp_conf") or [None] * old_sk.num_keypoints) + [None] * extra
+                        r.attributes = a
+        return with_ids(new, colours=True, floor=floor)
+
+    def check_shape(self, shape: str) -> None:
+        if shape not in ("keypoints", "tag"):
+            raise ValueError("a keypoint project labels instances: a box with the skeleton's keypoints "
+                             "(shape keypoints), no plain boxes or polygons")
+
+    def complete(self, labels: Labels, it: Item, rows: Sequence[Annotation]) -> None:
+        shapes = [r for r in rows if r.shape_type == "keypoints"]
+        k = project_skeleton({"labels": labels}).num_keypoints if shapes else 0
+        for r in shapes:
+            r.attributes = normalise_instance(r.attributes, k)
+
+    def resolve(self, store: AnnotationStore, dataset_id: int, accept: bool, min_confidence: float = 0.0,
+                label_ids: Sequence[int] | None = None, item_ids: list[int] | None = None) -> int:
+        return store.resolve_keypoint_pending(dataset_id, accept, min_confidence, item_ids)
+
+    def overrides(self, folder: Path, classes: int) -> list[str]:
+        cats = json.loads((folder / "train.json").read_text(encoding="utf-8"))["categories"]
+        # num_classes too: a detector trained on the instance boxes (keypoint heads ignore it) records its class count
+        # in the job, so pipelines and pre-labelling build the same head
+        *files, n = super().overrides(folder, len(cats))
+        return [*files, f"num_keypoints={len(cats[0]['keypoints'])}", n]
+
+    def export(self, store: AnnotationStore, dataset_id: int, fmt: str, statuses: Statuses, include_pending: bool,
+               frame_step: int) -> tuple[bytes, str]:
+        from cvlib.annotate.formats import pack, video_frames
+
+        if fmt == "pose":
+            lines, meta = store.pose_tracks(dataset_id, statuses, include_pending)
+            return pack({"poses.jsonl": "".join(line + "\n" for line in lines),
+                         "poses.meta.json": json.dumps(meta, indent=1)}), "poses.zip"
+        if fmt != "coco":
+            raise ValueError("a keypoint project exports COCO keypoints (format coco) and, for videos, pose tracks "
+                             "(format pose); YOLO, VOC and MOT hold boxes only")
+        data = self.coco(store, dataset_id, statuses, include_pending, absolute=False, usable_only=False)
+        cat = re.sub(r"[^\w-]+", "_", str(data["categories"][0]["name"])).strip("_") or "object"
+        text = json.dumps(data, indent=1)
+        frames = video_frames(store, data)
+        if frames:
+            return pack({f"{cat}_keypoints.json": text, **frames}), f"{cat}_keypoints.zip"
+        return text.encode(), f"{cat}_keypoints.json"  # COCO's naming: person_keypoints
+
+    def files(self, fmt: str) -> str:
+        return "COCO keypoints file"
+
+    def read(self, store: AnnotationStore, dataset_id: int, fmt: str, files: dict[str, bytes], mode: str,
+             status: str | None, progress: Callable[[int], None] | None, polygons: bool) -> dict[str, Any]:
+        from cvlib.annotate.formats import with_pictures
+
+        if fmt != "coco":
+            raise ValueError("a keypoint project imports COCO keypoints (format coco: a category listing the "
+                             "keypoints and skeleton, annotations with bbox and keypoints)")
+        match, added = with_pictures(store, dataset_id, files)
+        return {**self._read(store, dataset_id, files, mode, status, progress, match), "added": added}
+
+    def _pictures(self, store: AnnotationStore, dataset_id: int, statuses: Statuses = None
+                 ) -> Iterator[tuple[dict[str, Any], int | None, list[dict[str, Any]]]]:
         """``(item, frame, instances)`` for every image (frame None) and every video frame that holds an instance."""
-        for it, anns in self.iter_annotations(dataset_id, statuses, include_pending=True):  # type: ignore[attr-defined]
+        for it, anns in store.iter_annotations(dataset_id, statuses, include_pending=True):
             shapes = [a for a in anns if a["shape_type"] == "keypoints" and not is_outside(a)]
             if it["kind"] != "video":
                 yield it, None, shapes
@@ -176,8 +306,7 @@ class KeypointStore:
             for f in sorted(frames):
                 yield it, f, frames[f]
 
-    # ------------------------------------------------------------------ readiness
-    def keypoint_stats(self, dataset_id: int, examples: int = 20) -> dict[str, Any]:
+    def readiness(self, store: AnnotationStore, dataset_id: int, examples: int = 20) -> dict[str, Any]:
         """Which instances a snapshot uses, and how each other one is handled.
 
         Items: ``videos`` (their labelled frames count like images; ``frames`` is their number), ``not_done`` (left
@@ -186,7 +315,7 @@ class KeypointStore:
         ``pending_only`` (only unreviewed predictions: left out until accepted), ``wrong_length`` (point count
         other than the skeleton's: left out), ``other_label`` (an instance of a removed category: left out),
         ``pending_points`` (points still waiting for review; they never count)."""
-        ds = self.get_dataset(dataset_id)  # type: ignore[attr-defined]
+        ds = store.get_dataset(dataset_id)
         project = ds["project"]
         sk = project_skeleton(project)
         k = sk.num_keypoints
@@ -204,7 +333,7 @@ class KeypointStore:
             if len(ex[kind]) < examples and item_id not in ex[kind]:
                 ex[kind].append(item_id)
 
-        for it, _ in self.iter_annotations(dataset_id):  # type: ignore[attr-defined]
+        for it, _ in store.iter_annotations(dataset_id):
             items["total"] += 1
             done = it["status"] in DONE
             items["done" if done else "not_done"] += 1
@@ -212,7 +341,7 @@ class KeypointStore:
                 ex["not_done"].append(it["id"])
             if it["kind"] == "video":
                 note("videos", it["id"], items)
-        for it, frame, shapes in self._keypoint_pictures(dataset_id):
+        for it, frame, shapes in self._pictures(store, dataset_id):
             done = it["status"] in DONE
             if shapes:
                 items["with_instances"] += 1
@@ -255,20 +384,20 @@ class KeypointStore:
                 "examples": ex, "handling": handling,
                 "empty_keypoints": [p["name"] for p in per_kp if not p["visible"] and not p["occluded"]]}
 
-    # ------------------------------------------------------------------ COCO keypoints
-    def keypoint_coco(self, dataset_id: int, statuses: tuple[str, ...] | None = DONE, include_pending: bool = False,
-                      absolute: bool = True, usable_only: bool = True) -> dict[str, Any]:
+    def coco(self, store: AnnotationStore, dataset_id: int, statuses: Statuses = DONE,
+             include_pending: bool = False,
+             absolute: bool = True, usable_only: bool = True) -> dict[str, Any]:
         """A COCO keypoints file (``"task": "keypoint"``): one category with the skeleton (1-based edges and
         flip pairs), one annotation per instance (confirmed points; pending ones too with ``include_pending``).
         A video gives one image per labelled frame, ``<video name>/<frame>.jpg`` (extracted with ``absolute``), and
         its annotations carry their ``track_id``."""
-        ds = self.get_dataset(dataset_id)  # type: ignore[attr-defined]
+        ds = store.get_dataset(dataset_id)
         project = ds["project"]
         sk = project_skeleton(project)
         k = sk.num_keypoints
         label = project["labels"][0]
         images, anns = [], []
-        for it, frame, rows in self._keypoint_pictures(dataset_id, statuses):
+        for it, frame, rows in self._pictures(store, dataset_id, statuses):
             image = {"id": it["id"], "file_name": it["path"] if absolute else it["name"],
                      "width": it["width"], "height": it["height"], "status": it["status"]}
             if frame is not None:
@@ -295,15 +424,15 @@ class KeypointStore:
             if frame is not None and usable_only and len(anns) == before:
                 continue  # nothing usable: do not extract the frame
             if frame is not None and absolute:
-                image["file_name"] = str(self.frame_path(it, frame))  # type: ignore[attr-defined]
+                image["file_name"] = str(store.frame_path(it, frame))
             images.append(image)
         return {"task": "keypoint", "info": {"description": project["name"],
                                              "date_created": time.strftime("%Y-%m-%d %H:%M:%S")},
                 "categories": [sk.to_category(label["id"], label["name"])], "images": images, "annotations": anns}
 
-    def import_keypoints_coco(self, dataset_id: int, files: dict[str, bytes], mode: str = "replace",
-                              status: str | None = "done", progress: Callable[[int], None] | None = None,
-                              match: Any = None) -> dict[str, Any]:
+    def _read(self, store: AnnotationStore, dataset_id: int, files: dict[str, bytes], mode: str = "replace",
+              status: str | None = "done", progress: Callable[[int], None] | None = None,
+              match: Any = None) -> dict[str, Any]:
         """Import COCO keypoints files. The file's keypoint category must have the project's keypoints in the
         same order and the same flip pairs (else a ValueError names the difference); different drawn edges only
         warn. Annotations whose keypoint count differs are refused (file and annotation id named); annotations
@@ -312,7 +441,7 @@ class KeypointStore:
 
         if mode not in ("replace", "append"):
             raise ValueError("mode must be replace or append")
-        project = self.get_dataset(dataset_id)["project"]  # type: ignore[attr-defined]
+        project = store.get_dataset(dataset_id)["project"]
         sk = project_skeleton(project)
         k = sk.num_keypoints
         label_id = project["labels"][0]["id"]
@@ -370,18 +499,18 @@ class KeypointStore:
         n_rows = 0
         for n, (iid, rows) in enumerate(per_item.items()):
             if mode == "append":
-                rows = self.get_annotations(iid) + rows  # type: ignore[attr-defined]
-            self.save_annotations(iid, rows, status=status)  # type: ignore[attr-defined]
+                rows = store.get_annotations(iid) + rows
+            store.save_annotations(iid, rows, status=status)
             n_rows += len(rows)
             if progress:
                 progress(n + 1)
         return {"items": len(per_item), "annotations": n_rows, "unmatched": unmatched[:100],
                 "unmatched_count": len(unmatched), "skipped": skipped, "warnings": warnings}
 
-    # ------------------------------------------------------------------ snapshot
-    def _keypoint_snapshot(self, dataset_id: int, name: str | None, plan: SplitPlan) -> dict[str, Any]:
-        stats = self.keypoint_stats(dataset_id)
-        full = self.keypoint_coco(dataset_id)
+    def snapshot(self, store: AnnotationStore, dataset_id: int, name: str | None, plan: SplitPlan,
+                 **_: Any) -> dict[str, Any]:
+        stats = self.readiness(store, dataset_id)
+        full = self.coco(store, dataset_id)
         used_images = sorted({a["image_id"] for a in full["annotations"]})
         # frames of one video stay in the same split, or val would hold near-copies of training frames
         group = {im["id"]: im.get("item_id", im["id"]) for im in full["images"]}
@@ -401,38 +530,7 @@ class KeypointStore:
         counts = {"task": "keypoint", "skeleton": stats["skeleton"],
                   "skipped": {key: v for key, v in stats["instances"].items() if key not in ("total", "usable")},
                   "not_done": stats["items"]["not_done"], "videos": stats["items"]["videos"]}
-        held = divide(self.Session, dataset_id, list(dict.fromkeys(group[i] for i in used_images)),  # type: ignore
+        held = divide(store.Session, dataset_id, list(dict.fromkeys(group[i] for i in used_images)),
                       plan).of({i: group[i] for i in used_images})
-        return write_snapshot(self.Session, self.files_dir, dataset_id, name, plan, held, build,  # type: ignore
+        return write_snapshot(store.Session, store.files_dir, dataset_id, name, plan, held, build,
                               counts)
-
-    # ------------------------------------------------------------------ pending points
-    def resolve_keypoint_pending(self, dataset_id: int, accept: bool, min_confidence: float = 0.0,
-                                 item_ids: list[int] | None = None) -> int:
-        """Accept (confirm) or reject the pending points of a dataset at or above ``min_confidence``;
-        returns the number of points changed."""
-        n = 0
-        for it, anns in list(self.iter_annotations(dataset_id, include_pending=True)):  # type: ignore
-            if (item_ids is not None and it["id"] not in item_ids) or not it["n_pending"]:
-                continue
-            changed = False
-            for a in anns:
-                attrs = a.get("attributes") or {}
-                if a["shape_type"] != "keypoints" or not has_pending(attrs):
-                    continue
-                state, conf, kps = list(attrs["kp_state"]), list(attrs.get("kp_conf") or []), list(attrs["keypoints"])
-                for i, st in enumerate(state):
-                    c = conf[i] if i < len(conf) else None
-                    if st != "pending" or (c is not None and c < min_confidence):
-                        continue
-                    if accept:
-                        state[i] = ""
-                    else:
-                        state[i] = "rejected"
-                        kps[3 * i:3 * i + 3] = [0.0, 0.0, 0]
-                    n += 1
-                    changed = True
-                a["attributes"] = {**attrs, "kp_state": state, "keypoints": kps}
-            if changed:
-                self.save_annotations(it["id"], anns)  # type: ignore[attr-defined]
-        return n

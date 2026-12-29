@@ -36,7 +36,7 @@
 | [`cvlib/detectors/keypoint.py`](../../../cvlib/detectors/keypoint.py) | `KeypointCriterion`（逐點加權的 MSE）、`KeypointPostprocess` |
 | [`cvlib/engine/keypoint.py`](../../../cvlib/engine/keypoint.py) | `KeypointTrainer`、`evaluate_keypoints`、`keypoint_report`（`keypoints.json`）、`match_detections` |
 | [`cvlib/engine/predictor.py`](../../../cvlib/engine/predictor.py) | `KeypointPredictor`：輸入框，輸出原圖像素的點；骨架與裁切設定來自檢查點 |
-| [`cvlib/annotate/keypoints.py`](../../../cvlib/annotate/keypoints.py) | `KeypointStore`：實例驗證、可用數量、COCO keypoints 匯出／匯入、快照、逐點審核 |
+| [`cvlib/annotate/keypoints.py`](../../../cvlib/annotate/keypoints.py) | `Keypoints`、`KeypointStore`：實例驗證、可用數量、COCO keypoints 匯出／匯入、快照、逐點審核 |
 | [`cvlib/annotate/posevideo.py`](../../../cvlib/annotate/posevideo.py) | `PoseVideoStore`：影片中被追蹤物件的關鍵點，骨架軌跡的匯入與匯出 |
 | [`cvlib/annotate/prelabel.py`](../../../cvlib/annotate/prelabel.py) | `prelabel_keypoints` |
 | [`cvlib/pipeline/kpt_nodes.py`](../../../cvlib/pipeline/kpt_nodes.py)、[`types.py`](../../../cvlib/pipeline/types.py) | 節點 `keypoint_model`、值 `KeypointResult` |

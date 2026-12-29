@@ -46,7 +46,7 @@ On top of these they add:
 | [`cvlib/detectors/keypoint.py`](../../../cvlib/detectors/keypoint.py) | `KeypointCriterion` (MSE weighted per point), `KeypointPostprocess` |
 | [`cvlib/engine/keypoint.py`](../../../cvlib/engine/keypoint.py) | `KeypointTrainer`, `evaluate_keypoints`, `keypoint_report` (`keypoints.json`), `match_detections` |
 | [`cvlib/engine/predictor.py`](../../../cvlib/engine/predictor.py) | `KeypointPredictor`: boxes in, points in original pixels out; skeleton and crop settings from the checkpoint |
-| [`cvlib/annotate/keypoints.py`](../../../cvlib/annotate/keypoints.py) | `KeypointStore`: instance validation, readiness, COCO keypoints export / import, snapshots, per-point pending review |
+| [`cvlib/annotate/keypoints.py`](../../../cvlib/annotate/keypoints.py) | `Keypoints`, `KeypointStore`: instance validation, readiness, COCO keypoints export / import, snapshots, per-point pending review |
 | [`cvlib/annotate/posevideo.py`](../../../cvlib/annotate/posevideo.py) | `PoseVideoStore`: keypoints of tracked objects in videos, pose tracks in and out |
 | [`cvlib/annotate/prelabel.py`](../../../cvlib/annotate/prelabel.py) | `prelabel_keypoints` |
 | [`cvlib/pipeline/kpt_nodes.py`](../../../cvlib/pipeline/kpt_nodes.py), [`types.py`](../../../cvlib/pipeline/types.py) | Node `keypoint_model`, value `KeypointResult` |

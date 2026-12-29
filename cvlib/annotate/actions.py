@@ -22,6 +22,7 @@ validation, so all tracks, windows and repeated runs of a video stay on one side
 
 from __future__ import annotations
 
+import json
 import random
 import threading
 import time
@@ -33,10 +34,12 @@ from typing import TYPE_CHECKING, Any
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, sessionmaker
 
-from cvlib.annotate.db import ActionSegment, Dataset, PoseSource
+from cvlib.annotate.db import ActionSegment, Dataset, PoseSource, Project
+from cvlib.annotate.label_task import Labels, LabelTask
 from cvlib.annotate.snapshot import Division, SplitPlan, write_snapshot
 
 if TYPE_CHECKING:
+    from cvlib.annotate.store import AnnotationStore
     from cvlib.pipeline.pose import PoseRun
 
 _LOCK = threading.Lock()  # "no overlap" is checked and written in one step
@@ -359,17 +362,35 @@ class ActionStore:
             check_skeleton(first.skeleton, r.skeleton, f"dataset {first.dataset_id}", f"dataset {r.dataset_id}")
         return {i: r for i, r in rows.items() if best[r.job_id, r.node, r.sequence] is r}
 
-    def _action_snapshot(self, dataset_id: int, name: str | None, plan: SplitPlan) -> dict[str, Any]:
+
+class Actions(LabelTask):
+    no_files = ("an action project labels the tracks of finished pose-tracking jobs, not files: open the job's "
+                "tracking page and label its tracks there")
+
+    def edited(self, store: AnnotationStore, s: Session, project: Project, labels: Labels, floor: int) -> Labels:
+        return self.labels(labels, max(floor, store._max_action_label(s, project.id)))
+
+    def count(self, store: AnnotationStore, s: Session, project_id: int, items: int) -> int:
+        return store._count_sources(s, project_id)
+
+    def overrides(self, folder: Path, classes: int) -> list[str]:
+        data = json.loads((folder / "train.json").read_text(encoding="utf-8"))
+        return [f"data.train.ann_file={(folder / 'train.json').as_posix()}",
+                f"data.val.ann_file={(folder / 'val.json').as_posix()}",
+                f"num_keypoints={len(data['skeleton']['keypoints'])}", f"num_classes={len(data['categories'])}"]
+
+    def snapshot(self, store: AnnotationStore, dataset_id: int, name: str | None, plan: SplitPlan,
+                 **_: Any) -> dict[str, Any]:
         """``train.json`` / ``val.json`` plus the labelled tracks themselves (``poses/<source>.json``)."""
         from cvlib.data.action import dataset_json, write_tracks
         from cvlib.pipeline.pose import read_pose_series
 
-        ds = self._action_dataset(dataset_id)
+        ds = store._action_dataset(dataset_id)
         labels = {lb["id"]: lb["name"] for lb in ds["project"]["labels"]}
         if len(labels) < 2:
             raise ValueError("an action classifier needs at least two classes")
-        with self.Session() as s:
-            rows = self._sources_of(s, dataset_id)
+        with store.Session() as s:
+            rows = store._sources_of(s, dataset_id)
             segs = [g for g in s.scalars(select(ActionSegment).where(ActionSegment.source_id.in_(list(rows)))
                                          .order_by(ActionSegment.source_id, ActionSegment.track_id,
                                                    ActionSegment.start_frame)) if g.label_id in labels]
@@ -377,7 +398,7 @@ class ActionStore:
         if not segs:
             raise ValueError("no labelled segment: open a pose-tracking job and label its tracks first")
         for i in used:
-            self._usable(rows[i])
+            store._usable(rows[i])
         # every source of the dataset counts for the grouping, so a chain a - b - c holds without labels on b
         rec = recordings([r.to_dict() for r in rows.values()])
         # what a recording is called in the files: its video's hash (or path), so that the files of two snapshots can
@@ -434,5 +455,5 @@ class ActionStore:
                    "val": [n for k, n in labels.items() if k not in val_classes]}
         if test:
             missing["test"] = [n for k, n in labels.items() if k not in {c for i in test for c in per_rec[i]}]
-        return write_snapshot(self.Session, self.files_dir, dataset_id, name, plan, held, build,
+        return write_snapshot(store.Session, store.files_dir, dataset_id, name, plan, held, build,
                               {"task": "action", "missing_classes": missing})

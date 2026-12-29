@@ -81,7 +81,7 @@ def _merge_frame(old: list[dict[str, Any]], new: list[dict[str, Any]], conf: flo
     instances without a match carry ``_track`` (the ID in the pose file) and get their Track ID later."""
     from scipy.optimize import linear_sum_assignment
 
-    from cvlib.annotate.store import box_iou
+    from cvlib.annotate.shapes import box_iou
 
     pairs: dict[int, int] = {}
     if old and new:

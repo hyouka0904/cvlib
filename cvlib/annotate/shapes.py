@@ -97,3 +97,62 @@ def mask_shape(mask: np.ndarray, kind: str) -> list[float] | None:
         return polygon_to_box(p)
     (x1, y1), (x2, y2) = p.min(0), p.max(0)
     return [round(float(v), 2) for v in (x1, y1, x2 - x1, y2 - y1)]
+
+
+def polygon_area(points: Sequence[float]) -> float:
+    """Area of a polygon given as flat ``[x1, y1, x2, y2, ...]`` (shoelace formula)."""
+    xs, ys = points[0::2], points[1::2]
+    n = len(xs)
+    return abs(sum(xs[i] * ys[(i + 1) % n] - xs[(i + 1) % n] * ys[i] for i in range(n))) / 2
+
+
+def shape_box(a: dict[str, Any]) -> list[float] | None:
+    """The upright ``[x, y, w, h]`` box around a shape (None for tags and masks)."""
+    g = a["geometry"]
+    if a.get("shape_type", "bbox") in ("bbox", "keypoints"):
+        return list(g)
+    if a.get("shape_type") == "polygon" and len(g) >= 6:
+        xs, ys = g[0::2], g[1::2]
+        return [min(xs), min(ys), max(xs) - min(xs), max(ys) - min(ys)]
+    if a.get("shape_type") == "rotated_box":
+        p = box_corners(g)
+        (x1, y1), (x2, y2) = p.min(0).tolist(), p.max(0).tolist()
+        return [x1, y1, x2 - x1, y2 - y1]
+    return None
+
+
+def shape_area(a: dict[str, Any]) -> float:
+    g = a["geometry"]
+    return polygon_area(g) if a.get("shape_type") == "polygon" else float(g[2] * g[3])
+
+
+def box_iou(a: Sequence[float], b: Sequence[float]) -> float:
+    """IoU of two ``[x, y, w, h]`` boxes."""
+    ax2, ay2, bx2, by2 = a[0] + a[2], a[1] + a[3], b[0] + b[2], b[1] + b[3]
+    iw = max(0.0, min(ax2, bx2) - max(a[0], b[0]))
+    ih = max(0.0, min(ay2, by2) - max(a[1], b[1]))
+    inter = iw * ih
+    union = a[2] * a[3] + b[2] * b[3] - inter
+    return inter / union if union > 0 else 0.0
+
+
+def join_parts(parts: list[np.ndarray]) -> np.ndarray | None:
+    """One outline of an object that something in front of it cuts into several: each part is connected to the ones
+    before it by a line without width between their nearest points."""
+    if not parts:
+        return None
+    # all the same way round, so that the areas add up
+    turn = [np.sum(p[:, 0] * np.roll(p[:, 1], -1) - np.roll(p[:, 0], -1) * p[:, 1]) for p in parts]
+    parts = [p if t > 0 else p[::-1] for p, t in zip(parts, turn)]
+    out = parts[0]
+    for p in parts[1:]:
+        d = ((out[:, None] - p[None]) ** 2).sum(-1)
+        i, j = np.unravel_index(int(d.argmin()), d.shape)
+        out = np.concatenate([out[:i + 1], p[j:], p[:j + 1], out[i:]])
+    return out
+
+
+def turned_box(points: np.ndarray) -> list[float]:
+    """The rotated box of four corners, or the smallest one around other points."""
+    box = quad_to_box(points)
+    return normal_box(box) if box is not None else polygon_to_box(points)

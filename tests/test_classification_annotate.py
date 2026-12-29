@@ -88,7 +88,7 @@ def test_removed_class_counts_the_same_in_readiness_and_snapshot(project):
         store.save_annotations(items[f"val_{k:05d}.jpg"]["id"], [tag(ids[names[k % 3]])], status="done")
     pid = store.get_dataset(did)["project"]["id"]
     store.update_project(pid, tags=[t for t in store.get_project(pid)["tags"] if t["name"] != "blue"])
-    st = store.classification_stats(did)
+    st = store.stats(did)["classification"]
     snap = store.snapshot(did, val_fraction=0.0)
     used = snap["counts"]["train"]["images"]
     assert st["counts"]["labeled"] == used == 4  # the two blue images have no class any more
@@ -121,7 +121,7 @@ def test_export_and_import_keep_image_classes(project, tmp_path, synthetic_cls):
     assert res["annotations"] == 7 and res["unmatched_count"] == 0
     tags2 = {t["name"]: t["id"] for t in store.get_project(p2["id"])["tags"]}
     assert set(tags2) == {"blue", "red", "green"}  # green was added
-    st = store.classification_stats(d2)
+    st = store.stats(d2)["classification"]
     assert st["counts"]["labeled"] == 6 and st["counts"]["pending"] == 1
     with pytest.raises(ValueError, match="has boxes"):
         import_annotations(store, d2, "coco", {"det.json": json.dumps(

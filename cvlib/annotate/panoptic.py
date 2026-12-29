@@ -13,18 +13,21 @@ from __future__ import annotations
 import json
 import time
 from collections import Counter
-from collections.abc import Callable
+from collections.abc import Callable, Iterable, Sequence
 from pathlib import Path, PurePosixPath
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
-from cvlib.annotate.semseg import _LOCK
+from cvlib.annotate.db import DONE
+from cvlib.annotate.label_task import Labels, LabelTask, Statuses, digests, train_classes, with_ids
+from cvlib.annotate.semseg import _LOCK, LAYERS, layers_of
 from cvlib.annotate.snapshot import SplitPlan, coco_part, divide, write_snapshot
 from cvlib.core.files import remove_file
 from cvlib.data.segmentation import read_mask
 
-DONE = ("done", "reviewed")
+if TYPE_CHECKING:
+    from cvlib.annotate.store import AnnotationStore
 MAX_SEGMENTS = 254
 
 
@@ -149,8 +152,66 @@ class PanopticStore:
             n += 1
         return n
 
-    def panoptic_readiness(self, dataset_id: int) -> dict[str, Any]:
-        labels = self.get_dataset(dataset_id)["project"]["labels"]  # type: ignore[attr-defined]
+    # ------------------------------------------------------------------ COCO panoptic files
+    def segment_colors(self, item: dict[str, Any]) -> list[dict[str, Any]]:
+        """A colour per segment for previews: that of its class, a little different for each object."""
+        labels = {int(lb["id"]): lb for lb in
+                  self.get_dataset(item["dataset_id"])["project"]["labels"]}  # type: ignore[attr-defined]
+        out = []
+        for k, c in self.segments(item["id"]).items():
+            lb = labels.get(c, {})
+            color = lb.get("color") or "#888888"
+            if lb.get("isthing", True):
+                f = 0.65 + 0.7 * ((k * 0.618) % 1)
+                rgb = [min(255, int(int(color[i:i + 2], 16) * f)) for i in (1, 3, 5)]
+                color = "#{:02x}{:02x}{:02x}".format(*rgb)
+            out.append({"id": k, "name": str(k), "color": color})
+        return out
+
+
+class Panoptic(LabelTask):
+    file_kind = "image"
+    whole = True
+
+    def labels(self, labels: Iterable[dict[str, Any]], floor: int = 0, skeleton: Any = None) -> Labels:
+        return panoptic_labels(with_ids(labels, colours=True, floor=floor))
+
+    def check_shape(self, shape: str) -> None:
+        super().check_shape(shape)
+        raise ValueError("a panoptic project labels pixels: save masks, not shapes")
+
+    def content(self, store: AnnotationStore, item_id: int, frame: int | None) -> Any:
+        # the same pixels can get another class
+        return [*digests(store.mask_path(item_id, layer) for layer in LAYERS), sorted(store.segments(item_id).items())]
+
+    def replace(self, store: AnnotationStore, view: AnnotationStore, target: int, source: int, shapes: Labels,
+                status: str, pending: bool) -> None:
+        store.save_segments(target, *layers_of(view, source, pending), view.segments(source), status)
+
+    def resolve(self, store: AnnotationStore, dataset_id: int, accept: bool, min_confidence: float = 0.0,
+                label_ids: Sequence[int] | None = None, item_ids: list[int] | None = None) -> int:
+        return store.resolve_segments_pending(dataset_id, accept, item_ids, min_confidence)
+
+    def export(self, store: AnnotationStore, dataset_id: int, fmt: str, statuses: Statuses, include_pending: bool,
+               frame_step: int) -> tuple[bytes, str]:
+        from cvlib.annotate.formats import pack
+
+        return pack(self._files(store, dataset_id, statuses)), "panoptic.zip"
+
+    def files(self, fmt: str) -> str:
+        return "panoptic files"
+
+    def read(self, store: AnnotationStore, dataset_id: int, fmt: str, files: dict[str, bytes], mode: str,
+             status: str | None, progress: Callable[[int], None] | None, polygons: bool) -> dict[str, Any]:
+        from cvlib.annotate.formats import with_pictures
+
+        masks = {PurePosixPath(a["file_name"]).name for n, d in files.items() if n.lower().endswith(".json")
+                 for a in json.loads(d).get("annotations", [])}
+        _, added = with_pictures(store, dataset_id, files, skip=lambda n: PurePosixPath(n).name in masks)
+        return {**self._read(store, dataset_id, files, status, progress), "added": added}
+
+    def readiness(self, store: AnnotationStore, dataset_id: int) -> dict[str, Any]:
+        labels = store.get_dataset(dataset_id)["project"]["labels"]
         known = {int(lb["id"]) for lb in labels}
         n: Counter[str] = Counter()
         per: Counter[int] = Counter()
@@ -160,7 +221,7 @@ class PanopticStore:
             n[key] += 1
             first.setdefault(key, item)
 
-        for it, anns in self.iter_annotations(dataset_id):  # type: ignore[attr-defined]
+        for it, anns in store.iter_annotations(dataset_id):
             n["total"] += 1
             mine = [a for a in anns if a["shape_type"] == "mask" and a["label_id"] in known]
             if it["n_pending"]:
@@ -181,21 +242,20 @@ class PanopticStore:
                 "classes": [{"name": lb["name"], "count": per[int(lb["id"])], "color": lb.get("color")}
                             for lb in labels]}
 
-    # ------------------------------------------------------------------ COCO panoptic files
-    def panoptic_coco(self, dataset_id: int, statuses: tuple[str, ...] | None, absolute: bool,
-                      write: Callable[[str, np.ndarray], None]) -> dict[str, Any]:
+    def _coco(self, store: AnnotationStore, dataset_id: int, statuses: Statuses, absolute: bool,
+              write: Callable[[str, np.ndarray], None]) -> dict[str, Any]:
         """The confirmed segments in the COCO panoptic format; ``write(file name, RGB picture)`` stores the masks."""
-        project = self.get_dataset(dataset_id)["project"]  # type: ignore[attr-defined]
+        project = store.get_dataset(dataset_id)["project"]
         labels = project["labels"]
         stuff = {int(lb["id"]) for lb in labels if not lb.get("isthing", True)}
         known = {int(lb["id"]) for lb in labels}
         images, annotations = [], []
-        for it, anns in self.iter_annotations(dataset_id, statuses):  # type: ignore[attr-defined]
+        for it, anns in store.iter_annotations(dataset_id, statuses):
             segs = {int(a["geometry"][0]): int(a["label_id"]) for a in anns
                     if a["shape_type"] == "mask" and a["label_id"] in known}
-            if it["kind"] == "video" or not segs or not self.mask_path(it["id"]).is_file():  # type: ignore
+            if it["kind"] == "video" or not segs or not store.mask_path(it["id"]).is_file():
                 continue
-            m = read_mask(self.mask_path(it["id"]), (it["height"], it["width"]))  # type: ignore[attr-defined]
+            m = read_mask(store.mask_path(it["id"]), (it["height"], it["width"]))
             m = np.where(np.isin(m, list(segs)), m, 0).astype(np.uint8)
             m, segs = merge_stuff(m, segs, stuff)
             if not segs:
@@ -217,17 +277,18 @@ class PanopticStore:
                                 "color": lb.get("color")} for lb in labels],
                 "images": images, "annotations": annotations}
 
-    def _panoptic_snapshot(self, dataset_id: int, name: str | None, plan: SplitPlan) -> dict[str, Any]:
+    def snapshot(self, store: AnnotationStore, dataset_id: int, name: str | None, plan: SplitPlan,
+                 **_: Any) -> dict[str, Any]:
         from cvlib.imageio import imwrite
 
-        r = self.panoptic_readiness(dataset_id)
+        r = self.readiness(store, dataset_id)
         if not r["used"]:
             missing = {row["key"]: row["count"] for row in r["rows"]}
             raise ValueError(f"no image is ready: {missing['not_done']} have segments but are not marked done, "
                              f"{missing['unlabeled'] + missing['empty']} have none")
         masks: dict[int, tuple[str, np.ndarray]] = {}
-        full = self.panoptic_coco(dataset_id, DONE, True, lambda n, m: masks.__setitem__(int(Path(n).stem), (n, m)))
-        held = divide(self.Session, dataset_id, [im["id"] for im in full["images"]], plan)  # type: ignore[attr-defined]
+        full = self._coco(store, dataset_id, DONE, True, lambda n, m: masks.__setitem__(int(Path(n).stem), (n, m)))
+        held = divide(store.Session, dataset_id, [im["id"] for im in full["images"]], plan)
         names = {c["id"]: c["name"] for c in full["categories"]}
 
         def build(keep: Callable[[int], bool], out: Path, _: str) -> tuple[dict[str, Any], dict[str, Any]]:
@@ -240,21 +301,20 @@ class PanopticStore:
             per = Counter(names[s["category_id"]] for a in part["annotations"] for s in a["segments_info"])
             return part, {"images": len(part["images"]), "segments": sum(per.values()), "per_class": dict(per)}
 
-        return write_snapshot(self.Session, self.files_dir, dataset_id, name, plan, held, build,  # type: ignore
+        return write_snapshot(store.Session, store.files_dir, dataset_id, name, plan, held, build,
                               {"task": "panoptic"})
 
-    def _panoptic_overrides(self, folder: Path) -> list[str]:
-        n = len(json.loads((folder / "train.json").read_text(encoding="utf-8"))["categories"])
-        out = [f"num_classes={n}"]
+    def overrides(self, folder: Path, classes: int) -> list[str]:
+        out = [f"num_classes={train_classes(folder)}"]
         for split in ("train", "val"):
             out += [f"data.{split}.ann_file={(folder / f'{split}.json').as_posix()}", f"data.{split}.img_dir=/",
                     f"data.{split}.ann_dir={(folder / 'panoptic').as_posix()}"]
         return out
 
-    def export_panoptic(self, dataset_id: int, statuses: tuple[str, ...] | None) -> dict[str, bytes]:
+    def _files(self, store: AnnotationStore, dataset_id: int, statuses: Statuses) -> dict[str, str | bytes]:
         import cv2
 
-        files: dict[str, bytes] = {}
+        files: dict[str, str | bytes] = {}
 
         def write(name: str, rgb: np.ndarray) -> None:
             if f"panoptic/{name}" in files:
@@ -264,17 +324,17 @@ class PanopticStore:
                 raise OSError(f"cannot encode the mask {name}")
             files[f"panoptic/{name}"] = png.tobytes()
 
-        data = self.panoptic_coco(dataset_id, statuses, False, write)
+        data = self._coco(store, dataset_id, statuses, False, write)
         files["panoptic.json"] = json.dumps(data, indent=1).encode()
         return files
 
-    def import_panoptic(self, dataset_id: int, files: dict[str, bytes], status: str | None = "done",
-                        progress: Callable[[int], None] | None = None) -> dict[str, Any]:
+    def _read(self, store: AnnotationStore, dataset_id: int, files: dict[str, bytes], status: str | None = "done",
+              progress: Callable[[int], None] | None = None) -> dict[str, Any]:
         """Segments from COCO panoptic files: the JSON and its PNGs in one archive or folder. Crowd regions stay
         unlabelled. Everything is checked before anything is stored."""
         import cv2
 
-        from cvlib.annotate.formats import _Matcher
+        from cvlib.annotate.formats import Matcher
 
         docs = [json.loads(v) for k, v in files.items() if k.lower().endswith(".json")]
         docs = [d for d in docs if isinstance(d, dict)
@@ -287,7 +347,7 @@ class PanopticStore:
                 parts = PurePosixPath(k).parts
                 for i in range(len(parts)):
                     by_name.setdefault("/".join(parts[i:]), v)
-        project = self.get_dataset(dataset_id)["project"]  # type: ignore[attr-defined]
+        project = store.get_dataset(dataset_id)["project"]
         labels = [dict(lb) for lb in project["labels"]]
         have = {lb["name"] for lb in labels}
         for d in docs:
@@ -295,7 +355,7 @@ class PanopticStore:
                 if c["name"] not in have:
                     have.add(c["name"])
                     labels.append({"name": c["name"], "isthing": bool(c.get("isthing", 1))})
-        match = _Matcher(self, dataset_id)  # type: ignore[arg-type]
+        match = Matcher(store, dataset_id)
         todo, unmatched = [], []
         for d in docs:
             cats = {c["id"]: c["name"] for c in d.get("categories") or []}
@@ -323,28 +383,13 @@ class PanopticStore:
                     segs[k] = cats[s["category_id"]]
                 todo.append((it, m, segs))
         if len(labels) != len(project["labels"]):
-            labels = self.update_project(project["id"], labels=labels)["labels"]  # type: ignore[attr-defined]
+            labels = store.update_project(project["id"], labels=labels)["labels"]
         ids = {lb["name"]: int(lb["id"]) for lb in labels}
         count = 0
         for n, (it, m, segs) in enumerate(todo, 1):
-            self.save_segments(it["id"], m, np.zeros_like(m), {k: ids[c] for k, c in segs.items()}, status)
+            store.save_segments(it["id"], m, np.zeros_like(m), {k: ids[c] for k, c in segs.items()}, status)
             count += len(segs)
             if progress:
                 progress(n)
         return {"items": len(todo), "annotations": count, "unmatched": unmatched[:100],
                 "unmatched_count": len(unmatched)}
-
-    def segment_colors(self, item: dict[str, Any]) -> list[dict[str, Any]]:
-        """A colour per segment for previews: that of its class, a little different for each object."""
-        labels = {int(lb["id"]): lb for lb in
-                  self.get_dataset(item["dataset_id"])["project"]["labels"]}  # type: ignore[attr-defined]
-        out = []
-        for k, c in self.segments(item["id"]).items():
-            lb = labels.get(c, {})
-            color = lb.get("color") or "#888888"
-            if lb.get("isthing", True):
-                f = 0.65 + 0.7 * ((k * 0.618) % 1)
-                rgb = [min(255, int(int(color[i:i + 2], 16) * f)) for i in (1, 3, 5)]
-                color = "#{:02x}{:02x}{:02x}".format(*rgb)
-            out.append({"id": k, "name": str(k), "color": color})
-        return out

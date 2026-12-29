@@ -7,8 +7,9 @@ import numpy as np
 import pytest
 from PIL import Image
 
-from cvlib.annotate.formats import import_annotations, join_parts
-from cvlib.annotate.store import AnnotationStore, polygon_area
+from cvlib.annotate.formats import import_annotations
+from cvlib.annotate.shapes import join_parts, polygon_area
+from cvlib.annotate.store import AnnotationStore
 
 
 def png(n: int) -> bytes:

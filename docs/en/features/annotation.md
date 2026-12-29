@@ -31,10 +31,11 @@ keyframes, import and export, model pre-labelling, error analysis and snapshots 
 | File | Role |
 |---|---|
 | [`cvlib/annotate/db.py`](../../../cvlib/annotate/db.py) | Tables `ann_projects`, `ann_datasets`, `ann_items`, `ann_annotations`, `ann_snapshots` (same database as the scheduler) |
-| [`cvlib/annotate/store.py`](../../../cvlib/annotate/store.py) | `AnnotationStore`: every operation the GUI and CLI share |
+| [`cvlib/annotate/store.py`](../../../cvlib/annotate/store.py) | `AnnotationStore`: every operation the GUI and CLI share; `LABEL_TASKS`: the class of each task |
 | [`cvlib/annotate/formats.py`](../../../cvlib/annotate/formats.py) | `import_annotations`, `export`; COCO, YOLO, VOC, MOT, class masks, DOTA, ICDAR, MVTec AD, DAVIS |
 | [`cvlib/annotate/shapes.py`](../../../cvlib/annotate/shapes.py) | Corners of rotated boxes; a mask as box, polygon or rotated box |
-| [`texts.py`](../../../cvlib/annotate/texts.py), [`anomaly.py`](../../../cvlib/annotate/anomaly.py), [`panoptic.py`](../../../cvlib/annotate/panoptic.py), [`videomask.py`](../../../cvlib/annotate/videomask.py) | Texts, normal and defective images, segments, object masks of video frames: storage, readiness, snapshots, formats |
+| [`cvlib/annotate/label_task.py`](../../../cvlib/annotate/label_task.py) | `LabelTask`: what a project of one task means; it is the project of boxes and polygons, and `Rotated` the one of rotated boxes |
+| [`classes.py`](../../../cvlib/annotate/classes.py), [`semseg.py`](../../../cvlib/annotate/semseg.py), [`keypoints.py`](../../../cvlib/annotate/keypoints.py), [`actions.py`](../../../cvlib/annotate/actions.py), [`texts.py`](../../../cvlib/annotate/texts.py), [`anomaly.py`](../../../cvlib/annotate/anomaly.py), [`panoptic.py`](../../../cvlib/annotate/panoptic.py), [`videomask.py`](../../../cvlib/annotate/videomask.py) | The other tasks: each file has the class of its task with readiness, snapshot, training settings and formats, and where labels are pixels also their storage |
 | [`cvlib/annotate/queue.py`](../../../cvlib/annotate/queue.py) | `queue_training`, `queue_prelabel`: the checks before a job of a dataset is queued, for the GUI and the CLI |
 | [`cvlib/projects.py`](../../../cvlib/projects.py) | Formats, fitting models and first recipes of each task |
 | [`cvlib/annotate/prelabel_kits.py`](../../../cvlib/annotate/prelabel_kits.py) | Pre-labelling of these projects |
@@ -328,9 +329,12 @@ cvlib prelabel configs/recipes/stcn_davis.yaml --dataset 4 --weights stcn --item
 
 ## Extending
 
-- A new format: add it to `FORMATS` with an import and an export branch in `formats.py`, and a round-trip test.
-- A new shape tool: list it in `SHAPES` for the tasks that may use it; add drawing in `Annotate.tsx`, conversion in
+- A new format: add it to `FORMATS`. Boxes and polygons: a reader in `READERS` and a branch in `export_shapes` (`formats.py`). A format of one
+  task: `export` and `reader` of its class. Add a round-trip test.
+- A new shape tool: list it in `shapes` of the tasks that may use it; add drawing in `Annotate.tsx`, conversion in
   `AnnotationStore.coco`, and export support.
+- A new task: a class that derives from `LabelTask` and overrides what differs from boxes, an entry in `LABEL_TASKS` and one in
+  [`cvlib/projects.py`](../../../cvlib/projects.py) ([D63](../design/decisions.md#d63-one-class-says-what-a-labelling-task-means)).
 
 ## Related
 

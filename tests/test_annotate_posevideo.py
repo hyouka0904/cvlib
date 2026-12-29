@@ -173,10 +173,10 @@ def test_export_snapshot_and_reimport(proj, tmp_path, synthetic_kpt):
     for f in (2, 4):
         store.save_annotations(item, [edit(at(store, item, f)[1], p0=(20, 21, 2, "manual"), p1=(22, 23, 1, "")),
                                       at(store, item, f)[2]], frame=f)
-    stats = store.keypoint_stats(ds)
+    stats = store.stats(ds)["keypoints"]
     assert stats["items"]["videos"] == 1 and stats["instances"]["total"] == 0  # not marked done yet
     store.set_status([item], "done")
-    stats = store.keypoint_stats(ds)
+    stats = store.stats(ds)["keypoints"]
     assert (stats["instances"]["usable"], stats["instances"]["pending_only"], stats["items"]["frames"]) == (2, 14, 8)
 
     data, name = export(store, ds, "coco")

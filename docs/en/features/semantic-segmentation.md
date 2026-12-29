@@ -24,7 +24,7 @@ report with error pixels, and pipeline nodes that write masks and overlays.
 | [`cvlib/data/segmentation.py`](../../../cvlib/data/segmentation.py) | Mask encoding, class map (`seg_class_map`, `id_lut`, `index_to_id`), `scan_masks`, `SegmentationDataset`, joint resize, transforms |
 | [`cvlib/engine/segment.py`](../../../cvlib/engine/segment.py) | `SegmentationTrainer`, `evaluate_segmenter`, confusion-matrix metrics, `segmentation.json`, `render_sample` |
 | [`cvlib/engine/predictor.py`](../../../cvlib/engine/predictor.py) | `SegmentationPredictor` (original-size probabilities, raw-id masks) |
-| [`cvlib/annotate/semseg.py`](../../../cvlib/annotate/semseg.py) | `SegmentationStore`: label / pending masks, readiness, snapshots, mask export and import |
+| [`cvlib/annotate/semseg.py`](../../../cvlib/annotate/semseg.py) | `ClassMasks`, `SegmentationStore`: label / pending masks, readiness, snapshots, mask export and import |
 | [`cvlib/annotate/prelabel.py`](../../../cvlib/annotate/prelabel.py) | `prelabel_segment` |
 | [`cvlib/pipeline/seg_nodes.py`](../../../cvlib/pipeline/seg_nodes.py) | Nodes `segmentation_model` and `mask_output` |
 | [`configs/models/resnet18_seg.yaml`](../../../configs/models/resnet18_seg.yaml) | Baseline graph |

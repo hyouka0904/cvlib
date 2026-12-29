@@ -8,7 +8,7 @@ import pytest
 
 from cvlib.annotate import AnnotationStore
 from cvlib.annotate.formats import export, import_annotations
-from cvlib.annotate.store import polygon_area, shape_box
+from cvlib.annotate.shapes import polygon_area, shape_box
 
 CLASSES = ["square", "circle", "triangle"]
 

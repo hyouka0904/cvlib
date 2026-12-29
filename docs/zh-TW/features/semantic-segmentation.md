@@ -19,7 +19,7 @@
 | [`cvlib/data/segmentation.py`](../../../cvlib/data/segmentation.py) | 遮罩編碼、類別對照表（`seg_class_map`、`id_lut`、`index_to_id`）、`scan_masks`、`SegmentationDataset`、圖片與遮罩一起縮放、轉換 |
 | [`cvlib/engine/segment.py`](../../../cvlib/engine/segment.py) | `SegmentationTrainer`、`evaluate_segmenter`、混淆矩陣指標、`segmentation.json`、`render_sample` |
 | [`cvlib/engine/predictor.py`](../../../cvlib/engine/predictor.py) | `SegmentationPredictor`（原圖大小的機率、原始編號的遮罩） |
-| [`cvlib/annotate/semseg.py`](../../../cvlib/annotate/semseg.py) | `SegmentationStore`：標籤與待確認遮罩、可用數量、快照、遮罩匯出與匯入 |
+| [`cvlib/annotate/semseg.py`](../../../cvlib/annotate/semseg.py) | `ClassMasks`、`SegmentationStore`：標籤與待確認遮罩、可用數量、快照、遮罩匯出與匯入 |
 | [`cvlib/annotate/prelabel.py`](../../../cvlib/annotate/prelabel.py) | `prelabel_segment` |
 | [`cvlib/pipeline/seg_nodes.py`](../../../cvlib/pipeline/seg_nodes.py) | 節點 `segmentation_model` 與 `mask_output` |
 | [`configs/models/resnet18_seg.yaml`](../../../configs/models/resnet18_seg.yaml) | 基準模型圖 |

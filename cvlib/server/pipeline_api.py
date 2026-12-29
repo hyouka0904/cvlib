@@ -600,9 +600,9 @@ def pipeline_router(sch: Any, job_dict: Callable[[Any], dict[str, Any]], store: 
         names = (res["nodes"].get(nid) or {}).get("class_names") or []
         wanted = [names[c] if c < len(names) else f"class{c}" for c in sorted({p[3] for v in points.values()
                                                                               for p in v})]
-        from cvlib.annotate.formats import _labels_by_name
+        from cvlib.annotate.formats import labels_by_name
 
-        label_ids = _labels_by_name(store, body.dataset_id, wanted) if wanted else {}
+        label_ids = labels_by_name(store, body.dataset_id, wanted) if wanted else {}
 
         def label_of(c: int) -> int:
             return label_ids[names[c] if c < len(names) else f"class{c}"]

@@ -117,11 +117,11 @@ def test_readiness_snapshot_and_partial_images(seg_project, synthetic_seg):
     res = import_annotations(store, ds["id"], "masks", _bundle(synthetic_seg), status="done")
     assert res["items"] == 18 and res["unmatched_count"] == 0
     items = store.list_items(ds["id"])["items"]
-    st = store.segmentation_stats(ds["id"])["counts"]
+    st = store.stats(ds["id"])["segmentation"]["counts"]
     assert st["valid"] == 15 and st["all_ignore"] == 3  # every 6th synthetic mask is blank
     # a partly labelled image that is not done, and a removed class
     store.set_status([items[0]["id"]], "in_progress")
-    st = store.segmentation_stats(ds["id"])["counts"]
+    st = store.stats(ds["id"])["segmentation"]["counts"]
     assert st["partial"] == 1 and st["valid"] == 14
     with pytest.raises(ValueError, match="no image is ready"):
         empty = store.create_dataset(p["id"], "empty")
@@ -142,7 +142,7 @@ def test_readiness_snapshot_and_partial_images(seg_project, synthetic_seg):
     assert set(np.unique(m)) <= {0, 1, 2, 3}
     # removing "disc" makes its pixels invalid: counted, and written as unlabelled in snapshots
     store.update_project(p["id"], labels=[lb for lb in p["labels"] if lb["name"] != "disc"])
-    full = store.segmentation_stats(ds["id"])
+    full = store.stats(ds["id"])["segmentation"]
     assert full["counts"]["invalid"] > 0 and full["invalid_values"] == [3]
     snap3 = store.snapshot(ds["id"])
     for im in json.loads((Path(snap3["path"]) / "train.json").read_text())["images"]:
@@ -351,7 +351,7 @@ def test_a_new_class_never_takes_the_pixels_of_a_deleted_one(seg_project):
     labels = store.update_project(p["id"], labels=keep + [{"name": "car"}])["labels"]
     car = next(lb["id"] for lb in labels if lb["name"] == "car")
     assert car == 4  # not 3: the old disc pixels must not turn into cars
-    hist = store.segmentation_stats(ds["id"])
+    hist = store.stats(ds["id"])["segmentation"]
     assert hist["counts"]["invalid"] >= 1
 
 

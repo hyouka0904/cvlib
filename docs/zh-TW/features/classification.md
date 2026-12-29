@@ -19,7 +19,7 @@
 | [`cvlib/engine/classify.py`](../../../cvlib/engine/classify.py) | `ClassificationTrainer`, `classification_report`, `evaluate_classifier`, `confusion_matrix` |
 | [`cvlib/engine/predictor.py`](../../../cvlib/engine/predictor.py) | `ClassifierPredictor`, `resolve_classes` |
 | [`cvlib/tasks.py`](../../../cvlib/tasks.py) | `classify` 任務與相容性檢查 |
-| [`cvlib/annotate/store.py`](../../../cvlib/annotate/store.py)、[`prelabel.py`](../../../cvlib/annotate/prelabel.py) | 分類專案、可用數量、快照、`prelabel_classify` |
+| [`cvlib/annotate/classes.py`](../../../cvlib/annotate/classes.py)、[`prelabel.py`](../../../cvlib/annotate/prelabel.py) | 分類專案、可用數量、快照、`prelabel_classify` |
 | [`cvlib/pipeline/classify_nodes.py`](../../../cvlib/pipeline/classify_nodes.py) | `crop_detections`，節點 `crop`、`classification_model`、`image_output` |
 | [`cvlib/viz.py`](../../../cvlib/viz.py) | `draw_classification`, `draw_box_classifications` |
 | [`configs/models/resnet18_cls.yaml`](../../../configs/models/resnet18_cls.yaml) | 基準模型圖（torchvision ResNet-18 的結構） |

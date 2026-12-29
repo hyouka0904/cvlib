@@ -66,7 +66,7 @@ def test_a_video_has_one_class_or_segments(store, ds):
             store.save_annotations(a, bad)
     assert len(store.get_annotations(a)) == 2
     pictures = store.create_dataset(store.create_project("p", ["x", "y"], task="classify")["id"], "d")["id"]
-    assert pictures and store.classification_stats(pictures)["counts"]["segments"] == 0
+    assert pictures and store.stats(pictures)["classification"]["counts"]["segments"] == 0
 
 
 def test_readiness_snapshot_and_training(store, ds, tmp_path):
@@ -78,7 +78,7 @@ def test_readiness_snapshot_and_training(store, ds, tmp_path):
     store.save_annotations(a, [cut(0, 39, RED), cut(150, 189, BLUE), cut(60, 80, RED, status="pending")], status="done")
     store.save_annotations(b, [cut(20, 59, BLUE)], status="done")
     store.save_annotations(c, [{"shape_type": "tag", "geometry": [], "label_id": RED}], status="done")
-    stats = store.classification_stats(ds)
+    stats = store.stats(ds)["classification"]
     assert (stats["counts"]["labeled"], stats["counts"]["segments"], stats["counts"]["multiple"]) == (3, 3, 0)
     assert [x["count"] for x in stats["per_class"]] == [2, 2]
     snap = store.snapshot(ds, val_fraction=0.3)
