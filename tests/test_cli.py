@@ -45,8 +45,8 @@ def test_wrong_input_is_one_line_and_a_defect_keeps_its_traceback(tmp_path, caps
         cli.main(["export", recipe])
 
 
-@pytest.mark.parametrize("command", [["graph"], ["train"],
-                                     ["train"], ["report"], ["pipeline", "validate"], ["track", "eval", "FILE"]])
+@pytest.mark.parametrize("command", [["graph"], ["train"], ["report"], ["pipeline", "validate"],
+                                     ["track", "eval", "FILE"]])
 @pytest.mark.parametrize("content", [b"", b"\xff\xfe\x00\x81", b"a: [1", b'{"a": 1}', b"hello"])
 def test_a_file_of_another_kind_is_told_in_words(command, content, tmp_path, capsys):
     import cvlib.cli.main as cli
