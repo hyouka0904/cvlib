@@ -94,6 +94,7 @@ Preconditions: a fresh run.
   B job 1
   B open /annotate/3
   B wait --testid frame-state --has confirmed
+  B select --css '[data-testid=propagate] select' --option "verify masks model"
   B click --role button --name "Propagate from frame 1"
   B job 2
   B open /annotate/3
@@ -112,4 +113,5 @@ Preconditions: a fresh run.
 
 - Frames count from 1 on the page and from 0 in the stored data.
 - `.` and `,` step through the video; a mask is saved on the frame it was drawn on when the user leaves it.
-- The model of `Propagate` has seen a few seconds of made-up shapes: its masks are wrong. The step shows that they arrive and can be confirmed.
+- `Propagate` starts with `STCN, published weights`, which are downloaded. The steps choose the model trained here instead; it has seen a few
+  seconds of made-up shapes, so its masks are poor. The step shows that they arrive and can be confirmed.
