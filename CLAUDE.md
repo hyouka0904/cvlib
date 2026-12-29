@@ -44,3 +44,10 @@ Include:
 - Next steps
 
 Update it after each major milestone is completed, not only at the end of the task.
+
+Keep it short and current. It describes the state now, not the history:
+- With every update, also tidy it: correct or remove what no longer holds, instead of only adding a new entry.
+- Once work is merged into `main`, shorten it to one line, or drop it when a document already covers it. Commits and `git log` keep the history.
+- Before removing an entry, move what stays useful to its place: reasons to `design/decisions.md`, how things work to the feature documents. Keep open items and known pitfalls in `HANDOFF.md`.
+- Replace test results with those of the latest run; do not keep a list of old ones.
+- Aim for at most about 150 lines. Tidy it before going on when it gets longer.
