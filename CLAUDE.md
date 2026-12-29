@@ -31,23 +31,17 @@ Types: feat, fix, docs, style, refactor, perf, test, build, ci, chore, revert.
 - When the user asks to merge into main, merge `claude` into `main` locally and push `main` directly. Do not open pull requests.
 - After the merge, keep `claude` in step with `main`.
 
-## Handoff Notes
+## Task Handoff
 
-Continuously keep handoff information up to date in `HANDOFF.md`.
-
-Include:
-- Task goal
-- Completed items
-- Unfinished items
-- Key decisions
-- Test commands and results
-- Next steps
-
-Update it after each major milestone is completed, not only at the end of the task.
-
-Keep it short and current. It describes the state now, not the history:
-- With every update, also tidy it: correct or remove what no longer holds, instead of only adding a new entry.
-- Once work is merged into `main`, shorten it to one line, or drop it when a document already covers it. Commits and `git log` keep the history.
-- Before removing an entry, move what stays useful to its place: reasons to `design/decisions.md`, how things work to the feature documents. Keep open items and known pitfalls in `HANDOFF.md`.
-- Replace test results with those of the latest run; do not keep a list of old ones.
+- Read `HANDOFF.md` at the start of each task and update it after significant progress or blockers.
+- Maintain a current snapshot covering objectives, progress, unresolved issues, constraints, important decisions, verification status, and next steps.
+- Include reproduction steps, errors, and investigation details for unresolved failures.
+- Replace outdated information. Do not accumulate historical logs or session entries.
+- Once work is merged into `main`, shorten it to one line, or drop it when a document already covers it.
 - Aim for at most about 150 lines. Tidy it before going on when it gets longer.
+- Document features and implementation details in the appropriate project documentation.
+- Ensure another session can continue without reading previous conversations.
+- Ask before removing information whose relevance is unclear.
+- Finalize and commit `HANDOFF.md` alongside related changes.
+- Do not modify it after committing merely to record Git results. Report those in chat.
+- Check `git status` before finishing and preserve unrelated user changes.

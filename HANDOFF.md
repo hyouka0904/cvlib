@@ -1,6 +1,6 @@
 # HANDOFF
 
-The state now, not the history: `git log` keeps that. Rules for this file: *Handoff Notes* in [CLAUDE.md](CLAUDE.md).
+The state now, not the history: `git log` keeps that. Rules for this file: *Task Handoff* in [CLAUDE.md](CLAUDE.md).
 
 ## Task goal
 cvlib is a tool with which a computer-vision researcher, in one visual interface, makes a dataset (import and label own images and
