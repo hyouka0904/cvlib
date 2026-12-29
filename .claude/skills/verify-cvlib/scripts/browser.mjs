@@ -30,7 +30,7 @@ const HELP = `control.py browser RUN COMMAND …
   screenshot NAME                -> NAME.png
 TARGET: --role ROLE [--name TEXT [--exact]] | --label TEXT | --testid ID | --css SELECTOR | --text TEXT
         [--in SELECTOR] looks inside it, [--nth N] takes the N-th (0 is the first)
-Every command: [--timeout SECONDS] (15; job: 300), [--who NAME] in the browser of another person (its own window and settings)`;
+Every command: [--timeout SECONDS] (15; job: 900), [--who NAME] in the browser of another person (its own window and settings)`;
 
 const { values: o, positionals } = parseArgs({
   allowPositionals: true,
@@ -73,7 +73,7 @@ async function start(who) {
   await browser.close(); // only the connection
 }
 
-const timeout = 1000 * Number(o.timeout ?? (command === "job" ? 300 : 15));
+const timeout = 1000 * Number(o.timeout ?? (command === "job" ? 900 : 15));
 const errors = [];
 let page;
 

@@ -81,7 +81,7 @@ Preconditions: a fresh run. The example files are in `examples/` of the reposito
   ```bash
   CLI --has "one batch went through" -- try examples/own_training/blobs.yaml
   CLI --fails --has colour -- queue add examples/own_training/blobs.yaml --set args.colour=1 --try
-  B api /api/jobs --get *.id --is '[1]'
+  B api /api/jobs --get jobs.*.id --is '[1]'
   ```
 - **Proof.** `own/*.png`; the refused job is not in the list of jobs.
 

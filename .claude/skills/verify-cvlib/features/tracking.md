@@ -62,7 +62,7 @@ Preconditions: `$C up $RUN --models`. That run has the pipeline `e2e-poses` (vid
   B wait-url 'template=track-video'
   B wait --testid pipeline-status --has error
   B open /pipelines
-  B upload --css 'input[type=file]' --file boxes.yaml
+  B upload --css 'input[type=file]' --file '{home}/boxes.yaml'
   B wait-url '/pipelines/edit/'
   B click --role button --name Check --exact
   B wait --testid pipeline-status --has "ready to run" --timeout 60

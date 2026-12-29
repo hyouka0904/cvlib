@@ -36,7 +36,8 @@ for the terminal interface `tmux` (on Windows nothing: it opens a console window
 the system's temporary folder (`cvlib-verify-RUN-…`) with synthetic pictures and videos, starts server and scheduler through `scripts/e2e_home.py`, opens
 Chromium and signs in. It returns when the API answers and the scheduler runs, and prints the doctor's lines.
 
-- Runs are independent: several can be up at once. Each has its own CPU jobs, so they slow each other down.
+- Runs are independent: several can be up at once. Each has its own CPU jobs, so they slow each other down: on 4 cores start one run with
+  `--models` at a time (`replay` does its files one after another unless you give `--jobs`).
 - The GPU is hidden from every run (`CUDA_VISIBLE_DEVICES=""`): jobs run on the CPU.
 - `--models` trains a detector and a keypoint model and downloads the official YOLOX-tiny weights once.
   Files of the map that need it say so.

@@ -184,7 +184,7 @@ def up(run: str, models: bool) -> int:
     except BaseException:
         down(run)
         raise
-    print(f"ready: http://127.0.0.1:{state['port']}  home {home}  evidence {out}")
+    print(f"===== {run}  http://127.0.0.1:{state['port']}  home {home}  evidence {out}")
     return doctor(run)
 
 
@@ -345,9 +345,14 @@ def steps_of(text: str) -> list[str]:
 def replay(feature: str) -> int:
     text = (HERE.parent / "features" / f"{feature}.md").read_text(encoding="utf-8")
     run = f"replay-{feature}-{time.strftime('%m%d-%H%M%S')}"
-    begun, code = time.time(), up(run, "--models" in text)
-    if code:
-        return code
+    begun = time.time()
+    try:
+        if up(run, "--models" in text):
+            down(run)
+            return 1
+    except SystemExit as e:  # it has cleaned up; the other files still run
+        print(e, flush=True)
+        return 1
     words = {"B": ["browser", run], "CLI": ["cli", run]}
     try:
         for step in steps_of(text):
@@ -360,11 +365,18 @@ def replay(feature: str) -> int:
                 argv = [*words[first], *rest]
             else:
                 raise SystemExit(f"{feature}.md: a step starts with B, CLI or $C: {step}")
-            r = subprocess.run([sys.executable, __file__, *argv], capture_output=True, encoding="utf-8",
-                               errors="replace")
-            print(f"{'ok  ' if r.returncode == 0 else 'FAIL'} {step}", flush=True)
-            if r.returncode:
-                print((r.stdout + r.stderr)[-3000:])
+            started = time.time()
+            # a file and no pipe: on Windows a program that goes on running, as the browser, keeps a pipe open
+            out = evidence(run) / "step.log"
+            with out.open("wb") as f:
+                try:
+                    r = subprocess.run([sys.executable, __file__, *argv], stdin=subprocess.DEVNULL, stdout=f,
+                                       stderr=subprocess.STDOUT, timeout=1000).returncode
+                except subprocess.TimeoutExpired:
+                    r = "no end"
+            print(f"{'FAIL' if r else 'ok  '} {time.time() - started:4.0f} s  {step}", flush=True)
+            if r:
+                print(out.read_text(encoding="utf-8", errors="replace")[-3000:], flush=True)
                 browser(run, ["screenshot", "failure"])
                 return 1
         print(f"{feature}: every step passed in {time.time() - begun:.0f} s")
@@ -374,8 +386,10 @@ def replay(feature: str) -> int:
 
 
 def replay_all(names: list[str], jobs: int) -> int:
-    if len(names) == 1:
-        return replay(names[0])
+    if jobs == 1:
+        failed = [n for n in names if replay(n)]
+        print(f"failed: {', '.join(failed)}" if failed else f"all {len(names)} passed")
+        return int(bool(failed))
 
     def one(name: str) -> int:
         r = subprocess.run([sys.executable, __file__, "replay", name], capture_output=True, encoding="utf-8",
@@ -407,7 +421,7 @@ def main() -> int:
     ap.add_argument("args", nargs=argparse.REMAINDER)
     if sys.argv[1:2] == ["replay"]:
         rp = argparse.ArgumentParser(prog="control.py replay")
-        rp.add_argument("--jobs", type=int, default=2)
+        rp.add_argument("--jobs", type=int, default=1)
         rp.add_argument("features", nargs="+", choices=["all", *features()])
         a = rp.parse_args(sys.argv[2:])
         return replay_all(features() if "all" in a.features else a.features, a.jobs)

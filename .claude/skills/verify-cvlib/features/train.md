@@ -59,7 +59,7 @@ Preconditions: a fresh run. `pose_tcn_action_synthetic_smoke` takes under a minu
   B job 3
   CLI --has "verify cli" -- queue ls --all
   CLI --fails --has "no recipe" -- queue add pose_tcn_action_synthetic_smok
-  B api /api/jobs --get *.id --is '[3,2,1]'
+  B api /api/jobs --get jobs.*.id --is '[3,2,1]'
   ```
 - **Proof.** `train/report.*` and the line of the job in `queue ls --all`.
 

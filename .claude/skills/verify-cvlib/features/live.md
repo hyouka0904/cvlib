@@ -40,7 +40,7 @@ Preconditions: a fresh run. The model is untrained: this shows that pictures run
 - **Command line.** The stream ends with the file; `predict` writes a picture.
   ```bash
   CLI stream '{home}/datasets/synthetic_action/videos/action-000.mp4' yolox_synthetic_smoke --device cpu --save '{home}/live.mp4'
-  CLI predict yolox_synthetic_smoke '{home}/datasets/synthetic_action/pose/images/train_000_004.png' --device cpu --out '{home}/predict'
+  CLI predict yolox_synthetic_smoke '{home}/datasets/synthetic_action/pose/images/train_000_004.png' --device cpu --output '{home}/predicted.png'
   ```
 - **Proof.** `live/picture.png` shows the video with frames per second and delay.
 

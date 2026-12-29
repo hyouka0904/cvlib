@@ -63,7 +63,7 @@ Preconditions: `$C up $RUN --models`, for a detector that knows the kites.
   CLI annotate add-images 2 '{home}/datasets/synthetic_action/pose/images'
   B open /data/2
   B click --role button --name "Import labels" --exact
-  B upload --css '#im-file' --file labels.json
+  B upload --css '#im-file' --file '{home}/labels.json'
   B click --css '[role=dialog] button[type=submit]'
   B wait --role dialog --has "into 1 images"
   ```

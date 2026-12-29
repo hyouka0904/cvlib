@@ -25,7 +25,7 @@ Preconditions: `$C up $RUN --models`, for the pipeline `e2e-poses`.
   B job 1
   B job 2
   ```
-- **Recognise.** The table lists stretches with track, class and frames, and the file has the same.
+- **Recognise.** For a chosen track the table lists its stretches with class and frames; the file has those of all tracks.
   ```bash
   B open /tracking/1
   B click --testid act-recognise
@@ -34,6 +34,7 @@ Preconditions: `$C up $RUN --models`, for the pipeline `e2e-poses`.
   B wait --role dialog --has "#3"
   B job 3
   B open /tracking/1
+  B click --css '[data-testid^="track-"]:not([data-testid="track-canvas"])' --nth 0
   B wait --css '[data-testid=action-segments] tbody tr'
   B download --testid act-jsonl --to actions/segments.jsonl
   B screenshot actions/segments
@@ -79,5 +80,6 @@ Preconditions: `$C up $RUN --models`, for the pipeline `e2e-poses`.
 ## Gotchas
 
 - The models were trained for seconds: which action they name says nothing.
+- The table stays away until a track is chosen in the list.
 - `Recognise actions` offers only finished action trainings with the same points as the run.
 - A stretch counts for training only when the video is marked as finished, so that unlabelled parts are known to be without an action.
