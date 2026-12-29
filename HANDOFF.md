@@ -17,7 +17,7 @@ Scope and plan: [PLAN.md](docs/en/PLAN.md), [delivery-plan.md](docs/en/design/de
 feature: [DEVELOPMENT.md](docs/en/DEVELOPMENT.md).
 
 ## Completed items
-Everything below is merged into `main`, except the last point, which is on `claude`.
+Everything below is merged into `main`.
 
 - Milestones M1 to M6 and M8 to M13 of the delivery plan: terminal interface, own modules, desktop app, dataset making, external models,
   comparison report, installer, own training, experiment design, model analysis, 3-D scenes, fine-tuning and data exploration.
@@ -73,7 +73,7 @@ CPU only. Comparisons with other code; numbers of papers wait for a GPU.
 | Action recognition on two real videos | macro F1 0.820 |
 
 ## Test commands and results
-Last full run on 2026-12-29 on `claude`, all green. CI passed at 13c9183 on `claude` and at 0c22d5d, the present `main` when this was written.
+Last full run on 2026-12-29, all green. CI passed at 13c9183, the last change of code when this was written.
 
 | Command | Result |
 |---|---|
