@@ -110,7 +110,7 @@ Each task trains for a few steps on synthetic data and is then evaluated, predic
 practice dataset with it and removes it again ([when it runs](install.md#making-a-release)).
 
 [`verify-map.yml`](../../../.github/workflows/verify-map.yml) replays the whole [feature map](#driving-the-app-by-hand) on Ubuntu and
-Windows when the map, its scripts or the desktop app change, or when started by hand. Its artifacts have the screenshots and logs of every feature.
+Windows when the map, its scripts, the desktop app or the scheduler change, or when started by hand. Its artifacts have the screenshots and logs of every feature.
 
 Pushes that change only Markdown, `docs/` or `LICENSE` do not run CI. Every change of a document runs
 [`docs.yml`](../../../.github/workflows/docs.yml) instead: `tests/test_docs.py`, which checks the commands and links and

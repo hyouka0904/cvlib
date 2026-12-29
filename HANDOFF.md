@@ -34,7 +34,7 @@ On `claude`, not merged yet:
 - On Windows a finished job is no longer called failed when its libraries die while they are unloaded (D59).
 - Skill `verify-cvlib` (`.claude/skills/verify-cvlib/`): drives a disposable cvlib as a user does, on Linux and Windows. Its map covers every
   page of the GUI, the CLI and the terminal interface; `control.py replay all` runs it, and the workflow `verify-map.yml` does so on both
-  systems when it changes. Not driven, as the machines have none: a camera or network stream, COLMAP.
+  systems when the map, the app or the scheduler changes. Not driven, as the machines have none: a camera or network stream, COLMAP.
 
 ## Unfinished items
 **Waiting for a GPU (M7)**: commands and data per item in [gpu-verification.md](docs/en/guides/gpu-verification.md).

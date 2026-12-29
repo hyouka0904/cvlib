@@ -1,5 +1,5 @@
 # The verification map of .claude/skills/verify-cvlib, step by step as a user drives it, on both systems cvlib supports.
-# Not part of every push: it runs when the map, its scripts or the desktop app change, and by hand before a release.
+# Not part of every push: it runs when the map, its scripts, the desktop app or the scheduler change, and by hand before a release.
 name: Verification map
 
 on:
@@ -9,6 +9,7 @@ on:
     paths:
       - ".claude/skills/verify-cvlib/**"
       - "cvlib/app/**"
+      - "cvlib/scheduler/**"
       - "scripts/e2e_home.py"
       - ".github/workflows/verify-map.yml"
 

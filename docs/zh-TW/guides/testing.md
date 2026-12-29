@@ -92,7 +92,7 @@ npm run e2e                       # E2E_PYTHON、E2E_HOME、E2E_PORT 可改變�
 
 [`release.yml`](../../../.github/workflows/release.yml) 在沒有 Node.js 的機器上安裝建置好的正式版，用它訓練練習資料集，再把它移除（[何時執行](install.md#製作正式版)）。
 
-[`verify-map.yml`](../../../.github/workflows/verify-map.yml) 在地圖、它的腳本或桌面 APP 有變動時，或手動啟動時，於 Ubuntu 與 Windows 重播整份[功能地圖](#手動操作-app)。它的 artifact 有每個功能的截圖與日誌。
+[`verify-map.yml`](../../../.github/workflows/verify-map.yml) 在地圖、它的腳本、桌面 APP 或排程器有變動時，或手動啟動時，於 Ubuntu 與 Windows 重播整份[功能地圖](#手動操作-app)。它的 artifact 有每個功能的截圖與日誌。
 
 只改 Markdown、`docs/` 或 `LICENSE` 的推送不會執行 CI。只要文件有變動就會執行 [`docs.yml`](../../../.github/workflows/docs.yml)：以 `tests/test_docs.py` 檢查指令與連結，並比對兩種語言。推送到 `main` 與 `claude` 會執行；其他分支由它們的 pull request 測試，所以一個 commit 只測一次。
 
