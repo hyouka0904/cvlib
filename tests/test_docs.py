@@ -93,7 +93,8 @@ def test_links_lead_to_files_and_headings():
 
 def test_both_languages_have_the_same_documents():
     assert NAMES and NAMES == sorted(p.relative_to(ZH).as_posix() for p in ZH.rglob("*.md"))
-    assert not [p for p in DOCS.rglob("*.md") if EN not in p.parents and ZH not in p.parents]
+    # docs/agents holds settings that skills read, in English only
+    assert not [p for p in DOCS.rglob("*.md") if not {EN, ZH, DOCS / "agents"} & {*p.parents}]
 
 
 @pytest.mark.parametrize("name", NAMES)

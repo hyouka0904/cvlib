@@ -45,3 +45,17 @@ Types: feat, fix, docs, style, refactor, perf, test, build, ci, chore, revert.
 - Finalize and commit `HANDOFF.md` alongside related changes.
 - Do not modify it after committing merely to record Git results. Report those in chat.
 - Check `git status` before finishing and preserve unrelated user changes.
+
+## Agent skills
+
+### Issue tracker
+
+Issues and specs live in GitHub Issues of `hyouka0904/cvlib`; pull requests are not a request surface. See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+The five default labels: `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`. See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Single-context: `GLOSSARY.md` at the root, decisions in `docs/en/design/decisions.md` instead of `docs/adr/`. See `docs/agents/domain.md`.
