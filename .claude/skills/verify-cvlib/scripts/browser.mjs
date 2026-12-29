@@ -57,7 +57,7 @@ async function start(who) {
   const profile = join(state.home, `browser-${who}`);
   mkdirSync(profile, { recursive: true });
   const log = openSync(join(state.evidence, `browser-${who}.log`), "w");
-  const p = spawn(program, ["--headless=new", "--no-sandbox", "--no-first-run", "--disable-background-networking", "--disable-component-update", "--remote-debugging-port=0", `--user-data-dir=${profile}`,
+  const p = spawn(program, ["--headless=new", "--no-sandbox", "--no-first-run", "--disable-background-networking", "--disable-component-update", "--enable-unsafe-swiftshader", "--remote-debugging-port=0", `--user-data-dir=${profile}`,
     "--window-size=1500,1000", "--lang=en-US", "about:blank"], { detached: true, windowsHide: true, stdio: ["ignore", log, log] });
   p.unref();
   const portFile = join(profile, "DevToolsActivePort");
@@ -66,7 +66,8 @@ async function start(who) {
   (state.browsers ??= {})[who] = { pid: p.pid, cdp: Number(readFileSync(portFile, "utf8").split("\n")[0]) };
   writeFileSync(stateFile, JSON.stringify(state, null, 1));
   const browser = await chromium.connectOverCDP(`http://127.0.0.1:${state.browsers[who].cdp}`);
-  const page = browser.contexts()[0].pages()[0];
+  const context = browser.contexts()[0];
+  const page = context.pages()[0] ?? await context.waitForEvent("page"); // a slow browser answers before it has its tab
   await page.addInitScript(() => { localStorage.setItem("cvlib.lang", "en"); localStorage.setItem("cvlib.tour.done", "1"); });
   await page.goto(`${base}/?token=${state.token}`); // as the app window does: leaves a cookie
   await page.getByRole("navigation").first().waitFor();
@@ -174,9 +175,9 @@ const commands = {
   wheel: async () => { await target().hover({ timeout }); await page.mouse.wheel(0, Number(args[0])); },
   job: async () => {
     for (const end = Date.now() + timeout; ; await sleep(1000)) {
-      const { status } = JSON.parse(await answer(`/api/jobs/${args[0]}`));
+      const { status, error } = JSON.parse(await answer(`/api/jobs/${args[0]}`));
       if (status === "done") return status;
-      if (["failed", "cancelled"].includes(status) || Date.now() > end) throw new Error(`job ${args[0]} is ${status}\n${(await answer(`/api/jobs/${args[0]}/log`)).slice(-3000)}`);
+      if (["failed", "cancelled"].includes(status) || Date.now() > end) throw new Error(`job ${args[0]} is ${status}: ${error}\n${(await answer(`/api/jobs/${args[0]}/log`)).slice(-3000)}`);
     }
   },
   download: async () => {

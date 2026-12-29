@@ -30,6 +30,7 @@ Everything below is merged into `main`.
 
 On `claude`, not merged yet:
 - `cvlib` commands take a recipe by name or path and refuse one that does not exist.
+- The desktop app on Windows answers again on every page: labelling and models hung, because the server waited in a read on its input.
 - Skill `verify-cvlib` (`.claude/skills/verify-cvlib/`): drives a disposable cvlib as a user does, on Linux and Windows. Its map covers every
   page of the GUI, the CLI and the terminal interface; `control.py replay all` runs it, and the workflow `verify-map.yml` does so on both
   systems when it changes. Not driven, as the machines have none: a camera or network stream, COLMAP.

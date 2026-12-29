@@ -354,7 +354,7 @@ def replay(feature: str) -> int:
         if up(run, "--models" in text):
             down(run)
             return 1
-    except SystemExit as e:  # it has cleaned up; the other files still run
+    except (SystemExit, subprocess.CalledProcessError) as e:  # it has cleaned up; the other files still run
         print(e, flush=True)
         return 1
     words = {"B": ["browser", run], "CLI": ["cli", run]}
