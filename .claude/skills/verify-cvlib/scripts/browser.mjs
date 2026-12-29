@@ -24,7 +24,8 @@ const HELP = `control.py browser RUN COMMAND …
   wait-url REGEX
   job ID                         until the job ends; fails with the end of its log
   api PATH                       print a GET answer, to see what is stored. --get a.*.b picks a part of it; --is JSON
-                                 waits until that is equal (numbers rounded), --has TEXT until the answer contains TEXT
+                                 waits until that is equal (numbers may be 0.5 off, or --within N), --has TEXT until the
+                                 answer contains TEXT
   download TARGET --to NAME      click and keep the file with the evidence
   snapshot NAME                  accessibility tree -> NAME.aria.txt
   screenshot NAME                -> NAME.png
@@ -35,7 +36,7 @@ Every command: [--timeout SECONDS] (15; job: 900), [--who NAME] in the browser o
 const { values: o, positionals } = parseArgs({
   allowPositionals: true,
   options: {
-    ...Object.fromEntries(["role", "name", "label", "testid", "css", "text", "in", "nth", "value", "option", "has", "to", "timeout", "get", "is", "button", "hold", "who"].map((k) => [k, { type: "string" }])),
+    ...Object.fromEntries(["role", "name", "label", "testid", "css", "text", "in", "nth", "value", "option", "has", "to", "timeout", "get", "is", "button", "hold", "who", "within"].map((k) => [k, { type: "string" }])),
     file: { type: "string", multiple: true }, exact: { type: "boolean" }, gone: { type: "boolean" }, help: { type: "boolean" },
   },
 });
@@ -111,7 +112,13 @@ function part(value, path) {
   if (star < 0) return pick(value, path);
   return (pick(value, path.slice(0, star)) ?? []).map((v) => part(v, path.slice(star + 1)));
 }
-const rounded = (v) => (typeof v === "number" ? Math.round(v) : Array.isArray(v) ? v.map(rounded) : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).sort().map(([k, x]) => [k, rounded(x)])) : v);
+/** Equal, where numbers may differ by --within (0.5): a drag ends on a pixel of the window, not of the picture. */
+const same = (a, b) => {
+  if (typeof a === "number" && typeof b === "number") return Math.abs(a - b) <= Number(o.within ?? 0.5);
+  if (!a || !b || typeof a !== "object" || typeof b !== "object") return a === b;
+  const keys = Object.keys(a);
+  return Array.isArray(a) === Array.isArray(b) && keys.length === Object.keys(b).length && keys.every((k) => k in b && same(a[k], b[k]));
+};
 
 /** From pixels of the picture in an annotation editor to pixels of the window. */
 async function picture() {
@@ -140,7 +147,7 @@ const commands = {
   api: () => until(async () => {
     const text = await answer(args[0]);
     return o.get ? JSON.stringify(part(JSON.parse(text), o.get.split("."))) : text;
-  }, (x) => (!o.has || x.includes(o.has)) && (!o.is || JSON.stringify(rounded(JSON.parse(x ?? "null"))) === JSON.stringify(rounded(JSON.parse(o.is)))), o.is ?? o.has),
+  }, (x) => (!o.has || x.includes(o.has)) && (!o.is || same(JSON.parse(x ?? "null"), JSON.parse(o.is))), o.is ?? o.has),
   select: async () => {
     const box = target();
     const option = box.locator("option", { hasText: o.option }).or(box.locator(`option[value*="${o.option}"]`)).first();

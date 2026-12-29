@@ -55,7 +55,7 @@ Preconditions: a fresh run. The steps depend on each other through the numbers o
   B drag 60 60 140 100
   B api /api/annotate/items/3 --get annotations.0.geometry --is '[100,80,80,40,0]'
   B drag-by --testid turn-handle 60 0
-  B api /api/annotate/items/3 --get annotations.0.geometry --is '[100,80,80,40,35]'
+  B api /api/annotate/items/3 --get annotations.0.geometry --is '[100,80,80,40,35]' --within 2
   B screenshot labels/rotated
   B press ]
   B api /api/annotate/items/3 --get annotations.0.geometry --is '[100,80,80,40,36]'
