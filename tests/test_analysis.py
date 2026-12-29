@@ -130,9 +130,10 @@ def runs(home, synthetic_cls, synthetic_dataset, cls_trained, seg_trained):
         ("ann_file", synthetic_dataset / f"{s}.json"), ("img_dir", synthetic_dataset / s))]
     quiet = ["data.img_size=128", "schedule.epochs=1", "train.batch=4", "train.max_steps=2", "data.num_workers=0",
              "train.tensorboard=false"]
-    recipe = load_recipe(ROOT / "configs" / "recipes" / "yolox_synthetic_smoke.yaml", sets + quiet)
-    Trainer(recipe, home / "det", device="cpu").train()
-    out["detect"] = [home / "det", home / "det"]
+    for task, name in (("detect", "yolox_synthetic_smoke"), ("instance_seg", "yolox_seg_synthetic_smoke")):
+        recipe = load_recipe(ROOT / "configs" / "recipes" / f"{name}.yaml", sets + quiet)
+        Trainer(recipe, home / task, device="cpu").train()
+        out[task] = [home / task, home / task]
     (home / "restore.yaml").write_text(yaml.safe_dump({
         "experiment": "restore.Restore", "data": {"train": {"folder": str(synthetic_dataset / "train")},
                                                   "val": {"folder": str(synthetic_dataset / "val")}, "num_workers": 0},
@@ -143,7 +144,7 @@ def runs(home, synthetic_cls, synthetic_dataset, cls_trained, seg_trained):
     return out
 
 
-TASKS = ("classify", "semantic_seg", "detect", "own")
+TASKS = ("classify", "semantic_seg", "detect", "instance_seg", "own")
 
 
 # ---------------------------------------------------------------------------- disturbed pictures
@@ -240,6 +241,17 @@ def test_two_models_sample_by_sample():
 
 
 # ---------------------------------------------------------------------------- pictures and figures
+def test_a_model_with_masks_is_judged_and_drawn_by_its_masks(runs, tmp_path):
+    m = model_of(str(runs["instance_seg"][0]))
+    e = evaluate(m, CPU, tmp_path / "eval")
+    assert (e.task, e.metric, e.value) == ("instance_seg", "mask_AP", e.metrics["mask_AP"])
+    truth = {}
+    for task in ("detect", "instance_seg"):  # the same pictures: with boxes only, and with the objects filled
+        d = pictures.run([model_of(str(runs[task][0]))], tmp_path / task, CPU, count=1, keys=e.scores["keys"][:1])
+        truth[task] = cv2.imread(str(tmp_path / task / d["rows"][0]["truth"]["image"]))
+    assert not np.array_equal(truth["detect"], truth["instance_seg"])
+
+
 @pytest.mark.parametrize("task", TASKS)
 def test_pictures_and_a_figure(runs, tmp_path, task):
     models = [model_of(str(r)) for r in runs[task]]
@@ -250,7 +262,7 @@ def test_pictures_and_a_figure(runs, tmp_path, task):
         for c in (r["input"], r["truth"], *r["models"]):
             assert c and (c["image"] is None or (tmp_path / c["image"]).is_file()) and (c["image"] or c["text"])
         assert all(c["score"] is not None for c in r["models"])
-    if task != "detect":  # there both are the same model
+    if task not in ("detect", "instance_seg"):  # there both are the same model
         changes = [r["models"][1]["score"] - r["models"][0]["score"] for r in d["rows"]]
         assert any(changes)
     again = pictures.run(models[:1], tmp_path / "named", CPU, keys=[d["rows"][1]["key"]])

@@ -15,9 +15,10 @@ from typing import Any
 from cvlib.analysis import AnalysisError
 from cvlib.engine import probe as probes
 from cvlib.engine import scores
+from cvlib.tasks import TASKS
 
-BEST = {"detect": "AP", "instance_seg": "segm_AP", "classify": "top1", "action": "top1", "semantic_seg": "mIoU",
-        "keypoint": "PCK"}
+# where an analysis looks at another number than the main one of the task: the samples are scored as right or wrong
+METRIC = {"action": "top1"}
 
 
 @dataclass
@@ -117,8 +118,9 @@ def read(folder: Path) -> Evaluation:
     report = {}
     with contextlib.suppress(OSError, ValueError):
         report = json.loads((folder / "report.json").read_text(encoding="utf-8"))
-    task = record.get("task") or ("instance_seg" if "segm_AP" in record["metrics"] else "detect")
-    metric = report.get("best_metric") or BEST[task]
+    masks = TASKS["instance_seg"].primary_metric in record["metrics"]
+    task = record.get("task") or ("instance_seg" if masks else "detect")
+    metric = report.get("best_metric") or METRIC.get(task, TASKS[task].primary_metric)
     info = (report.get("metric_info") or {}).get(metric) or {}
     return Evaluation(task, metric, info.get("better", "higher"), bool(info.get("percent", True)),
                       {k: v for k, v in record["metrics"].items() if isinstance(v, (int, float))},
