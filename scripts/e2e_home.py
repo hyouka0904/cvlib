@@ -2,10 +2,11 @@
 
     python scripts/e2e_home.py HOME_DIR [--port 8790]
 
-Synthetic videos and images, a detector (YOLOX-tiny from its official COCO weights) and a keypoint model trained on
-them for about a minute on a CPU, and a saved ``e2e-poses`` pipeline. The models see the frames of the test video: this
-checks that the flows work, not how good a model is. With ``--port`` the server of an app window (``cvlib app``) starts
-when everything is there. A folder that is ready is used again; ``--no-models`` leaves the training out.
+Synthetic videos, images and masks, a detector (YOLOX-tiny from its official COCO weights) and a keypoint model trained
+on them in about a minute on a CPU, and a saved ``e2e-poses`` pipeline. The models see the frames of the test video:
+this checks that the flows work, not how good a model is. A folder that is ready is used again; ``--no-models`` leaves
+the training out. With ``--port`` the server of an app window (``cvlib app``) starts when everything is there, and ends
+when a file ``stop`` appears in the folder.
 """
 
 from __future__ import annotations
@@ -26,6 +27,8 @@ def prepare_data(home: Path) -> None:
     subprocess.run([sys.executable, str(ROOT / "scripts" / "make_synthetic_action.py"), str(data), "--videos", "0",
                     "--train-seeds", "100-115", "--val-seeds", "200-203", "--pose-train-seeds", "0,300-303",
                     "--pose-val-seeds", "400", "--every", "4"], check=True)
+    subprocess.run([sys.executable, str(ROOT / "scripts" / "make_synthetic_kits.py"), str(home / "datasets"),
+                    "--only", "vos"], check=True)
     (home / "data.json").write_text("{}", encoding="utf-8")
 
 
@@ -107,9 +110,9 @@ def serve(home: Path, port: int, token: str) -> int:
         if conn.port != port:
             raise SystemExit(f"port {port} is taken")
         print(f"the app's server answers on {conn.base}", flush=True)
-        while conn.alive():
+        while conn.alive() and not (home / "stop").exists():  # a file, as Windows has no polite signal
             time.sleep(0.5)
-        return 1
+        return 0 if (home / "stop").exists() else 1
     finally:
         conn.close()
         service.stop()

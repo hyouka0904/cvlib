@@ -16,8 +16,15 @@ same queue as the GUI.
 
 ## Driving it with control.py
 
-Preconditions: `tmux` is installed; two finished jobs, 1 and 2, made as in [compare](compare.md).
+Preconditions: a fresh run; `tmux`, or Windows with its own console.
 
+- **Two finished jobs** from the command line, for the views below.
+  ```bash
+  CLI queue add pose_tcn_action_synthetic_smoke --name "verify 1" --set schedule.epochs=2
+  CLI queue add pose_tcn_action_synthetic_smoke --name "verify 2" --set schedule.epochs=2 optim.lr=0.0005
+  B job 1
+  B job 2
+  ```
 - **Open.** The queue panel lists the jobs that other surfaces queued.
   ```bash
   $C tui $RUN start

@@ -22,8 +22,8 @@ exports the table.
 Preconditions: two finished jobs of one recipe, jobs 1 and 2. In a fresh run:
 
 ```bash
-CLI queue add configs/recipes/pose_tcn_action_synthetic_smoke.yaml --name "verify 1" --set schedule.epochs=2
-CLI queue add configs/recipes/pose_tcn_action_synthetic_smoke.yaml --name "verify 2" --set schedule.epochs=2
+CLI queue add pose_tcn_action_synthetic_smoke --name "verify 1" --set schedule.epochs=2
+CLI queue add pose_tcn_action_synthetic_smoke --name "verify 2" --set schedule.epochs=2
 B job 1
 B job 2
 ```

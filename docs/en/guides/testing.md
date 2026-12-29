@@ -67,7 +67,15 @@ trains the models (one to two minutes, reused while `web/e2e-home/` exists; it d
 [`.claude/skills/verify-cvlib/`](../../../.claude/skills/verify-cvlib/SKILL.md) is a skill for coding agents, usable by hand too: it starts a
 disposable cvlib with its own data, port and browser, performs single user actions in the GUI, the CLI and the terminal interface, and
 keeps the evidence in `runs/verify/`. Its [feature map](../../../.claude/skills/verify-cvlib/features/README.md) has the steps per feature.
-Linux and macOS only (tried on Linux). It proves one change; a flow that should stay checked belongs in `web/e2e/`.
+It works on Linux, macOS and Windows (checked on Linux and Windows). It proves one change; a flow that should stay checked belongs in
+`web/e2e/`.
+
+```bash
+.venv/bin/python .claude/skills/verify-cvlib/scripts/control.py replay labels together   # all steps of these features
+.venv/bin/python .claude/skills/verify-cvlib/scripts/control.py replay all               # the whole map
+```
+
+On Windows the first word is `.venv\Scripts\python`.
 
 ## CPU regression per task
 
@@ -100,6 +108,9 @@ Each task trains for a few steps on synthetic data and is then evaluated, predic
 
 [`release.yml`](../../../.github/workflows/release.yml) installs the built release on machines without Node.js, trains the
 practice dataset with it and removes it again ([when it runs](install.md#making-a-release)).
+
+[`verify-map.yml`](../../../.github/workflows/verify-map.yml) replays the whole [feature map](#driving-the-app-by-hand) on Ubuntu and
+Windows when the map or its scripts change, or when started by hand. Its artifacts have the screenshots and logs of every feature.
 
 Pushes that change only Markdown, `docs/` or `LICENSE` do not run CI. Every change of a document runs
 [`docs.yml`](../../../.github/workflows/docs.yml) instead: `tests/test_docs.py`, which checks the commands and links and

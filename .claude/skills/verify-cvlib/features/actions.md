@@ -1,0 +1,83 @@
+# Recognise and label actions
+
+A user has tracked poses in a video. An action model names what each tracked object does over time; the user can label such stretches, correct
+single points of a pose, and use both as training data.
+
+## Sub-features
+
+- `action-recognise` classifies the tracks of a finished run and lists the stretches.
+- `action-label` labels a stretch of a track by hand and finishes the video.
+- `action-points` corrects a point of a tracked object in the annotation editor.
+
+## How to get to it (user POV)
+
+- GUI: a finished run (`/tracking/N`) → `Recognise actions`, card `Action labels`, `Send to annotation`.
+- GUI: `Data & labels` → a project `Action recognition` → `Add` beside a finished run.
+
+## Driving it with control.py
+
+Preconditions: `$C up $RUN --models`, for the pipeline `e2e-poses`.
+
+- **A run with poses, and an action model.**
+  ```bash
+  CLI queue add '{home}/pipelines/e2e-poses.yaml' --kind pipeline
+  CLI queue add pose_tcn_action_synthetic_smoke --name "verify action model"
+  B job 1
+  B job 2
+  ```
+- **Recognise.** The table lists stretches with track, class and frames, and the file has the same.
+  ```bash
+  B open /tracking/1
+  B click --testid act-recognise
+  B wait --css '#act-model' --has "verify action model"
+  B click --testid act-queue
+  B wait --role dialog --has "#3"
+  B job 3
+  B open /tracking/1
+  B wait --css '[data-testid=action-segments] tbody tr'
+  B download --testid act-jsonl --to actions/segments.jsonl
+  B screenshot actions/segments
+  ```
+- **Label by hand.** Frames 4 to 12 of the first track are `wave`; the dataset counts one segment and one finished video.
+  ```bash
+  B open /data
+  B click --role button --name "New project"
+  B fill --css '#pj-name' --value "verify actions"
+  B check --role radio --name "Action recognition"
+  B fill --css '#pj-labels' --value "wave, jump"
+  B click --role button --name Create --exact
+  B click --css '[data-testid=act-pose-jobs] button' --nth 0
+  B click --css '[data-testid=act-sources] tbody tr a' --nth 0
+  B wait-url '/tracking/1'
+  B click --css '[data-testid^="track-"]:not([data-testid="track-canvas"])' --nth 0
+  B fill --testid act-start --value 4
+  B fill --testid act-end --value 12
+  B click --role radio --name wave
+  B click --testid act-save
+  B wait --testid label-list --has wave
+  B click --testid act-finished
+  B click --testid act-open-dataset
+  B wait --testid act-classes-table --has wave
+  B api /api/annotate/datasets/1/actions --get classes.*.segments --is '[1,0]'
+  B api /api/annotate/datasets/1/actions --get sources.*.finished --is '[true]'
+  ```
+- **Correct a point.** The dragged point is marked as corrected by hand.
+  ```bash
+  B open /tracking/1
+  B click --role button --name "Send to annotation"
+  B click --role button --name Send --exact
+  B click --role link --name "Open in the annotation editor"
+  B wait --testid kpt-canvas
+  B click --role button --name "to review ▶"
+  B drag-by --css '[data-testid=kpt-point-0-0] circle' --nth 0 24 16
+  B press Control+s
+  B wait --testid kpt-save --has Saved
+  B screenshot actions/corrected
+  ```
+- **Proof.** `actions/segments.jsonl` has the stretches that `actions/segments.png` shows.
+
+## Gotchas
+
+- The models were trained for seconds: which action they name says nothing.
+- `Recognise actions` offers only finished action trainings with the same points as the run.
+- A stretch counts for training only when the video is marked as finished, so that unlabelled parts are known to be without an action.

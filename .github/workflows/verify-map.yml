@@ -1,0 +1,63 @@
+# The verification map of .claude/skills/verify-cvlib, step by step as a user drives it, on both systems cvlib supports.
+# Not part of every push: it runs when the map or its scripts change, and by hand before a release.
+name: Verification map
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, claude]
+    paths:
+      - ".claude/skills/verify-cvlib/**"
+      - "scripts/e2e_home.py"
+      - ".github/workflows/verify-map.yml"
+
+concurrency:
+  group: verify-map-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  drive:
+    name: ${{ matrix.part }} (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        part: [label, use, models]
+        include:
+          - {part: label, features: annotate labels video-labels smart together}
+          - {part: use, features: train compare terminal own-code studies live scenes}
+          - {part: models, features: tracking actions prelabel}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.12"
+          enable-cache: true
+          cache-dependency-glob: pyproject.toml
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: uv venv
+      - run: uv pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
+      - run: uv pip install -e ".[dev,export,server,tui]"
+      - run: npm ci
+        working-directory: web
+      - run: npx playwright install chromium
+        working-directory: web
+      - run: npm run build
+        working-directory: web
+      - run: uv run --no-sync python .claude/skills/verify-cvlib/scripts/control.py replay --jobs 1 ${{ matrix.features }}
+      # screenshots, steps.jsonl and server logs of every feature
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: verify-${{ matrix.part }}-${{ matrix.os }}
+          path: runs/verify
+          if-no-files-found: ignore

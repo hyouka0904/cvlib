@@ -52,7 +52,14 @@ npm run e2e                       # E2E_PYTHON、E2E_HOME、E2E_PORT 可改變�
 
 ## 手動操作 APP
 
-[`.claude/skills/verify-cvlib/`](../../../.claude/skills/verify-cvlib/SKILL.md) 是給寫程式的 agent 用的 skill，也可以手動使用：它會啟動一個用完即丟的 cvlib（有自己的資料、連接埠和瀏覽器），在圖形介面、CLI 和終端介面逐步執行使用者的操作，並把證據留在 `runs/verify/`。各功能的步驟寫在它的[功能地圖](../../../.claude/skills/verify-cvlib/features/README.md)。只支援 Linux 與 macOS（只在 Linux 試過）。它用來證明單一修改；需要持續檢查的流程應該寫進 `web/e2e/`。
+[`.claude/skills/verify-cvlib/`](../../../.claude/skills/verify-cvlib/SKILL.md) 是給寫程式的 agent 用的 skill，也可以手動使用：它會啟動一個用完即丟的 cvlib（有自己的資料、連接埠和瀏覽器），在圖形介面、CLI 和終端介面逐步執行使用者的操作，並把證據留在 `runs/verify/`。各功能的步驟寫在它的[功能地圖](../../../.claude/skills/verify-cvlib/features/README.md)。支援 Linux、macOS 與 Windows（在 Linux 與 Windows 檢查過）。它用來證明單一修改；需要持續檢查的流程應該寫進 `web/e2e/`。
+
+```bash
+.venv/bin/python .claude/skills/verify-cvlib/scripts/control.py replay labels together   # 這些功能的所有步驟
+.venv/bin/python .claude/skills/verify-cvlib/scripts/control.py replay all               # 整份地圖
+```
+
+在 Windows 上，開頭改成 `.venv\Scripts\python`。
 
 ## 各任務的 CPU 回歸測試
 
@@ -84,6 +91,8 @@ npm run e2e                       # E2E_PYTHON、E2E_HOME、E2E_PORT 可改變�
 | `e2e` | 任一有變動 | 瀏覽器流程分兩台執行：`story`（`flows.spec.ts`，測試前後相依）與 `rest`（其他檔案，不需要訓練好的模型）；失敗時的成品 `browser-flows-<part>` 含有截圖與軌跡的報告，以及工作日誌 |
 
 [`release.yml`](../../../.github/workflows/release.yml) 在沒有 Node.js 的機器上安裝建置好的正式版，用它訓練練習資料集，再把它移除（[何時執行](install.md#製作正式版)）。
+
+[`verify-map.yml`](../../../.github/workflows/verify-map.yml) 在地圖或它的腳本有變動時，或手動啟動時，於 Ubuntu 與 Windows 重播整份[功能地圖](#手動操作-app)。它的 artifact 有每個功能的截圖與日誌。
 
 只改 Markdown、`docs/` 或 `LICENSE` 的推送不會執行 CI。只要文件有變動就會執行 [`docs.yml`](../../../.github/workflows/docs.yml)：以 `tests/test_docs.py` 檢查指令與連結，並比對兩種語言。推送到 `main` 與 `claude` 會執行；其他分支由它們的 pull request 測試，所以一個 commit 只測一次。
 

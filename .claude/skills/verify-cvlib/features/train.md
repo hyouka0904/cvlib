@@ -14,7 +14,7 @@ and then the report.
 ## How to get to it (user POV)
 
 - GUI: overview (`/`) → `Use practice data`; a project page → `Train on it`; `Experiments` (`/experiments`) → `New experiment`.
-- `cvlib queue add RECIPE.yaml` and `cvlib queue ls` in a terminal.
+- `cvlib queue add RECIPE` and `cvlib queue ls` in a terminal.
 - `/train RECIPE` in the terminal interface ([terminal](terminal.md)).
 
 ## Driving it with control.py
@@ -52,11 +52,14 @@ Preconditions: a fresh run. `pose_tcn_action_synthetic_smoke` takes under a minu
   B snapshot train/report
   B screenshot train/report
   ```
-- **Command line.** The job is in the same list, and on the page.
+- **Command line.** A recipe goes by its name or its path. The job is in the same list, and on the page. A name that does not exist is
+  refused and nothing is queued.
   ```bash
-  CLI queue add configs/recipes/pose_tcn_action_synthetic_smoke.yaml --name "verify cli" --set schedule.epochs=2
+  CLI queue add pose_tcn_action_synthetic_smoke --name "verify cli" --set schedule.epochs=2
   B job 3
-  CLI queue ls --all
+  CLI --has "verify cli" -- queue ls --all
+  CLI --fails --has "no recipe" -- queue add pose_tcn_action_synthetic_smok
+  B api /api/jobs --get *.id --is '[3,2,1]'
   ```
 - **Proof.** `train/report.*` and the line of the job in `queue ls --all`.
 
@@ -65,7 +68,5 @@ Preconditions: a fresh run. `pose_tcn_action_synthetic_smoke` takes under a minu
 - `Train on it` stays on the project page; `New experiment` goes to the page of the job.
 - One CPU job runs at a time, the rest waits as `queued`. While another run trains its models everything takes several times as long.
 - `queue ls` shows only waiting and running jobs; finished ones need `--all`.
-- `queue add` wants the path of the YAML file. A bare recipe name is accepted and the job then fails with `No such file or directory`. The
-  terminal interface does take names.
 - `B job N` prints the end of the job's log when it fails.
 - Reports are written at the end: open the page again after the job is done.

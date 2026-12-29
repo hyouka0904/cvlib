@@ -29,8 +29,10 @@ Everything below is merged into `main`.
 - ONNX files for every task but video object segmentation and own experiments (D58).
 
 On `claude`, not merged yet:
-- Skill `verify-cvlib` (`.claude/skills/verify-cvlib/`): drives a disposable cvlib as a user does. All five feature files of its map were run
-  literally in fresh instances on Linux.
+- `cvlib` commands take a recipe by name or path and refuse one that does not exist.
+- Skill `verify-cvlib` (`.claude/skills/verify-cvlib/`): drives a disposable cvlib as a user does, on Linux and Windows. Its map covers every
+  page of the GUI, the CLI and the terminal interface; `control.py replay all` runs it, and the workflow `verify-map.yml` does so on both
+  systems when it changes. Not driven, as the machines have none: a camera or network stream, COLMAP.
 
 ## Unfinished items
 **Waiting for a GPU (M7)**: commands and data per item in [gpu-verification.md](docs/en/guides/gpu-verification.md).

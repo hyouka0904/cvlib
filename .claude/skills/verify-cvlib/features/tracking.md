@@ -54,6 +54,25 @@ Preconditions: `$C up $RUN --models`. That run has the pipeline `e2e-poses` (vid
   ```bash
   B snapshot tracking/page
   ```
+- **From a template.** Video, detector and weights are filled in on the page; the check finds nothing missing and the pipeline is saved.
+  ```bash
+  CLI pipeline template track-video --video '{home}/datasets/synthetic_action/videos/action-000.mp4' --recipe yolox_tiny_pose_synthetic --weights '{home}/models/det/best.pt' -o '{home}/boxes.yaml'
+  B open /pipelines
+  B click --role link --name "Track objects in a video"
+  B wait-url 'template=track-video'
+  B wait --testid pipeline-status --has error
+  B open /pipelines
+  B upload --css 'input[type=file]' --file boxes.yaml
+  B wait-url '/pipelines/edit/'
+  B click --role button --name Check --exact
+  B wait --testid pipeline-status --has "ready to run" --timeout 60
+  ```
+- **Command line.** The same video through a detector and a tracker, and the same file as a pipeline; both print what they wrote.
+  ```bash
+  CLI --has HOTA -- track run '{home}/datasets/synthetic_action/videos/action-000.mp4' --recipe yolox_tiny_pose_synthetic --weights '{home}/models/det/best.pt' --gt '{home}/datasets/synthetic_action/videos/action-000/gt/gt.txt' --out '{home}/track' --device cpu
+  CLI pipeline validate '{home}/boxes.yaml'
+  CLI pipeline run '{home}/boxes.yaml' --out '{home}/run' --device cpu
+  ```
 - **Proof.** `tracking/poses.png` (box and skeleton lie on the kite) and `tracking/page.aria.txt`.
 
 ## Gotchas

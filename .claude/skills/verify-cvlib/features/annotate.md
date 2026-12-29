@@ -43,7 +43,8 @@ Preconditions: a fresh run.
   B wait-url 'annotate/\d+'
   B drag 40 30 130 100
   B wait --role heading --name "1 object"
-  B api /api/annotate/items/1
+  B api /api/annotate/items/1 --get annotations.*.label_id --is '[1]'
+  B api /api/annotate/items/1 --get annotations.0.geometry
   ```
 - **Reload.** The box is on the picture again.
   ```bash
@@ -55,7 +56,7 @@ Preconditions: a fresh run.
   ```bash
   B press Enter
   B wait-url 'annotate/2'
-  B api /api/annotate/items/1
+  B api /api/annotate/items/1 --get item.status --is '"done"'
   ```
 - **Undo**, on the second picture: `n_ann` goes from 1 to 0.
   ```bash
@@ -63,13 +64,13 @@ Preconditions: a fresh run.
   B wait --role heading --name "1 object"
   B press Control+z
   B wait --role heading --name "0 objects"
-  B api /api/annotate/items/2
+  B api /api/annotate/items/2 --get item.n_ann --is 0
   ```
 - **Command line.** `annotate ls` lists both projects with their numbers of items. `new` prints the number of the dataset.
   ```bash
   CLI annotate new "cli boxes" --labels kite
   CLI annotate add-images 2 '{home}/datasets/synthetic_action/pose/images'
-  CLI annotate ls
+  CLI --has "cli boxes" -- annotate ls
   ```
 - **Proof.** `annotate/box.png` shows the box; `steps.jsonl` has the stored geometry before and after the reload.
 
