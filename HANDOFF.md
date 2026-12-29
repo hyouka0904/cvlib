@@ -27,14 +27,7 @@ Everything below is merged into `main`.
 - Faster start, statistics, editors and CI (D53, D54, D56).
 - Documents in English and Traditional Chinese with the same parts (D55), checked in CI also when only they change.
 - ONNX files for every task but video object segmentation and own experiments (D58).
-
-On `claude`, not merged yet:
-- `cvlib` commands take a recipe by name or path and refuse one that does not exist.
-- The desktop app on Windows answers again on every page: labelling and models hung, because the server waited in a read on its input.
-- On Windows a finished job is no longer called failed when its libraries die while they are unloaded (D59).
-- Skill `verify-cvlib` (`.claude/skills/verify-cvlib/`): drives a disposable cvlib as a user does, on Linux and Windows. Its map covers every
-  page of the GUI, the CLI and the terminal interface; `control.py replay all` runs it, and the workflow `verify-map.yml` does so on both
-  systems when the map, the app or the scheduler changes. Not driven, as the machines have none: a camera or network stream, COLMAP.
+- The feature map of the skill `verify-cvlib` is replayed on Linux and Windows by `verify-map.yml`; the desktop app and finished jobs work on Windows (D59).
 
 ## Unfinished items
 **Waiting for a GPU (M7)**: commands and data per item in [gpu-verification.md](docs/en/guides/gpu-verification.md).
@@ -51,6 +44,7 @@ On `claude`, not merged yet:
 **Needs a machine we do not have here**
 - macOS; `cvlib-setup.exe`, the look and the notifications of the app on a real desktop; `--torch auto` with an NVIDIA card; large 3-D files in the app window.
 - A physical camera or an RTSP server (only an HTTP stream and a simulated camera were used).
+- COLMAP: the feature map does not drive it, nor a camera or a network stream.
 
 **Needs blocked hosts** (`download.pytorch.org`, `download.openmmlab.com`)
 - Fetch `fcos_r50_fpn_torchvision`, `resnet18_imagenet_tv` and `rtmdet_*`, record the full SHA-256 and check that every tensor loads. LPIPS with the published weights.
