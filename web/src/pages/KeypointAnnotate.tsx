@@ -1,7 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import clsx from "clsx";
-import { useCallback, useEffect, useRef, useState, type PointerEvent as RPointerEvent } from "react";
-import { flushSync } from "react-dom";
+import { useEffect, useRef, useState, type PointerEvent as RPointerEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 
@@ -11,8 +10,9 @@ import { FrameBar, neighbourFrame, TracksPanel, type TrackScope } from "../compo
 import { gone, InstanceList, Instances, type Inst } from "../components/KeypointShapes";
 import { ItemPeople } from "../components/PeoplePanel";
 import { Button, ErrorBox, Loading, Tag } from "../components/ui";
-import { ann, STATUS_TONE, type Ann, type DatasetInfo, type Item, type ItemStatus } from "../lib/annotate";
-import { adopt, inConflict, loadTheirs, Superseded } from "../lib/conflict";
+import { ann, STATUS_TONE, type Ann, type DatasetInfo } from "../lib/annotate";
+import { inConflict } from "../lib/conflict";
+import { useEditing } from "../lib/editing";
 import {
   acceptPoint, asPending, attrsOf, blankAttrs, clearPoint, kpColor, nextFree, pendingPoints, points, rejectPoint, resolveAll, setPoint, toggleVisibility,
   type KpAttrs, type Skeleton,
@@ -22,7 +22,6 @@ import { typesText } from "../components/MaskStage";
 
 const HISTORY = 50;
 const MIN_BOX = 2;
-type SaveState = "saved" | "dirty" | "saving" | "error";
 type Mode = "point" | "box";
 type Drag =
   | { kind: "draw"; x: number; y: number; cx: number; cy: number }
@@ -38,6 +37,11 @@ export function clampMove(start: number, size: number, extent: number): number {
 
 const NO_SKELETON: Skeleton = { keypoints: [], edges: [], flip_pairs: [] };
 const NO_FRAMES = { frames: [], tracks: [] };
+interface Labels { insts: Inst[]; others: Ann[] } // others: annotations this editor does not show (kept as they are)
+const NO_LABELS: Labels = { insts: [], others: [] };
+const toAnns = ({ insts, others }: Labels): Ann[] => [
+  ...others, ...insts.map(({ ann: a, attrs }) => ({ ...a, attributes: { ...a.attributes, ...attrs } })),
+];
 
 /** The keypoint annotator: instance boxes with the skeleton's points, placed and dragged in order; per-point
  * visibility (visible / occluded / unlabelled) and per-point review of predicted (pending) points. A video is
@@ -54,136 +58,64 @@ export function KeypointAnnotate({ id, walk, dataset }: { id: number; walk?: str
   const [params, setParams] = useSearchParams();
   const wanted = Math.max(0, Math.floor(Number(params.get("frame")) || 0));
   const data = useQuery({ queryKey: ["ann", "item", id, walk, wanted], queryFn: () => ann.item(id, walk, wanted), staleTime: 0, gcTime: 0, refetchOnReconnect: false });
-  const [frame, setFrame] = useState(0); // the frame the shown instances belong to
-  const [item, setItem] = useState<Item | null>(null);
-  const [insts, setInsts] = useState<Inst[]>([]);
-  const [others, setOthers] = useState<Ann[]>([]); // annotations this editor does not show (kept as they are)
-  const [past, setPast] = useState<Inst[][]>([]);
-  const [future, setFuture] = useState<Inst[][]>([]);
   const [sel, setSel] = useState<number | null>(null);
   const [active, setActive] = useState<number>(0);
   const [mode, setMode] = useState<Mode>("box");
-  const [save, setSave] = useState<SaveState>("saved");
-  const [dirty, setDirty] = useState(false);
-  const [message, setMessage] = useState("");
   const [zoom, setZoom] = useState(1);
   const [showEdges, setShowEdges] = useState(true);
   const [showNames, setShowNames] = useState(false);
   const [strip, setStrip] = useState(true);
   const [drag, setDrag] = useState<Drag | null>(null);
 
+  const editing = useEditing<Labels>(walk, {
+    delay: 1200, limit: HISTORY, refetch: data.refetch,
+    send: async ({ item: it, frame: at, value, status }) => {
+      const st = status ?? (it.status === "unlabeled" && value.insts.length ? "in_progress" : undefined);
+      return (await (at != null ? ann.save(it.id, toAnns(value), st, at) : ann.save(it.id, toAnns(value), st))).item;
+    },
+    saved: (it) => {
+      if (it.kind === "video") void qc.invalidateQueries({ queryKey: ["ann", "kpt-frames", it.id] });
+      void qc.invalidateQueries({ queryKey: ["ann", "stats"] });
+    },
+  });
+  const { session, item, save, go, message, setMessage } = editing;
+  const { insts } = editing.value ?? NO_LABELS;
+  const frame = editing.frame ?? 0; // the frame the shown instances belong to
   const video = item?.kind === "video";
   const index = useQuery({ queryKey: ["ann", "kpt-frames", id], queryFn: () => ann.keypointFrames(id), enabled: video, staleTime: 0 });
   const idx = index.data ?? NO_FRAMES;
   const wantTrack = useRef<number | null>(null); // the track to select again on the next frame
 
-  const latest = useRef({ insts, others, dirty, item, frame });
-  latest.current = { insts, others, dirty, item, frame };
-
-  const toAnns = (list: Inst[], rest: Ann[]): Ann[] => [
-    ...rest, ...list.map(({ ann: a, attrs }) => ({ ...a, attributes: { ...a.attributes, ...attrs } })),
-  ];
-
-  /** Saves run one at a time, in order; each saves the instances as they were when it was asked for. */
-  const queue = useRef<Promise<unknown>>(Promise.resolve());
-  const old = useRef(0); // how often the labels of somebody else took the place of ours
-  const [again, setAgain] = useState(0); // loaded a second time, with the labels of somebody else
-  const reload = useRef<() => Promise<unknown>>(data.refetch);
-  reload.current = data.refetch;
-  const flush = useCallback((statusChange?: ItemStatus): Promise<boolean> => {
-    const snap = latest.current, made = old.current;
-    const run = async (): Promise<boolean> => {
-      if (made !== old.current && snap.item?.id === latest.current.item?.id && snap.frame === latest.current.frame) return false;
-      const { insts: list, others: rest, dirty: d, item: it, frame: at } = snap;
-      if (!it || (!d && !statusChange)) return true;
-      const open = () => latest.current.item?.id === it.id && latest.current.frame === at;
-      if (open()) setSave("saving");
-      try {
-        const st = statusChange ?? (it.status === "unlabeled" && list.length ? "in_progress" : undefined);
-        const res = await (it.kind === "video" ? ann.save(it.id, toAnns(list, rest), st, at) : ann.save(it.id, toAnns(list, rest), st));
-        if (latest.current.item?.id === it.id) setItem(res.item);
-        if (open()) {
-          if (latest.current.insts === list) { setDirty(false); setSave("saved"); } else setSave("dirty");
-        }
-        if (it.kind === "video") void qc.invalidateQueries({ queryKey: ["ann", "kpt-frames", it.id] });
-        void qc.invalidateQueries({ queryKey: ["ann", "items"] });
-        void qc.invalidateQueries({ queryKey: ["ann", "dataset"] });
-        void qc.invalidateQueries({ queryKey: ["ann", "stats"] });
-        return true;
-      } catch (e) {
-        if (e instanceof Superseded) {
-          old.current += 1; // saves asked for meanwhile were made on the old version too
-          if (open()) { latest.current.dirty = false; setDirty(false); await loadTheirs(async () => { await reload.current(); flushSync(() => setAgain((n) => n + 1)); }); }
-          return false;
-        }
-        if (open()) setSave("error");
-        setMessage(e instanceof Error ? e.message : String(e));
-        return false;
-      }
-    };
-    const p = queue.current.then(run, run);
-    queue.current = p.catch(() => undefined);
-    return p;
-  }, [qc]); // eslint-disable-line react-hooks/exhaustive-deps
-
   useEffect(() => {
     if (!data.data) return;
     const it = data.data.item;
-    adopt(it.id, data.data.version, it.kind === "video" ? wanted : undefined);
-    if (latest.current.item && (latest.current.item.id !== it.id || latest.current.frame !== wanted)) void flush();
-    const kp = data.data.annotations.filter((a) => a.shape_type === "keypoints");
-    const list = kp.map((a) => ({ ann: a, attrs: attrsOf(a, K) }));
-    const rest = data.data.annotations.filter((a) => a.shape_type !== "keypoints");
-    latest.current = { insts: list, others: rest, dirty: false, item: it, frame: wanted };
-    setFrame(wanted); setItem(it); setInsts(list); setOthers(rest); setPast([]); setFuture([]); setDirty(false); setSave("saved");
+    if (session.state.item && session.state.item.id !== it.id) wantTrack.current = null;
+    session.open({
+      item: it, frame: it.kind === "video" ? wanted : undefined, version: data.data.version,
+      value: {
+        insts: data.data.annotations.filter((a) => a.shape_type === "keypoints").map((a) => ({ ann: a, attrs: attrsOf(a, K) })),
+        others: data.data.annotations.filter((a) => a.shape_type !== "keypoints"),
+      },
+    });
+    const list = session.state.value!.insts;
     const same = list.findIndex((x) => !gone(x) && x.ann.track_id != null && x.ann.track_id === wantTrack.current);
     const first = same >= 0 ? same : list.findIndex((x) => !gone(x));
     setSel(first >= 0 ? first : null);
     if (same < 0) setActive(first >= 0 ? nextFree(list[first].attrs) ?? 0 : 0); // following a track: keep the point
     setMode(list.length ? "point" : "box");
     setMessage("");
-  }, [data.data, again]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [data.data, editing.again]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  useEffect(() => {
-    if (!dirty) return;
-    const h = window.setTimeout(() => void flush(), 1200);
-    return () => window.clearTimeout(h);
-  }, [dirty, insts, flush]);
-  useEffect(() => () => { void flush(); }, [flush]);
-  useEffect(() => {
-    const warn = (e: BeforeUnloadEvent) => { if (latest.current.dirty) e.preventDefault(); };
-    window.addEventListener("beforeunload", warn);
-    return () => window.removeEventListener("beforeunload", warn);
-  }, []);
-
-  const go = useCallback(async (target: number | null | undefined, statusChange?: ItemStatus) => {
-    const ok = await flush(statusChange);
-    if (!ok) return;
-    if (target != null) wantTrack.current = null;
-    if (target != null) navigate(`/annotate/${target}${walk ? `?${walk}` : ""}`);
-    else if (statusChange) setMessage(t("annotate.end"));
-  }, [flush, navigate, walk, t]);
-
-  /** Commit a new list of instances (``record`` false: a drag in progress, recorded once at its start). */
-  const edit = useCallback((next: Inst[], record = true) => {
-    if (record) { setPast((p) => [...p.slice(-(HISTORY - 1)), latest.current.insts]); setFuture([]); }
-    setInsts(next); setDirty(true); setSave("dirty");
-  }, []);
-  const editAttrs = (inst: number, f: (a: KpAttrs) => KpAttrs, record = true) => {
-    const cur = latest.current.insts;
+  /** Commit a new list of instances; ``group``: see :meth:`Editing.edit`. */
+  const edit = (next: Inst[], group?: number) => session.state.value && session.edit({ ...session.state.value, insts: next }, group);
+  const editAttrs = (inst: number, f: (a: KpAttrs) => KpAttrs, group?: number) => {
+    const cur = session.state.value?.insts ?? [];
     const nextA = f(cur[inst].attrs);
     if (nextA === cur[inst].attrs) return;
-    edit(cur.map((x, j) => (j === inst ? { ...x, attrs: nextA } : x)), record);
+    edit(cur.map((x, j) => (j === inst ? { ...x, attrs: nextA } : x)), group);
   };
-  const undo = () => {
-    if (!past.length) return;
-    setFuture((f) => [insts, ...f]); setInsts(past[past.length - 1]); setPast((p) => p.slice(0, -1)); setDirty(true); setSave("dirty");
-    setSel((s) => (s != null && s < past[past.length - 1].length ? s : null));
-  };
-  const redo = () => {
-    if (!future.length) return;
-    setPast((p) => [...p, insts]); setInsts(future[0]); setFuture((f) => f.slice(1)); setDirty(true); setSave("dirty");
-  };
+  const undo = () => { session.undo(); setSel((n) => (n != null && n < (session.state.value?.insts.length ?? 0) ? n : null)); };
+  const redo = () => session.redo();
 
   const removeInst = (i: number) => {
     const x = insts[i];
@@ -205,7 +137,7 @@ export function KeypointAnnotate({ id, walk, dataset }: { id: number; walk?: str
       if (n >= 0) setSel(n);
       return;
     }
-    if (!(await flush())) return;
+    if (!(await session.flush())) return;
     setParams((p) => { const n = new URLSearchParams(p); n.set("frame", String(to)); return n; }, { replace: true });
   };
   const usedHere = new Set(insts.filter((x) => !gone(x)).map((x) => x.ann.track_id));
@@ -220,8 +152,8 @@ export function KeypointAnnotate({ id, walk, dataset }: { id: number; walk?: str
     const at = frame;
     try {
       const prev = await ann.item(item.id, undefined, before);
-      if (latest.current.item?.id !== item.id || latest.current.frame !== at) return;
-      const cur = latest.current.insts;
+      if (!session.holds(item.id, at)) return;
+      const cur = session.state.value!.insts;
       const have = new Set(cur.map((x) => x.ann.track_id));
       const add = prev.annotations.filter((a) => a.shape_type === "keypoints" && !a.attributes?._deleted && !have.has(a.track_id)).map((a) => {
         const attrs = asPending(attrsOf(a, K));
@@ -233,7 +165,7 @@ export function KeypointAnnotate({ id, walk, dataset }: { id: number; walk?: str
     } catch (e) { setMessage(e instanceof Error ? e.message : String(e)); }
   };
   const changeTrack = async (to: number, scope: TrackScope) => {
-    if (!item || selTrack == null || !(await flush())) return;
+    if (!item || selTrack == null || !(await session.flush())) return;
     try {
       const range = scope === "all" ? {} : scope === "rest" ? { start: frame } : { start: frame, end: frame };
       await ann.changeTrack(item.id, { track_id: selTrack, to, ...range });
@@ -268,6 +200,7 @@ export function KeypointAnnotate({ id, walk, dataset }: { id: number; walk?: str
     setActive(nextFree(nextA, active) ?? active);
   };
 
+  const dragNo = useRef(0); // the moves of one drag are one step to undo
   const onDown = (e: RPointerEvent<HTMLDivElement>) => {
     if (e.button !== 0 || !item) return;
     const [x, y] = toImage(e);
@@ -280,14 +213,14 @@ export function KeypointAnnotate({ id, walk, dataset }: { id: number; walk?: str
     e.stopPropagation();
     canvasRef.current?.setPointerCapture(e.pointerId);
     setSel(inst); setActive(i); setMode("point");
-    setPast((p) => [...p.slice(-(HISTORY - 1)), insts]); setFuture([]);
+    dragNo.current += 1;
     setDrag({ kind: "point", inst, i, moved: false });
   };
   const startCorner = (e: RPointerEvent, inst: number, corner: number) => {
     if (e.button !== 0) return;
     e.stopPropagation();
     canvasRef.current?.setPointerCapture(e.pointerId);
-    setPast((p) => [...p.slice(-(HISTORY - 1)), insts]); setFuture([]);
+    dragNo.current += 1;
     setDrag({ kind: "corner", inst, corner, geom: [...insts[inst].ann.geometry], moved: false });
   };
   const startMove = (e: RPointerEvent, inst: number) => {
@@ -296,7 +229,7 @@ export function KeypointAnnotate({ id, walk, dataset }: { id: number; walk?: str
     canvasRef.current?.setPointerCapture(e.pointerId);
     const [x, y] = toImage(e);
     setSel(inst);
-    setPast((p) => [...p.slice(-(HISTORY - 1)), insts]); setFuture([]);
+    dragNo.current += 1;
     setDrag({ kind: "move", inst, x, y, geom: [...insts[inst].ann.geometry], moved: false });
   };
   const onPoint = useStable(startPoint), onCorner = useStable(startCorner), onBox = useStable(startMove), onRemove = useStable(removeInst);
@@ -306,7 +239,7 @@ export function KeypointAnnotate({ id, walk, dataset }: { id: number; walk?: str
     const [x, y] = toImage(e);
     if (drag.kind === "draw") setDrag({ ...drag, cx: x, cy: y });
     else if (drag.kind === "point") {
-      editAttrs(drag.inst, (a) => setPoint(a, drag.i, x, y), false);
+      editAttrs(drag.inst, (a) => setPoint(a, drag.i, x, y), dragNo.current);
       if (!drag.moved) setDrag({ ...drag, moved: true });
     } else if (drag.kind === "corner") {
       const [gx, gy, gw, gh] = drag.geom;
@@ -315,13 +248,13 @@ export function KeypointAnnotate({ id, walk, dataset }: { id: number; walk?: str
       // never thinner than MIN_BOX: the server refuses a box without width or height, and every save would fail
       const g = [Math.min(...xs), Math.min(...ys), Math.max(Math.abs(xs[1] - xs[0]), MIN_BOX), Math.max(Math.abs(ys[1] - ys[0]), MIN_BOX)]
         .map((v) => Math.round(v * 100) / 100);
-      edit(insts.map((it, j) => (j === drag.inst ? { ...it, ann: { ...it.ann, geometry: g, source: "manual" } } : it)), false);
+      edit(insts.map((it, j) => (j === drag.inst ? { ...it, ann: { ...it.ann, geometry: g, source: "manual" } } : it)), dragNo.current);
       if (!drag.moved) setDrag({ ...drag, moved: true });
     } else if (drag.kind === "move") {
       const [gx, gy, gw, gh] = drag.geom;
       const dx = x - drag.x, dy = y - drag.y;
       const g = [clampMove(gx + dx, gw, W), clampMove(gy + dy, gh, H), gw, gh].map((v) => Math.round(v * 100) / 100);
-      edit(insts.map((it, j) => (j === drag.inst ? { ...it, ann: { ...it.ann, geometry: g, source: "manual" } } : it)), false);
+      edit(insts.map((it, j) => (j === drag.inst ? { ...it, ann: { ...it.ann, geometry: g, source: "manual" } } : it)), dragNo.current);
       if (!drag.moved) setDrag({ ...drag, moved: true });
     }
   };
@@ -339,8 +272,6 @@ export function KeypointAnnotate({ id, walk, dataset }: { id: number; walk?: str
         edit([...insts, { ann: a, attrs: blankAttrs(K) }]);
         setSel(insts.length); setActive(0); setMode("point");
       }
-    } else if (!drag.moved) {
-      setPast((p) => p.slice(0, -1)); // a click only selects; nothing changed
     }
     setDrag(null);
   };
@@ -353,7 +284,7 @@ export function KeypointAnnotate({ id, walk, dataset }: { id: number; walk?: str
     const k = e.key.toLowerCase();
     if ((e.ctrlKey || e.metaKey) && k === "z") { e.preventDefault(); if (e.shiftKey) redo(); else undo(); return; }
     if ((e.ctrlKey || e.metaKey) && k === "y") { e.preventDefault(); redo(); return; }
-    if ((e.ctrlKey || e.metaKey) && k === "s") { e.preventDefault(); void flush(); return; }
+    if ((e.ctrlKey || e.metaKey) && k === "s") { e.preventDefault(); void session.flush(); return; }
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     if (e.key === "Enter") { e.preventDefault(); void go(data.data?.next, e.shiftKey ? "reviewed" : "done"); return; }
     if (k === "b") { setMode("box"); return; }
@@ -396,7 +327,7 @@ export function KeypointAnnotate({ id, walk, dataset }: { id: number; walk?: str
     { id: "kp:done", group: g, label: t("annotate.mark_done"), hint: "Enter", run: () => void go(data.data?.next, "done") },
     { id: "kp:accept", group: g, label: t("kpt.accept_all"), hint: "Shift+A", run: () => acceptAll(true) },
     { id: "kp:reject", group: g, label: t("kpt.reject_all"), run: () => acceptAll(false) },
-    { id: "kp:back", group: g, label: t("annotate.back"), run: () => void flush().then(() => navigate(`/data/${dataset.id}`)) },
+    { id: "kp:back", group: g, label: t("annotate.back"), run: () => void session.flush().then(() => navigate(`/data/${dataset.id}`)) },
   ];
   usePageCommands("annotate", commands);
 
@@ -411,7 +342,7 @@ export function KeypointAnnotate({ id, walk, dataset }: { id: number; walk?: str
   return (
     <div className="flex h-full flex-col">
       <header className="flex h-14 shrink-0 items-center gap-2 border-b border-line bg-panel px-3">
-        <Link to={`/data/${dataset.id}`} onClick={() => void flush()} className="shrink-0 text-sm no-underline">← {dataset.name}</Link>
+        <Link to={`/data/${dataset.id}`} onClick={() => void session.flush()} className="shrink-0 text-sm no-underline">← {dataset.name}</Link>
         <span className="min-w-0 truncate text-sm" title={item.path}>{item.name}</span>
         <Tag tone={STATUS_TONE[item.status]}>{t(`data.s_${item.status}`)}</Tag>
         <ItemPeople item={item} />
@@ -423,9 +354,9 @@ export function KeypointAnnotate({ id, walk, dataset }: { id: number; walk?: str
               className={clsx("h-9 px-3 text-[13px]", mode === m ? "bg-hover text-text" : "text-muted hover:text-text")} data-testid={`kpt-mode-${m}`}>{t(`kpt.mode_${m}`)}</button>
           ))}
         </div>
-        <button type="button" onClick={undo} disabled={!past.length} title="Ctrl+Z" className="h-9 rounded-lg px-2 text-sm text-muted hover:bg-hover disabled:opacity-40">{t("annotate.undo")}</button>
-        <button type="button" onClick={redo} disabled={!future.length} title="Ctrl+Shift+Z" className="h-9 rounded-lg px-2 text-sm text-muted hover:bg-hover disabled:opacity-40">{t("annotate.redo")}</button>
-        <Button onClick={() => void flush()} disabled={save === "saving"}>{t("common.save")}</Button>
+        <button type="button" onClick={undo} disabled={!editing.canUndo} title="Ctrl+Z" className="h-9 rounded-lg px-2 text-sm text-muted hover:bg-hover disabled:opacity-40">{t("annotate.undo")}</button>
+        <button type="button" onClick={redo} disabled={!editing.canRedo} title="Ctrl+Shift+Z" className="h-9 rounded-lg px-2 text-sm text-muted hover:bg-hover disabled:opacity-40">{t("annotate.redo")}</button>
+        <Button onClick={() => void session.flush()} disabled={save === "saving"}>{t("common.save")}</Button>
         <button type="button" onClick={() => void go(data.data?.next, "done")} title="Enter" className="h-9 rounded-lg bg-accent px-3 text-sm font-bold text-accent-ink hover:bg-accent-hi">{t("annotate.mark_done")}</button>
       </header>
       <div className="flex min-h-0 flex-1">

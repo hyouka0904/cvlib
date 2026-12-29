@@ -1,7 +1,6 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import clsx from "clsx";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { flushSync } from "react-dom";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate } from "react-router-dom";
 
@@ -10,8 +9,9 @@ import { Strip } from "../components/ItemStrip";
 import { Choice, Layer, MAX_BRUSH, MaskStage, PREVIEW, SHAPE_KEYS, SHAPES, typesText, useRegion, type Size } from "../components/MaskStage";
 import { ItemPeople } from "../components/PeoplePanel";
 import { Button, ErrorBox, Loading, Tag } from "../components/ui";
-import { ann, STATUS_TONE, type DatasetInfo, type Item, type ItemStatus } from "../lib/annotate";
-import { adopt, inConflict, loadTheirs, Superseded } from "../lib/conflict";
+import { ann, STATUS_TONE, type DatasetInfo, type Item } from "../lib/annotate";
+import { inConflict } from "../lib/conflict";
+import { useEditing } from "../lib/editing";
 import { classPixels, isStuff, mergeStuff, segmentColor, targetSegment, type SegmentTable } from "../lib/segments";
 import {
   acceptPending, fillChanges, fillRegion, histogram, proposeRegion, rejectPending, UNLABELLED, visiblePending,
@@ -25,7 +25,6 @@ const TOOL_KEYS: Record<MaskTool, string> = { fill: "f", erase: "e", accept: "a"
 const HISTORY = 30;
 
 interface Layers { label: Uint8Array; pending: Uint8Array; table: SegmentTable } // table: the class of every value in the masks
-type SaveState = "saved" | "dirty" | "saving" | "error";
 
 export const RULE_KEY = "cvlib.mask.rule", OPACITY_KEY = "cvlib.mask.opacity";
 
@@ -34,20 +33,13 @@ export const RULE_KEY = "cvlib.mask.rule", OPACITY_KEY = "cvlib.mask.opacity";
 export function MaskAnnotate({ id, walk, dataset }: { id: number; walk?: string; dataset: DatasetInfo }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
-  const qc = useQueryClient();
   const classes = dataset.project.labels;
   const panoptic = dataset.project.task === "panoptic";
   const byId = useMemo(() => new Map(classes.map((c) => [c.id, c])), [classes]);
   const classTable = useMemo<SegmentTable>(() => Object.fromEntries(classes.map((c) => [c.id, c.id])), [classes]); // semantic: a value is its class
 
   const data = useQuery({ queryKey: ["ann", "item", id, walk], queryFn: () => ann.item(id, walk), staleTime: 0, gcTime: 0, refetchOnReconnect: false });
-  const [item, setItem] = useState<Item | null>(null);
   const [size, setSize] = useState<Size | null>(null);
-  const [layers, setLayers] = useState<Layers | null>(null);
-  const [past, setPast] = useState<Layers[]>([]);
-  const [future, setFuture] = useState<Layers[]>([]);
-  const [dirty, setDirty] = useState({ label: false, pending: false });
-  const [save, setSave] = useState<SaveState>("saved");
   const [loadError, setLoadError] = useState<unknown>(null);
   const [tool, setTool] = useState<MaskTool>("fill");
   const [current, setCurrent] = useState<number | null>(classes[0]?.id ?? null);
@@ -56,75 +48,35 @@ export function MaskAnnotate({ id, walk, dataset }: { id: number; walk?: string;
   const [showPending, setShowPending] = useState(true);
   const [object, setObject] = useState<number | null>(null); // panoptic: the object that takes new pixels; null: a new one
   const [zoom, setZoom] = useState(1);
-  const [message, setMessage] = useState("");
   const [strip, setStrip] = useState(true);
   const setRule = (r: OverlapRule) => { setRuleState(r); localStorage.setItem(RULE_KEY, r); };
   const setOpacity = (v: number) => { setOpacityState(v); localStorage.setItem(OPACITY_KEY, String(v)); };
+
+  const editing = useEditing<Layers>(walk, {
+    delay: 1500, limit: HISTORY, refetch: data.refetch,
+    send: async ({ item: it, value: l, stored, status }) => {
+      if (panoptic) return ann.saveSegments(it.id, l.label, l.pending, l.table, status);
+      const label = !stored || l.label !== stored.label || !!status;
+      let next: Item = it;
+      if (l.pending !== stored?.pending) next = await ann.saveMask(it.id, l.pending, "pending");
+      if (label) next = await ann.saveMask(it.id, l.label, "label", status ?? (it.status === "unlabeled" ? "in_progress" : undefined));
+      return next;
+    },
+  });
+  const { session, item, value: layers, save, go, message, setMessage } = editing;
 
   const applyRef = useRef<(region: Uint8Array) => void>(() => {});
   const r = useRegion({ size, assist: (clicks, box) => ann.assist(item!.id, clicks, box), onStroke: (m) => applyRef.current(m), onMessage: setMessage });
   const { region, reset: resetShape, shape } = r;
   const pickClass = (c: number) => { setCurrent(c); setObject(null); setTool("fill"); };
 
-  const latest = useRef({ layers, dirty, item });
-  latest.current = { layers, dirty, item };
-
-  /** Save what changed; ``statusChange`` also sets the image status (done, reviewed...). Saves run one at a time,
-   * in order (the server never gets an older mask after a newer one), and each saves the layers as they were when
-   * it was asked for; an edit made while it runs stays unsaved and is saved next. */
-  const queue = useRef<Promise<unknown>>(Promise.resolve());
-  const old = useRef(0); // how often the labels of somebody else took the place of ours
-  const [again, setAgain] = useState(0); // loaded a second time, with the labels of somebody else
-  const reload = useRef<() => Promise<unknown>>(data.refetch);
-  reload.current = data.refetch;
-  const flush = useCallback((statusChange?: ItemStatus): Promise<boolean> => {
-    const snap = latest.current, made = old.current;
-    const run = async (): Promise<boolean> => {
-      if (made !== old.current && snap.item?.id === latest.current.item?.id) return false;
-      const { layers: l, dirty: d, item: it } = snap;
-      if (!l || !it || (!d.label && !d.pending && !statusChange)) return true;
-      if (latest.current.item?.id === it.id) setSave("saving");
-      try {
-        let next = it;
-        if (panoptic) next = await ann.saveSegments(it.id, l.label, l.pending, l.table, statusChange);
-        else {
-          if (d.pending) await ann.saveMask(it.id, l.pending, "pending");
-          if (d.label || statusChange) next = await ann.saveMask(it.id, l.label, "label", statusChange ?? (it.status === "unlabeled" ? "in_progress" : undefined));
-        }
-        if (latest.current.item?.id === it.id) {
-          setItem(next);
-          if (latest.current.layers === l) { setDirty({ label: false, pending: false }); setSave("saved"); } else setSave("dirty");
-        }
-        void qc.invalidateQueries({ queryKey: ["ann", "items"] });
-        void qc.invalidateQueries({ queryKey: ["ann", "dataset"] });
-        return true;
-      } catch (e) {
-        if (e instanceof Superseded) {
-          old.current += 1; // saves asked for meanwhile were made on the old version too
-          if (latest.current.item?.id === it.id) await loadTheirs(async () => { await reload.current(); flushSync(() => setAgain((n) => n + 1)); });
-          return false;
-        }
-        if (latest.current.item?.id === it.id) setSave("error");
-        setMessage(e instanceof Error ? e.message : String(e));
-        return false;
-      }
-    };
-    const p = queue.current.then(run, run);
-    queue.current = p.catch(() => undefined);
-    return p;
-  }, [qc, panoptic]);
-
   // load both layers of the image (a fresh image: zeros, nothing labelled)
   useEffect(() => {
     if (!data.data) return;
     let live = true;
     const it = data.data.item;
-    adopt(it.id, data.data.version);
-    // another image opened without go() (browser back / forward): save the edits of the one it replaces
-    if (latest.current.item && latest.current.item.id !== it.id) void flush();
-    latest.current = { layers: null, dirty: { label: false, pending: false }, item: it }; // before that save runs
-    setItem(it);
-    setLayers(null); setPast([]); setFuture([]); resetShape(); setObject(null); setDirty({ label: false, pending: false }); setSave("saved");
+    session.open({ item: it, value: null, version: data.data.version });
+    setSize(null); resetShape(); setObject(null);
     setLoadError(null);
     if (it.kind === "video") return;
     const table = panoptic ? Object.fromEntries(data.data.annotations.filter((a) => a.shape_type === "mask").map((a) => [a.geometry[0], a.label_id])) : classTable;
@@ -132,51 +84,13 @@ export function MaskAnnotate({ id, walk, dataset }: { id: number; walk?: string;
       if (!live) return;
       if (!l.width || !l.height) throw new Error(t("mask.no_size", { name: it.name })); // the file cannot be read
       setSize({ w: l.width, h: l.height });
-      setLayers({ label: l.data, pending: p.data, table });
+      session.open({ item: it, value: { label: l.data, pending: p.data, table } });
     }).catch((e) => live && setLoadError(e));
     return () => { live = false; };
-  }, [data.data, again]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [data.data, editing.again]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // autosave a moment after the last edit, and when leaving the page
-  useEffect(() => {
-    if (!dirty.label && !dirty.pending) return;
-    const h = window.setTimeout(() => void flush(), 1500);
-    return () => window.clearTimeout(h);
-  }, [dirty, layers, flush]);
-  useEffect(() => () => { void flush(); }, [flush]);
-  useEffect(() => { // closing the tab cannot wait for a save: ask first while edits are unsaved
-    const warn = (e: BeforeUnloadEvent) => { if (latest.current.dirty.label || latest.current.dirty.pending) e.preventDefault(); };
-    window.addEventListener("beforeunload", warn);
-    return () => window.removeEventListener("beforeunload", warn);
-  }, []);
-
-  const go = useCallback(async (target: number | null | undefined, statusChange?: ItemStatus) => {
-    if (statusChange && !latest.current.layers) return; // still loading: moving on now would not set the status
-    const ok = await flush(statusChange);
-    if (!ok) return;
-    if (target != null) navigate(`/annotate/${target}${walk ? `?${walk}` : ""}`);
-    else if (statusChange) setMessage(t("annotate.end"));
-  }, [flush, navigate, walk, t]);
-
-  const edit = useCallback((next: Layers, what: { label?: boolean; pending?: boolean }) => {
-    setLayers((cur) => {
-      if (cur) setPast((p) => [...p.slice(-(HISTORY - 1)), cur]);
-      return next;
-    });
-    setFuture([]);
-    setDirty((d) => ({ label: d.label || !!what.label, pending: d.pending || !!what.pending }));
-    setSave("dirty");
-  }, []);
-  const undo = () => {
-    if (!layers || !past.length) return;
-    setFuture((f) => [layers, ...f]); setLayers(past[past.length - 1]); setPast((p) => p.slice(0, -1));
-    setDirty({ label: true, pending: true }); setSave("dirty");
-  };
-  const redo = () => {
-    if (!layers || !future.length) return;
-    setPast((p) => [...p, layers]); setLayers(future[0]); setFuture((f) => f.slice(1));
-    setDirty({ label: true, pending: true }); setSave("dirty");
-  };
+  const edit = (next: Layers) => session.edit(next);
+  const undo = () => session.undo(), redo = () => session.redo();
 
   // the value that new pixels get: the class, or the segment of a panoptic image
   const value = useMemo(() => {
@@ -204,12 +118,12 @@ export function MaskAnnotate({ id, walk, dataset }: { id: number; walk?: string;
     if (!layers) return;
     if (tool === "fill" && current != null) {
       if (value == null) { setMessage(t("mask.full")); return; }
-      edit({ ...layers, label: fillRegion(layers.label, region, value, rule), table: { ...layers.table, [value]: current } }, { label: true });
+      edit({ ...layers, label: fillRegion(layers.label, region, value, rule), table: { ...layers.table, [value]: current } });
       // strokes go on with the same object; the next polygon or click is another one
       if (panoptic && shape === "brush" && !isStuff(byId.get(current))) setObject(value);
-    } else if (tool === "erase") edit({ ...layers, label: fillRegion(layers.label, region, UNLABELLED, "overwrite") }, { label: true });
-    else if (tool === "accept") edit(accepted(layers, region), { label: true, pending: true });
-    else if (tool === "reject") edit({ ...layers, pending: rejectPending(layers.pending, region) }, { pending: true });
+    } else if (tool === "erase") edit({ ...layers, label: fillRegion(layers.label, region, UNLABELLED, "overwrite") });
+    else if (tool === "accept") edit(accepted(layers, region));
+    else if (tool === "reject") edit({ ...layers, pending: rejectPending(layers.pending, region) });
     resetShape();
   };
   applyRef.current = applyRegion;
@@ -217,17 +131,17 @@ export function MaskAnnotate({ id, walk, dataset }: { id: number; walk?: string;
   /** Keep a smart selection as a prediction: a person accepts or rejects it later, like a model's. */
   const propose = () => {
     if (!region || !layers || current == null || value == null) return;
-    edit({ ...layers, pending: proposeRegion(layers.label, layers.pending, region, value), table: { ...layers.table, [value]: current } }, { pending: true });
+    edit({ ...layers, pending: proposeRegion(layers.label, layers.pending, region, value), table: { ...layers.table, [value]: current } });
     resetShape();
   };
 
-  const acceptAll = () => layers && edit(accepted(layers, null), { label: true, pending: true });
-  const rejectAll = () => layers && edit({ ...layers, pending: rejectPending(layers.pending) }, { pending: true });
+  const acceptAll = () => layers && edit(accepted(layers, null));
+  const rejectAll = () => layers && edit({ ...layers, pending: rejectPending(layers.pending) });
   const fillRest = () => {
     if (!layers || current == null || value == null) return;
-    edit({ ...layers, label: fillRegion(layers.label, new Uint8Array(layers.label.length).fill(1), value, "keep"), table: { ...layers.table, [value]: current } }, { label: true });
+    edit({ ...layers, label: fillRegion(layers.label, new Uint8Array(layers.label.length).fill(1), value, "keep"), table: { ...layers.table, [value]: current } });
   };
-  const clearAll = () => layers && edit({ ...layers, label: new Uint8Array(layers.label.length) }, { label: true });
+  const clearAll = () => layers && edit({ ...layers, label: new Uint8Array(layers.label.length) });
 
   // ------------------------------------------------------------------ objects of a panoptic image
   const pickObject = (k: number) => {
@@ -240,13 +154,13 @@ export function MaskAnnotate({ id, walk, dataset }: { id: number; walk?: string;
     if (k) pickObject(k);
   };
   const removeObject = (k: number) => {
-    if (layers) edit({ ...layers, label: layers.label.map((v) => (v === k ? UNLABELLED : v)) }, { label: true });
+    if (layers) edit({ ...layers, label: layers.label.map((v) => (v === k ? UNLABELLED : v)) });
     setObject(null);
   };
   const relabelObject = (k: number, c: number) => {
     if (!layers) return;
     const table = { ...layers.table, [k]: c };
-    edit({ ...layers, table, label: mergeStuff(layers.label, table, classes) }, { label: true });
+    edit({ ...layers, table, label: mergeStuff(layers.label, table, classes) });
     setCurrent(c); setObject(isStuff(byId.get(c)) ? null : k);
   };
 
@@ -258,7 +172,7 @@ export function MaskAnnotate({ id, walk, dataset }: { id: number; walk?: string;
     const k = e.key.toLowerCase();
     if ((e.ctrlKey || e.metaKey) && k === "z") { e.preventDefault(); if (e.shiftKey) redo(); else undo(); return; }
     if ((e.ctrlKey || e.metaKey) && k === "y") { e.preventDefault(); redo(); return; }
-    if ((e.ctrlKey || e.metaKey) && k === "s") { e.preventDefault(); void flush(); return; }
+    if ((e.ctrlKey || e.metaKey) && k === "s") { e.preventDefault(); void session.flush(); return; }
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     if (e.key === "Enter") {
       e.preventDefault();
@@ -287,7 +201,7 @@ export function MaskAnnotate({ id, walk, dataset }: { id: number; walk?: string;
     { id: "mk:accept", group: g, label: t("mask.accept_all"), run: acceptAll },
     { id: "mk:reject", group: g, label: t("mask.reject_all"), run: rejectAll },
     { id: "mk:clear", group: g, label: t("mask.clear_all"), run: clearAll },
-    { id: "mk:back", group: g, label: t("annotate.back"), run: () => void flush().then(() => navigate(`/data/${dataset.id}`)) },
+    { id: "mk:back", group: g, label: t("annotate.back"), run: () => void session.flush().then(() => navigate(`/data/${dataset.id}`)) },
   ];
   usePageCommands("annotate", commands);
 
@@ -320,7 +234,7 @@ export function MaskAnnotate({ id, walk, dataset }: { id: number; walk?: string;
   return (
     <div className="flex h-full flex-col">
       <header className="flex h-14 shrink-0 items-center gap-2 border-b border-line bg-panel px-3">
-        <Link to={`/data/${dataset.id}`} onClick={() => void flush()} className="shrink-0 text-sm no-underline">← {dataset.name}</Link>
+        <Link to={`/data/${dataset.id}`} onClick={() => void session.flush()} className="shrink-0 text-sm no-underline">← {dataset.name}</Link>
         <span className="min-w-0 truncate text-sm" title={item.path}>{item.name}</span>
         <Tag tone={STATUS_TONE[item.status]}>{t(`data.s_${item.status}`)}</Tag>
         <ItemPeople item={item} />
@@ -328,9 +242,9 @@ export function MaskAnnotate({ id, walk, dataset }: { id: number; walk?: string;
         <div className="flex-1" />
         <Choice label={t("mask.shape")} value={shape} options={SHAPES} onChange={r.setShape} text={(x) => t(`mask.shape_${x}`)} title={(x) => `${t(`mask.shape_${x}_hint`)} (${SHAPE_KEYS[x].toUpperCase()})`} />
         <Choice label={t("annotate.tool")} value={tool} options={TOOLS} onChange={setTool} text={(x) => t(`mask.tool_${x}`)} title={(x) => `${t(`mask.tool_${x}_hint`)} (${TOOL_KEYS[x].toUpperCase()})`} />
-        <button type="button" onClick={undo} disabled={!past.length} title="Ctrl+Z" className="h-9 rounded-lg px-2 text-sm text-muted hover:bg-hover disabled:opacity-40">{t("annotate.undo")}</button>
-        <button type="button" onClick={redo} disabled={!future.length} title="Ctrl+Shift+Z" className="h-9 rounded-lg px-2 text-sm text-muted hover:bg-hover disabled:opacity-40">{t("annotate.redo")}</button>
-        <Button onClick={() => void flush()} disabled={save === "saving"}>{t("common.save")}</Button>
+        <button type="button" onClick={undo} disabled={!editing.canUndo} title="Ctrl+Z" className="h-9 rounded-lg px-2 text-sm text-muted hover:bg-hover disabled:opacity-40">{t("annotate.undo")}</button>
+        <button type="button" onClick={redo} disabled={!editing.canRedo} title="Ctrl+Shift+Z" className="h-9 rounded-lg px-2 text-sm text-muted hover:bg-hover disabled:opacity-40">{t("annotate.redo")}</button>
+        <Button onClick={() => void session.flush()} disabled={save === "saving"}>{t("common.save")}</Button>
         <button type="button" onClick={() => void go(data.data?.next, "done")} title="Enter" className="h-9 rounded-lg bg-accent px-3 text-sm font-bold text-accent-ink hover:bg-accent-hi">{t("annotate.mark_done")}</button>
       </header>
       <div className="flex min-h-0 flex-1">

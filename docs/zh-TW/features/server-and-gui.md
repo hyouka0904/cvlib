@@ -60,8 +60,8 @@ web/src/
 ├── App.tsx          路由
 ├── pages/           每頁一個檔案（見下表）
 ├── components/      Layout, Chart, NewJobDialog, SchemaForm, Tour（導覽）, CommandPalette, …
-├── lib/             api（fetch + TanStack Query）, live（WebSocket）, graph / editor, annotate, video,
-│                    pipeline, tracking, theme, format, useJobMetrics
+├── lib/             api（fetch + TanStack Query）, live（WebSocket）, graph / editor, annotate, editing（從載入到
+│                    最後一次存檔的標註，所有標註編輯器共用）, video, pipeline, tracking, theme, format, useJobMetrics
 └── locales/         en.json, zh-TW.json
 ```
 

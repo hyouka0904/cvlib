@@ -1,7 +1,6 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import clsx from "clsx";
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as RPointerEvent, type ReactNode, type Ref } from "react";
-import { flushSync } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 
@@ -11,13 +10,14 @@ import { Modal } from "../components/Modal";
 import { AtCursor, Names, newCursor, ObjectList, Outlines, Trails, type Moving, type View } from "../components/Shapes";
 import { ItemPeople } from "../components/PeoplePanel";
 import { Button, ErrorBox, Loading, Tag, compactCls } from "../components/ui";
-import { about, ann, chooseClass, imageClass, oneClass, queueOf, rejectPendingClass, STATUS_TONE, type Ann, type AssistShape, type Item, type ItemStatus, type Label, type TagDef } from "../lib/annotate";
-import { adopt, inConflict, loadTheirs, Superseded } from "../lib/conflict";
+import { about, ann, chooseClass, imageClass, oneClass, queueOf, rejectPendingClass, STATUS_TONE, type Ann, type AssistShape, type ItemStatus, type Label, type TagDef } from "../lib/annotate";
+import { inConflict } from "../lib/conflict";
+import { useEditing } from "../lib/editing";
 import {
-  accept, commit, fromCorners, handlePoint, HANDLES, hitTest, initHistory, insertVertex, isShape, midpoints, MIN_BOX, moveBox, movePolygon,
-  GOOD_TAG, markGood, moveRotated, newBox, newPolygon, newShape, normAngle, polygonArea, redo, rejectAll, rejected, removeVertex, resizeBox, resizeRotated,
-  rotatedHandle, setVertex, toggleTag, turnHandle, turnTo, undo, withDefect,
-  type Box, type Handle, type History,
+  accept, fromCorners, handlePoint, HANDLES, hitTest, insertVertex, isShape, midpoints, MIN_BOX, moveBox, movePolygon,
+  GOOD_TAG, markGood, moveRotated, newBox, newPolygon, newShape, normAngle, polygonArea, rejectAll, rejected, removeVertex, resizeBox, resizeRotated,
+  rotatedHandle, setVertex, toggleTag, turnHandle, turnTo, withDefect,
+  type Box, type Handle,
 } from "../lib/editor";
 import { acceptCuts, addCut, canFinish, cutsOf, isCut, labelCut, moveCut, nextEdge, rejectCuts, removeCut } from "../lib/cuts";
 import { useStable } from "../lib/stable";
@@ -43,7 +43,8 @@ type Drag =
   | { kind: "vertex"; index: number; vi: number; geom: number[]; moved: boolean }
   | { kind: "pan"; cx: number; cy: number; ox: number; oy: number };
 
-type SaveState = "saved" | "dirty" | "saving" | "error";
+const HISTORY = 200;
+const NOTHING: Ann[] = [];
 type Tool = "rotated" | "box" | "polygon" | "smart";
 interface Prompt { clicks: [number, number, number][]; box: number[] | null; key: string | null; busy: boolean }
 const TOOL_KEYS: Record<Tool, string> = { rotated: "R", box: "B", polygon: "G", smart: "S" };
@@ -83,7 +84,6 @@ function ShapeAnnotate() {
   const [params] = useSearchParams();
   const walk = queueOf(params);
   const navigate = useNavigate();
-  const qc = useQueryClient();
 
   const data = useQuery({ queryKey: ["ann", "item", id, walk], queryFn: () => ann.item(id, walk), staleTime: 0, gcTime: 0, refetchOnReconnect: false });
   const dsId = data.data?.item.dataset_id;
@@ -94,8 +94,12 @@ function ShapeAnnotate() {
   const task = ds.data?.project.task ?? "detect";
   const classify = oneClass(task), ocr = task === "ocr", anomaly = task === "anomaly";
 
-  const [hist, setHist] = useState<History>(initHistory([]));
-  const [item, setItem] = useState<Item | null>(null);
+  const editing = useEditing<Ann[]>(walk, {
+    delay: 700, limit: HISTORY, refetch: data.refetch,
+    send: async ({ item: it, value, status }) => (await ann.save(it.id, value, status)).item,
+  });
+  const { session, item, save, go, message, setMessage } = editing;
+  const anns = editing.value ?? NOTHING;
   const [selKey, setSelKey] = useState<string | null>(null);
   const [frame, setFrame] = useState(0);
   const [playing, setPlaying] = useState(false);
@@ -103,8 +107,6 @@ function ShapeAnnotate() {
   const [cut, setCut] = useState<number | null>(null); // and the first frame of the chosen one
   const [current, setCurrent] = useState<number | null>(null); // label for new boxes
   const [showPending, setShowPending] = useState(true);
-  const [save, setSave] = useState<SaveState>("saved");
-  const [message, setMessage] = useState("");
   const [strip, setStrip] = useState(true);
   const [trackView, setTrackViewState] = useState<TrackView>(loadTrackView);
   const setTrackView = (patch: Partial<TrackView>) => setTrackViewState((v) => {
@@ -112,137 +114,41 @@ function ShapeAnnotate() {
     localStorage.setItem(TRACK_VIEW_KEY, JSON.stringify(next));
     return next;
   });
-  const loadedFor = useRef<number | null>(null);
-  const [again, setAgain] = useState(0); // the item was loaded a second time, with the labels of somebody else
 
   // load the item into the editor (once per item)
   useEffect(() => {
     const d = data.data;
-    if (d && loadedFor.current !== d.item.id) {
-      // another item opened without go() (browser back / forward): save the edit of the one it replaces
-      if (pendingSave.current) void flushRef.current();
-      adopt(d.item.id, d.version);
-      loadedFor.current = d.item.id;
-      setHist(initHistory(d.annotations));
-      setItem(d.item);
+    if (d && !session.holds(d.item.id)) {
+      session.open({ item: d.item, value: d.annotations, version: d.version });
       setSelKey(null);
       setFrame(0);
       setPlaying(false);
       setMark(null);
       setCut(null);
-      setSave("saved");
       setMessage("");
     }
-  }, [data.data, again]);
+  }, [data.data, editing.again]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     // also when the label in use was removed from the project meanwhile
     if (labels.length && (current == null || !labels.some((l) => l.id === current))) setCurrent(labels[0].id);
   }, [labels, current]);
 
-  // ------------------------------------------------------------------ saving
-  const pendingSave = useRef<{ id: number; anns: Ann[]; status?: ItemStatus } | null>(null);
-  const timer = useRef<number | undefined>(undefined);
-  /** Saves run one at a time, in order: two requests in flight could reach the server in the other order and
-   * leave the older annotations stored. Each run takes the newest pending edit when its turn comes. */
-  const queue = useRef<Promise<boolean>>(Promise.resolve(true));
-  const flush = useCallback((statusChange?: ItemStatus): Promise<boolean> => {
-    window.clearTimeout(timer.current);
-    const fallback: { id: number; anns: Ann[]; status?: ItemStatus } | null = statusChange && item ? { id: item.id, anns: hist.present } : null;
-    const run = async (): Promise<boolean> => {
-      const job = pendingSave.current ?? fallback;
-      pendingSave.current = null;
-      if (!job) return true;
-      setSave("saving");
-      try {
-        const res = await ann.save(job.id, job.anns, statusChange ?? job.status);
-        if (res.item.id === loadedFor.current) setItem(res.item);
-        setSave(pendingSave.current ? "dirty" : "saved"); // an edit made meanwhile is still to be saved
-        void qc.invalidateQueries({ queryKey: ["ann", "items"] });
-        return true;
-      } catch (e) {
-        if (e instanceof Superseded) {
-          // an edit made while this save was on its way was made on the old version too
-          if ((pendingSave.current as { id: number } | null)?.id === job.id) pendingSave.current = null;
-          if (loadedFor.current === job.id) { // else its page is gone
-            await loadTheirs(async () => {
-              await reload.current();
-              loadedFor.current = null;
-              flushSync(() => setAgain((n) => n + 1));
-            });
-          }
-          return false;
-        }
-        // keep the unsaved edit queued (unless a newer one replaced it) so leaving warns and the next save retries
-        pendingSave.current ??= { id: job.id, anns: job.anns, status: statusChange ?? job.status };
-        setSave("error");
-        setMessage((e as Error).message);
-        return false;
-      }
-    };
-    const p = queue.current.then(run, run);
-    queue.current = p.catch(() => false);
-    return p;
-  }, [item, hist.present, qc]);
-
-  const update = useCallback((fn: (anns: Ann[]) => Ann[]) => {
-    setHist((h) => {
-      const next = fn(h.present);
-      if (next === h.present) return h;
-      if (loadedFor.current != null) {
-        pendingSave.current = { id: loadedFor.current, anns: next };
-        setSave("dirty");
-        window.clearTimeout(timer.current);
-        timer.current = window.setTimeout(() => void flushRef.current(), 700);
-      }
-      return commit(h, next);
-    });
-  }, []);
-  const reload = useRef<() => Promise<unknown>>(data.refetch);
-  reload.current = data.refetch;
-  const flushRef = useRef(flush);
-  flushRef.current = flush;
-  useEffect(() => () => { void flushRef.current(); }, []);
-  useEffect(() => {
-    const warn = (e: BeforeUnloadEvent) => { if (pendingSave.current) { e.preventDefault(); } };
-    window.addEventListener("beforeunload", warn);
-    return () => window.removeEventListener("beforeunload", warn);
-  }, []);
-
-  const history = (fn: (h: History) => History) => {
-    forget(); // the clicks no longer say what the shape is
-    setHist((h) => {
-      const next = fn(h);
-      if (next !== h && loadedFor.current != null) {
-        pendingSave.current = { id: loadedFor.current, anns: next.present };
-        setSave("dirty");
-        window.clearTimeout(timer.current);
-        timer.current = window.setTimeout(() => void flushRef.current(), 700);
-      }
-      return next;
-    });
-    setSelKey(null);
-  };
-
-  const go = useCallback(async (target: number | null | undefined, statusChange?: ItemStatus) => {
-    const ok = await flush(statusChange);
-    if (!ok) return;
-    if (target) navigate(`/annotate/${target}${walk ? `?${walk}` : ""}`);
-    else if (statusChange) setMessage(t("annotate.end"));
-  }, [flush, navigate, walk, t]);
+  const update = useCallback((fn: (anns: Ann[]) => Ann[]) => { if (session.state.value) session.edit(fn(session.state.value)); }, [session]);
+  const undo = () => { forget(); session.undo(); setSelKey(null); }; // the clicks no longer say what the shape is
+  const redo = () => { forget(); session.redo(); setSelKey(null); };
   const prev = data.data?.prev, next = data.data?.next;
   // predictions nobody accepted or rejected are not trained on: finishing over them asks what they are (an error analysis
   // leaves its false positives, flagged ``fp``, on finished images: they are no question)
   const [asking, setAsking] = useState<ItemStatus | null>(null);
-  const waiting = classify && !hist.present.some(isCut) ? 0 : hist.present.filter((a) => a.status === "pending" && a.flag !== "fp").length;
+  const waiting = classify && !anns.some(isCut) ? 0 : anns.filter((a) => a.status === "pending" && a.flag !== "fp").length;
   const finish = (s: ItemStatus) => { if (waiting) setAsking(s); else void go(next, s); };
   const finishWith = (settle: () => void) => {
     const s = asking;
-    flushSync(() => { settle(); setAsking(null); }); // the edit is queued before it is saved
+    settle(); setAsking(null);
     if (s) void go(next, s);
   };
 
   // ------------------------------------------------------------------ canvas
-  const anns = hist.present;
   const video = item?.kind === "video";
   const frames = item?.frames ?? 0;
   // what the canvas shows: an image's shapes, or a video frame's (keyframes and interpolated ones)
@@ -569,9 +475,9 @@ function ShapeAnnotate() {
       if ((e.target as HTMLInputElement).type === "range" && /^(Arrow|Page|Home|End)/.test(k)) return; // the slider moves itself
       const mod = e.ctrlKey || e.metaKey;
       if (k === " ") { if (!space.current) spaceUsed.current = false; space.current = true; e.preventDefault(); return; }
-      if (mod && k.toLowerCase() === "z") { e.preventDefault(); history(e.shiftKey ? redo : undo); return; }
-      if (mod && k.toLowerCase() === "y") { e.preventDefault(); history(redo); return; }
-      if (mod && k.toLowerCase() === "s") { e.preventDefault(); void flush(); return; }
+      if (mod && k.toLowerCase() === "z") { e.preventDefault(); if (e.shiftKey) redo(); else undo(); return; }
+      if (mod && k.toLowerCase() === "y") { e.preventDefault(); redo(); return; }
+      if (mod && k.toLowerCase() === "s") { e.preventDefault(); void session.flush(); return; }
       if (mod) return;
       if (classify) { // classification project: one class per image, no drawing
         const pend = imageClass(anns, tags).pending;
@@ -654,7 +560,7 @@ function ShapeAnnotate() {
     { id: "an:reject", group: g, label: t("annotate.reject_all"), hint: "Shift X", run: rejectPending },
     { id: "an:clear", group: g, label: t("annotate.clear"), run: () => update(() => []) },
     { id: "an:pending", group: g, label: t("annotate.toggle_pending"), hint: "H", run: () => setShowPending((v) => !v) },
-    { id: "an:back", group: g, label: t("annotate.back"), run: () => void flush().then(() => navigate(`/data/${dsId}`)) },
+    { id: "an:back", group: g, label: t("annotate.back"), run: () => void session.flush().then(() => navigate(`/data/${dsId}`)) },
   ];
   usePageCommands("annotate", commands);
 
@@ -697,7 +603,7 @@ function ShapeAnnotate() {
       </Modal>
       {/* top bar */}
       <header className="flex h-14 shrink-0 items-center gap-2 border-b border-line bg-panel px-3">
-        <Link to={`/data/${item.dataset_id}`} onClick={() => void flush()} className="shrink-0 text-sm no-underline">← {ds.data.name}</Link>
+        <Link to={`/data/${item.dataset_id}`} onClick={() => void session.flush()} className="shrink-0 text-sm no-underline">← {ds.data.name}</Link>
         <span className="min-w-0 truncate text-sm" title={item.path}>{item.name}</span>
         <Tag tone={STATUS_TONE[item.status]}>{item.status === "done" && !item.n_ann && !anomaly && !classify ? t("data.negative") : t(`data.s_${item.status}`)}</Tag>
         <ItemPeople item={item} />
@@ -716,8 +622,8 @@ function ShapeAnnotate() {
             {smartShapes.map((v) => <option key={v} value={v}>{t(`annotate.smart_${v}`)}</option>)}
           </select>
         )}
-        <button type="button" onClick={() => history(undo)} disabled={!hist.past.length} title="Ctrl Z" className={clsx(compactCls, "disabled:opacity-40")}>{t("annotate.undo")}</button>
-        <button type="button" onClick={() => history(redo)} disabled={!hist.future.length} title="Ctrl Shift Z" className={clsx(compactCls, "disabled:opacity-40")}>{t("annotate.redo")}</button>
+        <button type="button" onClick={undo} disabled={!editing.canUndo} title="Ctrl Z" className={clsx(compactCls, "disabled:opacity-40")}>{t("annotate.undo")}</button>
+        <button type="button" onClick={redo} disabled={!editing.canRedo} title="Ctrl Shift Z" className={clsx(compactCls, "disabled:opacity-40")}>{t("annotate.redo")}</button>
         <button type="button" onClick={fit} title="F" className={compactCls}>{t("annotate.fit")}</button>
         <button type="button" onClick={() => void go(prev)} disabled={!prev} title="←" aria-label={t("annotate.prev")} className={clsx(compactCls, "w-9 disabled:opacity-40")}>‹</button>
         <button type="button" onClick={() => void go(next)} disabled={!next} title="→" aria-label={t("annotate.next")} className={clsx(compactCls, "w-9 disabled:opacity-40")}>›</button>

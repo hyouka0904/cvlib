@@ -9,8 +9,9 @@ import { Strip } from "../components/ItemStrip";
 import { Choice, Layer, MAX_BRUSH, MaskStage, PREVIEW, SHAPE_KEYS, SHAPES, typesText, useRegion } from "../components/MaskStage";
 import { ItemPeople } from "../components/PeoplePanel";
 import { Button, compactCls, ErrorBox, Loading, Tag } from "../components/ui";
-import { ann, STATUS_TONE, type DatasetInfo, type Item, type ItemStatus } from "../lib/annotate";
-import { adopt, inConflict, Superseded } from "../lib/conflict";
+import { ann, STATUS_TONE, type DatasetInfo } from "../lib/annotate";
+import { inConflict } from "../lib/conflict";
+import { useEditing } from "../lib/editing";
 import { UNFINISHED, api } from "../lib/api";
 import { fillChanges, fillRegion, histogram, UNLABELLED, type OverlapRule } from "../lib/semseg";
 import { fmtTime } from "../lib/video";
@@ -22,9 +23,8 @@ const TOOLS: readonly Tool[] = ["fill", "erase"];
 const TOOL_KEYS: Record<Tool, string> = { fill: "f", erase: "e" };
 const HISTORY = 30, MAX_OBJECTS = 254;
 const DIRECTIONS = ["forward", "backward", "both"] as const;
-type SaveState = "saved" | "dirty" | "saving" | "error";
 type FrameState = "confirmed" | "propagated" | "";
-interface Shown { frame: number; url: string; data: Uint8Array; state: FrameState }
+interface Shown { frame: number; url: string; state: FrameState }
 
 /** Masks of objects in a video: draw them on one frame, let a model carry them through the video, correct frames and go on
  * from there. What a person draws or confirms is never overwritten by the model. */
@@ -33,14 +33,10 @@ export function VideoMaskAnnotate({ id, walk, dataset }: { id: number; walk?: st
   const navigate = useNavigate();
   const qc = useQueryClient();
   const data = useQuery({ queryKey: ["ann", "item", id, walk], queryFn: () => ann.item(id, walk, 0), staleTime: 0, gcTime: 0, refetchOnReconnect: false });
-  const [item, setItem] = useState<Item | null>(null);
   const marks = useQuery({ queryKey: ["ann", "mask-frames", id], queryFn: () => ann.maskFrames(id), staleTime: 0 });
   const rows = useMemo(() => marks.data?.frames ?? [], [marks.data]);
   const [frame, setFrame] = useState(0);
   const [shown, setShown] = useState<Shown | null>(null);
-  const [past, setPast] = useState<Uint8Array[]>([]);
-  const [future, setFuture] = useState<Uint8Array[]>([]);
-  const [save, setSave] = useState<SaveState>("saved");
   const [tool, setTool] = useState<Tool>("fill");
   const [object, setObject] = useState(1);
   const [rule, setRuleState] = useState<OverlapRule>(() => (localStorage.getItem(RULE_KEY) === "keep" ? "keep" : "overwrite"));
@@ -49,107 +45,59 @@ export function VideoMaskAnnotate({ id, walk, dataset }: { id: number; walk?: st
   const [zoom, setZoom] = useState(1);
   const [strip, setStrip] = useState(true);
   const [playing, setPlaying] = useState(false);
-  const [message, setMessage] = useState("");
   const [loadError, setLoadError] = useState<unknown>(null);
   const [turn, setTurn] = useState(0); // load the frame again: the model or a review changed it
 
+  const refresh = useCallback((of: number) => {
+    void qc.invalidateQueries({ queryKey: ["ann", "mask-frames", of] });
+    void qc.invalidateQueries({ queryKey: ["ann", "items"] });
+    void qc.invalidateQueries({ queryKey: ["ann", "dataset"] });
+  }, [qc]);
+  // a frame that was edited is confirmed by its save
+  const editing = useEditing<Uint8Array>(walk, {
+    delay: 1200, limit: HISTORY,
+    refetch: async () => { setShown(null); setTurn((n) => n + 1); }, // not to be drawn on until theirs is loaded
+    send: ({ item: it, frame: at, value }) => ann.saveFrameMask(it.id, at!, value),
+    setStatus: async (it, status) => { await ann.setStatus([it.id], status); refresh(it.id); },
+    saved: (it, at) => {
+      void qc.invalidateQueries({ queryKey: ["ann", "mask-frames", it.id] });
+      if (session.holds(it.id, at)) setShown((s) => (s && s.frame === at ? { ...s, state: "confirmed" } : s));
+    },
+  });
+  const { session, item, save, go, message, setMessage } = editing;
   const frames = Math.max(item?.frames ?? 0, 1);
   const size = useMemo(() => (item && item.width && item.height ? { w: item.width, h: item.height } : null), [item?.width, item?.height]); // eslint-disable-line react-hooks/exhaustive-deps
   const applyRef = useRef<(region: Uint8Array) => void>(() => {});
   const r = useRegion({ size, assist: (clicks, box) => ann.assist(id, clicks, box, frame), onStroke: (m) => applyRef.current(m), onMessage: setMessage });
   const { region, reset } = r;
 
-  // ------------------------------------------------------------------ saving: a frame that was edited is confirmed
-  // by video and frame: a frame whose save failed waits here while others are drawn on
-  const unsaved = useRef(new Map<string, { id: number; frame: number; data: Uint8Array }>());
-  const waiting = (f = frame) => unsaved.current.get(`${id}:${f}`);
-  const queue = useRef<Promise<unknown>>(Promise.resolve());
-  const current = useRef(id);
-  const refresh = useCallback((of: number) => {
-    void qc.invalidateQueries({ queryKey: ["ann", "mask-frames", of] });
-    void qc.invalidateQueries({ queryKey: ["ann", "items"] });
-    void qc.invalidateQueries({ queryKey: ["ann", "dataset"] });
-  }, [qc]);
-  const flush = useCallback((): Promise<boolean> => {
-    const run = async () => {
-      const jobs = [...unsaved.current];
-      if (!jobs.length) return true;
-      setSave("saving");
-      const touched = new Set<number>();
-      let lost = false;
-      try {
-        for (const [key, job] of jobs) {
-          let next: Item;
-          try { next = await ann.saveFrameMask(job.id, job.frame, job.data); } catch (e) {
-            if (!(e instanceof Superseded)) throw e;
-            unsaved.current.delete(key); // the frame is shown as the other person left it
-            if (current.current === job.id) {
-              setShown((s) => (s?.frame === job.frame ? null : s)); // not to be drawn on until theirs is loaded
-              setTurn((n) => n + 1);
-            }
-            lost = true;
-            continue;
-          }
-          if (unsaved.current.get(key) === job) unsaved.current.delete(key); // else it was drawn on again meanwhile
-          touched.add(job.id);
-          if (current.current === job.id) {
-            setItem(next);
-            setShown((s) => (s && s.frame === job.frame ? { ...s, state: "confirmed" } : s));
-          }
-        }
-        setSave(unsaved.current.size ? "dirty" : "saved");
-        return !lost;
-      } catch (e) { // what is left is tried again with the next save
-        setSave("error");
-        setMessage(e instanceof Error ? e.message : String(e));
-        return false;
-      } finally {
-        touched.forEach(refresh);
-      }
-    };
-    const p = queue.current.then(run, run);
-    queue.current = p.catch(() => undefined);
-    return p;
-  }, [refresh]);
-  useEffect(() => {
-    if (save !== "dirty") return;
-    const h = window.setTimeout(() => void flush(), 1200);
-    return () => window.clearTimeout(h);
-  }, [save, shown, flush]);
-  useEffect(() => () => { void flush(); }, [flush]);
-  useEffect(() => {
-    const warn = (e: BeforeUnloadEvent) => { if (unsaved.current.size) e.preventDefault(); };
-    window.addEventListener("beforeunload", warn);
-    return () => window.removeEventListener("beforeunload", warn);
-  }, []);
-
   useEffect(() => { // another video
     if (!data.data) return;
-    if (current.current !== data.data.item.id) void flush();
-    current.current = data.data.item.id;
-    setItem(data.data.item); setFrame(0); setShown(null); setSave(unsaved.current.size ? "dirty" : "saved"); setPlaying(false); setObject(1); setMessage("");
+    session.open({ item: data.data.item, frame: 0, value: null });
+    setFrame(0); setShown(null); setPlaying(false); setObject(1); setMessage("");
   }, [data.data]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // the picture and the mask of a frame appear together
   useEffect(() => {
     if (!item || item.id !== id) return;
     let live = true;
-    reset(); setPast([]); setFuture([]); setLoadError(null);
+    reset(); setLoadError(null);
     const url = ann.frameUrl(item.id, frame);
     const picture = new Promise<void>((done) => { const img = new Image(); img.onload = img.onerror = () => done(); img.src = url; });
-    queue.current.then(() => Promise.all([ann.frameMask(item.id, frame), picture])).then(([m]) => { // after the save of an edit on it
-      const mine = waiting(frame); // not on the server yet
-      if (!mine) adopt(item.id, m.version, frame);
-      if (live) setShown({ frame, url, ...(mine ? { data: mine.data, state: "" as const } : m) });
+    session.idle().then(() => Promise.all([ann.frameMask(item.id, frame), picture])).then(([m]) => { // after the save of an edit on it
+      if (!live) return;
+      const mine = session.isWaiting(item.id, frame); // not on the server yet
+      session.open({ item: session.state.item!, frame, value: m.data, version: m.version });
+      setShown({ frame, url, state: mine ? "" : m.state });
     }).catch((e) => live && setLoadError(e));
     if (frame + 1 < frames) new Image().src = ann.frameUrl(item.id, frame + 1);
     return () => { live = false; };
   }, [item?.id, id, frame, turn]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const seek = useCallback((f: number) => {
-    void flush();
+    void session.flush();
     setFrame(Math.min(Math.max(Math.round(f), 0), frames - 1));
-  }, [flush, frames]);
+  }, [session, frames]);
   const step = (d: number) => { setPlaying(false); seek(frame + d); };
   useEffect(() => {
     if (!playing || shown?.frame !== frame) return;
@@ -158,32 +106,12 @@ export function VideoMaskAnnotate({ id, walk, dataset }: { id: number; walk?: st
     return () => window.clearTimeout(h);
   }, [playing, shown, frame, frames, item?.fps]);
 
-  const go = useCallback(async (target: number | null | undefined, statusChange?: ItemStatus) => {
-    if (!(await flush())) return;
-    if (statusChange) {
-      try { await ann.setStatus([id], statusChange); } catch (e) { setMessage((e as Error).message); return; }
-      setItem((it) => (it && it.id === id ? { ...it, status: statusChange } : it));
-      refresh(id);
-    }
-    if (target != null) navigate(`/annotate/${target}${walk ? `?${walk}` : ""}`);
-    else if (statusChange) setMessage(t("annotate.end"));
-  }, [flush, id, navigate, refresh, walk, t]);
-
   // ------------------------------------------------------------------ editing
-  const ready = shown && shown.frame === frame && size && shown.data.length === size.w * size.h ? shown : null;
-  const put = (next: Uint8Array) => {
-    if (!ready) return;
-    setShown({ ...ready, data: next });
-    unsaved.current.set(`${id}:${frame}`, { id, frame, data: next });
-    setSave("dirty");
-  };
-  const edit = (next: Uint8Array) => {
-    if (!ready) return;
-    setPast((p) => [...p.slice(-(HISTORY - 1)), ready.data]); setFuture([]);
-    put(next);
-  };
-  const undo = () => { if (ready && past.length) { setFuture((f) => [ready.data, ...f]); put(past[past.length - 1]); setPast((p) => p.slice(0, -1)); } };
-  const redo = () => { if (ready && future.length) { setPast((p) => [...p, ready.data]); put(future[0]); setFuture((f) => f.slice(1)); } };
+  const mask = shown?.frame === frame && editing.frame === frame ? editing.value : null;
+  const ready = useMemo(() => (shown && mask && size && mask.length === size.w * size.h ? { ...shown, data: mask } : null), [shown, mask, size]);
+  const edit = (next: Uint8Array) => { if (ready) session.edit(next); };
+  const undo = () => { if (ready) session.undo(); };
+  const redo = () => { if (ready) session.redo(); };
   const applyRegion = (m: Uint8Array) => {
     if (ready) edit(fillRegion(ready.data, m, tool === "fill" ? object : UNLABELLED, tool === "fill" ? rule : "overwrite"));
     reset();
@@ -203,18 +131,18 @@ export function VideoMaskAnnotate({ id, walk, dataset }: { id: number; walk?: st
   const confirm = async (advance = false) => {
     if (!ready) return;
     // going on (Enter) says nothing about a frame without a mask; that no object is visible there is said with C
-    const nothing = advance && !ready.state && !waiting();
-    if (!nothing && (ready.state !== "confirmed" || waiting())) { unsaved.current.set(`${id}:${frame}`, { id, frame, data: ready.data }); if (!(await flush())) return; }
+    const waiting = session.isWaiting(id, frame), nothing = advance && !ready.state && !waiting;
+    if (!nothing && (ready.state !== "confirmed" || waiting)) { session.touch(); if (!(await session.flush())) return; }
     if (advance && at.current === frame) seek(nextOf(rows, "propagated", frame) ?? frame + 1);
   };
   const review = useMutation({
-    mutationFn: async (body: { accept: boolean; start?: number; end?: number }) => { if (!(await flush())) throw new Error(t("annotate.error")); return ann.resolveFrames(id, body); },
+    mutationFn: async (body: { accept: boolean; start?: number; end?: number }) => { if (!(await session.flush())) throw new Error(t("annotate.error")); return ann.resolveFrames(id, body); },
     onSuccess: () => { refresh(id); setTurn((n) => n + 1); },
     onError: (e) => setMessage(e.message),
   });
   const clearFrame = useMutation({
-    mutationFn: async () => { unsaved.current.delete(`${id}:${frame}`); await queue.current; return ann.deleteFrameMask(id, frame); },
-    onSuccess: (it) => { setItem(it); setSave("saved"); refresh(id); setTurn((n) => n + 1); },
+    mutationFn: async () => { session.discard(); await session.idle(); return ann.deleteFrameMask(id, frame); },
+    onSuccess: () => { refresh(id); setTurn((n) => n + 1); },
     onError: (e) => setMessage(e.message),
   });
 
@@ -239,11 +167,11 @@ export function VideoMaskAnnotate({ id, walk, dataset }: { id: number; walk?: st
   }, [jobId, progress, job.data?.status, id, qc]);
   const arrived = rows.find((f) => f.frame === frame);
   useEffect(() => { // the open frame got a mask, and nobody drew on it
-    if (jobId != null && ready && !waiting() && !region && !r.path && !r.busy && !r.points.length && !r.clicks.length && ready.state !== "confirmed" && arrived?.state === "propagated") setTurn((n) => n + 1);
+    if (jobId != null && ready && !session.isWaiting(id, frame) && !region && !r.path && !r.busy && !r.points.length && !r.clicks.length && ready.state !== "confirmed" && arrived?.state === "propagated") setTurn((n) => n + 1);
   }, [marks.dataUpdatedAt]); // eslint-disable-line react-hooks/exhaustive-deps
   const propagate = useMutation({
     mutationFn: async () => {
-      if (!(await flush())) throw new Error(t("annotate.error"));
+      if (!(await session.flush())) throw new Error(t("annotate.error"));
       return ann.prelabel(dataset.id, { item_id: id, frame, direction, ...(model ? { job_id: Number(model) } : {}) });
     },
     onSuccess: (j) => { setJobId(j.id); void qc.invalidateQueries({ queryKey: ["jobs"] }); },
@@ -258,7 +186,7 @@ export function VideoMaskAnnotate({ id, walk, dataset }: { id: number; walk?: st
     const k = e.key.toLowerCase();
     if ((e.ctrlKey || e.metaKey) && k === "z") { e.preventDefault(); if (e.shiftKey) redo(); else undo(); return; }
     if ((e.ctrlKey || e.metaKey) && k === "y") { e.preventDefault(); redo(); return; }
-    if ((e.ctrlKey || e.metaKey) && k === "s") { e.preventDefault(); void flush(); return; }
+    if ((e.ctrlKey || e.metaKey) && k === "s") { e.preventDefault(); void session.flush(); return; }
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     if (e.key === "Enter") {
       e.preventDefault();
@@ -266,7 +194,7 @@ export function VideoMaskAnnotate({ id, walk, dataset }: { id: number; walk?: st
       return;
     }
     if (r.key(e)) return;
-    if (e.key === " ") { e.preventDefault(); void flush(); setPlaying((v) => !v); return; }
+    if (e.key === " ") { e.preventDefault(); void session.flush(); setPlaying((v) => !v); return; }
     if (k === "," || k === "." || e.key === "ArrowLeft" || e.key === "ArrowRight") { e.preventDefault(); step((k === "," || e.key === "ArrowLeft" ? -1 : 1) * (e.shiftKey ? 10 : 1)); return; }
     if (e.key === "Home" || e.key === "End") { e.preventDefault(); setPlaying(false); seek(e.key === "Home" ? 0 : frames - 1); return; }
     if (/^[1-9]$/.test(e.key) && objects.includes(Number(e.key))) { setObject(Number(e.key)); setTool("fill"); return; }
@@ -284,7 +212,7 @@ export function VideoMaskAnnotate({ id, walk, dataset }: { id: number; walk?: st
   const commands: PaletteItem[] = [
     { id: "vm:done", group: g, label: t("annotate.mark_done"), run: () => void go(next, "done") },
     { id: "vm:confirm", group: g, label: t("vmask.confirm_all"), run: () => review.mutate({ accept: true }) },
-    { id: "vm:back", group: g, label: t("annotate.back"), run: () => void flush().then(() => navigate(`/data/${dataset.id}`)) },
+    { id: "vm:back", group: g, label: t("annotate.back"), run: () => void session.flush().then(() => navigate(`/data/${dataset.id}`)) },
   ];
   usePageCommands("annotate", commands);
 
@@ -300,7 +228,7 @@ export function VideoMaskAnnotate({ id, walk, dataset }: { id: number; walk?: st
   return (
     <div className="flex h-full flex-col">
       <header className="flex h-14 shrink-0 items-center gap-2 border-b border-line bg-panel px-3">
-        <Link to={`/data/${dataset.id}`} onClick={() => void flush()} className="shrink-0 text-sm no-underline">← {dataset.name}</Link>
+        <Link to={`/data/${dataset.id}`} onClick={() => void session.flush()} className="shrink-0 text-sm no-underline">← {dataset.name}</Link>
         <span className="min-w-0 truncate text-sm" title={item.path}>{item.name}</span>
         <Tag tone={STATUS_TONE[item.status]}>{t(`data.s_${item.status}`)}</Tag>
         <ItemPeople item={item} />
@@ -308,8 +236,8 @@ export function VideoMaskAnnotate({ id, walk, dataset }: { id: number; walk?: st
         <div className="flex-1" />
         <Choice label={t("mask.shape")} value={r.shape} options={SHAPES} onChange={r.setShape} text={(x) => t(`mask.shape_${x}`)} title={(x) => `${t(`mask.shape_${x}_hint`)} (${SHAPE_KEYS[x].toUpperCase()})`} />
         <Choice label={t("annotate.tool")} value={tool} options={TOOLS} onChange={setTool} text={(x) => t(`mask.tool_${x}`)} title={(x) => TOOL_KEYS[x].toUpperCase()} />
-        <button type="button" onClick={undo} disabled={!past.length} title="Ctrl+Z" className="h-9 rounded-lg px-2 text-sm text-muted hover:bg-hover disabled:opacity-40">{t("annotate.undo")}</button>
-        <button type="button" onClick={redo} disabled={!future.length} title="Ctrl+Shift+Z" className="h-9 rounded-lg px-2 text-sm text-muted hover:bg-hover disabled:opacity-40">{t("annotate.redo")}</button>
+        <button type="button" onClick={undo} disabled={!editing.canUndo} title="Ctrl+Z" className="h-9 rounded-lg px-2 text-sm text-muted hover:bg-hover disabled:opacity-40">{t("annotate.undo")}</button>
+        <button type="button" onClick={redo} disabled={!editing.canRedo} title="Ctrl+Shift+Z" className="h-9 rounded-lg px-2 text-sm text-muted hover:bg-hover disabled:opacity-40">{t("annotate.redo")}</button>
         <button type="button" onClick={() => void go(prev)} disabled={!prev} aria-label={t("annotate.prev")} className={clsx(compactCls, "w-9 disabled:opacity-40")}>‹</button>
         <button type="button" onClick={() => void go(next)} disabled={!next} aria-label={t("annotate.next")} className={clsx(compactCls, "w-9 disabled:opacity-40")}>›</button>
         <button type="button" onClick={() => void go(next, "done")} className="h-9 rounded-lg bg-accent px-3 text-sm font-bold text-accent-ink hover:bg-accent-hi">{t("vmask.video_done")}</button>
@@ -339,7 +267,7 @@ export function VideoMaskAnnotate({ id, walk, dataset }: { id: number; walk?: st
             <div className="flex items-center gap-1.5">
               <button type="button" onClick={() => { const f = nextOf(rows, "confirmed", frame, -1); if (f != null) { setPlaying(false); seek(f); } }} aria-label={t("vmask.prev_confirmed")} title={t("vmask.prev_confirmed")} className={btn}>⏮</button>
               <button type="button" onClick={() => step(-1)} title=", / ←" aria-label={t("annotate.prev_frame")} className={btn}>‹</button>
-              <button type="button" onClick={() => { void flush(); setPlaying((v) => !v); }} title={t("vmask.space")} aria-label={playing ? t("annotate.pause") : t("annotate.play")} className={clsx(btn, "w-11 border-accent text-accent")}>{playing ? "❚❚" : "▶"}</button>
+              <button type="button" onClick={() => { void session.flush(); setPlaying((v) => !v); }} title={t("vmask.space")} aria-label={playing ? t("annotate.pause") : t("annotate.play")} className={clsx(btn, "w-11 border-accent text-accent")}>{playing ? "❚❚" : "▶"}</button>
               <button type="button" onClick={() => step(1)} title=". / →" aria-label={t("annotate.next_frame")} className={btn}>›</button>
               <button type="button" onClick={() => { const f = nextOf(rows, "confirmed", frame); if (f != null) { setPlaying(false); seek(f); } }} aria-label={t("vmask.next_confirmed")} title={t("vmask.next_confirmed")} className={btn}>⏭</button>
               <input type="range" min={0} max={last} value={frame} onChange={(e) => { setPlaying(false); seek(Number(e.target.value)); }} aria-label={t("annotate.frame")} className="mx-2 min-w-0 flex-1 accent-[var(--accent)]" />

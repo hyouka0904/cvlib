@@ -67,8 +67,8 @@ web/src/
 ├── App.tsx          routes
 ├── pages/           one file per page (below)
 ├── components/      Layout, Chart, NewJobDialog, SchemaForm, Tour (onboarding), CommandPalette, …
-├── lib/             api (fetch + TanStack Query), live (WebSocket), graph / editor, annotate, video,
-│                    pipeline, tracking, theme, format, useJobMetrics
+├── lib/             api (fetch + TanStack Query), live (WebSocket), graph / editor, annotate, editing (labels from
+│                    loading to the last save, for every label editor), video, pipeline, tracking, theme, format, useJobMetrics
 └── locales/         en.json, zh-TW.json
 ```
 

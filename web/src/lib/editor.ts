@@ -6,9 +6,9 @@ export interface History<T = Ann[]> { past: T[]; present: T; future: T[] }
 const LIMIT = 200;
 
 export const initHistory = <T = Ann[]>(doc: NoInfer<T>): History<T> => ({ past: [], present: doc, future: [] });
-export function commit<T>(h: History<T>, next: T): History<T> {
+export function commit<T>(h: History<T>, next: T, limit = LIMIT): History<T> {
   if (next === h.present) return h;
-  return { past: [...h.past, h.present].slice(-LIMIT), present: next, future: [] };
+  return { past: [...h.past, h.present].slice(-limit), present: next, future: [] };
 }
 export function undo<T>(h: History<T>): History<T> {
   if (!h.past.length) return h;

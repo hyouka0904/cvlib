@@ -714,3 +714,15 @@ Add a new record at the end when a choice is made or changed; keep superseded re
 - **Alternatives**: `os._exit` (Windows unloads the libraries then too); a mark in the job's folder that the work is done (a script that calls
   `cvlib` would still see an error); finding the library at fault (not ours, and the next one may do the same).
 - **Trade-offs**: files must be closed by the code that writes them, not by the end of the process.
+
+## D60. One editing session for all label editors
+
+- **Background**: the editors for shapes, keypoints, masks and video masks each had their own saving, undo, warning before the tab closes and
+  loading of somebody else's labels. The copies differed, and every bug that lost labels had to be found and fixed four times.
+- **Decision**: `Editing` (`web/src/lib/editing.ts`) owns the labels from loading to the last save; an editor says how they are sent and
+  draws them. It is a plain class, so its rules for saves that fail, overlap or come too late are tested without a page
+  (`editing.test.ts`); `useEditing` connects it to React.
+- **What became the same everywhere**: labels that could not be saved wait and are tried again also after another item was opened, and are
+  shown when one comes back. Before, only the editor for video masks did this. What is left of another item does not keep one on the page.
+- **Alternatives**: a hook alone (every rule would need a rendered page to be tested); one editor for all tasks (drawing differs too much).
+- **Trade-offs**: an editor must not keep a copy of the labels in a state of its own. The labels are replaced, never changed in place (D56).
