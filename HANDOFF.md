@@ -31,6 +31,7 @@ Everything below is merged into `main`.
 On `claude`, not merged yet:
 - `cvlib` commands take a recipe by name or path and refuse one that does not exist.
 - The desktop app on Windows answers again on every page: labelling and models hung, because the server waited in a read on its input.
+- On Windows a finished job is no longer called failed when its libraries die while they are unloaded (D59).
 - Skill `verify-cvlib` (`.claude/skills/verify-cvlib/`): drives a disposable cvlib as a user does, on Linux and Windows. Its map covers every
   page of the GUI, the CLI and the terminal interface; `control.py replay all` runs it, and the workflow `verify-map.yml` does so on both
   systems when it changes. Not driven, as the machines have none: a camera or network stream, COLMAP.
@@ -62,7 +63,7 @@ On `claude`, not merged yet:
 - No licence check of the dependencies in CI.
 
 ## Key decisions
-Technical, with reasons and trade-offs: [decisions.md](docs/en/design/decisions.md) (the last one is D58). Product: [PLAN.md](docs/en/PLAN.md).
+Technical, with reasons and trade-offs: [decisions.md](docs/en/design/decisions.md) (the last one is D59). Product: [PLAN.md](docs/en/PLAN.md).
 
 ## Verification results
 CPU only. Comparisons with other code; numbers of papers wait for a GPU.

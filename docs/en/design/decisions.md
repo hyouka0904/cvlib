@@ -704,3 +704,13 @@ Add a new record at the end when a choice is made or changed; keep superseded re
   (the user would have to join them).
 - **Trade-offs**: Mask R-CNN does about four times the work of PyTorch when it reads its boxes. Video object segmentation stays
   out: its memory grows with every frame.
+
+## D59. On Windows a command ends its own process
+
+- **Background**: one pipeline in twelve ended with an access violation (0xC0000005) on Windows, after all its work and after Python's own
+  clean-up, while the libraries were unloaded. The scheduler called the finished job failed.
+- **Decision**: a command that returned ends its process (`TerminateProcess`) in the first registered, so last run, `atexit` function
+  (`cvlib.cli.main.run`). A command that raised ends as usual.
+- **Alternatives**: `os._exit` (Windows unloads the libraries then too); a mark in the job's folder that the work is done (a script that calls
+  `cvlib` would still see an error); finding the library at fault (not ours, and the next one may do the same).
+- **Trade-offs**: files must be closed by the code that writes them, not by the end of the process.
