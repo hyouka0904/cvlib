@@ -44,6 +44,7 @@ keyframes, import and export, model pre-labelling, error analysis and snapshots 
 | [`cvlib/annotate/people.py`](../../../cvlib/annotate/people.py), [`agreement.py`](../../../cvlib/annotate/agreement.py) | Who labels what, second opinions, and how well two people agree |
 | [`cvlib/annotate/settle.py`](../../../cvlib/annotate/settle.py), [`versions.py`](../../../cvlib/annotate/versions.py) | One version out of two people's labels; saves over labels that changed meanwhile |
 | [`cvlib/annotate/prelabel.py`](../../../cvlib/annotate/prelabel.py) | `prelabel` (modes `unlabeled`, `all`, `analyze`), `class_mapping`, `match` |
+| [`cvlib/annotate/rounds.py`](../../../cvlib/annotate/rounds.py) | `Round`: a model goes through a data set and leaves alone what people change meanwhile |
 | [`cvlib/annotate/video.py`](../../../cvlib/annotate/video.py) | Keyframe track model, `FrameReader`, `link_tracks` |
 | [`cvlib/server/annotate_api.py`](../../../cvlib/server/annotate_api.py) | REST routes |
 | [`web/src/pages/Annotate.tsx`](../../../web/src/pages/Annotate.tsx), [`web/src/lib/video.ts`](../../../web/src/lib/video.ts), [`web/src/lib/annotate.ts`](../../../web/src/lib/annotate.ts) | Editor and track operations |

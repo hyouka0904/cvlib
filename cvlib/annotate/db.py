@@ -16,6 +16,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 from cvlib.scheduler.db import Base
 
 ITEM_STATUSES = ("unlabeled", "in_progress", "done", "reviewed")
+DONE = ("done", "reviewed")  # finished by a person
 SHAPE_TYPES = ("bbox", "polygon", "mask", "keypoints", "rotated_box", "polyline", "tag")
 SOURCES = ("manual", "model", "sam", "interpolated", "import")
 

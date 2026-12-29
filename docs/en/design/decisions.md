@@ -738,3 +738,16 @@ Add a new record at the end when a choice is made or changed; keep superseded re
   to import all features to know the kinds).
 - **Trade-offs**: "is a training" is one property for several rules (goes on from a checkpoint, may use several GPUs, keeps a copy of the
   user's modules). A second kind with only some of them would have to split it.
+
+## D62. One rule for models that label while people work
+
+- **Background**: pre-labelling takes hours and the editors stay open. Five loops guarded the work of people in three ways: boxes, classes and
+  masks looked only at the status of an item, key points and the kits also at its labels. A label somebody corrected meanwhile, without
+  finishing the picture, could be drawn over.
+- **Decision**: `Round` (`cvlib/annotate/rounds.py`) goes through a data set for every task and for error analysis. An item is saved only when its
+  labels are the ones the model started from, by the version that also guards the editors (`versions.py`), and its status still belongs to the
+  round. Otherwise it is counted as `changed` and a later round fills it in. The frames of a video of key points are guarded one by one.
+- **Alternatives**: merging predictions into the new labels (what boxes did: a box the person just drew gets a second one on top); locking an
+  item while the model runs (a crashed job would leave locks).
+- **Trade-offs**: an item is checked right before it is saved, not in the same transaction: an edit in those milliseconds still loses. The
+  propagation of video object masks keeps its own rule, because it decides per frame of one video.

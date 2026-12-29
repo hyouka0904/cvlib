@@ -30,6 +30,7 @@
 | [`cvlib/annotate/people.py`](../../../cvlib/annotate/people.py)、[`agreement.py`](../../../cvlib/annotate/agreement.py) | 誰標什麼、第二份意見，以及兩個人的一致程度 |
 | [`cvlib/annotate/settle.py`](../../../cvlib/annotate/settle.py)、[`versions.py`](../../../cvlib/annotate/versions.py) | 把兩個人的標註合併成一份；存檔時標註已被別人改過的情況 |
 | [`cvlib/annotate/prelabel.py`](../../../cvlib/annotate/prelabel.py) | `prelabel`（模式 `unlabeled`、`all`、`analyze`）、`class_mapping`、`match` |
+| [`cvlib/annotate/rounds.py`](../../../cvlib/annotate/rounds.py) | `Round`：讓模型走過整個資料集，不動人在期間改過的內容 |
 | [`cvlib/annotate/video.py`](../../../cvlib/annotate/video.py) | 關鍵影格軌跡模型、`FrameReader`、`link_tracks` |
 | [`cvlib/server/annotate_api.py`](../../../cvlib/server/annotate_api.py) | REST 路由 |
 | [`web/src/pages/Annotate.tsx`](../../../web/src/pages/Annotate.tsx)、[`web/src/lib/video.ts`](../../../web/src/lib/video.ts)、[`web/src/lib/annotate.ts`](../../../web/src/lib/annotate.ts) | 編輯器與軌跡操作 |

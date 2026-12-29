@@ -8,17 +8,15 @@ from __future__ import annotations
 
 import math
 import time
-from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
 import numpy as np
 
 from cvlib.annotate.anomaly import GOOD
+from cvlib.annotate.rounds import Progress, Round, Work, without_predictions
 from cvlib.annotate.shapes import mask_shape, shape_mask
 from cvlib.annotate.texts import quad_shape, shape_text, text_quad
-
-Progress = Callable[[int, int], None] | None
 
 
 def check_kit_model(project: dict[str, Any], recipe: dict[str, Any], weights: str | None) -> dict[int, int]:
@@ -57,7 +55,6 @@ def prelabel_kit(store: Any, dataset_id: int, recipe: str | Path, weights: str |
     carry the masks of one frame of one video on."""
     import cv2
 
-    from cvlib.annotate.prelabel import _current, _progressed, _without_predictions
     from cvlib.core.config import load_recipe
     from cvlib.imageio import imread
     from cvlib.kits.run import KitModel
@@ -73,39 +70,32 @@ def prelabel_kit(store: Any, dataset_id: int, recipe: str | Path, weights: str |
     if not weights:
         weights = rec["pretrained"]["source"]
     model = KitModel(rec, weights, device, conf)
-    t0 = time.time()
     if task == "vos":
+        t0 = time.time()
         out = _propagate_videos(store, dataset_id, model, mode, item, frame, direction, progress)
         return {**out, "seconds": round(time.time() - t0, 1), "weights": weights, "task": task}
-    statuses = {"unlabeled": ("unlabeled",), "all": ("unlabeled", "in_progress")}[mode]
-    todo = [it for it, _ in store.iter_annotations(dataset_id, statuses)]
-    totals = {"items": 0, "predictions": 0, "dropped_classes": 0, "unreadable": 0, "changed": 0}
+    todo = Round(store, dataset_id, mode, ("items", "predictions", "dropped_classes", "unreadable"),
+                 progress)
+    totals = todo.totals
     fn = {"rotated": _rotated, "ocr": _texts, "anomaly": _anomaly}.get(task)
-    for it in _progressed(todo, progress):
-        if _current(store, it, statuses) is None:
-            totals["changed"] += 1
-            continue
+    n: int | None
+    for work in todo:
+        it = work.item
         image = imread(it["path"], cv2.IMREAD_COLOR)
         if image is None or image.shape[:2] != (it["height"], it["width"]):
             totals["unreadable"] += 1
             continue
         if task == "panoptic":
-            n = _panoptic(store, it, model, image, project, mapping, conf, statuses, totals)
+            n = _panoptic(work, model, image, project, mapping, conf, totals)
         else:
             assert fn is not None
-            before = store.get_annotations(it["id"])
-            kept = _without_predictions([_restored(a) for a in before])
+            kept = without_predictions([_restored(a) for a in work.labels])
             anns = fn(model, image, kept, project, mapping, totals)
-            if _current(store, it, statuses) is None or store.get_annotations(it["id"]) != before:
-                totals["changed"] += 1
-                continue
-            store.save_annotations(it["id"], anns, status=it["status"])
-            n = sum(a.get("status") == "pending" for a in anns)
+            n = sum(a.get("status") == "pending" for a in anns) if work.save(anns) else None
         if n is not None:
             totals["items"] += 1
             totals["predictions"] += n
-    return {**totals, "mode": mode, "conf": conf, "seconds": round(time.time() - t0, 1), "weights": weights,
-            "total": len(todo), "task": task}
+    return todo.report(conf=conf, weights=weights, task=task)
 
 
 def _restored(a: dict[str, Any]) -> dict[str, Any]:
@@ -212,19 +202,15 @@ def _full_map(heat: np.ndarray, kit: Any, h: int, w: int) -> np.ndarray:
     return cv2.resize(full, (w, h), interpolation=cv2.INTER_LINEAR)
 
 
-def _panoptic(store: Any, it: dict[str, Any], model: Any, image: np.ndarray, project: dict[str, Any],
-              mapping: dict[int, int], conf: float, statuses: tuple[str, ...], totals: dict[str, int]) -> int | None:
+def _panoptic(work: Work, model: Any, image: np.ndarray, project: dict[str, Any],
+              mapping: dict[int, int], conf: float, totals: dict[str, int]) -> int | None:
     from cvlib.annotate.panoptic import MAX_SEGMENTS
-    from cvlib.annotate.prelabel import _current
 
     p = model.predict(image)
     names = model.kit.names()
     index = {n: mapping.get(i) for i, n in enumerate(names)}
-    now = _current(store, it, statuses)
-    if now is None:
-        totals["changed"] += 1
-        return None
-    label, _ = store.panoptic_layers(now)
+    store, it = work.round.store, work.item
+    label, _ = store.panoptic_layers(it)
     segs = store.segments(it["id"])
     there = {int(v) for v in np.unique(label)} - {0}
     table = {k: c for k, c in segs.items() if k in there}
@@ -242,7 +228,9 @@ def _panoptic(store: Any, it: dict[str, Any], model: Any, image: np.ndarray, pro
             break
         pending[where] = k
         table[k], scores[k] = index[s["name"]], s["score"]
-    store.save_segments(it["id"], label, pending, table, now["status"], scores)
+    if not work.unchanged():
+        return None
+    store.save_segments(it["id"], label, pending, table, work.item["status"], scores)
     return len(scores)
 
 
