@@ -1565,7 +1565,7 @@ def _uninstall(root: Path, yes: bool) -> int:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    from cvlib.scheduler.scheduler import JOB_KINDS
+    from cvlib.job_kinds import JOB_KINDS
 
     p = argparse.ArgumentParser(prog="cvlib", description="Object detection reproduction and benchmark toolkit")
     sub = p.add_subparsers(dest="command", required=True)
@@ -2046,9 +2046,6 @@ def build_parser() -> argparse.ArgumentParser:
     return p
 
 
-RECIPE_KINDS = ("train", "eval", "bench", "predict", "export", "prelabel")  # jobs of `cvlib queue add` with a recipe
-
-
 def _recipe_file(text: str) -> str:
     """The file of a recipe given by its path or its name; an existing path stays as it was written."""
     from cvlib.catalog import find_recipe, recipe_names
@@ -2065,6 +2062,7 @@ def _recipe_file(text: str) -> str:
 
 
 def main(argv: list[str] | None = None) -> int:
+    from cvlib.job_kinds import MODEL_KINDS
     from cvlib.selfinstall import any_letters
 
     any_letters()
@@ -2081,7 +2079,7 @@ def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     args.extra = extra
     try:
-        with_recipe = "recipe" in args and args.command != "annotate" and getattr(args, "kind", "train") in RECIPE_KINDS
+        with_recipe = "recipe" in args and args.command != "annotate" and getattr(args, "kind", "train") in MODEL_KINDS
         if with_recipe and args.recipe:
             args.recipe = _recipe_file(args.recipe)
         return int(args.func(args) or 0)

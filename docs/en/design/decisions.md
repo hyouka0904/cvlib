@@ -726,3 +726,15 @@ Add a new record at the end when a choice is made or changed; keep superseded re
   shown when one comes back. Before, only the editor for video masks did this. What is left of another item does not keep one on the page.
 - **Alternatives**: a hook alone (every rule would need a rendered page to be tested); one editor for all tasks (drawing differs too much).
 - **Trade-offs**: an editor must not keep a copy of the labels in a state of its own. The labels are replaced, never changed in place (D56).
+
+## D61. What a job kind means stands in one record
+
+- **Background**: the queue runs eleven kinds of jobs. The scheduler branched on their names in 26 lines, and the list of kinds with a recipe
+  stood in five files, so a new kind meant finding them all.
+- **Decision**: `cvlib/job_kinds.py` holds one `Kind` each: the check before the job is queued, its command, its priority, whether it has a
+  recipe with a model and whether it is a training. The scheduler asks the record and knows no kind by name. The module lies outside the
+  package `scheduler` and imports nothing heavy, because every command line reads it (D53).
+- **Alternatives**: a class per kind (two functions and three values need no hierarchy); registration by each feature (the command line would have
+  to import all features to know the kinds).
+- **Trade-offs**: "is a training" is one property for several rules (goes on from a checkpoint, may use several GPUs, keeps a copy of the
+  user's modules). A second kind with only some of them would have to split it.

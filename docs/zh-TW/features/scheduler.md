@@ -13,7 +13,8 @@
 
 | 檔案 | 職責 |
 |---|---|
-| [`cvlib/scheduler/scheduler.py`](../../../cvlib/scheduler/scheduler.py) | `Scheduler`, `SchedulerConfig`, `JOB_KINDS`, `expand_grid`, `detect_gpus` |
+| [`cvlib/scheduler/scheduler.py`](../../../cvlib/scheduler/scheduler.py) | `Scheduler`, `SchedulerConfig`, `expand_grid`, `detect_gpus` |
+| [`cvlib/job_kinds.py`](../../../cvlib/job_kinds.py) | `KINDS`：佇列能執行的工作，以及每種工作的檢查、指令與優先順序 |
 | [`cvlib/scheduler/db.py`](../../../cvlib/scheduler/db.py) | SQLAlchemy 模型 `Job`、`Sweep`、`Metric`；`open_db`（預設 `$CVLIB_HOME/cvlib.db`） |
 | [`cvlib/scheduler/worker.py`](../../../cvlib/scheduler/worker.py) | worker 程序：持有工作的鎖、執行指令、寫出結束代碼 |
 | [`cvlib/scheduler/service.py`](../../../cvlib/scheduler/service.py) | `SchedulerLock`、`status`、`start`、`stop`：每個資料庫一個排程器，以及背景服務 |
@@ -133,7 +134,7 @@ cvlib queue log 3 -n 100
 
 ## 擴充
 
-新增工作種類：加進 `JOB_KINDS` 與 `DEFAULT_PRIORITY`，在 `add` 加上檢查分支、在 `command` 加上指令分支，並讓它的指令寫出 `metrics.jsonl`（進度）與 `result.json`。`POST /api/jobs` 接受 `JOB_KINDS` 中的任何種類；介面中排入工作的表單依種類寫在 `web/src/pages/`。
+新增工作種類只需在 `cvlib/job_kinds.py` 加一個 `Kind`：排入前的檢查、指令與優先順序。它的指令要寫出 `metrics.jsonl`（進度）與 `result.json`。排程器不認得任何種類的名稱。`POST /api/jobs` 接受 `KINDS` 中的任何種類；介面中排入工作的表單依種類寫在 `web/src/pages/`。
 
 ## 相關文件
 

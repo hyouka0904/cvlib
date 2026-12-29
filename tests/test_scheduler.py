@@ -603,3 +603,17 @@ def test_a_recipe_is_found_by_name_and_a_missing_one_is_refused(tmp_path, capsys
         sch.add(tmp_path / "missing.yaml")
     jobs = sch.list(None)
     assert len(jobs) == 3 and all(j.recipe.endswith("yolox_nano_coco.yaml") for j in jobs)
+
+
+def test_a_description_is_kept_only_with_its_job(tmp_path):
+    sch = Scheduler(tmp_path / "q.db", SchedulerConfig(gpus=[], runs_dir=tmp_path / "runs"))
+    (tmp_path / "scans").mkdir()
+    folder = tmp_path / "kept"
+    text = f"analysis: explore\nfolders: [{(tmp_path / 'scans').as_posix()}]\n"
+    with pytest.raises(ValueError):
+        sch.add_described("analysis: nothing\n", folder, "a b", kind="analyze")
+    assert list(folder.iterdir()) == []
+    folder.joinpath("a-b.yaml").touch()  # taken
+    job = sch.add_described(text, folder, "a b", kind="analyze", name="mine")
+    assert job.name == "mine" and Path(job.recipe) == (folder / "a-b-2.yaml").resolve()
+    assert Path(job.recipe).read_text() == text

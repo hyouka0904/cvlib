@@ -37,7 +37,8 @@ from cvlib.custom.helper import own_components
 from cvlib.custom.sources import add_source, check_enabled, enabled, remove_source, set_enabled
 from cvlib.engine.inference import InferenceService
 from cvlib.home import cvlib_home, share_dir
-from cvlib.scheduler import JOB_KINDS, Scheduler
+from cvlib.job_kinds import JOB_KINDS, MODEL_KINDS
+from cvlib.scheduler import Scheduler
 from cvlib.scheduler.scheduler import ACTIVE, SchedulerConfig
 from cvlib.scheduler.service import SchedulerLock
 from cvlib.scheduler.service import status as service_status
@@ -735,7 +736,7 @@ def create_app(cfg: ServerConfig | None = None) -> FastAPI:
                 return load_spec(j.recipe, j.overrides).task
             except ValueError:
                 return None
-        if j.kind not in ("train", "eval", "bench", "predict", "export", "prelabel"):
+        if j.kind not in MODEL_KINDS:
             return None
         if j.id not in job_tasks:
             from cvlib.core.config import load_recipe

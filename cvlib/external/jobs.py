@@ -9,7 +9,7 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.orm import sessionmaker
 
-from cvlib.external.spec import TASKS, ExternalSpec, load_spec, save_spec
+from cvlib.external.spec import TASKS, ExternalSpec, dump_spec, load_spec
 
 DATA_KEYS = ("ann_file", "img_dir", "mask_dir", "root", "scene", "shape")
 
@@ -29,13 +29,8 @@ def queue(sch: Any, spec: ExternalSpec, limit: int | None = None, gpus: int | No
             from cvlib.external import ExternalError
 
             raise ExternalError(str(e)) from None
-    path = save_spec(spec, cvlib_home() / "external")
-    try:
-        return sch.add(path, kind="external", name=spec.name, gpus=gpus, priority=priority,
-                       extra_args=["--limit", str(limit)] if limit else [])
-    except BaseException:
-        path.unlink(missing_ok=True)
-        raise
+    return sch.add_described(dump_spec(spec), cvlib_home() / "external", spec.name, kind="external", name=spec.name,
+                             gpus=gpus, priority=priority, extra_args=["--limit", str(limit)] if limit else [])
 
 
 def check_job(recipe: str, overrides: list[str] | None, extra_args: list[str] | None) -> ExternalSpec:

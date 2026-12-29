@@ -107,22 +107,9 @@ def queue(sch: Any, spec: Spec, gpus: int | None = None, priority: int | None = 
     check(spec)
     spec.source = str(Path(spec.source).expanduser().resolve())
     spec.name = spec.name or S.free_name(Path(spec.source).stem)
-    folder = cvlib_home() / "scene-jobs"
-    folder.mkdir(parents=True, exist_ok=True)
-    n = 1
-    while True:
-        path = folder / (f"{spec.name}.yaml" if n == 1 else f"{spec.name}-{n}.yaml")
-        try:
-            with path.open("x", encoding="utf-8") as f:
-                yaml.safe_dump(spec.model_dump(exclude_defaults=True), f, sort_keys=False, allow_unicode=True)
-            break
-        except FileExistsError:
-            n += 1
-    try:
-        return sch.add(path, kind="cameras", name=f"{spec.name}-cameras", gpus=gpus, priority=priority)
-    except BaseException:
-        path.unlink(missing_ok=True)
-        raise
+    text = yaml.safe_dump(spec.model_dump(exclude_defaults=True), sort_keys=False, allow_unicode=True)
+    return sch.add_described(text, cvlib_home() / "scene-jobs", spec.name, kind="cameras", name=f"{spec.name}-cameras",
+                             gpus=gpus, priority=priority)
 
 
 def writer(out: Path, also: Callable[[float, str], None] | None = None) -> Callable[[float, str], None]:

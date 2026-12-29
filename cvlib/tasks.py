@@ -21,6 +21,7 @@ from typing import Any
 
 from cvlib.core.config import recipe_model
 from cvlib.custom.sources import is_own
+from cvlib.job_kinds import MODEL_KINDS
 
 
 @dataclass(frozen=True)
@@ -744,6 +745,6 @@ def check_recipe_file(path: str | Path, overrides: list[str] | None = None,
             recipe["model"]  # noqa: B018
     except Exception:  # noqa: BLE001
         return [], []
-    if kind not in ("train", "eval", "predict", "prelabel", "bench", "export"):
+    if kind not in MODEL_KINDS:
         return [], []
     return check_recipe(recipe, kind)

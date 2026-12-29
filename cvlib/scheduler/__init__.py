@@ -5,6 +5,6 @@ the web server share it.
 """
 
 from cvlib.scheduler.db import Job, Metric, Sweep, open_db
-from cvlib.scheduler.scheduler import JOB_KINDS, Scheduler, expand_grid
+from cvlib.scheduler.scheduler import Scheduler, expand_grid
 
-__all__ = ["JOB_KINDS", "Job", "Metric", "Scheduler", "Sweep", "expand_grid", "open_db"]
+__all__ = ["Job", "Metric", "Scheduler", "Sweep", "expand_grid", "open_db"]

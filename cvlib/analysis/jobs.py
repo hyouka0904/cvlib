@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import re
 import time
 from collections.abc import Callable
 from pathlib import Path
@@ -107,7 +106,7 @@ def _job(number: int, sch: Any) -> Any:
 
 def model_of_job(job: Any) -> Model:
     """The model that a finished training or evaluation is about."""
-    from cvlib.scheduler.scheduler import _weights
+    from cvlib.job_kinds import argument
 
     if job.kind == "train":
         m = model_of(job.work_dir)
@@ -116,7 +115,7 @@ def model_of_job(job: Any) -> Model:
     if job.kind != "eval":
         raise AnalysisError(f"job {job.id} ({job.kind}) has no model that can run here; choose a training or an "
                             "evaluation of a cvlib model")
-    weights = _weights(list(job.extra_args or []))
+    weights = argument(list(job.extra_args or []), "--weights")
     if not weights:
         raise AnalysisError(f"job {job.id} names no weights")
     path = Path(weights)
@@ -170,24 +169,9 @@ def queue(sch: Any, spec: AnySpec, gpus: int | None = None, priority: int | None
 
     if isinstance(spec, ExploreSpec) and spec.dataset is not None:
         spec.db = sch.Session.kw["bind"].url.render_as_string(hide_password=False)
-    folder = cvlib_home() / "analysis"
-    folder.mkdir(parents=True, exist_ok=True)
-    base = re.sub(r"[^\w.-]+", "-", spec.title()).strip("-.")[:60] or spec.analysis
     text = yaml.safe_dump(spec.model_dump(exclude_defaults=True), sort_keys=False, allow_unicode=True)
-    n = 1
-    while True:
-        path = folder / (f"{base}.yaml" if n == 1 else f"{base}-{n}.yaml")
-        try:
-            with path.open("x", encoding="utf-8") as f:
-                f.write(text)
-            break
-        except FileExistsError:
-            n += 1
-    try:
-        return sch.add(path, kind="analyze", name=spec.title(), gpus=gpus, priority=priority)
-    except BaseException:
-        path.unlink(missing_ok=True)
-        raise
+    return sch.add_described(text, cvlib_home() / "analysis", spec.title(), kind="analyze", name=spec.title(),
+                             gpus=gpus, priority=priority)
 
 
 def run(spec: AnySpec, out: Path, device: str | None = None, progress: Callable[[float, str], None] | None = None

@@ -43,8 +43,8 @@ def routes(spec: dict[str, Any]) -> dict[str, Any]:
 def contract() -> dict[str, Any]:
     from cvlib.annotate.db import ITEM_STATUSES
     from cvlib.external.spec import options
+    from cvlib.job_kinds import JOB_KINDS
     from cvlib.projects import project_options
-    from cvlib.scheduler import JOB_KINDS
     from cvlib.scheduler.scheduler import ACTIVE, FINAL
     from cvlib.server import ServerConfig, create_app
 

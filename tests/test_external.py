@@ -16,7 +16,7 @@ from conftest import CLS_SMOKE, KPT_SMOKE, ROOT, SEG_SMOKE, cls_sets, kpt_sets, 
 from cvlib.cli.main import main
 from cvlib.external import ExternalError
 from cvlib.external.run import check, evaluate, make_record
-from cvlib.external.spec import TASKS, load_spec, parse_spec, save_spec, template
+from cvlib.external.spec import TASKS, dump_spec, load_spec, parse_spec, template
 
 DET_SMOKE = ROOT / "configs" / "recipes" / "yolox_seg_synthetic_smoke.yaml"
 
@@ -518,7 +518,9 @@ def test_descriptions(tmp_path, capsys):
             path.write_text(template(task, onnx), encoding="utf-8")
             spec = load_spec(path)
             assert spec.task == task and Path(spec.file).is_absolute()
-            assert load_spec(save_spec(spec, tmp_path / "kept")) == spec
+            kept = tmp_path / "kept.yaml"
+            kept.write_text(dump_spec(spec), encoding="utf-8")
+            assert load_spec(kept) == spec
     assert main(["external", "template", "detect"]) == 0 and "predictions:" in capsys.readouterr().out
     good = {"task": "detect", "name": "m", "data": {"ann_file": "a.json"}, "predictions": "r.json"}
     for change, match in (({"onnx": "m.onnx"}, "either predictions"), ({"predictions": None}, "either predictions"),

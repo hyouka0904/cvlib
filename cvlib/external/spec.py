@@ -275,21 +275,6 @@ def dump_spec(spec: ExternalSpec) -> str:
     return yaml.safe_dump(data, sort_keys=False, allow_unicode=True)
 
 
-def save_spec(spec: ExternalSpec, folder: Path) -> Path:
-    """Write the description under a name that is still free."""
-    folder.mkdir(parents=True, exist_ok=True)
-    base = re.sub(r"[^\w.-]+", "-", spec.name).strip("-.")[:60] or "model"
-    text, n = dump_spec(spec), 1
-    while True:
-        path = folder / (f"{base}.yaml" if n == 1 else f"{base}-{n}.yaml")
-        try:
-            with path.open("x", encoding="utf-8") as f:
-                f.write(text)
-            return path
-        except FileExistsError:
-            n += 1
-
-
 # ---------------------------------------------------------------------------- examples
 _DATA = {
     "detect": "  ann_file: instances_val.json   # COCO file\n  img_dir: val/\n",

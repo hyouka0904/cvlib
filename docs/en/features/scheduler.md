@@ -17,7 +17,8 @@ pipelines and tracking evaluation as subprocesses, hands out GPUs and survives r
 
 | File | Role |
 |---|---|
-| [`cvlib/scheduler/scheduler.py`](../../../cvlib/scheduler/scheduler.py) | `Scheduler`, `SchedulerConfig`, `JOB_KINDS`, `expand_grid`, `detect_gpus` |
+| [`cvlib/scheduler/scheduler.py`](../../../cvlib/scheduler/scheduler.py) | `Scheduler`, `SchedulerConfig`, `expand_grid`, `detect_gpus` |
+| [`cvlib/job_kinds.py`](../../../cvlib/job_kinds.py) | `KINDS`: what the queue can run, with the check, the command and the priority of each kind |
 | [`cvlib/scheduler/db.py`](../../../cvlib/scheduler/db.py) | SQLAlchemy models `Job`, `Sweep`, `Metric`; `open_db` (default `$CVLIB_HOME/cvlib.db`) |
 | [`cvlib/scheduler/worker.py`](../../../cvlib/scheduler/worker.py) | Worker process: holds the job lock, runs the command, writes the exit code |
 | [`cvlib/scheduler/service.py`](../../../cvlib/scheduler/service.py) | `SchedulerLock`, `status`, `start`, `stop`: one scheduler per database, the background service |
@@ -161,9 +162,8 @@ commands; uses a fake launcher where processes are not needed), [`tests/test_ser
 
 ## Extending
 
-A new job kind: add it to `JOB_KINDS` and `DEFAULT_PRIORITY`, give it a validation branch in `add` and a
-command branch in `command`, and make its CLI command write `metrics.jsonl` (progress) and `result.json`.
-`POST /api/jobs` accepts any kind in `JOB_KINDS`; the GUI forms that queue jobs are per kind in `web/src/pages/`.
+A new job kind is one `Kind` in `cvlib/job_kinds.py`: its check before it is queued, its command and its priority. The CLI command must
+write `metrics.jsonl` (progress) and `result.json`. The scheduler knows no kind by name. `POST /api/jobs` accepts any kind in `KINDS`; the GUI forms that queue jobs are per kind in `web/src/pages/`.
 
 ## Related
 

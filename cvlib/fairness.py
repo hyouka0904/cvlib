@@ -17,8 +17,8 @@ from typing import Any
 
 from cvlib import __version__
 from cvlib.compare import Results, _read, clean_record, data_id
+from cvlib.job_kinds import argument
 from cvlib.scheduler import Job
-from cvlib.scheduler.scheduler import _weights
 
 ERRORS = ("cls", "loc", "both", "dupe", "bkg", "miss")
 LANGS = ("en", "zh-TW")
@@ -178,7 +178,7 @@ class Reporter:
         if aug := r.get("augment"):
             pairs = sorted(aug.items()) if isinstance(aug, dict) else []
             out["augment"] = ", ".join(f"{k}={v}" for k, v in pairs) or str(aug)
-        start = (_weights(list(job.extra_args or [])) if job else None) or r.get("pretrained")
+        start = (argument(list(job.extra_args or []), "--weights") if job else None) or r.get("pretrained")
         start = (start.get("source") or start.get("path")) if isinstance(start, dict) else start
         out["start"] = Path(str(start)).name if start else self.t("scratch")
         if (low := r.get("lora")) and (not isinstance(low, dict) or low.get("rank", 8)):
@@ -200,7 +200,7 @@ class Reporter:
         if job.kind == "external":
             said = ((record.get("external") or {}).get("info") or {}).get("training")
             return {"from": self.t("declared", text=said)} if said else {}
-        weights = record.get("weights") or _weights(list(job.extra_args or []))
+        weights = record.get("weights") or argument(list(job.extra_args or []), "--weights")
         if not weights:
             return {}
         from cvlib.weights.download import SOURCES

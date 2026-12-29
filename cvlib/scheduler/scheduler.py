@@ -21,19 +21,11 @@ from typing import Any
 from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session, sessionmaker
 
+from cvlib.job_kinds import KINDS, Order
 from cvlib.scheduler.db import Job, Metric, Sweep, open_db
 from cvlib.scheduler.gpu import gpu_status, may_have_gpu, query_gpus, taken_by_others
 from cvlib.scheduler.proc import EXIT_NAME, is_locked, popen_kwargs, terminate_tree
 
-JOB_KINDS = ("train", "eval", "bench", "predict", "export", "prelabel", "pipeline", "track_eval",
-             "external", "analyze", "cameras")
-DEFAULT_PRIORITY = {"train": 0, "eval": 10, "bench": 10, "predict": 10, "export": 10, "prelabel": 10, "pipeline": 10,
-                    "track_eval": 10, "external": 10, "analyze": 10, "cameras": 10}
-# jobs whose "recipe" is something else: a pipeline file; the ground truth of a tracking evaluation; the description
-# of an external model; the description of an analysis or of an
-# estimate of cameras
-PIPELINE_KINDS = ("pipeline",)
-NO_GPU_KINDS = ("track_eval",)  # never need a GPU
 KILLED = "killed by the system, most often for lack of memory: try a smaller train.batch or fewer data.num_workers"
 STOPPED_WINDOWS = 0xC000013A  # exit code of a program ended by Ctrl+Break, a logout or a shutdown
 ACTIVE = ("running", "pausing", "cancelling")
@@ -95,30 +87,6 @@ def _locked(fn):
             return fn(self, *args, **kwargs)
     wrapper.__name__, wrapper.__doc__ = fn.__name__, fn.__doc__
     return wrapper
-
-
-def _first_positional(args: list[str]) -> str:
-    """The first argument that is neither an option nor an option's value (every predict option takes one)."""
-    it = iter(args)
-    for a in it:
-        if a == "--set":
-            return ""  # the rest are overrides
-        if a.startswith("-"):
-            if "=" not in a:
-                next(it, None)
-            continue
-        return a
-    return ""
-
-
-def _weights(args: list[str]) -> str | None:
-    """The value of ``--weights`` among a job's arguments."""
-    for a, b in zip(args, [*args[1:], None]):
-        if a == "--weights":
-            return b
-        if a.startswith("--weights="):
-            return a.split("=", 1)[1]
-    return None
 
 
 def _keep_code(job: Job) -> None:
@@ -187,87 +155,51 @@ class Scheduler:
             self._insert(s, job, work_dir)
         return job
 
+    def add_described(self, text: str, folder: Path, base: str, **job: Any) -> Job:
+        """Keep a description (YAML) in ``folder`` under a name that is still free and queue the job it describes;
+        nothing is kept when the job is refused. ``job``: see :meth:`add`."""
+        folder.mkdir(parents=True, exist_ok=True)
+        base = re.sub(r"[^\w.-]+", "-", base).strip("-.")[:60] or str(job["kind"])
+        for n in itertools.count(1):  # pragma: no branch
+            path = folder / (f"{base}.yaml" if n == 1 else f"{base}-{n}.yaml")
+            with contextlib.suppress(FileExistsError), path.open("x", encoding="utf-8") as f:
+                f.write(text)
+                break
+        try:
+            return self.add(path, **job)
+        except BaseException:
+            path.unlink(missing_ok=True)
+            raise
+
     def _insert(self, s: Session, job: Job, work_dir: str | Path | None = None) -> None:
         s.add(job)
         s.flush()
         job.work_dir = str(Path(work_dir) if work_dir else self.cfg.runs_dir / f"{job.id:05d}-{_slug(job.name)}")
-        if job.kind == "train":
+        if KINDS[job.kind].trains:
             _keep_code(job)
 
     def _checked_job(self, recipe: str | Path, kind: str = "train", name: str | None = None, gpus: int | None = None,
                      priority: int | None = None, overrides: list[str] | None = None,
                      extra_args: list[str] | None = None) -> Job:
         """The validated job, not yet in the database."""
-        if kind not in JOB_KINDS:
-            raise ValueError(f"unknown job kind '{kind}' (expected one of {', '.join(JOB_KINDS)})")
-        recipe = str(Path(recipe).resolve())
-        if kind in PIPELINE_KINDS:
-            # a pipeline is validated as a whole (wiring, files, checkpoints) before it is queued
-            from cvlib.pipeline.spec import PipelineSpec, check_pipeline_file
-
-            errors, warnings = check_pipeline_file(recipe, overrides)
-            if gpus is None:
-                uses_model = not errors and any(
-                    n.type.endswith("_model") for n in PipelineSpec.load(recipe, overrides).nodes.values())
-                gpus = 1 if self.cfg.gpus and uses_model else 0
-        elif kind == "track_eval":
-            errors, warnings = [], []
-            if extra_args:  # the worker may start elsewhere: the predictions get an absolute path like the gt
-                extra_args = [str(Path(extra_args[0]).resolve()), *extra_args[1:]]
-            for path in (recipe, *(extra_args or [])[:1]):
-                if not Path(path).exists():
-                    errors.append(f"'{path}' does not exist")
-            if not extra_args:
-                errors.append("a tracking evaluation needs the predictions after the ground truth")
-            gpus = 0
-        elif kind == "external":
-            from cvlib.external.jobs import check_job, gpu_possible
-
-            spec = check_job(recipe, overrides, extra_args)
-            errors, warnings = [], []
-            if spec.predictions:
-                gpus = 0
-            elif gpus is None:
-                gpus = 1 if self.cfg.gpus and gpu_possible() else 0
-        elif kind == "analyze":
-            from cvlib.analysis.jobs import check, load
-
-            if overrides or extra_args:
-                raise ValueError("an analysis is described by its file alone")
-            spec = load(recipe)
-            errors, warnings = [], check(spec)
-            if spec.analysis == "explore" and spec.model is None and spec.features == "pixels":
-                gpus = gpus or 0  # it only reads files
-        elif kind == "cameras":
-            from cvlib.scene.estimate import check as check_photos
-            from cvlib.scene.estimate import load_spec
-
-            if overrides or extra_args:
-                raise ValueError("an estimate of cameras is described by its file alone")
-            check_photos(load_spec(recipe))
-            errors, warnings = [], []
-            gpus = gpus or 0  # COLMAP is mostly installed without CUDA
-        else:
-            if not Path(recipe).is_file():
-                raise ValueError(f"no recipe file '{recipe}'")
-            # model graph / recipe / annotation compatibility (task checks), before anything is queued
-            from cvlib.tasks import check_recipe_file
-
-            errors, warnings = check_recipe_file(recipe, overrides, kind,
-                                                 None if kind == "train" else _weights(extra_args or []))
-        if gpus is None:
-            gpus = 1 if self.cfg.gpus else 0
+        if kind not in KINDS:
+            raise ValueError(f"unknown job kind '{kind}' (expected one of {', '.join(KINDS)})")
+        rules = KINDS[kind]
+        order = Order(str(Path(recipe).resolve()), list(overrides or []), list(extra_args or []), gpus,
+                      bool(self.cfg.gpus))
+        errors, warnings = rules.check(order)
+        gpus = order.gpus if order.gpus is not None else 1 if self.cfg.gpus else 0
         if gpus < 0:
             raise ValueError(f"gpus must be 0 or more, got {gpus}")
         if gpus > 1 and sys.platform == "win32":
             raise ValueError("multi-GPU jobs (DDP) are supported on Linux only")
-        if gpus > 1 and kind != "train":
+        if gpus > 1 and not rules.trains:
             raise ValueError(f"{kind} jobs use at most one GPU")
         if errors:
             raise ValueError("; ".join(errors))
         job = Job(name=name or f"{Path(recipe).stem}-{kind}", kind=kind, gpus=int(gpus),
-                  priority=DEFAULT_PRIORITY[kind] if priority is None else int(priority), recipe=recipe,
-                  overrides=list(overrides or []), extra_args=list(extra_args or []))
+                  priority=rules.priority if priority is None else int(priority), recipe=order.recipe,
+                  overrides=order.overrides, extra_args=order.extra_args)
         job.warnings = warnings  # not stored: returned to whoever queued the job (the run prints them again)
         return job
 
@@ -399,7 +331,7 @@ class Scheduler:
             if job.status not in ("paused", "failed", "cancelled"):
                 raise ValueError(f"job {job_id} is {job.status}; only paused, failed or cancelled jobs resume")
             job.status, job.error, job.exit_code, job.finished_at = "queued", "", None, None
-            job.resume, job.restarts = job.kind == "train", 0  # a fresh allowance of automatic restarts
+            job.resume, job.restarts = KINDS[job.kind].trains, 0  # a fresh allowance of automatic restarts
             if job.stop_reason:
                 job.stop_reason, job.stop_exempt = "", True
             return job
@@ -503,7 +435,7 @@ class Scheduler:
             job.status, job.exit_code, job.finished_at, job.stop_reason = "done", 0, time.time(), ""
             return
         if job.status == "pausing":
-            job.status, job.resume = "paused", job.kind == "train"
+            job.status, job.resume = "paused", KINDS[job.kind].trains
             return
         if job.status == "cancelling":
             job.status, job.finished_at = "cancelled", time.time()
@@ -514,7 +446,7 @@ class Scheduler:
             why = _last_error(log) or (KILLED if code in (-9, 137) else "")
             job.error = f"{why} (exit code {code}; see {log})" if why else f"exit code {code}; see {log}"
         elif job.restarts < self.cfg.max_restarts:  # the process vanished (crash, reboot): resume it
-            job.status, job.resume, job.restarts = "queued", job.kind == "train", job.restarts + 1
+            job.status, job.resume, job.restarts = "queued", KINDS[job.kind].trains, job.restarts + 1
         else:
             job.status, job.finished_at = "failed", time.time()
             job.error = f"interrupted {job.restarts + 1} times without an exit code"
@@ -554,56 +486,19 @@ class Scheduler:
             self._start(job, ids)
 
     def command(self, job: Job) -> list[str]:
-        wd = Path(job.work_dir)
         prog = [self.cfg.python, "-m", "cvlib"]
-        if job.kind == "train" and job.gpus > 1:
+        if job.gpus > 1:
             prog = [self.cfg.python, "-m", "torch.distributed.run", "--standalone",
                     f"--nproc_per_node={job.gpus}", "-m", "cvlib"]
-        args = [job.kind, job.recipe]
-        if job.kind == "pipeline":
-            # not resumable: a restarted job runs again from the first frame (the runner clears old outputs)
-            args = ["pipeline", "run", job.recipe, "--out", str(wd), "--progress", str(wd / "metrics.jsonl")]
-        elif job.kind == "external":
-            args = ["external", "run", job.recipe, "--save", str(wd / "result.json"), "--errors"]
-        elif job.kind == "analyze":
-            args = ["analyze", "run", job.recipe, "--out", str(wd)]
-        elif job.kind == "cameras":
-            args = ["scene", "run-estimate", job.recipe, "--out", str(wd), *(["--device", "cuda"] if job.gpus else [])]
-        elif job.kind == "track_eval":
-            args = ["track", "eval", job.recipe, *(job.extra_args or []), "--save", str(wd / "result.json")]
-            return prog + args
-        if job.kind == "train":
-            args += ["--work-dir", str(wd)]
-            last = wd / "last.pt"
-            if job.resume and last.exists():
-                args += ["--resume", str(last)]
-        elif job.kind in ("eval", "bench"):
-            args += ["--save", str(wd / "result.json")]
-            if job.kind == "eval" and "--errors" not in (job.extra_args or []):
-                args += ["--errors"]
-        elif job.kind == "export":
-            args += ["--output", str(wd / "model.onnx"), "--check", "--save", str(wd / "result.json")]
-        elif job.kind == "predict" and "--output" not in (job.extra_args or []):
-            source = _first_positional(job.extra_args or [])
-            suffix = Path(source).suffix.lower()
-            video = suffix in (".mp4", ".avi", ".mov", ".mkv", ".webm", ".m4v")
-            args += ["--output", str(wd / ("output.mp4" if video else f"output{suffix or '.jpg'}")),
-                     "--save", str(wd / "detections.json")]
-        elif job.kind == "prelabel":
-            url = self.Session.kw["bind"].url.render_as_string(hide_password=False)
-            args += ["--db", url, "--progress", str(wd / "metrics.jsonl"), "--save", str(wd / "result.json")]
-        if job.gpus == 0 and job.kind != "export":
-            args += ["--device", "cpu"]
-        args += list(job.extra_args or [])
-        if job.overrides:
-            args += ["--set", *job.overrides]
-        return prog + args
+        db = self.Session.kw["bind"].url.render_as_string(hide_password=False)
+        return prog + KINDS[job.kind].command(job, Path(job.work_dir), db)
 
     def _start(self, job: Job, gpu_ids: list[int]) -> None:
         wd = Path(job.work_dir)
         wd.mkdir(parents=True, exist_ok=True)
         (wd / EXIT_NAME).unlink(missing_ok=True)
-        if job.kind != "train":  # starts over, so its progress file does too (training appends to it)
+        trains = KINDS[job.kind].trains
+        if not trains:  # starts over, so its progress file does too (training appends to it)
             (wd / "metrics.jsonl").unlink(missing_ok=True)
             job.metrics_offset = 0
         env = dict(os.environ)
@@ -611,7 +506,7 @@ class Scheduler:
         env["CUDA_VISIBLE_DEVICES"] = ",".join(map(str, gpu_ids))
         env["CVLIB_JOB_ID"] = str(job.id)
         env.pop("CVLIB_CODE", None)
-        if job.kind == "train" and (wd / "code").is_dir():  # own modules as they were when the job was queued
+        if trains and (wd / "code").is_dir():  # own modules as they were when the job was queued
             env["CVLIB_CODE"] = str(wd / "code")
         if not gpu_ids and self.cfg.max_cpu_jobs > 1:  # jobs that each use every core slow each other down many times
             env.setdefault("OMP_NUM_THREADS", str(max(1, (os.cpu_count() or 1) // self.cfg.max_cpu_jobs)))
