@@ -2095,5 +2095,34 @@ def main(argv: list[str] | None = None) -> int:
         return 2
 
 
+def run() -> int:
+    """``main`` as the program ``cvlib``.
+
+    On Windows a program that has used PyTorch now and then dies while its libraries are unloaded (0xC0000005), after
+    all its work and Python's own clean-up: the scheduler then took a finished job for a failed one. So a command that
+    returned ends the process there itself, as the last thing Python does."""
+    code: list[int] = []
+    if sys.platform == "win32":
+        import atexit
+
+        atexit.register(_end_at_once, code)  # the first one registered runs last
+    code.append(main())
+    return code[0]
+
+
+def _end_at_once(code: list[int]) -> None:
+    if not code:  # it raised: Python reports that and sets the exit code
+        return
+    import ctypes
+
+    for stream in (sys.stdout, sys.stderr):
+        with contextlib.suppress(OSError, ValueError, AttributeError):  # closed, or none (pythonw)
+            stream.flush()
+    k32 = ctypes.WinDLL("kernel32")  # type: ignore[attr-defined]  # os._exit would unload the libraries as well
+    k32.GetCurrentProcess.restype = ctypes.c_void_p
+    k32.TerminateProcess.argtypes = [ctypes.c_void_p, ctypes.c_uint]
+    k32.TerminateProcess(k32.GetCurrentProcess(), code[0] & 0xFFFFFFFF)
+
+
 if __name__ == "__main__":
-    raise SystemExit(main())
+    raise SystemExit(run())

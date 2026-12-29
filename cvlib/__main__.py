@@ -1,3 +1,3 @@
-from cvlib.cli.main import main
+from cvlib.cli.main import run
 
-raise SystemExit(main())
+raise SystemExit(run())

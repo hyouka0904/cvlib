@@ -365,3 +365,12 @@ def test_a_table_made_meanwhile_by_another_program(tmp_path, monkeypatch):
     monkeypatch.setattr(db.Base.metadata, "create_all", create_all)
     with db.open_db(tmp_path / "q.db")() as s:
         assert s.query(db.Job).count() == 0 and len(calls) == 2
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="only Windows programs die while their libraries are unloaded")
+@pytest.mark.parametrize(("args", "code"), [(["queue", "ls"], 0), (["queue", "add", "no-such-recipe"], 2)])
+def test_a_command_ends_before_its_libraries_are_unloaded(home, args, code):
+    # os._exit stands for what goes wrong after the command: it was registered earlier, so it would run later
+    r = subprocess.run([sys.executable, "-c", "import atexit, os, sys; atexit.register(os._exit, 77); "
+                        "from cvlib.cli.main import run; sys.exit(run())", *args], capture_output=True, text=True)
+    assert r.returncode == code and (r.stdout + r.stderr).strip()

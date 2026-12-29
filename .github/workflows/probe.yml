@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        copy: [1, 2, 3, 4]
+        copy: [new, new2, new3, old-train, old-train2, new-train]
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
@@ -30,8 +30,9 @@ jobs:
           CVLIB_HOME: D:/home
           PYTHONFAULTHANDLER: "1"
           PYTHONIOENCODING: utf-8
+          KIND: ${{ matrix.copy }}
         run: |
-          import collections, pathlib, subprocess, sys, time
+          import collections, os, pathlib, subprocess, sys, time
           codes, end, n = collections.Counter(), time.time() + 720, 0
           while time.time() < end:
               n += 1
@@ -39,6 +40,10 @@ jobs:
               wd.mkdir(parents=True)
               cmd = [sys.executable, "-m", "cvlib", "pipeline", "run", "D:/home/pipelines/e2e-poses.yaml", "--out", str(wd),
                      "--progress", str(wd / "metrics.jsonl"), "--device", "cpu"]
+              if "train" in os.environ["KIND"]:
+                  prog = ["-c", "import sys; from cvlib.cli.main import main; sys.exit(main())"] if "old" in os.environ["KIND"] else ["-m", "cvlib"]
+                  cmd = [sys.executable, *prog, "train", "pose_tcn_action_synthetic_smoke", "--work-dir", str(wd),
+                         "--device", "cpu", "--set", "schedule.epochs=1"]
               with (wd / "job.log").open("ab") as log:
                   code = subprocess.call([sys.executable, "-m", "cvlib.scheduler.worker", str(wd), "--", *cmd], stdout=log,
                                          stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,

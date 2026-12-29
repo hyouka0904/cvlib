@@ -32,7 +32,7 @@ app = ["fastapi>=0.115", "uvicorn>=0.30", "websockets>=12", "python-multipart>=0
 dev = ["pytest>=8", "pytest-xdist>=3.5", "ruff>=0.5", "httpx>=0.27"]
 
 [project.scripts]
-cvlib = "cvlib.cli.main:main"
+cvlib = "cvlib.cli.main:run"
 cvlib-askpass = "cvlib.app.askpass:main"
 
 [tool.setuptools.dynamic]
