@@ -1,0 +1,50 @@
+# Temporary: a pipeline job on Windows once ended with an error after all its work was done. Repeats it to see how.
+name: Probe
+on:
+  push:
+    branches: [claude]
+    paths: [".github/workflows/probe.yml"]
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        copy: [1, 2, 3, 4]
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.12"
+          enable-cache: true
+          cache-dependency-glob: pyproject.toml
+      - run: uv venv
+      - run: uv pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
+      - run: uv pip install -e ".[dev,export,server,tui]"
+      - run: uv run --no-sync python scripts/e2e_home.py D:/home
+      - shell: uv run --no-sync python -u {0}
+        env:
+          CVLIB_HOME: D:/home
+          PYTHONFAULTHANDLER: "1"
+          PYTHONIOENCODING: utf-8
+        run: |
+          import collections, pathlib, subprocess, sys, time
+          codes, end, n = collections.Counter(), time.time() + 720, 0
+          while time.time() < end:
+              n += 1
+              wd = pathlib.Path(f"D:/probe/{n}")
+              wd.mkdir(parents=True)
+              cmd = [sys.executable, "-m", "cvlib", "pipeline", "run", "D:/home/pipelines/e2e-poses.yaml", "--out", str(wd),
+                     "--progress", str(wd / "metrics.jsonl"), "--device", "cpu"]
+              with (wd / "job.log").open("ab") as log:
+                  code = subprocess.call([sys.executable, "-m", "cvlib.scheduler.worker", str(wd), "--", *cmd], stdout=log,
+                                         stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
+                                         creationflags=subprocess.CREATE_NEW_PROCESS_GROUP)
+              kept = wd / ".job_exit"
+              codes[(code, kept.read_text() if kept.exists() else None)] += 1
+              if code:
+                  print("RUN", n, "CODE", hex(code & 0xFFFFFFFF), (wd / "job.log").read_text(errors="replace")[-6000:])
+          print("CODES", dict(codes))
