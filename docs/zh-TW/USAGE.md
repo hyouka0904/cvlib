@@ -124,6 +124,8 @@ cvlib queue add my_scene.yaml --try     # 一批資料通過才排入
 
 工作（train、eval、bench、predict、export、prelabel）在資料庫中等待，依優先順序在空閒的 GPU 上開始。工作是獨立的行程：排程器重新啟動不影響它們，中斷的訓練會從最後的檢查點接續。
 
+需要配方的指令可以用路徑，也可以只寫名稱（`yolox_s_voc`，和終端介面的 `/train` 相同）；配方不存在時會直接拒絕，不會排入佇列。
+
 ```bash
 cvlib queue add configs/recipes/yolox_s_voc.yaml --gpus 1
 cvlib queue add configs/recipes/yolox_s_coco.yaml --kind eval -- --weights yolox_s

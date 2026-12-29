@@ -57,8 +57,6 @@ On `claude`, not merged yet:
 - Zooming the keypoint editor with 300 persons takes about 450 ms per step.
 - An ONNX file with a fixed input size changes results; `--dynamic size` avoids it where the task allows it.
 - No licence check of the dependencies in CI.
-- `cvlib queue add NAME` accepts a recipe that does not exist (it wants the path of the YAML file); the job then fails with `No such file or
-  directory`. `/train NAME` in the terminal interface takes names. Found on 2026-12-29, not fixed.
 
 ## Key decisions
 Technical, with reasons and trade-offs: [decisions.md](docs/en/design/decisions.md) (the last one is D58). Product: [PLAN.md](docs/en/PLAN.md).

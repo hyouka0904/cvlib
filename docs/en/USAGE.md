@@ -145,6 +145,9 @@ Jobs (train, eval, bench, predict, export, prelabel) wait in a database and star
 by priority on free GPUs. Jobs are separate processes: they survive a scheduler
 restart, and interrupted training resumes from its last checkpoint.
 
+Commands that take a recipe accept its path or its name (`yolox_s_voc`, as `/train` in the terminal interface does); a recipe that does not exist is refused
+before anything is queued.
+
 ```bash
 cvlib queue add configs/recipes/yolox_s_voc.yaml --gpus 1
 cvlib queue add configs/recipes/yolox_s_coco.yaml --kind eval -- --weights yolox_s

@@ -441,7 +441,7 @@ def test_command_line(tmp_path, capsys):
     assert json.loads(capsys.readouterr().out)["ok"]
     assert main(["try", str(EXAMPLES / "blobs.yaml"), "--set", "args.colour=1"]) == 1
     assert "unexpected keyword argument 'colour'" in capsys.readouterr().out
-    assert main(["try", str(tmp_path / "gone.yaml")]) == 1
+    assert main(["try", str(tmp_path / "gone.yaml")]) == 2  # wrong input, not a training that fails
 
 
 def test_queue_runs_an_experiment(tmp_path):

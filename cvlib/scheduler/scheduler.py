@@ -248,6 +248,8 @@ class Scheduler:
             errors, warnings = [], []
             gpus = gpus or 0  # COLMAP is mostly installed without CUDA
         else:
+            if not Path(recipe).is_file():
+                raise ValueError(f"no recipe file '{recipe}'")
             # model graph / recipe / annotation compatibility (task checks), before anything is queued
             from cvlib.tasks import check_recipe_file
 

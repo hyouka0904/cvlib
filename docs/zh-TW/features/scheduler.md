@@ -117,6 +117,8 @@ cvlib queue run --interval 1 --exit-when-idle
 cvlib queue ls --all
 ```
 
+- `Scheduler.add` 會拒絕不存在的配方檔；CLI 也接受配方名稱（`cvlib.catalog.find_recipe`），並提示相近的名稱。
+
 ```bash
 cvlib queue sweep configs/recipes/yolox_s_coco.yaml --grid optim.lr=0.01,0.02 train.batch=16
 cvlib queue add configs/recipes/yolox_s_coco.yaml --kind eval -- --weights yolox_s

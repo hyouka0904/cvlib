@@ -143,6 +143,8 @@ cvlib queue run --interval 1 --exit-when-idle
 cvlib queue ls --all
 ```
 
+- `Scheduler.add` refuses a recipe file that does not exist; the CLI also takes a recipe's name (`cvlib.catalog.find_recipe`) and suggests similar ones.
+
 ```bash
 cvlib queue sweep configs/recipes/yolox_s_coco.yaml --grid optim.lr=0.01,0.02 train.batch=16
 cvlib queue add configs/recipes/yolox_s_coco.yaml --kind eval -- --weights yolox_s

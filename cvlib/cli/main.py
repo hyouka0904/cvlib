@@ -2046,6 +2046,24 @@ def build_parser() -> argparse.ArgumentParser:
     return p
 
 
+RECIPE_KINDS = ("train", "eval", "bench", "predict", "export", "prelabel")  # jobs of `cvlib queue add` with a recipe
+
+
+def _recipe_file(text: str) -> str:
+    """The file of a recipe given by its path or its name; an existing path stays as it was written."""
+    from cvlib.catalog import find_recipe, recipe_names
+
+    if Path(text).exists():
+        return text
+    if found := find_recipe(text):
+        return str(found)
+    import difflib
+
+    close = difflib.get_close_matches(Path(text).name.removesuffix(".yaml"), recipe_names(), n=3)
+    raise ValueError(f"no recipe '{text}': give the path of its YAML file or the name of a recipe"
+                     + (f"; did you mean {', '.join(close)}?" if close else ""))
+
+
 def main(argv: list[str] | None = None) -> int:
     from cvlib.selfinstall import any_letters
 
@@ -2063,6 +2081,9 @@ def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     args.extra = extra
     try:
+        with_recipe = "recipe" in args and args.command != "annotate" and getattr(args, "kind", "train") in RECIPE_KINDS
+        if with_recipe and args.recipe:
+            args.recipe = _recipe_file(args.recipe)
         return int(args.func(args) or 0)
     except (ValueError, KeyError, FileNotFoundError, FileExistsError, NotADirectoryError, IsADirectoryError,
             PermissionError) as e:

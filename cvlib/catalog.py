@@ -57,6 +57,11 @@ def find_recipe(name: str) -> Path | None:
     return found.get(f"{name.removesuffix('.yaml')}.yaml")
 
 
+def recipe_names() -> list[str]:
+    """The names :func:`find_recipe` takes."""
+    return [rid.split("/recipes/", 1)[1].removesuffix(".yaml") for rid, _ in _files("recipes")]
+
+
 def config_id(path: Path) -> str | None:
     path = Path(path).resolve()
     for name, root in config_roots().items():

@@ -587,3 +587,19 @@ def test_a_job_ended_with_the_machine_runs_again(tmp_path):
     assert sch.get(job.id).restarts == 1 and sch.get(job.id).status in ("queued", "running")
     sch.cancel(job.id)
     wait_for(sch, job.id, ("cancelled",))
+
+
+def test_a_recipe_is_found_by_name_and_a_missing_one_is_refused(tmp_path, capsys):
+    db = str(tmp_path / "q.db")
+    assert cli_main(["queue", "--db", db, "add", "yolox_nano_coco", "--kind", "bench"]) == 0
+    assert cli_main(["queue", "--db", db, "sweep", "yolox_nano_coco", "--grid", "optim.lr=0.1,0.2"]) == 0
+    capsys.readouterr()
+    for argv in (["queue", "--db", db, "add", "yolox_nano_coc"], ["train", "yolox_nano_coc"]):
+        assert cli_main(argv) == 2
+        err = capsys.readouterr().err
+        assert "no recipe 'yolox_nano_coc'" in err and "did you mean yolox_nano_coco" in err
+    sch = Scheduler(db, SchedulerConfig(gpus=[], runs_dir=tmp_path / "runs"))
+    with pytest.raises(ValueError, match="no recipe file"):  # for every other way into the queue
+        sch.add(tmp_path / "missing.yaml")
+    jobs = sch.list(None)
+    assert len(jobs) == 3 and all(j.recipe.endswith("yolox_nano_coco.yaml") for j in jobs)
