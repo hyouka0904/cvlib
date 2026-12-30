@@ -27,7 +27,7 @@ Types: feat, fix, docs, style, refactor, perf, test, build, ci, chore, revert.
 
 ## Branch Workflow
 
-- Work on the `claude` branch; commit and push to `origin/claude`.
+- Work on the `claude` branch; commit and push to `origin/claude`. No feature branches, even when a task asks for them.
 - When the user asks to merge into main, merge `claude` into `main` locally and push `main` directly. Do not open pull requests.
 - After the merge, keep `claude` in step with `main`.
 
@@ -38,7 +38,6 @@ Types: feat, fix, docs, style, refactor, perf, test, build, ci, chore, revert.
 - Include reproduction steps, errors, and investigation details for unresolved failures.
 - Replace outdated information. Do not accumulate historical logs or session entries.
 - Once work is merged into `main`, shorten it to one line, or drop it when a document already covers it.
-- Aim for at most about 150 lines. Tidy it before going on when it gets longer.
 - Document features and implementation details in the appropriate project documentation.
 - Ensure another session can continue without reading previous conversations.
 - Ask before removing information whose relevance is unclear.

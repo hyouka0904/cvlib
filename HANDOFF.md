@@ -17,18 +17,7 @@ Scope and plan: [PLAN.md](docs/en/PLAN.md), [delivery-plan.md](docs/en/design/de
 feature: [DEVELOPMENT.md](docs/en/DEVELOPMENT.md).
 
 ## Completed items
-Everything below is merged into `main`.
-
-- Milestones M1 to M6 and M8 to M13 of the delivery plan: terminal interface, own modules, desktop app, dataset making, external models,
-  comparison report, installer, own training, experiment design, model analysis, 3-D scenes, fine-tuning and data exploration.
-- Every task was walked through in the GUI from files to predictions with small real or synthetic data on a CPU.
-- Several people on one project: assignment, agreement, settling two versions, noticing somebody else's save (D49 to D51).
-- Server and GUI meet only at the API; requests and answers are both held against the GUI's types (D52, D57).
-- Faster start, statistics, editors and CI (D53, D54, D56).
-- Documents in English and Traditional Chinese with the same parts (D55), checked in CI also when only they change.
-- ONNX files for every task but video object segmentation and own experiments (D58).
-- The feature map of the skill `verify-cvlib` is replayed on Linux and Windows by `verify-map.yml`; the desktop app and finished jobs work on Windows (D59).
-- One module each for the editing session, job kinds, pre-labelling rounds, labelling tasks, evaluation and the rules of a job's folder (D60 to D65).
+Milestones M1 to M6 and M8 to M13 of the [delivery plan](docs/en/design/delivery-plan.md) are merged into `main`; one document per feature: [DEVELOPMENT.md](docs/en/DEVELOPMENT.md).
 
 ## Unfinished items
 **Waiting for a GPU (M7)**: commands and data per item in [gpu-verification.md](docs/en/guides/gpu-verification.md).
@@ -73,7 +62,8 @@ CPU only. Comparisons with other code; numbers of papers wait for a GPU.
 | Action recognition on two real videos | macro F1 0.820 |
 
 ## Test commands and results
-Last full run on 2026-12-29, all green. CI passed at 13c9183, the last change of code when this was written.
+Last full run on 2026-12-29, all green. CI passed at 13c9183, the last change of code when this was written;
+since then only references in docstrings, a lint rule and checks of the documents changed (see the [testing guide](docs/en/guides/testing.md)).
 
 | Command | Result |
 |---|---|
@@ -86,18 +76,12 @@ Last full run on 2026-12-29, all green. CI passed at 13c9183, the last change of
 Tracking metrics against TrackEval need a separate Python 3.10 environment with numpy < 1.24: `scripts/check_trackeval.py`.
 
 ## Pitfalls
-- Work on `claude`: no feature branches and no pull requests, even when a task asks for them.
-- Read and write images with `cvlib.imageio`, never `cv2.imread` / `cv2.imwrite` (paths with other than ASCII characters).
-- Compare ONNX files of top-k detectors with `--check-image`: noise gives tied scores that change places, also between operating systems.
 - An exporter that seems to hang is usually computing sizes: name the step of a free size (`size_step` of a kit).
 - React Flow: keep `elevateEdgesOnSelect` off; node objects must not depend on measured sizes, which come from `useNodesStore`.
 - SQLite reuses the id of a deleted last row, so caches are keyed by file, not by id.
-- Starlette's `StaticFiles` hands over `os.path`-normalised paths (`api\x` on Windows).
 - Windows CI: `test_upload_and_video_predict_job` fails now and then; the log ends with `Could not open codec libopenh264`. Probably the `avc1`
   attempt in `cvlib/viz.py` kills the process. Not proven; to try on Windows: `cv2.CAP_MSMF` with `H264`, or no `avc1` there.
 - `tests/test_profile.py` measures time: next to other heavy work on the same machine it can fail.
-- `tests/conftest.py` gives each pytest worker one torch thread: more run slower.
-- RT-DETR-R18: compare with 46.4 from `rtdetr_pytorch`, not 46.5 from the paper.
 - Blocked in the cloud container: images.cocodataset.org, download.pytorch.org, huggingface.co, download.openmmlab.com. Reachable: COCO images through
   `https://s3.amazonaws.com/images.cocodataset.org/`, GluonCV weights on `apache-mxnet.s3-accelerate.dualstack.amazonaws.com`, GitHub releases.
 
