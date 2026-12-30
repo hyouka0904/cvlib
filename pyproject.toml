@@ -57,5 +57,12 @@ line-length = 120
 target-version = "py310"
 
 [tool.ruff.lint]
-select = ["E", "F", "I", "B", "UP"]
+select = ["E", "F", "I", "B", "UP", "TID251"]
 ignore = ["E741", "B905"]
+
+[tool.ruff.lint.flake8-tidy-imports.banned-api]
+"cv2.imread".msg = "Use cvlib.imageio.imread: cv2 cannot open paths with other than ASCII characters on Windows."
+"cv2.imwrite".msg = "Use cvlib.imageio.imwrite: cv2 cannot write paths with other than ASCII characters on Windows."
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["TID251"]  # temporary folders with ASCII names; cv2 is what cvlib.imageio is compared with

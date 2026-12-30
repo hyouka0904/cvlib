@@ -18,6 +18,9 @@ DOCS = ROOT / "docs"
 EN, ZH = DOCS / "en", DOCS / "zh-TW"
 FILES = [*ROOT.glob("docs/**/*.md"), *ROOT.glob("README*.md")]
 NAMES = sorted(p.relative_to(EN).as_posix() for p in EN.rglob("*.md"))
+SKILL = ROOT / ".claude/skills/verify-cvlib"
+MAP = sorted(p for p in (SKILL / "features").glob("*.md") if p.name != "README.md")
+AGENT = [ROOT / "HANDOFF.md", ROOT / "AGENTS.md", ROOT / "CLAUDE.md", *SKILL.rglob("*.md")]
 BLOCK = re.compile(r"^ *```(\w*)[^\n]*\n(.*?)^ *```", re.S | re.M)
 
 
@@ -82,13 +85,41 @@ def test_every_command_of_the_terminal_interface_is_described(folder):
 
 def test_links_lead_to_files_and_headings():
     wrong = []
-    for f in [*FILES, ROOT / "HANDOFF.md", ROOT / "AGENTS.md", *ROOT.glob("benchmarks/**/*.md")]:
+    for f in [*FILES, *AGENT, *ROOT.glob("benchmarks/**/*.md")]:
         for target in links(read(f)):
             path, _, anchor = target.partition("#")
             p = Path(os.path.normpath(f.parent / path)) if path else f
             if not p.exists() or (anchor and unquote(anchor) not in [a for _, a in headings(read(p))]):
                 wrong.append((f.relative_to(ROOT).as_posix(), target))
     assert not wrong
+
+
+def test_named_test_files_exist():
+    named = {(t, f.relative_to(ROOT).as_posix()) for f in [*FILES, *AGENT]
+             for t in re.findall(r"\btest_\w+\.py", read(f))}
+    assert named and not [(t, f) for t, f in sorted(named) if not (ROOT / "tests" / t).exists()]
+
+
+def test_every_document_is_in_the_index():
+    listed = {t.partition("#")[0] for t in links(read(EN / "DEVELOPMENT.md"))}
+    missing = [n for n in NAMES if n != "DEVELOPMENT.md" and n not in listed]
+    assert not missing, "link these in DEVELOPMENT.md of both languages"
+
+
+def test_handoff_stays_short():
+    assert len(read(ROOT / "HANDOFF.md").splitlines()) <= 150, "remove what is merged or outdated"
+
+
+@pytest.mark.parametrize("file", MAP, ids=lambda p: p.stem)
+def test_verification_map_keeps_its_sections(file):
+    assert re.findall(r"^## (.+)$", BLOCK.sub("", read(file)), re.M) == [
+        "Sub-features", "How to get to it (user POV)", "Driving it with control.py", "Gotchas"]
+
+
+def test_every_feature_of_the_map_is_replayed():
+    flow = read(ROOT / ".github/workflows/verify-map.yml")
+    replayed = [n for names in re.findall(r"features: ([^}]+)}", flow) for n in names.split()]
+    assert sorted(replayed) == [p.stem for p in MAP], "features/*.md and the matrix of verify-map.yml differ"
 
 
 def test_both_languages_have_the_same_documents():

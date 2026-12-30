@@ -5,7 +5,7 @@ How to run and extend the test suites. Every bug fix comes with a test that fail
 ## Python
 
 ```bash
-uvx ruff check .                              # lint (line length 120, rules in pyproject.toml)
+uvx ruff check .                              # lint (line length 120, rules and forbidden calls in pyproject.toml)
 uv run --no-sync pytest -n auto               # whole suite in parallel (pytest-xdist), CPU only
 uv run --no-sync pytest tests/test_tracking.py -k bytetrack   # one file / selection
 ```
@@ -113,8 +113,9 @@ practice dataset with it and removes it again ([when it runs](install.md#making-
 Windows when the map, its scripts, the desktop app or the scheduler change, or when started by hand. Its artifacts have the screenshots and logs of every feature.
 
 Pushes that change only Markdown, `docs/` or `LICENSE` do not run CI. Every change of a document runs
-[`docs.yml`](../../../.github/workflows/docs.yml) instead: `tests/test_docs.py`, which checks the commands and links and
-compares both languages. Pushes run CI on `main` and `claude`;
+[`docs.yml`](../../../.github/workflows/docs.yml) instead: `tests/test_docs.py`, which checks the commands, the links, the named test files and the
+index in `DEVELOPMENT.md`, compares both languages, and holds `HANDOFF.md` to 150 lines and the feature map to its sections and to the
+matrix of `verify-map.yml`. Pushes run CI on `main` and `claude`;
 other branches are tested by their pull request, so a commit is tested once.
 
 All jobs of a run together stay below the 20 that GitHub runs at a time for a public repository.

@@ -10,7 +10,6 @@ The maintained source for verifying what a user can do with cvlib. Read this pag
   - pictures of kites, 320 × 192: `pose/images/train_000_004.png`, `train_000_008.png`, …;
   - a video of the same kind: `videos/action-000.mp4`, with ground truth in `videos/action-000/gt/gt.txt`;
   - moving shapes with masks in `datasets/synthetic_vos`, for the recipe `stcn_synthetic_smoke`.
-- Never drive an instance that this run did not start.
 
 ## Driving conventions
 
@@ -32,8 +31,8 @@ The maintained source for verifying what a user can do with cvlib. Read this pag
 
 ## Feature entry contract
 
-An H1 title and one paragraph on what the user sees, then exactly four H2 sections: `Sub-features` (IDs), `How to get to it (user POV)`,
-`Driving it with control.py` (starts with `Preconditions:`) and `Gotchas`. No implementation details.
+An H1 title and one paragraph on what the user sees, then the same sections as the other files. `Sub-features` lists IDs, `Driving it with
+control.py` starts with `Preconditions:`. No implementation details.
 
 ## Features
 

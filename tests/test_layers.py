@@ -43,6 +43,19 @@ def test_core_does_not_import_an_interface():
     assert not wrong, "\n".join(wrong)
 
 
+def test_checkpoints_load_without_running_code():
+    """``torch.load`` without ``weights_only=True`` runs whatever a downloaded file holds."""
+    wrong, seen = [], 0
+    for path in sorted(ROOT.rglob("*.py")):
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if isinstance(node, ast.Call) and ast.unparse(node.func) == "torch.load":
+                seen += 1
+                safe = {k.arg: ast.unparse(k.value) for k in node.keywords}.get("weights_only")
+                if safe != "True":
+                    wrong.append(f"{path.relative_to(ROOT)}:{node.lineno} needs weights_only=True")
+    assert seen and not wrong, "\n".join(wrong)
+
+
 def test_project_rules_import_nothing_heavy():
     code = ("import sys, cvlib.projects, cvlib.evaluation, cvlib.errors; "
             "print([m for m in ('torch', 'numpy', 'sqlalchemy', 'fastapi') if m in sys.modules])")
