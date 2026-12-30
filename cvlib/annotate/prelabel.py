@@ -1,4 +1,4 @@
-"""Model pre-labelling and error analysis over a dataset (docs/en/PLAN.md §8.3.4, §8.3.5).
+"""Model pre-labelling and error analysis over a dataset (docs/en/features/annotation.md).
 
 Predictions are stored as *pending* annotations: the editor shows them for review
 and only accepted ones count as labels. Instance segmentation models pre-label still

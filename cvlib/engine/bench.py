@@ -1,6 +1,6 @@
 """Model size and speed measurement.
 
-Rules (docs/en/PLAN.md §5.4): batch 1, the model's own input size (square, 640 by
+Rules (docs/en/PLAN.md#metrics): batch 1, the model's own input size (square, 640 by
 default; a keypoint crop or an action window is not square), warm-up before
 timing, and the postprocess (including NMS) is part of the measured latency so
 NMS-free DETRs and NMS-based YOLOs are compared fairly.

@@ -76,7 +76,7 @@ Smoke tests use generated datasets or the COCO subset cut by `scripts/make_coco_
 - **No code under a non-commercial licence** (the original 3D Gaussian Splatting, for example): not copied, not rewritten, not in the installer, not a dependency. Users may add it themselves and keep to its terms.
 - Packages that need compiling or CUDA are optional, and everything else works without them; their licence is checked before they are added.
 - Files that consult official Apache / MIT / BSD implementations keep the copyright notice of the authors and state the changes (see `NOTICE`).
-- Third-party reference code is only read, never run.
+- Third-party reference code is untrusted: it is read, or run in an environment of its own, and never imported into cvlib.
 - Weights and datasets do **not go into the repo**: third-party weights are downloaded from the official source on first use and checked by SHA-256; weights trained here stay in the run folder; user data lives in `$CVLIB_HOME` (default `~/.cvlib`). No Git LFS.
 - Checkpoints are always loaded with `torch.load(..., weights_only=True)`.
 

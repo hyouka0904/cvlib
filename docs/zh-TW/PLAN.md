@@ -76,7 +76,7 @@ Smoke test 用產生的合成資料集或 `scripts/make_coco_subset.py` 切出�
 - **不採用非商業授權的程式碼**（例如原版 3D Gaussian Splatting）：不複製、不改寫、不放進安裝檔、不設為相依套件。使用者可以自己加裝，條款由使用者遵守。
 - 需要編譯或 CUDA 的套件只能選裝，沒裝時其他功能照常；加入前要確認授權。
 - 參考 Apache / MIT / BSD 官方實作的檔案，保留原作者版權聲明並註明修改（見 `NOTICE`）。
-- 第三方參考程式碼只讀，不執行。
+- 第三方參考程式碼不受信任：可以閱讀，或在獨立的環境中執行，但不得匯入 cvlib。
 - 權重與資料集**不進 repo**：第三方權重第一次使用時從官方來源下載並驗證 SHA-256；自己訓練的權重留在實驗目錄；使用者資料放在 `$CVLIB_HOME`（預設 `~/.cvlib`）。不用 Git LFS。
 - Checkpoint 一律以 `torch.load(..., weights_only=True)` 載入。
 

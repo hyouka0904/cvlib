@@ -1,4 +1,4 @@
-"""Annotation tables (docs/en/PLAN.md §8.3.1), stored in the same database as the scheduler.
+"""Annotation tables (docs/en/features/annotation.md), stored in the same database as the scheduler.
 
 The layout is general from the start: every shape type the plan lists fits in
 ``Annotation.geometry`` and ``frame`` / ``track_id`` cover video. For videos only

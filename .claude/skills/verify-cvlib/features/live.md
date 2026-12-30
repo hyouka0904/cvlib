@@ -47,5 +47,5 @@ Preconditions: a fresh run. The model is untrained: this shows that pictures run
 ## Gotchas
 
 - A physical camera and an RTSP stream cannot be verified here: there is no camera in the run. Report `Camera` and `Address` as not driven. What a
-  stream does when its source goes away is covered by `tests/test_live.py`.
+  stream does when its source goes away is covered by `tests/test_stream.py`.
 - The numbers beside the picture are the speed of this CPU.
