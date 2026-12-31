@@ -20,7 +20,7 @@ from cvlib.annotate.agreement import agreement
 from cvlib.annotate.folders import import_class_folders
 from cvlib.annotate.formats import bundle_from_bytes, export, import_annotations
 from cvlib.annotate.people import person
-from cvlib.annotate.queue import queue_prelabel, queue_training
+from cvlib.annotate.queue import dataset_jobs, queue_prelabel, queue_training
 from cvlib.annotate.shapes import mask_shape
 from cvlib.annotate.store import ORDERS, cache_key
 from cvlib.annotate.versions import Conflict, Watch
@@ -517,6 +517,13 @@ def annotate_router(store: AnnotationStore, scheduler: Any, recipe_path: Callabl
         """Queue a pre-labelling (or error analysis) job."""
         job = guard(lambda: queue_prelabel(store, scheduler, dataset_id, **body.model_dump()))
         return job_view(job)
+
+    @r.get("/datasets/{dataset_id}/jobs")
+    def jobs(dataset_id: int, limit: Annotated[int, Query(ge=1, le=100)] = 6) -> list[dict[str, Any]]:
+        """The newest jobs that pre-label the dataset or train on a snapshot of it."""
+        rows = guard(lambda: dataset_jobs(store, scheduler, dataset_id, limit))
+        latest = scheduler.latest([j.id for j in rows])
+        return [{**job_view(j), "latest": latest.get(j.id, {})} for j in rows]
 
     # ------------------------------------------------------------------ items
     @r.get("/items/{item_id}")

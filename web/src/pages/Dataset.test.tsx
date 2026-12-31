@@ -18,7 +18,7 @@ beforeEach(() => {
   vi.stubGlobal("fetch", vi.fn(async (url: string) => {
     const path = url.split("?")[0];
     calls.push(path);
-    const body = path === "/api/jobs" ? { jobs: [job], next: null }
+    const body = path === "/api/annotate/datasets/3/jobs" ? [job]
       : path === "/api/annotate/options" ? contract.project_options
       : path === "/api/annotate/datasets/3" ? dataset
       : path === "/api/annotate/datasets/3/items" ? { items: [], next: null }

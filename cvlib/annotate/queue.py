@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Any
 from cvlib.annotate.prelabel import MODES
 from cvlib.annotate.prelabel_kits import check_kit_model
 from cvlib.catalog import resolve_config
+from cvlib.job_kinds import argument
 from cvlib.job_model import model_of_job
 from cvlib.projects import KIT_TASKS, no_analysis, prelabel_recipe
 
@@ -74,6 +75,24 @@ def queue_prelabel(store: AnnotationStore, scheduler: Scheduler, dataset_id: int
         extra += ["--item", str(item_id), "--frame", str(frame), "--direction", direction]
     return scheduler.add(file, kind="prelabel", gpus=gpus, overrides=overrides, extra_args=extra,
                          name=f"{'analyze' if mode == 'analyze' else 'prelabel'} {project['name']}")
+
+
+def dataset_jobs(store: AnnotationStore, scheduler: Scheduler, dataset_id: int, limit: int = 6) -> list[Any]:
+    """The newest jobs of a dataset: what pre-labels it, and the trainings on its snapshots."""
+    folders = {Path(s["path"]) for s in store.get_dataset(dataset_id)["snapshots"]}
+
+    def of_it(job: Any) -> bool:
+        if job.kind == "prelabel":
+            return argument(job.extra_args or [], "--dataset") == str(dataset_id)
+        paths = [Path(o.partition("=")[2]) for o in job.overrides or []]
+        return job.kind == "train" and any(not folders.isdisjoint((p, *p.parents)) for p in paths)
+
+    found: list[Any] = []
+    before = None
+    while len(found) < limit and (page := scheduler.list(limit=500, before=before)):
+        found += filter(of_it, page)
+        before = page[-1].id
+    return found[:limit]
 
 
 def check_outlines(counts: dict[str, Any], recipe: Path) -> None:

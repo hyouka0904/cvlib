@@ -841,3 +841,14 @@ Add a new record at the end when a choice is made or changed; keep superseded re
 - **Trade-offs**: `/data train` loads PyTorch into the terminal interface, as `/train` does; the other actions do not
   ([D53](#d53-pytorch-loads-only-where-it-is-used)). An import or export that runs when the interface is closed is finished first. Before, it was
   stopped half way.
+
+## D70. The server knows which jobs belong to a dataset
+
+- **Background**: the dataset page took the newest 100 jobs of the whole queue and looked for the path of a snapshot in the text of their
+  arguments. With more than 100 newer jobs, a dataset showed none of its own.
+- **Decision**: `dataset_jobs` (`cvlib/annotate/queue.py`), beside the functions that queue these jobs, goes through the whole queue until it has
+  enough; the page asks `GET /api/annotate/datasets/{id}/jobs`. A training belongs to a dataset when one of its files lies in the folder
+  of a snapshot of it.
+- **Alternatives**: a column with the dataset in every job (the arguments already say it, and jobs from before would still need this rule).
+- **Trade-offs**: a dataset with few jobs makes the server read every job of the queue. A training on a snapshot of several datasets
+  belongs to the one the snapshot was made in.

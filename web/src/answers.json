@@ -11,6 +11,7 @@
   "GET /annotate/datasets/{dataset_id}/agreement": [{"$ref":"#/types/Agreement"}],
   "GET /annotate/datasets/{dataset_id}/checks": [{"$ref":"#/types/Checks"}],
   "GET /annotate/datasets/{dataset_id}/items": [{"type":"object","properties":{"items":{"type":"array","items":{"$ref":"#/types/Item"}},"next":{"anyOf":[{"type":"null"},{"type":"number"}]}},"required":["items","next"]}],
+  "GET /annotate/datasets/{dataset_id}/jobs": [{"type":"array","items":{"$ref":"#/types/Job"}}],
   "GET /annotate/datasets/{dataset_id}/people": [{"type":"array","items":{"$ref":"#/types/Person"}}],
   "GET /annotate/datasets/{dataset_id}/split": [{"$ref":"#/types/SplitInfo"}],
   "GET /annotate/datasets/{dataset_id}/stats": [{"$ref":"#/types/Stats"}],

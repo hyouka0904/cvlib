@@ -151,6 +151,8 @@ def test_plans_that_make_no_sense():
 
 
 def test_scoring_on_the_test_part(tmp_path, monkeypatch, capsys):
+    from cvlib.scheduler import Scheduler
+    from cvlib.scheduler.db import Job
     from cvlib.scheduler.scheduler import SchedulerConfig
     from cvlib.server import ServerConfig, create_app
 
@@ -170,13 +172,21 @@ def test_scoring_on_the_test_part(tmp_path, monkeypatch, capsys):
         job = c.post(f"/api/annotate/snapshots/{snap['id']}/train", json=body).json()
         full = c.get(f"/api/jobs/{job['id']}").json()
         assert full["has_test"] is True
+        # the jobs of a dataset, however many others came after them
+        other = boxes(store, pictures(tmp_path / "b", ["b.jpg"]))
+        for _ in range(2):
+            c.post("/api/jobs", json={"recipe": "builtin/recipes/yolox_synthetic_smoke.yaml"}).raise_for_status()
+        monkeypatch.setattr(Scheduler, "list", lambda self, limit=0, before=None, of=Scheduler.list: of(
+            self, limit=1, before=before))  # pages of one job
+        assert [j["id"] for j in c.get(f"/api/annotate/datasets/{ds}/jobs").json()] == [job["id"]]
+        assert c.get(f"/api/annotate/datasets/{other}/jobs").json() == []
+        assert c.get("/api/annotate/datasets/99/jobs").status_code == 404
+        monkeypatch.undo()
+        monkeypatch.setenv("CVLIB_HOME", str(tmp_path / "home"))
         r = c.post(f"/api/jobs/{job['id']}/test")
         assert r.status_code == 422 and "no finished model" in r.json()["detail"]
         Path(full["work_dir"]).mkdir(parents=True, exist_ok=True)
         (Path(full["work_dir"]) / "best.pt").write_bytes(b"x")
-        from cvlib.scheduler import Scheduler
-        from cvlib.scheduler.db import Job
-
         sch = Scheduler()
         with sch.Session.begin() as s:
             s.get(Job, job["id"]).status = "done"

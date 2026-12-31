@@ -236,6 +236,7 @@ cvlib annotate settle 1 2 --take second --name cam3 --by Cy   # their labels cou
 
 | Call | |
 |---|---|
+| `GET /api/annotate/datasets/{id}/jobs?limit=6` | the newest jobs that pre-label the dataset or train on a snapshot of it |
 | `GET /api/annotate/datasets/{id}/people` | per name: `assigned`, `finished`, `labeled`, `reviewed`; the name `""` counts free items |
 | `POST /api/annotate/datasets/{id}/assign` | `names`, and `q`, `status`, `ids`, `only_free`; `[""]` takes items back |
 | `POST /api/annotate/datasets/{id}/second` | `share`, `assignee`, `name`, `status`, `seed`; returns the new dataset |

@@ -88,6 +88,11 @@
     "who": false
    }
   },
+  "GET /annotate/datasets/{dataset_id}/jobs": {
+   "query": {
+    "limit": false
+   }
+  },
   "GET /annotate/datasets/{dataset_id}/people": {
    "query": {}
   },

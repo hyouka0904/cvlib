@@ -236,6 +236,8 @@ export const ann = {
   checks: (id: number) => req<Checks>(`/datasets/${id}/checks`),
   split: (id: number, groupBy: GroupBy = "") => req<SplitInfo>(`/datasets/${id}/split?group_by=${groupBy}`),
   setSplit: (id: number, body: { split?: SplitPart | ""; group?: string; q?: string }) => send<{ changed: number }>("POST", `/datasets/${id}/split`, body),
+  /** The newest jobs that pre-label the dataset or train on a snapshot of it. */
+  jobs: (id: number) => req<Job[]>(`/datasets/${id}/jobs`),
   people: (id: number) => req<Person[]>(`/datasets/${id}/people`),
   assign: (id: number, body: { names: string[]; q?: string; status?: string; only_free?: boolean }) => send<{ assigned: Record<string, number> }>("POST", `/datasets/${id}/assign`, body),
   second: (id: number, body: { share: number; assignee: string }) => send<DatasetInfo>("POST", `/datasets/${id}/second`, body),

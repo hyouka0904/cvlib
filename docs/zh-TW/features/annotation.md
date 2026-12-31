@@ -151,6 +151,7 @@ cvlib annotate settle 1 2 --take second --name cam3 --by Cy   # 這些檔案以�
 
 | 呼叫 | |
 |---|---|
+| `GET /api/annotate/datasets/{id}/jobs?limit=6` | 為此資料集預標註，或在它的快照上訓練的最新工作 |
 | `GET /api/annotate/datasets/{id}/people` | 每個名字的 `assigned`、`finished`、`labeled`、`reviewed`；名字 `""` 計算未分配的項目 |
 | `POST /api/annotate/datasets/{id}/assign` | `names`，以及 `q`、`status`、`ids`、`only_free`；`[""]` 收回項目 |
 | `POST /api/annotate/datasets/{id}/second` | `share`、`assignee`、`name`、`status`、`seed`；回傳新資料集 |

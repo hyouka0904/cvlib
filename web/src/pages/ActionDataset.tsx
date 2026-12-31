@@ -10,18 +10,15 @@ import { PeopleCard } from "../components/PeoplePanel";
 import { Button, Card, Empty, ErrorBox, Loading, PageHeader, Tag, compactCls } from "../components/ui";
 import { trackingLink, type PoseSource } from "../lib/actions";
 import { ann, type DatasetInfo, type Snapshot } from "../lib/annotate";
-import { api, pipelines, type Job } from "../lib/api";
-import { useLive } from "../lib/live";
-import { ClassesDialog, JobsCard, SnapshotsCard, TrainDialog, trainsOn } from "./Dataset";
+import { pipelines } from "../lib/api";
+import { ClassesDialog, JobsCard, SnapshotsCard, TrainDialog, useDatasetJobs } from "./Dataset";
 
 export function ActionDataset({ d }: { d: DatasetInfo }) {
   const { t } = useTranslation();
   const qc = useQueryClient();
   const over = useQuery({ queryKey: ["ann", "actions", d.id], queryFn: () => ann.actions(d.id) });
   const poseJobs = useQuery({ queryKey: ["pose-jobs"], queryFn: pipelines.poseJobs });
-  const jobs = useQuery({ queryKey: ["jobs", "dataset", d.id], queryFn: () => api.jobs({ limit: 100 }), refetchInterval: 15_000 });
-  const live = useLive((s) => s.jobs);
-  const mine = (jobs.data?.jobs ?? []).map((j) => ({ ...j, ...(live[j.id] ?? {}) }) as Job).filter((j) => trainsOn(j, d)).slice(0, 6);
+  const { jobs: mine } = useDatasetJobs(d.id);
   const [dialog, setDialog] = useState<"train" | "classes" | null>(null);
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
   const refresh = () => qc.invalidateQueries({ queryKey: ["ann"] });

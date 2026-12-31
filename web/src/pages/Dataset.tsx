@@ -24,9 +24,13 @@ import { ActionDataset } from "./ActionDataset";
 type Filter = "all" | ItemOrder | (typeof ITEM_STATUSES)[number];
 type DialogName = "explore" | "add" | "import" | "export" | "prelabel" | "train" | "labels" | null;
 
-/** Whether a training job read one of the dataset's snapshots. */
-export const trainsOn = (j: Job, d?: DatasetInfo) =>
-  j.kind === "train" && j.overrides.some((o) => o.includes("/snapshots/") && d?.snapshots.some((s) => o.includes(s.path.replace(/\\/g, "/"))));
+/** The dataset's newest jobs as they are now, and whether they are here yet. */
+export function useDatasetJobs(id: number): { jobs: Job[]; loaded: boolean } {
+  const { data } = useQuery({ queryKey: ["jobs", "dataset", id], queryFn: () => ann.jobs(id), refetchInterval: 15_000 });
+  const live = useLive((s) => s.jobs);
+  const jobs = useMemo(() => (data ?? []).map((j) => ({ ...j, ...(live[j.id] ?? {}) }) as Job), [data, live]);
+  return { jobs, loaded: data != null };
+}
 
 /** The options of a kind of project; everything inside ``Dataset`` is shown once they are here. */
 const useTaskOptions = (task: string) => useProjectOptions().data!.tasks[task];
@@ -67,16 +71,11 @@ function MediaDataset({ id }: { id: number }) {
   const refresh = () => qc.invalidateQueries({ queryKey: ["ann"] });
 
   // jobs started for this dataset: show progress, refresh the data when they finish
-  const jobs = useQuery({ queryKey: ["jobs", "dataset", id], queryFn: () => api.jobs({ limit: 100 }), refetchInterval: 15_000 });
-  const live = useLive((s) => s.jobs);
-  const mine = useMemo(() => (jobs.data?.jobs ?? [])
-    .map((j) => ({ ...j, ...(live[j.id] ?? {}) }) as Job)
-    .filter((j) => (j.kind === "prelabel" && j.extra_args[j.extra_args.indexOf("--dataset") + 1] === String(id) && j.extra_args.includes("--dataset")) || trainsOn(j, info.data))
-    .slice(0, 6), [jobs.data, live, id, info.data]);
+  const { jobs: mine, loaded } = useDatasetJobs(id);
   // jobs already done when the page opened need no refresh; one that finishes while it is open does
   const finished = useRef<Set<number> | null>(null);
   useEffect(() => {
-    if (!jobs.data) return;
+    if (!loaded) return;
     const first = finished.current == null;
     const seen = (finished.current ??= new Set());
     let fresh = false;
@@ -86,7 +85,7 @@ function MediaDataset({ id }: { id: number }) {
       if (!first && j.kind === "prelabel") fresh = true;
     }
     if (fresh) void refresh();
-  }, [mine, jobs.data]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [mine, loaded]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const queue = queueOf({ status, order, who });
   const annotateFrom = (it?: Item) => {
