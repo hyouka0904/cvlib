@@ -236,11 +236,11 @@ class Backend:
     def snapshots(self, task: str) -> list[dict[str, Any]]:
         """Frozen datasets that fit a task, newest first."""
         from cvlib.annotate import AnnotationStore
+        from cvlib.projects import train_tasks
 
         store, out = AnnotationStore(self.db), []
         for p in store.list_projects():
-            own = p.get("task") or "detect"
-            if own != task and not (own == "detect" and task == "instance_seg"):
+            if task not in train_tasks(p.get("task") or "detect"):
                 continue
             for d in p["datasets"]:
                 for s in store.get_dataset(d["id"]).get("snapshots") or []:

@@ -43,7 +43,8 @@ stateDiagram-v2
   queued --> paused: pause
 ```
 
-- `add` validates before queuing: `check_recipe_file` for model jobs (graph, task, annotations),
+- `add` validates before queuing: `check_recipe_file` for model jobs (graph, task, annotations) and whether their `--weights` exist
+  ([D61](../design/decisions.md#d61-what-a-job-kind-means-stands-in-one-record)),
   `check_pipeline_file` for pipelines, file existence for `track_eval`, the files of an `external` description, `gpus` not negative. Errors raise `ValueError`; warnings
   are returned on the job.
 - A failed job's `error` holds the last error of its log. A job killed by the system (exit code -9 or 137, usually for lack of

@@ -738,6 +738,8 @@ Add a new record at the end when a choice is made or changed; keep superseded re
   to import all features to know the kinds).
 - **Trade-offs**: "is a training" is one property for several rules (goes on from a checkpoint, may use several GPUs, keeps a copy of the
   user's modules). A second kind with only some of them would have to split it.
+- **Weights**: the check also looks at `--weights`, so that a misspelt name is refused by every interface and not hours later by the job. A
+  missing *file* is refused for a training and only a warning for the others: the training that writes it may be waiting in the queue.
 
 ## D62. One rule for models that label while people work
 

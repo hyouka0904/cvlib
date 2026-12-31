@@ -39,7 +39,7 @@ stateDiagram-v2
   queued --> paused: 暫停
 ```
 
-- `add` 在排入之前檢查：模型工作用 `check_recipe_file`（模型圖、任務、標註），pipeline 用 `check_pipeline_file`，`track_eval` 檢查檔案是否存在，`external` 檢查說明檔列出的檔案，`gpus` 不得為負數。錯誤會產生 `ValueError`；警告附在工作上回傳。
+- `add` 在排入之前檢查：模型工作用 `check_recipe_file`（模型圖、任務、標註），並檢查 `--weights` 是否存在（[D61](../design/decisions.md#d61-一種工作的意義集中在一筆紀錄)），pipeline 用 `check_pipeline_file`，`track_eval` 檢查檔案是否存在，`external` 檢查說明檔列出的檔案，`gpus` 不得為負數。錯誤會產生 `ValueError`；警告附在工作上回傳。
 - 失敗工作的 `error` 保存日誌中的最後一個錯誤。被系統終止的工作（結束代碼 -9 或 137，通常是記憶體不足）會說明這一點，並建議較小的批次。
 - `tick()` 是一輪排程：回收結束的工作、讀入指標（在回收之後，所以工作的最後幾行也會讀到）、處理停不下來的工作（`kill_grace` 30 秒後送出 SIGKILL），再依優先順序（數字大的先）與編號啟動排隊中的工作。
 - 需要的 GPU 比機器擁有的還多時，工作立刻失敗。目前放不下的工作會等待，後面較小的工作可以先開始（補空檔）。不用 GPU 的工作受 `max_cpu_jobs`（1）限制；大於一時，每個工作透過 `OMP_NUM_THREADS` 分到自己那一份核心，除非已經設定過。

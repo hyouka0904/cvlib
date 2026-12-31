@@ -53,16 +53,32 @@ def _with_options(job: Job, *args: str, device: bool = True) -> list[str]:
 
 
 # ---------------------------------------------------------------------------- kinds with a recipe and its model
-def _recipe(order: Order, kind: str, weights: str | None) -> Findings:
-    if not Path(order.recipe).is_file():
-        raise ValueError(f"no recipe file '{order.recipe}'")
-    from cvlib.tasks import check_recipe_file
+def _weights(value: str, may_follow: bool) -> Findings:
+    """Weights that do not exist. With ``may_follow`` a missing *file* is only a warning: the queue may hold the
+    training that writes it."""
+    from cvlib.engine.predictor import check_weights
 
-    return check_recipe_file(order.recipe, order.overrides, kind, weights)
+    try:
+        check_weights(value)
+    except ValueError as e:
+        a_file = Path(value).suffix or Path(value).name != value
+        return ([], [str(e)]) if may_follow and a_file else ([str(e)], [])
+    return [], []
 
 
 def _check_model(kind: str) -> Callable[[Order], Findings]:
-    return lambda order: _recipe(order, kind, argument(order.extra_args, "--weights"))
+    def check(order: Order) -> Findings:
+        if not Path(order.recipe).is_file():
+            raise ValueError(f"no recipe file '{order.recipe}'")
+        from cvlib.tasks import check_recipe_file
+
+        weights, trains = argument(order.extra_args, "--weights"), kind == "train"
+        # of a training they are where it starts, and say nothing about its recipe
+        errors, warnings = check_recipe_file(order.recipe, order.overrides, kind, None if trains else weights)
+        more = _weights(weights, may_follow=not trains) if weights else ([], [])
+        return more[0] + errors, more[1] + warnings
+
+    return check
 
 
 def _train(job: Job, wd: Path, db: str) -> list[str]:
@@ -194,7 +210,7 @@ def _cameras(job: Job, wd: Path, db: str) -> list[str]:
 
 
 KINDS: dict[str, Kind] = {k.name: k for k in (
-    Kind("train", lambda order: _recipe(order, "train", None), _train, priority=0, model=True, trains=True),
+    Kind("train", _check_model("train"), _train, priority=0, model=True, trains=True),
     Kind("eval", _check_model("eval"), _eval, model=True),
     Kind("bench", _check_model("bench"), _bench, model=True),
     Kind("predict", _check_model("predict"), _predict, model=True),

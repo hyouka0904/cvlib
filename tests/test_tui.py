@@ -295,6 +295,28 @@ def test_a_job_without_a_trained_model(ctx, tmp_path, monkeypatch):
     assert job(ctx, 5).extra_args == [str(tmp_path / "pic.jpg"), *given]
 
 
+def test_the_wizard_offers_a_snapshot_to_every_model_it_can_train(ctx, tmp_path):
+    import numpy as np
+
+    from cvlib.annotate import AnnotationStore
+    from cvlib.imageio import imwrite
+
+    store = AnnotationStore(ctx.backend.db)
+    project = store.create_project("p", ["a"])
+    ds = store.create_dataset(project["id"], "d")["id"]
+    for i in range(2):
+        imwrite(str(tmp_path / f"{i}.png"), np.full((40, 60, 3), i, np.uint8))
+    store.add_files(ds, [str(tmp_path / f"{i}.png") for i in range(2)])
+    for it in store.list_items(ds)["items"]:
+        store.save_annotations(it["id"], [{"shape_type": "bbox", "geometry": [1, 1, 9, 9],
+                                           "label_id": project["labels"][0]["id"]}], status="done")
+    store.snapshot(ds, "s")
+    offered = {t: [s["dataset"] for s in ctx.backend.snapshots(t)]
+               for t in ("detect", "instance_seg", "multilabel", "rotated", "keypoint")}
+    assert offered == {"detect": ["p/d"], "instance_seg": ["p/d"], "multilabel": ["p/d"], "rotated": ["p/d"],
+                       "keypoint": []}
+
+
 def test_external_command(ctx, tmp_path, monkeypatch):
     monkeypatch.setenv("CVLIB_HOME", str(tmp_path / "home"))
     monkeypatch.chdir(tmp_path)

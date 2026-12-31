@@ -22,11 +22,7 @@ def queue_training(store: AnnotationStore, scheduler: Scheduler, snapshot_id: in
                    weights: str | None = None) -> Any:
     """Queue a training on a snapshot: the data paths and ``num_classes`` of the recipe are overridden. ``weights``:
     what it starts from."""
-    from cvlib.engine.predictor import check_weights
-
     data = store.snapshot_overrides(snapshot_id)
-    if weights:
-        check_weights(weights)
     check_outlines(store.snapshot_counts(snapshot_id), recipe)
     return scheduler.add(recipe, kind="train", name=name or store.training_name(snapshot_id, recipe), gpus=gpus,
                          overrides=[*data, *(overrides or [])], extra_args=["--weights", weights] if weights else [])

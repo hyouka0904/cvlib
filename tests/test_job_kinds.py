@@ -55,6 +55,22 @@ def test_checks_settle_gpus_and_files(tmp_path):
             KINDS[kind].check(Order(str(truth), overrides=["a=1"]))
 
 
+@pytest.mark.parametrize("kind", MODEL_KINDS)
+def test_weights_are_looked_at_before_a_job_waits(tmp_path, kind):
+    recipe = str(Path(__file__).parents[1] / "configs/recipes/yolox_synthetic_smoke.yaml")
+
+    def check(weights: str) -> tuple[list[str], list[str]]:
+        return KINDS[kind].check(Order(recipe, extra_args=["--weights", weights]))
+
+    errors, _ = check("yolox_ss")
+    assert len(errors) == 1 and "did you mean yolox_s" in errors[0]
+    assert check("yolox_s")[0] == []  # published: fetched when the job runs
+    errors, warnings = check(str(tmp_path / "best.pt"))  # a job queued before this one may still write it
+    assert bool(errors) is (kind == "train") and any("best.pt" in x for x in errors or warnings)
+    (tmp_path / "best.pt").touch()
+    assert check(str(tmp_path / "best.pt")) == check("yolox_s")
+
+
 def test_argument():
     assert argument(["--a", "1", "--weights", "w.pt"], "--weights") == "w.pt"
     assert argument(["--weights=w.pt"], "--weights") == "w.pt"
