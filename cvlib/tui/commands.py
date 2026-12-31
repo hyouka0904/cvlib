@@ -530,9 +530,16 @@ def _data(ctx: Context, args: list[str]) -> list[str]:
     args = args or ["ls"]
     if args[0] not in DATA_ACTIONS:
         raise usage(ctx, "data")
-    lines = _cvlib(ctx, "annotate", *(["--db", ctx.backend.db] if ctx.backend.db else []), *args)
-    if args[0] == "train" and (m := re.match(r"queued job (\d+)", lines[0])):
-        ctx.ui.pick(int(m[1]))
+    from cvlib.cli.annotate import run
+    from cvlib.cli.main import build_parser
+
+    with _argparse_errors():
+        parsed = build_parser().parse_args(
+            ["annotate", *(["--db", ctx.backend.db] if ctx.backend.db else []), *args])
+    out = run(parsed, ctx.backend.sch)
+    if out.job is not None:
+        ctx.ui.pick(out.job)
+    lines = [*out.lines, *(f"warning: {w}" for w in out.warnings)]
     if len(lines) <= 5:
         return lines
     ctx.ui.show_text("/data " + shlex.join(args), lines)

@@ -830,3 +830,14 @@ Add a new record at the end when a choice is made or changed; keep superseded re
   track files are large).
 - **Trade-offs**: tracks that arrive this way are predictions to review. They carry no name and no version, as those of a model, and replace only
   earlier pending results of a tracker.
+
+## D69. `cvlib annotate` answers, the command line prints
+
+- **Background**: `/data` of the terminal interface started a second process and found the number of a queued job in the first line it printed.
+  Any line before it, for example a warning, would have hidden the job.
+- **Decision**: `run` in `cvlib/cli/annotate.py` returns an `Answer` with the lines, the warnings and the queued job, as `study`, `analyze`, `scene`
+  and `modules` return their lines. `/data` calls it, in the queue that is on the screen.
+- **Alternatives**: a `--json` option for the second process (two forms of every answer to keep in step).
+- **Trade-offs**: `/data train` loads PyTorch into the terminal interface, as `/train` does; the other actions do not
+  ([D53](#d53-pytorch-loads-only-where-it-is-used)). An import or export that runs when the interface is closed is finished first. Before, it was
+  stopped half way.

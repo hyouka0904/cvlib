@@ -395,6 +395,11 @@ def test_data_models_weights_gpu_service(ctx, tmp_path):
     assert execute(ctx, "/data") == ["project 1: my cats [detect] (2 labels, 0 items)", "  dataset 1: default"]
     with pytest.raises(CommandError, match="no dataset 5"):
         execute(ctx, "/data snapshot 5")
+    assert execute(ctx, "/data practice")[0] == "dataset 2: Practice shapes, 66 images"
+    lines = execute(ctx, "/data train 2 yolox_tiny_coco --weights yolox_tiny")
+    job = ctx.backend.sch.list()[0]  # selected, and in the queue that is on the screen
+    assert ctx.ui.calls[-1] == ("pick", job.id) and f"queued job {job.id}: " in lines[0]
+    assert lines[1] == "starts from yolox_tiny" and "a batch of 128 is more than" in lines[2]
     execute(ctx, "/models keypoint")
     name, title, lines = ctx.ui.calls[-1]
     assert name == "show_text" and title == "/models" and any("simplepose_r50_coco" in x for x in lines)
