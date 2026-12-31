@@ -19,6 +19,8 @@ feature: [DEVELOPMENT.md](docs/en/DEVELOPMENT.md).
 ## Completed items
 Milestones M1 to M6 and M8 to M13 of the [delivery plan](docs/en/design/delivery-plan.md) are merged into `main`; one document per feature: [DEVELOPMENT.md](docs/en/DEVELOPMENT.md).
 
+On `claude`, not merged into `main` yet: the seven points of an architecture review, D66 to D70 and additions to D51 and D61.
+
 ## Unfinished items
 **Waiting for a GPU (M7)**: commands and data per item in [gpu-verification.md](docs/en/guides/gpu-verification.md).
 - No published number is reproduced yet, for any task; speed, AMP, NCCL and TensorRT are unmeasured.
@@ -45,9 +47,11 @@ Milestones M1 to M6 and M8 to M13 of the [delivery plan](docs/en/design/delivery
 - Zooming the keypoint editor with 300 persons takes about 450 ms per step.
 - An ONNX file with a fixed input size changes results; `--dynamic size` avoids it where the task allows it.
 - No licence check of the dependencies in CI.
+- Seven routes of `cvlib/server/app.py` still parse the reports of a job themselves instead of asking `run_folder.read`.
+- A job queued with the model of another job uses that job's recipe file as it is now ([D66](docs/en/design/decisions.md#d66-one-rule-says-which-model-a-job-is-about)).
 
 ## Key decisions
-Technical, with reasons and trade-offs: [decisions.md](docs/en/design/decisions.md) (the last one is D65). Product: [PLAN.md](docs/en/PLAN.md).
+Technical, with reasons and trade-offs: [decisions.md](docs/en/design/decisions.md) (the last one is D70). Product: [PLAN.md](docs/en/PLAN.md).
 
 ## Verification results
 CPU only. Comparisons with other code; numbers of papers wait for a GPU.
@@ -62,12 +66,12 @@ CPU only. Comparisons with other code; numbers of papers wait for a GPU.
 | Action recognition on two real videos | macro F1 0.820 |
 
 ## Test commands and results
-Last full run on 2026-12-29, all green. CI passed at 13c9183, the last change of code when this was written;
-since then only references in docstrings, a lint rule and checks of the documents changed (see the [testing guide](docs/en/guides/testing.md)).
+Last full run on 2026-12-31 on the last change of code, all green (see the [testing guide](docs/en/guides/testing.md)).
+CI last passed at 13c9183, before the changes on `claude`.
 
 | Command | Result |
 |---|---|
-| `uv run --no-sync pytest -n 4 --dist worksteal` (about 6 min, several GB of disk) | 1567 passed, 4 skipped |
+| `uv run --no-sync pytest -n 4 --dist worksteal` (about 6 min, several GB of disk) | 1604 passed, 4 skipped |
 | `uvx ruff check .` | passed |
 | `cd web && npm run typecheck && npm test && npm run build` | 357 passed |
 | `cd web && npm run e2e` (after a build) | 27 passed |
@@ -86,6 +90,7 @@ Tracking metrics against TrackEval need a separate Python 3.10 environment with 
   `https://s3.amazonaws.com/images.cocodataset.org/`, GluonCV weights on `apache-mxnet.s3-accelerate.dualstack.amazonaws.com`, GitHub releases.
 
 ## Next steps
-1. With a GPU: work through [gpu-verification.md](docs/en/guides/gpu-verification.md), G1 first.
-2. With the user: the release, then try-outs.
-3. At any time: export a graph as standalone PyTorch code; a licence check in CI.
+1. With the user: merge `claude` into `main`.
+2. With a GPU: work through [gpu-verification.md](docs/en/guides/gpu-verification.md), G1 first.
+3. With the user: the release, then try-outs.
+4. At any time: export a graph as standalone PyTorch code; a licence check in CI.
