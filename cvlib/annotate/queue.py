@@ -6,10 +6,10 @@ from __future__ import annotations
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from cvlib import run_folder
 from cvlib.annotate.prelabel import MODES
 from cvlib.annotate.prelabel_kits import check_kit_model
 from cvlib.catalog import resolve_config
+from cvlib.job_model import model_of_job
 from cvlib.projects import KIT_TASKS, no_analysis, prelabel_recipe
 
 if TYPE_CHECKING:
@@ -59,11 +59,8 @@ def queue_prelabel(store: AnnotationStore, scheduler: Scheduler, dataset_id: int
             raise ValueError(f"frame {frame} has no confirmed mask with an object to start from")
     overrides: list[str] = []
     if job_id is not None:
-        src = scheduler.get(job_id)
-        ckpt = run_folder.checkpoint(src.work_dir)
-        if src.kind != "train" or not ckpt:
-            raise ValueError(f"job {job_id} is not a train job with a checkpoint")
-        file, overrides, weights = Path(src.recipe), list(src.overrides or []), str(ckpt)
+        model = model_of_job(scheduler.get(job_id))
+        file, overrides, weights = model.recipe, model.overrides, model.weights
     else:
         if not recipe and task != "vos":
             raise ValueError("give a recipe or a job_id")

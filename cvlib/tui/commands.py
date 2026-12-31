@@ -17,8 +17,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Protocol
 
-from cvlib import run_folder
 from cvlib.custom.errors import Problem
+from cvlib.job_kinds import MODEL_KINDS, argument
+from cvlib.job_model import model_of_job
 from cvlib.scheduler import Job, service
 from cvlib.tui.data import FILTERS, Backend
 from cvlib.tui.i18n import LANGS, Translator
@@ -235,19 +236,29 @@ def _take(args: list[str], option: str, ctx: Context, number: bool = False) -> A
     return None
 
 
-def _model_of(ctx: Context, word: str) -> tuple[Path, list[str], str | None, str]:
-    """A recipe by name or path, or the model a job trained: recipe, overrides, weights, name."""
+def _recipe_of(ctx: Context, word: str) -> tuple[Path, list[str], str, Job | None]:
+    """A recipe by name or path, or the one of a job: recipe, overrides, name, job."""
     if word.lstrip("#").isdigit() and not Path(word).exists():
         job = ctx.backend.sch.get(int(word.lstrip("#")))
-        extra = job.extra_args or []
-        weights = str(p) if (p := run_folder.checkpoint(job.work_dir)) else None
-        if weights is None and "--weights" in extra[:-1]:
-            weights = extra[extra.index("--weights") + 1]
-        return Path(job.recipe), list(job.overrides or []), weights, job.name
+        if job.kind not in MODEL_KINDS:
+            raise CommandError(f"job {job.id} ({job.kind}) has no recipe with a model")
+        return Path(job.recipe), list(job.overrides or []), job.name, job
     path = ctx.backend.recipe_path(word)
     if path is None:
         raise CommandError(ctx.t("no_recipe", name=word))
-    return path, [], None, path.stem
+    return path, [], path.stem, None
+
+
+def _weights_for(kind: str, job: Job) -> str | None:
+    """The weights with which a command goes on from a job."""
+    try:
+        return model_of_job(job).weights
+    except ValueError:
+        if kind == "train":  # the same training once more
+            return argument(job.extra_args or [], "--weights")
+        if kind == "bench":  # the speed does not need a trained model
+            return None
+        raise
 
 
 def _split_set(args: list[str]) -> tuple[list[str], list[str]]:
@@ -270,13 +281,13 @@ def _queue_job(kind: str) -> Callable[[Context, list[str]], list[str]]:
     def run(ctx: Context, args: list[str]) -> list[str]:
         if not args or args[0].startswith("-"):
             raise usage(ctx, kind)
-        recipe, overrides, weights, base = _model_of(ctx, args[0])
+        recipe, overrides, base, source = _recipe_of(ctx, args[0])
         rest, sets = _split_set(args[1:])
         rest = list(rest)
         name = _take(rest, "--name", ctx)
         gpus, priority = _take(rest, "--gpus", ctx, True), _take(rest, "--priority", ctx, True)
         rest = [_absolute(a) for a in rest]
-        if weights and not any(a == "--weights" or a.startswith("--weights=") for a in rest):
+        if source and not argument(rest, "--weights") and (weights := _weights_for(kind, source)):
             rest += ["--weights", weights]
         from cvlib.cli.main import build_parser
 
@@ -320,7 +331,7 @@ def _try(ctx: Context, args: list[str]) -> list[str]:
 
     if not args or args[0].startswith("-"):
         raise usage(ctx, "try")
-    recipe, overrides, _, _ = _model_of(ctx, args[0])
+    recipe, overrides, _, _ = _recipe_of(ctx, args[0])
     rest, sets = _split_set(args[1:])
     if rest:
         raise usage(ctx, "try")
@@ -338,7 +349,7 @@ def _preview(ctx: Context, args: list[str]) -> list[str]:
 
     if not args or args[0].startswith("-"):
         raise usage(ctx, "preview")
-    recipe, overrides, _, name = _model_of(ctx, args[0])
+    recipe, overrides, name, _ = _recipe_of(ctx, args[0])
     rest, sets = _split_set(args[1:])
     count = _take(rest, "--count", ctx, True)
     output = _take(rest, "--output", ctx)
@@ -383,7 +394,7 @@ def _external(ctx: Context, args: list[str]) -> list[str]:
 def _sweep(ctx: Context, args: list[str]) -> list[str]:
     if not args or args[0].startswith("-"):
         raise usage(ctx, "sweep")
-    recipe, overrides, _, base = _model_of(ctx, args[0])
+    recipe, overrides, base, _ = _recipe_of(ctx, args[0])
     rest, sets = _split_set(args[1:])
     rest = list(rest)
     name = _take(rest, "--name", ctx) or f"{base}-sweep"
@@ -686,7 +697,7 @@ def _analyze(ctx: Context, args: list[str]) -> list[str]:
             raise CommandError("the results are kept in the folder of the job: leave out --out")
         parsed.queue = True
         if parsed.action == "profile":
-            parsed.recipe, found, _, _ = _model_of(ctx, parsed.recipe)
+            parsed.recipe, found, _, _ = _recipe_of(ctx, parsed.recipe)
             parsed.set = [*found, *map(_absolute, parsed.set)]
         elif parsed.action == "explore":
             parsed.source = [str(Path(s).expanduser()) for s in parsed.source]

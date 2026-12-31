@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import time
 from collections.abc import Callable
+from dataclasses import replace
 from pathlib import Path
 from typing import Any, Literal
 
@@ -105,21 +106,17 @@ def _job(number: int, sch: Any) -> Any:
 
 
 def model_of_job(job: Any) -> Model:
-    """The model that a finished training or evaluation is about."""
-    from cvlib.job_kinds import argument
+    """The model of a job. One that was trained is read with the recipe as it was then, which its folder keeps."""
+    from cvlib.job_model import model_of_job as find
 
+    try:
+        m = find(job)
+    except ValueError as e:
+        raise AnalysisError(str(e)) from None
     if job.kind == "train":
-        m = model_of(job.work_dir)
-        m.name = job.name
-        return m
-    if job.kind != "eval":
-        raise AnalysisError(f"job {job.id} ({job.kind}) has no model that can run here; choose a training or an "
-                            "evaluation of a cvlib model")
-    weights = argument(list(job.extra_args or []), "--weights")
-    if not weights:
-        raise AnalysisError(f"job {job.id} names no weights")
-    path = Path(weights)
-    return Model(job.recipe, str(path.resolve()) if path.exists() else weights, list(job.overrides or []), job.name)
+        return replace(model_of(job.work_dir), name=job.name)
+    path = Path(m.weights)
+    return Model(str(m.recipe), str(path.resolve()) if path.exists() else m.weights, m.overrides, m.name)
 
 
 def check_model(m: ModelIn) -> tuple[list[str], str]:

@@ -278,6 +278,23 @@ def test_job_commands(ctx, tmp_path, monkeypatch):
     assert job(ctx, 9).overrides == ["schedule.epochs=1", "optim.lr=0.2", "train.batch=4"]
 
 
+def test_a_job_without_a_trained_model(ctx, tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    for f in ("w.pt", "pic.jpg"):
+        (tmp_path / f).write_bytes(b"x")
+    execute(ctx, "/train yolox_synthetic_smoke --name early --weights w.pt")
+    for line in ("/eval 1", "/predict 1 pic.jpg", "/export 1"):  # w.pt is where it started, not what it made
+        with pytest.raises(CommandError, match="job 1 has no trained model yet"):
+            execute(ctx, line)
+    given = ["--weights", str(tmp_path / "w.pt")]
+    execute(ctx, "/eval 1 --weights w.pt")
+    execute(ctx, "/train 1 --name again")  # the same training once more
+    execute(ctx, "/bench 1")
+    execute(ctx, "/predict 2 pic.jpg")  # an evaluation is about the model it was given
+    assert [job(ctx, i).extra_args for i in (2, 3, 4)] == [given, given, []]
+    assert job(ctx, 5).extra_args == [str(tmp_path / "pic.jpg"), *given]
+
+
 def test_external_command(ctx, tmp_path, monkeypatch):
     monkeypatch.setenv("CVLIB_HOME", str(tmp_path / "home"))
     monkeypatch.chdir(tmp_path)

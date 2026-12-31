@@ -787,3 +787,16 @@ Add a new record at the end when a choice is made or changed; keep superseded re
   log (all of it, its end, from a byte on) and of the reports need different things.
 - **Trade-offs**: names such as `job.log` still appear where they are used. The score on the test part takes `best.pt` only and a pipeline
   the checkpoint its user chose, so neither asks `checkpoint`.
+
+## D66. One rule says which model a job is about
+
+- **Background**: "use the model of job 7" was worked out in five places. The terminal interface took the weights a training *started* from
+  when it had made none, so `/eval 7` scored the pretrained model under the name of a training that had failed.
+- **Decision**: `model_of_job` (`cvlib/job_model.py`) returns recipe, overrides, weights and name, or refuses with a reason. A training is about
+  what it made, any other job with a model about the one it was given. The caller may ask for `best` or `last`, as the test part and
+  pipelines do.
+- **Alternatives**: a property of the job row (it would read files whenever a job is listed); a longer `run_folder` (that module knows folders,
+  not jobs: [D65](#d65-two-rules-about-the-folder-of-a-job-not-an-object-for-it)).
+- **Trade-offs**: a new job names the recipe file of the old one, because results are grouped by it; a recipe edited since then is read as it is
+  now. Only the analyses read the copy in the folder of the training. `/train 7` may still start from the weights job 7 started from, and
+  `/bench 7` needs none.

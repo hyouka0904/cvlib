@@ -7,6 +7,8 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
+from cvlib.job_model import model_of_job
+
 
 def holdout_overrides(overrides: Sequence[str]) -> list[str] | None:
     """The overrides of a training on a snapshot with ``data.val`` pointing to the test part; None when the snapshot
@@ -30,8 +32,8 @@ def queue_test(scheduler: Any, job: Any, gpus: int | None = None) -> Any:
     if over is None:
         raise ValueError(f"job {job.id} has no test part to score on: take a snapshot with a share for the test (or "
                          "fix images for it) and train on that")
-    best = Path(job.work_dir or "") / "best.pt"
-    if job.status != "done" or not best.is_file():
+    if job.status != "done":
         raise ValueError(f"job {job.id} has no finished model yet")
-    return scheduler.add(job.recipe, kind="eval", name=f"{job.name} test"[:200], gpus=gpus, overrides=over,
-                         extra_args=["--weights", str(best)])
+    model = model_of_job(job, "best")
+    return scheduler.add(model.recipe, kind="eval", name=f"{job.name} test"[:200], gpus=gpus, overrides=over,
+                         extra_args=["--weights", model.weights])

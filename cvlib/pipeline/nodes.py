@@ -302,6 +302,7 @@ class ModelParams(Args):
 def resolve_model(p: ModelParams) -> tuple[Path, str, list[str]]:
     """``(recipe path, weights, overrides)``, from a training job when one is given."""
     if p.job is not None:
+        from cvlib.job_model import model_of_job
         from cvlib.scheduler.db import Job, open_db
 
         with open_db()() as s:
@@ -310,10 +311,8 @@ def resolve_model(p: ModelParams) -> tuple[Path, str, list[str]]:
                 raise FileNotFoundError(f"no job {p.job}")
             if job.kind != "train":
                 raise ValueError(f"job {p.job} is a {job.kind} job, not a training job")
-            ckpt = Path(job.work_dir) / f"{p.checkpoint}.pt"
-            if not ckpt.is_file():
-                raise FileNotFoundError(f"job {p.job} has no {ckpt.name} yet")
-            return Path(job.recipe), p.weights or str(ckpt), list(job.overrides or []) + list(p.overrides)
+            m = model_of_job(job, p.checkpoint)  # type: ignore[arg-type]
+            return m.recipe, p.weights or m.weights, m.overrides + list(p.overrides)
     if not p.recipe:
         raise ValueError("choose a recipe or a training job")
     return resolve_recipe(p.recipe), p.weights, list(p.overrides)

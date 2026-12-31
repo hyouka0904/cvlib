@@ -72,6 +72,7 @@ flowchart TB
 | `projects.py` | 每種標註專案的格式、適用模型與第一個 recipe；由 `annotate`、`cli` 與 `server` 使用 | [伺服器與介面](features/server-and-gui.md) |
 | `evaluation.py` | `evaluate`：各任務模型的分數，以值回傳；由 `cli` 與 `analysis` 使用 | [評估](features/evaluation-and-benchmarks.md) |
 | `run_folder.py` | 工作在其資料夾中留下的內容：該用哪份權重，以及可能不存在或只寫到一半的紀錄；由所有介面使用 | |
+| `job_model.py` | 一個工作對應哪個模型，或為什麼沒有；由 `tui`、`annotate`、`analysis` 與 `pipeline` 使用 | [排程器](features/scheduler.md) |
 | `errors.py` | 輸入有誤或程式缺陷：哪些錯誤要顯示 traceback | |
 | `catalog.py` | recipe、模型圖、權重與已發表結果；由 `server` 與 `tui` 使用 | [評估](features/evaluation-and-benchmarks.md) |
 | `compare.py`, `fairness.py` | 並列多個工作與已發表模型，並指出它們之間的差異；由 `server` 與 `tui` 使用 | [比較報告](features/comparison-report.md) |
