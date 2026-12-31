@@ -818,3 +818,15 @@ Add a new record at the end when a choice is made or changed; keep superseded re
 - **Trade-offs**: pipelines, evaluations and the command line keep the typed predictors, because they need crops, boxes per picture or pixels.
   The threshold is set on the shared model right before it runs, so a model is asked under its lock. The time shown for a segmentation of objects
   includes tracing the outlines.
+
+## D68. A finished pipeline run is read below the server
+
+- **Background**: the run record of a pipeline and its files were read by nine closures of a router, and once more for the action datasets.
+  Tracks could go into a dataset only over HTTP, so none of it could be tested without a server and a real run.
+- **Decision**: `PipelineRun` (`cvlib/pipeline/results.py`) answers for a finished run and is the only way to its files; `add_tracks`
+  (`cvlib/tracking/annotation.py`) puts the tracks of a video into a dataset. What a run does not have is a `KeyError` and what it cannot answer
+  a `ValueError`; the router makes a 404 and a 422 of them.
+- **Alternatives**: one function per route below the server (the same record would still be known in nine places); reading everything at once (the
+  track files are large).
+- **Trade-offs**: tracks that arrive this way are predictions to review. They carry no name and no version, as those of a model, and replace only
+  earlier pending results of a tracker.

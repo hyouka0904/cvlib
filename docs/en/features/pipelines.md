@@ -23,6 +23,7 @@ before they run, process one frame at a time, and write a run record with timing
 | [`cvlib/pipeline/classify_nodes.py`](../../../cvlib/pipeline/classify_nodes.py) | `crop`, `classification_model`, `image_output` |
 | [`cvlib/pipeline/seg_nodes.py`](../../../cvlib/pipeline/seg_nodes.py) | `segmentation_model`, `mask_output` |
 | [`cvlib/pipeline/runner.py`](../../../cvlib/pipeline/runner.py) | `run_pipeline`: streams frames, writes outputs and `result.json` |
+| [`cvlib/pipeline/results.py`](../../../cvlib/pipeline/results.py) | `PipelineRun`: what a finished run left (sequences, tracks, keypoints, actions, errors) |
 | [`cvlib/pipeline/cache.py`](../../../cvlib/pipeline/cache.py) | `DetectionCache` under `$CVLIB_HOME/cache/detections` |
 | [`cvlib/pipeline/templates.py`](../../../cvlib/pipeline/templates.py) | `TEMPLATES`, `template(name, **fill)` |
 | [`cvlib/server/pipeline_api.py`](../../../cvlib/server/pipeline_api.py) | REST routes, tracking result views |

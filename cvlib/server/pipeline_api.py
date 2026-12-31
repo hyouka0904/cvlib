@@ -7,9 +7,9 @@ then to ``pipelines/.runs``, so editing a pipeline never changes a job that is a
 
 from __future__ import annotations
 
+import functools
 import json
 import re
-import time
 from collections.abc import Callable
 from pathlib import Path
 from typing import Annotated, Any
@@ -18,13 +18,26 @@ from fastapi import APIRouter, HTTPException, Query
 from fastapi.responses import PlainTextResponse, Response
 from pydantic import BaseModel, ConfigDict, Field
 
-from cvlib import run_folder
 from cvlib.home import cvlib_home
-from cvlib.pipeline.pose import pose_outputs
+from cvlib.pipeline.results import PipelineRun
 
 NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$")
 # names Windows will not create as files, whatever the extension
 RESERVED = re.compile(r"^(con|prn|aux|nul|com[0-9]|lpt[0-9])(\..*)?$", re.IGNORECASE)
+
+
+def asked(route: Callable[..., Any]) -> Callable[..., Any]:
+    """What a finished run does not have (``KeyError``) is a 404, a question it cannot answer (``ValueError``) a 422."""
+    @functools.wraps(route)
+    def answer(*args: Any, **kwargs: Any) -> Any:
+        try:
+            return route(*args, **kwargs)
+        except KeyError as e:
+            raise HTTPException(404, str(e.args[0] if e.args else e)) from None
+        except ValueError as e:
+            raise HTTPException(422, str(e)) from None
+
+    return answer
 
 
 class SpecIn(BaseModel):
@@ -269,93 +282,23 @@ def pipeline_router(sch: Any, job_dict: Callable[[Any], dict[str, Any]], store: 
         return {"jobs": [job_dict(job)], "warnings": getattr(job, "warnings", [])}
 
     # ------------------------------------------------------------------ results of pipeline jobs
-    def job_dir(job_id: int) -> tuple[Any, Path]:
+    def run_of(job_id: int) -> PipelineRun:
         try:
             job = sch.get(job_id)
         except KeyError:
             raise HTTPException(404, f"no job {job_id}") from None
         if job.kind != "pipeline":
             raise HTTPException(422, f"job {job_id} is a {job.kind} job, not a pipeline")
-        return job, Path(job.work_dir)
-
-    def result_of(job_id: int) -> tuple[dict[str, Any], Path]:
-        _, wd = job_dir(job_id)
-        path = wd / "result.json"
-        if not path.is_file():
-            raise HTTPException(404, "the pipeline has not finished")
-        return json.loads(path.read_text(encoding="utf-8")), wd
-
-    def nodes_of(res: dict[str, Any], category: str) -> list[str]:
-        import cvlib.pipeline.nodes  # noqa: F401
-        from cvlib.core.registry import PIPELINE_NODES
-
-        return [nid for nid, n in res["pipeline"]["nodes"].items()
-                if n["type"] in PIPELINE_NODES and PIPELINE_NODES.get(n["type"]).category == category]
-
-    def sequence(res: dict[str, Any], name: str) -> dict[str, Any]:
-        for s in res["sequences"]:
-            if s["name"] == name:
-                return s
-        raise HTTPException(404, f"no sequence '{name}' in this run")
-
-    def safe(wd: Path, rel: str) -> Path:
-        out = (wd / "outputs" / rel).resolve()
-        if not out.is_relative_to((wd / "outputs").resolve()) or not out.is_file():
-            raise HTTPException(404, f"no output '{rel}'")
-        return out
-
-    def tracker_node(res: dict[str, Any], node: str | None) -> str:
-        trackers = nodes_of(res, "tracker")
-        if node is None:
-            if not trackers:
-                raise HTTPException(422, "this pipeline has no tracker")
-            return trackers[0]
-        if node not in trackers:
-            raise HTTPException(404, f"no tracker node '{node}'")
-        return node
+        return PipelineRun(job.work_dir)
 
     @r.get("/jobs/{job_id}/tracking")
+    @asked
     def tracking(job_id: int) -> dict[str, Any]:
         """What the viewer needs: sequences, tracker nodes and their files, outputs, evaluation and errors."""
-        res, wd = result_of(job_id)
-        out: dict[str, Any] = {"sequences": res["sequences"], "frames": res["frames"], "fps": res["fps"],
-                               "seconds": res["seconds"], "timing": res["timing"], "warnings": res["warnings"],
-                               "pipeline": res["pipeline"], "trackers": {}, "outputs": {}, "evaluation": None,
-                               "errors": {}}
-        for nid in nodes_of(res, "tracker"):
-            s = res["nodes"].get(nid) or {}
-            out["trackers"][nid] = {"type": res["pipeline"]["nodes"][nid]["type"], "files": s.get("files", {}),
-                                    "tracks": s.get("tracks"), "class_names": s.get("class_names"),
-                                    "params": res["provenance"]["nodes"].get(nid, {}).get("params")}
-        for nid in nodes_of(res, "output"):
-            s = res["nodes"].get(nid) or {}
-            keep = ("files", "file", "overlays", "colors", "classes")
-            out["outputs"][nid] = {"type": res["pipeline"]["nodes"][nid]["type"],
-                                   **{k: v for k, v in s.items() if k in keep}}
-            if s.get("evaluation"):
-                ev = json.loads(safe(wd, s["evaluation"]["file"]).read_text(encoding="utf-8"))
-                out["evaluation"] = {"node": nid, **ev}
-                out["evaluation"]["tracks_node"] = res["pipeline"]["nodes"][nid].get("inputs", {}).get(
-                    "tracks", "").split(".")[0]
-            for seq, e in (s.get("errors") or {}).items():
-                out["errors"][seq] = {"node": nid, **e}
-        out["poses"] = {nid: {k: v for k, v in p.items() if k != "meta_data"}
-                        for nid, p in pose_outputs(res, wd / "outputs").items()}
-        return out
-
-    def pose_output(job_id: int, node: str | None) -> tuple[dict[str, Any], Path, str, dict[str, Any]]:
-        res, wd = result_of(job_id)
-        poses = pose_outputs(res, wd / "outputs")
-        if not poses:
-            raise HTTPException(404, "this run wrote no keypoints of tracks (a JSON output fed by a keypoint model "
-                                     "whose crops come from a tracker)")
-        if node is None:
-            node = next(iter(poses))
-        if node not in poses:
-            raise HTTPException(404, f"no keypoint output '{node}'")
-        return res, wd, node, poses[node]
+        return run_of(job_id).overview()
 
     @r.get("/jobs/{job_id}/tracking/poses")
+    @asked
     def poses_of(job_id: int, sequence_: Annotated[str, Query(alias="sequence")], node: str | None = None,
                  start: int = 0, end: int | None = None, raw: bool = False) -> dict[str, Any]:
         """The keypoints of every track per frame: ``frames[f] = [[track_id, state, [x, y, score, ...] or null,
@@ -363,10 +306,11 @@ def pipeline_router(sch: Any, job_dict: Callable[[Any], dict[str, Any]], store: 
         tracks). ``raw``: the points before smoothing."""
         from cvlib.pipeline.pose import iter_frames
 
-        res, wd, nid, p = pose_output(job_id, node)
-        sequence(res, sequence_)
+        run = run_of(job_id)
+        nid, p = run.pose(node)
+        run.sequence(sequence_)
         frames: dict[str, list] = {}
-        for rec in iter_frames(safe(wd, p["file"]), sequence_):
+        for rec in iter_frames(run.output(p["file"]), sequence_):
             f = int(rec["frame"])
             if f < start or (end is not None and f >= end):
                 continue
@@ -380,15 +324,17 @@ def pipeline_router(sch: Any, job_dict: Callable[[Any], dict[str, Any]], store: 
                 "columns": ["track_id", "state", "keypoints (x, y, score per point)", "skip_reason"]}
 
     @r.get("/jobs/{job_id}/tracking/poses/series")
+    @asked
     def pose_series(job_id: int, sequence_: Annotated[str, Query(alias="sequence")], track: int,
                     node: str | None = None, raw: bool = False,
                     fmt: Annotated[str, Query(alias="format", pattern="^(json|csv)$")] = "json") -> Any:
         """One track's keypoints over time (the same values as the JSON Lines file), as JSON or CSV."""
         from cvlib.pipeline.pose import read_pose_series, series_csv
 
-        res, wd, nid, p = pose_output(job_id, node)
-        sequence(res, sequence_)
-        s = read_pose_series(safe(wd, p["file"]), sequence_, [track], raw).get(sequence_, {}).get(track)
+        run = run_of(job_id)
+        nid, p = run.pose(node)
+        run.sequence(sequence_)
+        s = read_pose_series(run.output(p["file"]), sequence_, [track], raw).get(sequence_, {}).get(track)
         if s is None:
             raise HTTPException(404, f"no track {track} in '{sequence_}'")
         if fmt == "csv":
@@ -398,6 +344,7 @@ def pipeline_router(sch: Any, job_dict: Callable[[Any], dict[str, Any]], store: 
         return {"node": nid, "sequence": sequence_, "skeleton": p["skeleton"], **s}
 
     @r.get("/jobs/{job_id}/tracking/poses/export")
+    @asked
     def pose_export(job_id: int, node: str | None = None) -> Response:
         """A zip with the JSON Lines file, its meta file, and per sequence ``series/<sequence>.json`` (every track's
         time series) and ``series/<sequence>/track-<id>.csv``."""
@@ -406,12 +353,13 @@ def pipeline_router(sch: Any, job_dict: Callable[[Any], dict[str, Any]], store: 
 
         from cvlib.pipeline.pose import read_pose_series, series_csv
 
-        res, wd, nid, p = pose_output(job_id, node)
-        jsonl = safe(wd, p["file"])
+        run = run_of(job_id)
+        _, p = run.pose(node)
+        jsonl = run.output(p["file"])
         buf = io.BytesIO()
         with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
             z.write(jsonl, Path(p["file"]).name)
-            z.write(safe(wd, p["meta"]), Path(p["meta"]).name)
+            z.write(run.output(p["meta"]), Path(p["meta"]).name)
             names = p["skeleton"]["keypoints"]
             for seq_name, tracks_ in read_pose_series(jsonl).items():
                 z.writestr(f"series/{seq_name}.json", json.dumps({"sequence": seq_name, "skeleton": p["skeleton"],
@@ -423,11 +371,6 @@ def pipeline_router(sch: Any, job_dict: Callable[[Any], dict[str, Any]], store: 
                         headers={"Content-Disposition": f'attachment; filename="{name}"'})
 
     # ------------------------------------------------------------------ action recognition on pose tracks
-    def action_outputs(job: Any) -> list[dict[str, Any]]:
-        """The action outputs of a finished pipeline job, with the pose run they were made from."""
-        return [{"node": nid, **s} for nid, s in run_folder.read(job.work_dir).get("nodes", {}).items()
-                if isinstance(s, dict) and str(s.get("format", "")).startswith("cvlib-actions/")]
-
     def pose_input_of(job: Any) -> dict[str, Any] | None:
         """The parameters of a pipeline job's ``pose_input`` node (``None``: another pipeline)."""
         from cvlib.pipeline.spec import PipelineError, PipelineSpec
@@ -450,10 +393,10 @@ def pipeline_router(sch: Any, job_dict: Callable[[Any], dict[str, Any]], store: 
         rows = []
         for job in sch.list(("done",), limit=limit, kind="pipeline"):
             try:
-                res, wd = result_of(job.id)
-            except HTTPException:
+                poses = PipelineRun(job.work_dir).poses()
+            except KeyError:
                 continue
-            for nid, p in pose_outputs(res, wd / "outputs").items():
+            for nid, p in poses.items():
                 rows.append({"id": job.id, "name": job.name, "node": nid, "tracker": p["tracker"],
                              "skeleton": (p["skeleton"] or {}).get("name", ""),
                              "sequences": [{k: s.get(k) for k in ("name", "frames", "fps")}
@@ -461,13 +404,15 @@ def pipeline_router(sch: Any, job_dict: Callable[[Any], dict[str, Any]], store: 
         return rows
 
     @r.get("/jobs/{job_id}/tracking/actions")
+    @asked
     def action_runs(job_id: int, node: str | None = None) -> list[dict[str, Any]]:
         """The action recognition jobs that read this job's pose tracks, newest first. ``stale``: the poses have
         changed since (the pose job ran again), so track IDs may not match."""
         from cvlib.engine.predictor import file_sha256
 
-        _, wd, nid, p = pose_output(job_id, node)
-        poses = safe(wd, p["file"])
+        run = run_of(job_id)
+        nid, p = run.pose(node)
+        poses = run.output(p["file"])
         rows = []
         for job in sch.list(kind="pipeline"):
             params = pose_input_of(job)
@@ -479,40 +424,39 @@ def pipeline_router(sch: Any, job_dict: Callable[[Any], dict[str, Any]], store: 
                 continue
             row: dict[str, Any] = {"id": job.id, "name": job.name, "status": job.status,
                                    "sequence": params.get("sequence"), "outputs": []}
-            for o in action_outputs(job):
+            try:
+                found = PipelineRun(job.work_dir).actions()
+            except KeyError:  # still running, or it failed
+                found = []
+            for o in found:
                 row["outputs"].append({k: o.get(k) for k in ("node", "file", "csv", "meta")})
                 row["stale"] = (o.get("source") or {}).get("sha256") != file_sha256(poses)
             rows.append(row)
         return sorted(rows, key=lambda x: -x["id"])
 
     @r.get("/jobs/{job_id}/actions")
+    @asked
     def actions_of(job_id: int, sequence_: Annotated[str | None, Query(alias="sequence")] = None,
                    node: str | None = None, windows: bool = True) -> dict[str, Any]:
         """The action segments (and windows) of every track, as in ``actions.jsonl``, and the meta file."""
         from cvlib.pipeline.action_nodes import read_actions
 
-        _, wd = result_of(job_id)
-        outs = action_outputs(sch.get(job_id))
-        out = next((o for o in outs if node in (None, o["node"])), None)
-        if out is None:
-            raise HTTPException(404, "this run wrote no actions")
-        tracks_ = read_actions(safe(wd, out["file"]), sequence_)
+        run = run_of(job_id)
+        out = run.action(node)
+        tracks_ = read_actions(run.output(out["file"]), sequence_)
         if not windows:
             for t in tracks_:
                 t.pop("windows", None)
         return {"node": out["node"], "file": out["file"], "csv": out["csv"], "meta_file": out["meta"],
-                "meta": json.loads(safe(wd, out["meta"]).read_text(encoding="utf-8")), "tracks": tracks_}
+                "meta": out["about"], "tracks": tracks_}
 
     @r.get("/jobs/{job_id}/tracking/tracks")
+    @asked
     def tracks(job_id: int, sequence_: Annotated[str, Query(alias="sequence")], node: str | None = None,
                start: int = 0, end: int | None = None) -> dict[str, Any]:
-        res, wd = result_of(job_id)
-        nid = tracker_node(res, node)
-        rel = (res["nodes"].get(nid) or {}).get("files", {}).get(sequence_)
-        if rel is None:
-            raise HTTPException(404, f"no tracks of '{sequence_}' from '{nid}'")
+        nid, path = run_of(job_id).tracks(sequence_, node)
         frames = []
-        with safe(wd, rel).open(encoding="utf-8") as f:
+        with path.open(encoding="utf-8") as f:
             for line in f:
                 row = json.loads(line)
                 if row["f"] >= start and (end is None or row["f"] < end):
@@ -521,11 +465,11 @@ def pipeline_router(sch: Any, job_dict: Callable[[Any], dict[str, Any]], store: 
                 "columns": ["id", "x1", "y1", "x2", "y2", "score", "class", "state", "det"]}
 
     @r.get("/jobs/{job_id}/tracking/gt")
+    @asked
     def ground_truth(job_id: int, sequence_: Annotated[str, Query(alias="sequence")]) -> dict[str, Any]:
         from cvlib.tracking.mot import read_mot
 
-        info = tracking(job_id)
-        ev = info["evaluation"]
+        ev = run_of(job_id).overview()["evaluation"]
         gt_file = (ev or {}).get("ground_truth", {}).get(sequence_)
         if not gt_file:
             raise HTTPException(404, f"no ground truth for '{sequence_}'")
@@ -540,15 +484,12 @@ def pipeline_router(sch: Any, job_dict: Callable[[Any], dict[str, Any]], store: 
             "columns": ["id", "x1", "y1", "x2", "y2", "class", "flag"]}
 
     @r.get("/jobs/{job_id}/tracking/errors")
+    @asked
     def errors(job_id: int, sequence_: Annotated[str, Query(alias="sequence")]) -> dict[str, Any]:
-        res, wd = result_of(job_id)
-        for nid in nodes_of(res, "output"):
-            e = ((res["nodes"].get(nid) or {}).get("errors") or {}).get(sequence_)
-            if e:
-                return json.loads(safe(wd, e["file"]).read_text(encoding="utf-8"))
-        raise HTTPException(404, f"no error analysis for '{sequence_}' (it needs ground truth)")
+        return run_of(job_id).errors(sequence_)
 
     @r.get("/jobs/{job_id}/tracking/frame")
+    @asked
     def frame(job_id: int, sequence_: Annotated[str, Query(alias="sequence")], f: Annotated[int, Query(ge=0)],
               max_side: Annotated[int, Query(ge=64, le=4096)] = 1280) -> Response:
         """A frame of the input video (the viewer draws boxes itself)."""
@@ -557,8 +498,7 @@ def pipeline_router(sch: Any, job_dict: Callable[[Any], dict[str, Any]], store: 
         from cvlib.annotate.video import READER
         from cvlib.imageio import imread
 
-        res, _ = result_of(job_id)
-        seq = sequence(res, sequence_)
+        seq = run_of(job_id).sequence(sequence_)
         if seq.get("is_video"):
             img = READER.read(seq["path"], f)
         else:
@@ -573,53 +513,18 @@ def pipeline_router(sch: Any, job_dict: Callable[[Any], dict[str, Any]], store: 
         return Response(buf.tobytes(), media_type="image/jpeg", headers={"Cache-Control": "max-age=3600"})
 
     @r.post("/jobs/{job_id}/tracking/to-annotation")
+    @asked
     def to_annotation(job_id: int, body: ToAnnotationIn) -> dict[str, Any]:
         """Tracks of one video as pending keyframe tracks of the video's item in a dataset (added if needed).
         Earlier pending tracker results are replaced; manual and accepted annotations are kept."""
-        from cvlib.tracking.annotation import keyframe_tracks, merge_tracks, read_track_rows
+        from cvlib.tracking.annotation import add_tracks
 
-        res, wd = result_of(job_id)
-        seq = sequence(res, body.sequence)
+        run = run_of(job_id)
+        seq = run.sequence(body.sequence)
         if not seq.get("is_video"):
             raise HTTPException(422, "only video results can become tracks")
-        nid = tracker_node(res, body.node)
-        rel = (res["nodes"].get(nid) or {}).get("files", {}).get(body.sequence)
-        if rel is None:
-            raise HTTPException(404, f"no tracks of '{body.sequence}' from '{nid}'")
-        try:
-            ds = store.get_dataset(body.dataset_id)
-        except KeyError:
-            raise HTTPException(404, f"no dataset {body.dataset_id}") from None
-        if ds["project"].get("task") == "action":
-            raise HTTPException(422, "an action project holds action segments, not boxes: label the tracks on "
-                                     "this page")
-        frames, points = read_track_rows(safe(wd, rel), ("t", "l") if body.include_lost else ("t",))
-        names = (res["nodes"].get(nid) or {}).get("class_names") or []
-        wanted = [names[c] if c < len(names) else f"class{c}" for c in sorted({p[3] for v in points.values()
-                                                                              for p in v})]
-        from cvlib.annotate.formats import labels_by_name
-
-        label_ids = labels_by_name(store, body.dataset_id, wanted) if wanted else {}
-
-        def label_of(c: int) -> int:
-            return label_ids[names[c] if c < len(names) else f"class{c}"]
-
-        src = str(Path(seq["path"]).resolve())
-        item = store.find_item(body.dataset_id, src)
-        if item is None:
-            store.add_files(body.dataset_id, [src])
-            item = store.find_item(body.dataset_id, src)
-        if item is None:
-            raise HTTPException(422, f"'{src}' cannot be added to the dataset")
-        new = keyframe_tracks(frames, points, label_of, tol=body.tolerance,
-                              attributes=lambda tid: {"tracker_id": tid, "tracker_job": job_id})
-        merged, offset = merge_tracks(store.get_annotations(item["id"]), new)
-        try:
-            saved = store.save_annotations(item["id"], merged)
-        except ValueError as e:
-            raise HTTPException(422, str(e)) from None
-        return {"item_id": item["id"], "dataset_id": body.dataset_id, "project_id": ds["project"]["id"],
-                "tracks": len(points), "keyframes": len(new), "id_offset": offset,
-                "annotations": len(saved["annotations"]), "time": time.time()}
+        node, path = run.tracks(body.sequence, body.node)
+        return add_tracks(store, body.dataset_id, seq["path"], path, run.class_names(node), body.tolerance,
+                          body.include_lost, job_id)
 
     return r

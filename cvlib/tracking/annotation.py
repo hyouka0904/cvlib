@@ -10,11 +10,15 @@ processed frame a track is missing from, so the stored track reproduces the trac
 from __future__ import annotations
 
 import json
+import time
 from collections.abc import Callable, Iterable, Sequence
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from cvlib.annotate.video import OUTSIDE
+
+if TYPE_CHECKING:
+    from cvlib.annotate import AnnotationStore
 
 TRACKER_SOURCE = "tracker"
 
@@ -115,3 +119,31 @@ def merge_tracks(existing: Iterable[dict[str, Any]], new: list[dict[str, Any]],
     moved = [dict(a, track_id=a["track_id"] + offset) if a.get("track_id") is not None else a for a in new]
     return kept + moved, offset
 
+
+def add_tracks(store: AnnotationStore, dataset_id: int, video: str | Path, tracks: str | Path, class_names: list[str],
+               tolerance: float = 1.0, include_lost: bool = False, job: int | None = None) -> dict[str, Any]:
+    """The tracks of a video (a file of :func:`read_track_rows`) as pending keyframe tracks of its item in a dataset;
+    the video and missing labels are added. Earlier pending results of a tracker are replaced, manual and accepted
+    annotations stay. Predictions to review, as those of a model: nobody signs them."""
+    from cvlib.annotate.formats import labels_by_name
+
+    project = store.get_dataset(dataset_id)["project"]
+    if project.get("task") == "action":
+        raise ValueError("an action project holds action segments, not boxes: label the tracks on this page")
+    frames, points = read_track_rows(tracks, ("t", "l") if include_lost else ("t",))
+    classes = {c: class_names[c] if c < len(class_names) else f"class{c}"
+               for c in sorted({p[3] for track in points.values() for p in track})}
+    labels = labels_by_name(store, dataset_id, list(classes.values())) if classes else {}
+    path = str(Path(video).resolve())
+    item = store.find_item(dataset_id, path)
+    if item is None:
+        store.add_files(dataset_id, [path])
+        item = store.find_item(dataset_id, path)
+    if item is None:
+        raise ValueError(f"'{path}' cannot be added to the dataset")
+    new = keyframe_tracks(frames, points, lambda c: labels[classes[c]], tol=tolerance,
+                          attributes=lambda tid: {"tracker_id": tid, "tracker_job": job})
+    merged, offset = merge_tracks(store.get_annotations(item["id"]), new)
+    saved = store.save_annotations(item["id"], merged)
+    return {"item_id": item["id"], "dataset_id": dataset_id, "project_id": project["id"], "tracks": len(points),
+            "keyframes": len(new), "id_offset": offset, "annotations": len(saved["annotations"]), "time": time.time()}

@@ -26,7 +26,7 @@ SORT or ByteTrack, written as MOTChallenge files and evaluated with HOTA, CLEAR 
 | [`cvlib/tracking/metrics.py`](../../../cvlib/tracking/metrics.py) | `evaluate`: HOTA, CLEAR, Identity |
 | [`cvlib/tracking/errors.py`](../../../cvlib/tracking/errors.py) | `analyze`: error events by type and frame |
 | [`cvlib/tracking/synthetic.py`](../../../cvlib/tracking/synthetic.py) | Synthetic videos with exact ground truth, simulated detections |
-| [`cvlib/tracking/annotation.py`](../../../cvlib/tracking/annotation.py) | Tracker results as annotation keyframe tracks |
+| [`cvlib/tracking/annotation.py`](../../../cvlib/tracking/annotation.py) | `add_tracks`: tracker results as annotation keyframe tracks, and into a dataset |
 
 ## Tracker contract
 

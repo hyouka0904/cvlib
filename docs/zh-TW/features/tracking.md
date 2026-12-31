@@ -21,7 +21,7 @@
 | [`cvlib/tracking/metrics.py`](../../../cvlib/tracking/metrics.py) | `evaluate`：HOTA、CLEAR、Identity |
 | [`cvlib/tracking/errors.py`](../../../cvlib/tracking/errors.py) | `analyze`：依類型與影格列出錯誤事件 |
 | [`cvlib/tracking/synthetic.py`](../../../cvlib/tracking/synthetic.py) | 有精確標準答案的合成影片、模擬的偵測 |
-| [`cvlib/tracking/annotation.py`](../../../cvlib/tracking/annotation.py) | 把追蹤結果轉成標註用的關鍵影格軌跡 |
+| [`cvlib/tracking/annotation.py`](../../../cvlib/tracking/annotation.py) | `add_tracks`：把追蹤結果轉成標註用的關鍵影格軌跡，並存入資料集 |
 
 ## 追蹤器的約定
 

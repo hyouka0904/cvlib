@@ -18,6 +18,7 @@
 | [`cvlib/pipeline/classify_nodes.py`](../../../cvlib/pipeline/classify_nodes.py) | `crop`, `classification_model`, `image_output` |
 | [`cvlib/pipeline/seg_nodes.py`](../../../cvlib/pipeline/seg_nodes.py) | `segmentation_model`, `mask_output` |
 | [`cvlib/pipeline/runner.py`](../../../cvlib/pipeline/runner.py) | `run_pipeline`：逐格處理，寫出輸出與 `result.json` |
+| [`cvlib/pipeline/results.py`](../../../cvlib/pipeline/results.py) | `PipelineRun`：已完成的執行留下的內容（影片、軌跡、關鍵點、動作、錯誤） |
 | [`cvlib/pipeline/cache.py`](../../../cvlib/pipeline/cache.py) | `$CVLIB_HOME/cache/detections` 下的 `DetectionCache` |
 | [`cvlib/pipeline/templates.py`](../../../cvlib/pipeline/templates.py) | `TEMPLATES`, `template(name, **fill)` |
 | [`cvlib/server/pipeline_api.py`](../../../cvlib/server/pipeline_api.py) | REST 路由、追蹤結果的檢視 |

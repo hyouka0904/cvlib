@@ -29,8 +29,6 @@ from typing import Any
 
 import numpy as np
 
-from cvlib import run_folder
-
 POSE_FORMAT = "cvlib-pose-tracks/1"
 
 CONVENTIONS = {
@@ -330,18 +328,18 @@ def open_poses(path: str | Path, job: int | None = None, node: str | None = None
 
 def run_poses(work_dir: str | Path, node: str | None = None, job: int | None = None) -> PoseRun:
     """The pose tracks of a finished pipeline run (``node``: which JSON output, when it has several)."""
-    wd = Path(work_dir)
-    what = f"job {job}" if job is not None else f"'{wd}'"
-    result = run_folder.read(wd)
-    if not result:
-        raise ValueError(f"{what} is not a finished pipeline run")
-    found = pose_outputs(result, wd / "outputs")
-    if not found:
-        raise ValueError(f"{what} wrote no keypoints of tracks (use a track-keypoints pipeline)")
-    nid = node or next(iter(found))
-    if nid not in found:
-        raise ValueError(f"{what} has no keypoint output '{nid}' (outputs: {', '.join(found)})")
-    return open_poses(wd / "outputs" / found[nid]["file"], job, nid)
+    from cvlib.pipeline.results import PipelineRun
+
+    what = f"job {job}" if job is not None else f"'{work_dir}'"
+    try:
+        run = PipelineRun(work_dir)
+    except KeyError:
+        raise ValueError(f"{what} is not a finished pipeline run") from None
+    try:
+        nid, found = run.pose(node)
+        return open_poses(run.output(found["file"]), job, nid)
+    except KeyError as e:
+        raise ValueError(f"{what}: {e.args[0]}") from None
 
 
 def job_poses(job_id: int, node: str | None = None) -> PoseRun:
