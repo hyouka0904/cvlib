@@ -16,13 +16,14 @@ from __future__ import annotations
 
 import random
 import time
-from collections.abc import Sequence
-from typing import Any
+from collections.abc import Callable, Sequence
+from typing import Any, TypeVar
 
 from sqlalchemy import and_, func, select, update
 
 from cvlib.annotate.db import Item
 
+T = TypeVar("T")
 NAME_LENGTH = 60
 NOBODY = "-"  # in filters: items that are assigned to nobody
 
@@ -94,16 +95,24 @@ class PeopleStore:
                     of(name)[key] = n
         return sorted(rows.values(), key=lambda r: (not r["name"], r["name"].lower()))
 
-    def unfinished(self, item_ids: Sequence[int]) -> list[int]:
-        """Those of the items that are not finished: a save of them is somebody's labelling, not a correction."""
+    def signed(self, item_ids: Sequence[int], name: str | None, write: Callable[[], T]) -> T:
+        """What ``write`` returns, which changes the items for a person: the name is checked before anything is
+        written, and noted afterwards. Whoever changes an open item labelled it; a correction of a finished one does
+        not take it over. Jobs and scripts write without a name and do not need this."""
+        who = person(name)
+        before = self._unfinished(item_ids)
+        out = write()
+        self._sign(item_ids, who, before)
+        return out
+
+    def _unfinished(self, item_ids: Sequence[int]) -> list[int]:
         with self.Session() as s:
             return list(s.scalars(select(Item.id).where(Item.id.in_(list(item_ids)),
                                                         Item.status.not_in(("done", "reviewed")))))
 
-    def sign(self, item_ids: Sequence[int], name: str | None, unfinished: Sequence[int]) -> None:
-        """Write down who worked on the items after a save; ``unfinished`` are those that were open before it.
-        An item set back to *unlabeled* forgets both names."""
-        who, ids = person(name), list(item_ids)
+    def _sign(self, item_ids: Sequence[int], who: str, unfinished: Sequence[int]) -> None:
+        """``unfinished``: those that were open before the save. An item set back to *unlabeled* forgets both names."""
+        ids = list(item_ids)
         with self.Session.begin() as s:
             s.execute(update(Item).where(Item.id.in_(ids), Item.status == "unlabeled")
                       .values(labeled_by="", reviewed_by="", settled_with=None))

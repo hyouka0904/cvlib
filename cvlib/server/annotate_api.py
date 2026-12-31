@@ -236,24 +236,15 @@ def annotate_router(store: AnnotationStore, scheduler: Any, recipe_path: Callabl
         the labels had when they were loaded, it is refused (409) if they are others by now. The answer has the new
         ``version``."""
         who = named(request)
-        with watch.lock:
-            try:
-                guard(lambda: watch.check(item_id, frame, request.headers.get("x-base", "")))
-            except Conflict as e:
-                raise HTTPException(409, str(e), {"X-Changed-By": quote(e.by)}) from None
-            out = signed([item_id], who, fn)
-            return {**out, "version": watch.note(item_id, frame, who)}
+        try:
+            return guard(lambda: watch.save(item_id, frame, who, request.headers.get("x-base", ""), fn))
+        except Conflict as e:
+            raise HTTPException(409, str(e), {"X-Changed-By": quote(e.by)}) from None
 
-    def signed(ids: list[int], who: str, fn: Callable[[], Any]) -> Any:
-        """Run a save of items, then note who did it."""
-        before = store.unfinished(ids)
-        out = guard(fn)
-        guard(lambda: store.sign(ids, who, before))
-        it = out.get("item", out) if isinstance(out, dict) else {}
-        if "labeled_by" in it:  # the answer shows the item as it is now
-            now = guard(lambda: store.get_item(it["id"]))
-            it.update({k: now[k] for k in ("labeled_by", "reviewed_by")})
-        return out
+    def signed(ids: list[int], request: Request, fn: Callable[[], Any]) -> Any:
+        """Run another change of items by a person."""
+        who = named(request)
+        return guard(lambda: store.signed(ids, who, fn))
 
     # ------------------------------------------------------------------ projects
     @r.get("/projects")
@@ -347,8 +338,11 @@ def annotate_router(store: AnnotationStore, scheduler: Any, recipe_path: Callabl
         return seg
 
     @r.delete("/actions/segments/{segment_id}", status_code=204)
-    def delete_segment(segment_id: int) -> None:
+    def delete_segment(segment_id: int, request: Request) -> None:
+        who = named(request)
+        source = guard(lambda: store.segment_source(segment_id))
         guard(lambda: store.delete_segment(segment_id))
+        store.sign_source(source, who)
 
     @r.post("/datasets/{dataset_id}/actions/sources", status_code=201)
     def add_sources(dataset_id: int, body: SourcesIn) -> list[dict[str, Any]]:
@@ -503,7 +497,7 @@ def annotate_router(store: AnnotationStore, scheduler: Any, recipe_path: Callabl
     @r.post("/datasets/{dataset_id}/pending")
     def pending(dataset_id: int, body: PendingIn, request: Request) -> dict[str, Any]:
         # without ids nobody looked at the items one by one
-        return {"changed": signed(body.item_ids or [], named(request), lambda: store.resolve_predictions(
+        return {"changed": signed(body.item_ids or [], request, lambda: store.resolve_predictions(
             dataset_id, body.accept, body.min_confidence, body.label_ids, body.item_ids))}
 
     @r.post("/datasets/{dataset_id}/snapshots", status_code=201)
@@ -569,8 +563,8 @@ def annotate_router(store: AnnotationStore, scheduler: Any, recipe_path: Callabl
     @r.post("/items/{item_id}/tracks")
     def swap_track(item_id: int, body: TrackIn, request: Request) -> dict[str, Any]:
         """Change a Track ID on a range of frames; a track that has the new ID there gets the old one."""
-        return {"changed": signed([item_id], named(request), lambda: store.swap_track(item_id, body.track_id, body.to,
-                                                                                      body.start, body.end))}
+        return {"changed": signed([item_id], request, lambda: store.swap_track(
+            item_id, body.track_id, body.to, body.start, body.end))}
 
     @r.post("/datasets/{dataset_id}/poses")
     def import_poses(dataset_id: int, body: PosesIn) -> dict[str, Any]:
@@ -648,7 +642,7 @@ def annotate_router(store: AnnotationStore, scheduler: Any, recipe_path: Callabl
     @r.post("/items/{item_id}/mask-frames")
     def resolve_frames(item_id: int, body: ResolveFramesIn, request: Request) -> dict[str, Any]:
         """Confirm or throw away the propagated masks of a range of frames."""
-        return {"changed": signed([item_id], named(request),
+        return {"changed": signed([item_id], request,
                                   lambda: store.resolve_frames(item_id, body.accept, body.start, body.end))}
 
     @r.get("/items/{item_id}/frame/{frame}/mask")
@@ -712,7 +706,7 @@ def annotate_router(store: AnnotationStore, scheduler: Any, recipe_path: Callabl
 
     @r.post("/items/status")
     def set_status(body: StatusIn, request: Request) -> dict[str, Any]:
-        return {"changed": signed(body.ids, named(request), lambda: store.set_status(body.ids, body.status))}
+        return {"changed": signed(body.ids, request, lambda: store.set_status(body.ids, body.status))}
 
     @r.post("/items/delete")
     def delete_items(body: IdsIn) -> dict[str, Any]:

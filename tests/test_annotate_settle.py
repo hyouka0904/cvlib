@@ -38,18 +38,16 @@ def geometry(store, item):
 
 def test_boxes_one_by_one(store, tmp_path):
     (d1, (a,)), (d2, (b,)) = pair(store, tmp_path, "detect", labels=["x", "y"])
-    store.save_annotations(a, [box(0), box(30), box(70)], "done")
+    store.signed([a], "Ann", lambda: store.save_annotations(a, [box(0), box(30), box(70)], "done"))
     with pytest.raises(ValueError, match="not finished in 'd1'"):
         store.differences(a, b)
     store.save_annotations(b, [box(1), box(31, 2)], "done")
-    store.sign([a], "Ann", [a])
     got = store.differences(a, b)
     assert not got["whole"] and not got["settled"] and len(got["rows"]) == 3
     assert [r["differs"] for r in got["rows"]] == [False, True, True] and got["rows"][2]["second"] is None
     before = agreement(store, d1, d2)
     mine, theirs = ([x["id"] for x in got[k]["annotations"]] for k in ("first", "second"))
-    it = store.settle(a, b, {"first": mine[:1], "second": theirs[1:]})
-    store.sign([a], "Cy", [])
+    it = store.signed([a], "Cy", lambda: store.settle(a, b, {"first": mine[:1], "second": theirs[1:]}))
     assert it["status"] == "reviewed" and it["settled_with"] == d2 and "before" not in it
     assert store.get_item(a)["reviewed_by"] == "Cy" and store.get_item(a)["labeled_by"] == "Ann"
     assert geometry(store, a) == [(0, 1), (31, 2)]
@@ -80,6 +78,9 @@ def test_classes_and_the_command(store, tmp_path, capsys):
     with pytest.raises(ValueError, match="same file"):
         store.settle(one[1], two[0], "first")
     cmd = ["annotate", "--db", str(tmp_path / "db.sqlite"), "settle", str(d1), str(d2)]
+    assert main([*cmd, "--take", "second", "--by", "x" * 200]) != 0  # refused before anything is written
+    assert [store.get_item(i)["status"] for i in one] == ["done"] * 3
+    capsys.readouterr()
     assert main([*cmd]) == 0 and "2 files are open" in capsys.readouterr().out
     assert main([*cmd, "--take", "second", "--name", "1.png", "--by", "Cy"]) == 0
     assert store.get_annotations(one[1])[0]["label_id"] == 2 and store.get_item(one[1])["reviewed_by"] == "Cy"

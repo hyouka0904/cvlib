@@ -610,6 +610,8 @@ Add a new record at the end when a choice is made or changed; keep superseded re
   current one, the save is refused and the user chooses between the two.
 - **Alternatives**: locking an item while somebody has it open (a forgotten window blocks everybody); merging shape by shape (two people
   who move the same box have no right answer); a counter in the table (every job, import and script would have to raise it).
+- **One step**: `Watch.save` checks the name and the version, writes and signs, in this order; `AnnotationStore.signed` is the same for changes
+  without a version, also from the command line. Nothing is written for a name that is refused.
 - **Trade-offs**: saves without a version, from scripts and jobs, are not checked. The other person's name is only known when the same
   server saw the change.
 

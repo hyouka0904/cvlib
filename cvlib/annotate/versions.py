@@ -10,7 +10,10 @@ from __future__ import annotations
 import hashlib
 import json
 import threading
+from collections.abc import Callable
 from typing import Any
+
+from cvlib.annotate.people import person
 
 
 class Conflict(Exception):
@@ -37,13 +40,20 @@ class Watch:
         self.store, self.lock = store, threading.RLock()
         self.last: dict[tuple[int, int | None], tuple[str, str]] = {}
 
-    def check(self, item_id: int, frame: int | None, base: str) -> None:
-        now = self.store.version(item_id, frame)
-        if base and base != now:
-            version, by = self.last.get((item_id, frame), ("", ""))
-            raise Conflict(self.store.get_item(item_id)["name"], by if version == now else "")
-
-    def note(self, item_id: int, frame: int | None, who: str) -> str:
-        version = self.store.version(item_id, frame)
-        self.last[item_id, frame] = (version, who)
-        return version
+    def save(self, item_id: int, frame: int | None, name: str | None, base: str, write: Callable[[], dict[str, Any]]
+             ) -> dict[str, Any]:
+        """A save by a person that replaces the labels of an item, or of a ``frame``. ``base`` is the version they had
+        when they were loaded, "" for a save that is not checked; ``Conflict`` when they are others by now. Returns
+        what ``write`` does, an item or a record with an ``item``, with the names in it and the new ``version``."""
+        who = person(name)
+        with self.lock:
+            now = self.store.version(item_id, frame)
+            if base and base != now:
+                version, by = self.last.get((item_id, frame), ("", ""))
+                raise Conflict(self.store.get_item(item_id)["name"], by if version == now else "")
+            out = self.store.signed([item_id], who, write)
+            item = self.store.get_item(item_id)
+            out.get("item", out).update({k: item[k] for k in ("labeled_by", "reviewed_by")})
+            version = self.store.version(item_id, frame)
+            self.last[item_id, frame] = (version, who)
+        return {**out, "version": version}

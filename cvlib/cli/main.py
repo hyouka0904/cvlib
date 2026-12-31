@@ -735,8 +735,8 @@ def cmd_annotate(args: argparse.Namespace) -> int:
                 if "job" in f:  # a video of an action project
                     store.settle_source(f["first"], f["second"], args.take, person(args.by))
                 else:
-                    store.settle(f["first"], f["second"], args.take)
-                    store.sign([f["first"]], args.by, [])
+                    store.signed([f["first"]], args.by,
+                                 lambda f=f: store.settle(f["first"], f["second"], args.take))
             print(f"  {f['score']:6.1%}  {f['name']}")
         print(f"{len(files)} files settled with the labels of the {args.take}" if args.take else
               f"{len(files)} files are open; decide them one by one on the dataset page, or all with --take")

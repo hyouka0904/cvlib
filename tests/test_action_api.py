@@ -98,7 +98,8 @@ def test_segments_are_saved_checked_and_reopened(client, tmp_path):
     assert got["source"]["state"] == "ok" and got["source"]["node"] == "json"
     assert [(s["track_id"], s["start_frame"], s["end_frame"]) for s in got["segments"]] == \
         [(1, 8, 19), (1, 20, 30), (1, 40, 40), (2, 10, 19)]
-    assert client.delete(put).status_code == 204
+    assert client.delete(put, headers={"X-Annotator": "Eve"}).status_code == 204  # taking one out is labelling too
+    assert [p["name"] for p in client.get(f"/api/annotate/datasets/{ds}/people").json() if p["labeled"]] == ["Eve"]
     assert client.get(url, params={"job_id": jid, "sequence": q.name}).json()["segments"][0]["start_frame"] == 20
     # a removed class's id is not given to a new one while segments still use it
     pid = client.get(f"/api/annotate/datasets/{ds}").json()["project"]["id"]

@@ -7,6 +7,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from cvlib.annotate import AnnotationStore
+from cvlib.annotate.versions import Conflict, Watch
 from cvlib.scheduler.scheduler import SchedulerConfig
 from cvlib.server.app import ServerConfig, create_app
 
@@ -63,6 +64,27 @@ def test_second_save_is_refused(client, tmp_path):
     late = save(5, "Bo", now)
     assert late.status_code == 409 and late.headers["x-changed-by"] == ""
     assert client.get("/api/annotate/items/999").status_code == 404
+
+
+def test_a_save_without_a_server(tmp_path):
+    store = AnnotationStore(tmp_path / "db.sqlite")
+    ds = store.create_dataset(store.create_project("p", ["cat"])["id"], "d")["id"]
+    store.add_files(ds, [picture(tmp_path)])
+    i = store.list_items(ds)["items"][0]["id"]
+    watch, start = Watch(store), store.version(i)
+
+    def save(x, name, base):
+        return watch.save(i, None, name, base, lambda: store.save_annotations(
+            i, [{"geometry": [x, 1, 5, 5], "label_id": 1}], "done"))
+
+    out = save(1, " Ann ", start)
+    assert out["version"] == store.version(i) != start and out["item"]["labeled_by"] == "Ann"
+    with pytest.raises(Conflict) as e:
+        save(2, "Bo", start)
+    with pytest.raises(ValueError, match="at most"):
+        save(3, "x" * 200, out["version"])
+    assert e.value.by == "Ann" and store.get_annotations(i)[0]["geometry"][0] == 1  # neither wrote anything
+    assert save(4, "Bo", out["version"])["item"]["labeled_by"] == "Ann"  # a correction does not take it over
 
 
 def test_masks(client, tmp_path):
