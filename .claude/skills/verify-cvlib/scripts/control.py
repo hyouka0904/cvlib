@@ -248,6 +248,7 @@ def cli(run: str, args: list[str]) -> int:
     return 1 if wrong else 0 if fails else r.returncode
 
 
+TUI_READY = "Type / for the commands"  # keys sent before the command line is there are lost
 KEYS = r"Enter|Escape|Tab|Space|BSpace|Up|Down|Left|Right|PgUp|PgDn|C-."
 
 
@@ -266,12 +267,13 @@ def tui(run: str, action: str, args: list[str]) -> int:
             p = subprocess.Popen(f'cmd /c "mode con: cols=160 lines=48 & "{PYTHON}" -m cvlib"', env=env_of(state),
                                  cwd=ROOT, creationflags=subprocess.CREATE_NEW_CONSOLE)
             save(run, {**state, "console": p.pid})
-            return 0
+            return tui(run, "show", [TUI_READY])
         if not shutil.which("tmux"):
             raise SystemExit("tmux is missing: install it with the system's package manager")
         env = " ".join(f"{k}={shlex.quote(env_of(state)[k])}" for k in ("CVLIB_HOME", "CUDA_VISIBLE_DEVICES", "LANG"))
-        return subprocess.run([*tmux, "-u", "new-session", "-d", "-s", "tui", "-x", "160", "-y", "48", "-c", str(ROOT),
+        code = subprocess.run([*tmux, "-u", "new-session", "-d", "-s", "tui", "-x", "160", "-y", "48", "-c", str(ROOT),
                                f"env {env} {shlex.quote(str(PYTHON))} -m cvlib"]).returncode
+        return code or tui(run, "show", [TUI_READY])
     if action == "send":  # names of keys; anything else is typed as it is
         code = 0
         for a in args:

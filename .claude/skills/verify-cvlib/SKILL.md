@@ -71,7 +71,7 @@ $C browser $RUN wait --role status --has "Added"
 `$C cli $RUN -- annotate ls` runs `cvlib annotate ls` on the data of the run, from the repository root; `{home}` in an argument
 is the data folder of the run. `--has TEXT` and `--fails` before the `--` check output and refusal.
 
-`$C tui $RUN start`, then `send` keys (`Enter`, `Escape`, `Down`; anything else is typed) and `show TEXT`, which waits up to a
+`$C tui $RUN start` (returns when the command line is there), then `send` keys (`Enter`, `Escape`, `Down`; anything else is typed) and `show TEXT`, which waits up to a
 minute for the text and prints the screen.
 
 ## Evidence
@@ -92,7 +92,7 @@ What counts as proof:
 5. A bug fix: the same steps fail on the code before the fix and pass after it.
 
 Smoke recipes train for seconds on made-up pictures. They prove that things run, **never** how good a model is: report no score as a
-result. Do not make up a server answer; what cannot run here (a camera, COLMAP, weights that cannot be fetched) is
+result. Do not make up a server answer; what cannot run here (a camera, COLMAP where it is not installed, weights that cannot be fetched) is
 reported as not verified, with the reason.
 
 ## Cleanup
