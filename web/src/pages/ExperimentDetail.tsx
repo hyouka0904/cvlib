@@ -162,16 +162,39 @@ export function predictOutput(command: string[] | null | undefined): { file: str
   return file ? { file, json: name(value("--save")) } : null;
 }
 
+const SHOWN = 24; // pictures of a folder at first, and how many more each time
+
+function Pictures({ job, folder, names }: { job: number; folder: string; names: string[] }) {
+  const { t } = useTranslation();
+  const [count, setCount] = useState(SHOWN);
+  if (!names.length) return <Empty>{t("exp.no_pictures")}</Empty>;
+  return (
+    <>
+      <ul className="m-0 grid list-none grid-cols-2 gap-3 p-0 md:grid-cols-3 xl:grid-cols-4">
+        {names.slice(0, count).map((n) => {
+          const url = api.fileUrl(job, n), label = n.slice(folder.length + 1);
+          return <li key={n}><a href={url} target="_blank" rel="noreferrer" className="block text-xs no-underline"><img src={url} alt={label} loading="lazy" className="aspect-video w-full rounded-lg bg-inner object-contain" /><span aria-hidden="true" className="mt-1 block truncate text-muted" title={label}>{label}</span></a></li>;
+        })}
+      </ul>
+      {names.length > count && <div className="mt-3 flex justify-center"><Button onClick={() => setCount(count + SHOWN)}>{t("exp.more")}</Button></div>}
+    </>
+  );
+}
+
 function PredictOutput({ job }: { job: Job }) {
   const { t } = useTranslation();
   const out = predictOutput(job.command);
   const [pictures, setPictures] = useState(0); // > 0: the browser cannot decode the video, the server sends pictures
-  if (job.status !== "done" || !out) return null;
-  const isVideo = /\.(mp4|avi|mov|mkv|webm|m4v)$/i.test(out.file);
+  const isVideo = !!out && /\.(mp4|avi|mov|mkv|webm|m4v)$/i.test(out.file);
+  const shown = job.status === "done" && !!out;
+  const list = useQuery({ queryKey: ["pictures", job.id, out?.file], queryFn: () => api.pictures(job.id, out!.file), enabled: shown && !isVideo });
+  if (!shown) return null;
   const url = api.fileUrl(job.id, out.file);
+  const names = list.data?.pictures;
+  const oneFile = isVideo || names?.[0] === out.file; // otherwise a folder, which has no download
   return (
-    <Card title={t("exp.result")} extra={<><a href={url} download>{t("inf.download")}</a>{out.json && <a href={api.fileUrl(job.id, out.json)} download>{t("inf.download_json")}</a>}</>}>
-      {!isVideo ? <img src={url} alt="" className="w-full rounded-xl" /> : pictures === 0
+    <Card title={t("exp.result")} extra={<>{oneFile && <a href={url} download>{t("inf.download")}</a>}{out.json && <a href={api.fileUrl(job.id, out.json)} download>{t("inf.download_json")}</a>}</>}>
+      {!isVideo ? list.error ? <ErrorBox error={list.error} /> : !names ? <Loading /> : oneFile ? <img src={url} alt={out.file} className="w-full rounded-xl" /> : <Pictures job={job.id} folder={out.file} names={names} /> : pictures === 0
         ? <video src={url} controls onError={() => setPictures(1)} className="w-full rounded-xl bg-inner" />
         : (
           <>

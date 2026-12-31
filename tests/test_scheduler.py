@@ -412,6 +412,15 @@ def test_predict_source_and_cancel_while_pausing(tmp_path):
     job = sch.add(RECIPE, kind="predict", gpus=0, extra_args=["--conf=0.3", "a.png"])
     cmd = sch.command(job)
     assert cmd[cmd.index("--output") + 1] == str(Path(job.work_dir) / "output.png")
+    # a folder becomes a folder, also with a dot in its name, and keeps its name when the source is gone later
+    source = tmp_path / "photos.v2"
+    source.mkdir()
+    job = sch.add(RECIPE, kind="predict", gpus=0, extra_args=[str(source)])
+    out = Path(job.work_dir) / "output"
+    assert str(out) in sch.command(job)
+    out.mkdir(parents=True)
+    source.rmdir()
+    assert str(out) in sch.command(job)
 
     job = sch.add(RECIPE, gpus=0)
     with sch.Session.begin() as s:

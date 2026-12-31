@@ -335,7 +335,8 @@ export interface StudyTable {
 
 const compareQuery = (jobs: number[], papers: string[], lang: string) => new URLSearchParams({ jobs: jobs.join(","), papers: papers.join(","), lang }).toString();
 
-const filePath = (id: number, name: string) => `/jobs/${id}/files/${name.split("/").map(encodeURIComponent).join("/")}`;
+const inPath = (name: string) => name.split("/").map(encodeURIComponent).join("/");
+const filePath = (id: number, name: string) => `/jobs/${id}/files/${inPath(name)}`;
 
 export const api = {
   system: () => request<SystemInfo>("/system"),
@@ -409,7 +410,9 @@ export const api = {
   },
   // file names come from the user's images: "#", "?" and "%" must not end up as URL syntax
   /** The same video as pictures, for a browser without its codec. */
-  playUrl: (id: number, name: string) => apiUrl(`/jobs/${id}/play/${name.split("/").map(encodeURIComponent).join("/")}`),
+  playUrl: (id: number, name: string) => apiUrl(`/jobs/${id}/play/${inPath(name)}`),
+  /** The pictures of an output, which is a picture or a folder: names for ``fileUrl``. */
+  pictures: (id: number, name: string) => request<{ pictures: string[] }>(`/jobs/${id}/pictures/${inPath(name)}`),
   fileUrl: (id: number, name: string) => apiUrl(filePath(id, name)),
   /** A text file of a job's folder; an ApiError when the server does not have it. */
   fileText: async (id: number, name: string) => {

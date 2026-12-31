@@ -72,7 +72,7 @@ flowchart LR
   and a warning is printed.
 - GUI: `POST /api/predict` (multipart: `file`, `recipe`, `weights`, `conf`) goes through `InferenceService`,
   which keeps the last two loaded models (`cache_size=2`). Videos run as `predict` jobs in the
-  [scheduler](scheduler.md).
+  [scheduler](scheduler.md). So does a folder that `cvlib queue add <recipe> --kind predict -- <folder>` queues; the page of the job shows its pictures.
 
 ## ONNX export
 

@@ -43,6 +43,7 @@
   "GET /jobs/{job_id}/keypoints": [{"$ref":"#/types/KeypointReport"}],
   "GET /jobs/{job_id}/log": [{"type":"object","properties":{"text":{"type":"string"},"offset":{"type":"number"}},"required":["text","offset"]}],
   "GET /jobs/{job_id}/metrics": [{"type":"object","properties":{"names":{"type":"array","items":{"type":"string"}},"last":{"type":"number"},"points":{"type":"array","items":{"$ref":"#/types/MetricPoint"}}},"required":["names","last","points"]}],
+  "GET /jobs/{job_id}/pictures/{name}": [{"type":"object","properties":{"pictures":{"type":"array","items":{"type":"string"}}},"required":["pictures"]}],
   "GET /jobs/{job_id}/result": [{"type":"object","additionalProperties":{}}],
   "GET /jobs/{job_id}/segmentation": [{"$ref":"#/types/SegmentationReport"}],
   "GET /jobs/{job_id}/tracking": [{"$ref":"#/types/TrackingInfo"}],

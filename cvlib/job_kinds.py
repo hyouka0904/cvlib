@@ -118,10 +118,15 @@ def _first_positional(args: list[str]) -> str:
 def _predict(job: Job, wd: Path, db: str) -> list[str]:
     out: list[str] = []
     if "--output" not in (job.extra_args or []):
-        suffix = Path(_first_positional(job.extra_args or [])).suffix.lower()
-        video = suffix in (".mp4", ".avi", ".mov", ".mkv", ".webm", ".m4v")
-        out = ["--output", str(wd / ("output.mp4" if video else f"output{suffix or '.jpg'}")),
-               "--save", str(wd / "detections.json")]
+        source = Path(_first_positional(job.extra_args or []))
+        suffix = source.suffix.lower()
+        if source.is_dir() or (wd / "output").is_dir():  # written by this job; its source may be gone since
+            name = "output"
+        elif suffix in (".mp4", ".avi", ".mov", ".mkv", ".webm", ".m4v"):
+            name = "output.mp4"
+        else:
+            name = f"output{suffix or '.jpg'}"
+        out = ["--output", str(wd / name), "--save", str(wd / "detections.json")]
     return _with_options(job, "predict", job.recipe, *out)
 
 

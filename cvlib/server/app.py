@@ -902,12 +902,26 @@ def create_app(cfg: ServerConfig | None = None) -> FastAPI:
     def job_file(job_id: int, name: str) -> FileResponse:
         return FileResponse(_job_path(job_id, name))
 
-    def _job_path(job_id: int, name: str) -> Path:
+    def _job_path(job_id: int, name: str, folder: bool = False) -> Path:
         wd = Path(_get_job(job_id).work_dir).resolve()
         path = (wd / name).resolve()
-        if not path.is_relative_to(wd) or not path.is_file():
+        if not path.is_relative_to(wd) or not (path.is_file() or folder and path.is_dir()):
             raise HTTPException(404, f"no file '{name}'")
         return path
+
+    @api.get("/jobs/{job_id}/pictures/{name:path}")
+    def job_pictures(job_id: int, name: str) -> dict[str, list[str]]:
+        """The pictures of an output, which is one picture or a folder of them, as names for ``/files``."""
+        from cvlib.data.classification import IMAGE_SUFFIXES
+
+        path = _job_path(job_id, name, folder=True)
+        if path.is_file():
+            return {"pictures": [name]}
+        if (path / "classes.json").is_file():  # a segmenter's: its masks hold class numbers, nothing to look at
+            path /= "overlay"
+        wd = Path(_get_job(job_id).work_dir).resolve()
+        return {"pictures": sorted(f.relative_to(wd).as_posix() for f in path.rglob("*")
+                                   if f.suffix.lower() in IMAGE_SUFFIXES and f.is_file())}
 
     @api.get("/jobs/{job_id}/play/{name:path}")
     def play_file(job_id: int, name: str) -> StreamingResponse:

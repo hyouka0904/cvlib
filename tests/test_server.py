@@ -242,6 +242,26 @@ def test_upload_and_video_predict_job(client, synthetic_dataset, tmp_path):
     assert video.status_code == 200 and len(video.content) > 1000
 
 
+def test_a_predict_job_lists_the_pictures_it_wrote(client, tmp_path):
+    """One picture, a folder of them, or the folder of a segmenter, whose masks are no pictures to look at."""
+    body = {"recipe": SMOKE, "kind": "predict", "extra_args": [str(tmp_path)]}
+    j = client.post("/api/jobs", json=body).json()
+    wd = Path(j["work_dir"])
+    for name in ("one.png", "output/b.png", "output/sub/a #1.jpg", "output/notes.txt",
+                 "seg.jpg/classes.json", "seg.jpg/masks/a.png", "seg.jpg/overlay/a.jpg"):
+        (wd / name).parent.mkdir(parents=True, exist_ok=True)
+        (wd / name).write_bytes(b"x")
+
+    def pictures(name):
+        return client.get(f"/api/jobs/{j['id']}/pictures/{name}")
+
+    assert pictures("one.png").json() == {"pictures": ["one.png"]}
+    assert pictures("output").json() == {"pictures": ["output/b.png", "output/sub/a #1.jpg"]}
+    assert pictures("seg.jpg").json() == {"pictures": ["seg.jpg/overlay/a.jpg"]}
+    assert client.get(f"/api/jobs/{j['id']}/files/output/sub/a%20%231.jpg").status_code == 200
+    assert pictures("missing").status_code == pictures("%2e%2e/other").status_code == 404
+
+
 def test_inference_cache_reloads_a_rewritten_checkpoint(tmp_path):
     """best.pt is rewritten while a run trains: the GUI must not keep serving the first copy."""
     import os

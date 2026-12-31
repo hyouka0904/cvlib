@@ -65,7 +65,7 @@ const calls: { [group: string]: Record<string, () => unknown> } = {
     addJob: () => api.addJob(job), addSweep: () => api.addSweep({ ...job, grid: {} }),
     studyParts: () => api.studyParts("r", ["a=1"]), checkStudy: () => api.checkStudy(study), addStudy: () => api.addStudy({ study, gpus: 1, priority: 1, try_first: true }),
     study: () => api.study(1, "en"), studyExportUrl: () => api.studyExportUrl(1, "tex", "en", ["AP"]), action: () => api.action(1, "pause"), metrics: () => api.metrics(1, 5), log: () => api.log(1, 0),
-    upload: () => api.upload(blob, "a.png"), playUrl: () => api.playUrl(1, "a/b.mp4"), fileUrl: () => api.fileUrl(1, "a/b.json"), fileText: () => api.fileText(1, "a.json"),
+    upload: () => api.upload(blob, "a.png"), playUrl: () => api.playUrl(1, "a/b.mp4"), pictures: () => api.pictures(1, "a/b"), fileUrl: () => api.fileUrl(1, "a/b.json"), fileText: () => api.fileText(1, "a.json"),
     sampleUrl: () => api.sampleUrl(1, 2), kptSampleUrl: () => api.kptSampleUrl(1, 2), segSampleUrl: () => api.segSampleUrl(1, 2, "pred"),
     startStream: () => api.startStream(all({ source: "0", recipe: "r", weights: "w", conf: 0.3, loop: true })), streamUrl: () => { check(api.streamUrl("s", true)); return api.streamUrl("s", false); },
     predict: () => api.predict(blob, "r", "w", 0.3, "[]", blob, "a=1"),

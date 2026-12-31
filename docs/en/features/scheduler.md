@@ -104,7 +104,7 @@ its GPU.
 | `train` | `--work-dir`; `--resume last.pt` when resuming; `torch.distributed.run` for more than one GPU |
 | `eval` | `--save result.json --errors` |
 | `bench` | `--save result.json` |
-| `predict` | `--output output.<ext> --save detections.json` |
+| `predict` | `--output output.<ext> --save detections.json`; for a folder of pictures `--output output`, a folder too |
 | `export` | `--output model.onnx` |
 | `prelabel` | `--db <url> --progress metrics.jsonl --save result.json` |
 | `pipeline` | `pipeline run <yaml> --out <work_dir> --progress metrics.jsonl` (restarts from the first frame) |

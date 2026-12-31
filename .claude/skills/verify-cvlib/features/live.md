@@ -9,6 +9,7 @@ A user points a model at a camera, a network stream or a video file and sees the
 - `live-cli` runs the same on the command line and saves the video.
 - `live-image` tries a model on a picture, on the page or for a whole folder in a terminal.
 - `live-video` runs a model over a video once, as a job.
+- `live-folder` runs a model over a folder as a job, whose page shows the pictures.
 
 ## How to get to it (user POV)
 
@@ -57,6 +58,14 @@ Preconditions: a fresh run. The model is untrained: this shows that pictures run
   CLI stream '{home}/datasets/synthetic_action/videos/action-000.mp4' yolox_synthetic_smoke --device cpu --output '{home}/live.mp4' --save '{home}/live.jsonl'
   CLI predict yolox_synthetic_smoke '{home}/datasets/synthetic_action/pose/images/train_000_004.png' --device cpu --output '{home}/predicted.png'
   CLI --has '"file"' -- predict yolox_synthetic_smoke '{home}/datasets/synthetic_vos/images/val00' --device cpu --output '{home}/drawn'
+  ```
+- **A folder as a job.** The page of job 2 shows every picture; a click opens it.
+  ```bash
+  CLI queue add yolox_synthetic_smoke --kind predict -- '{home}/datasets/synthetic_vos/images/val00'
+  B job 2
+  B open /experiments/2
+  B wait --css 'main li img' --nth 9
+  B screenshot live/folder
   ```
 - **Proof.** `live/picture.png` shows the video with frames per second and delay.
 

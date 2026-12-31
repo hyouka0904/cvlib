@@ -36,7 +36,7 @@ FastAPI 伺服器：REST API 在 `/api` 之下、即時更新在 `/api/ws`，Rea
 | 分析 | `GET /analysis/options`、`POST /analysis`、`GET /analysis/{id}`、`POST /analysis/{id}/figure`、`GET /compare/samples`、`POST /explain`、`POST /explain/parts`（[模型分析](model-analysis.md)）；`POST /preview`（[資料探索](data-exploration.md)） |
 | 外部模型 | `GET /external`、`POST /external`、`POST /external/check`、`GET /external/options`（各任務：`runs`、`formats`、`nms`、`resize`）、`GET /external/data`、`GET /external/template`（[外部模型](external-models.md)） |
 | 3D 場景與檔案 | `/scenes…`、`/colmap`、`/shape`（[3D 場景](scenes.md#api)） |
-| 工作 | `GET /jobs`、`POST /jobs`、`POST /sweeps`、`GET /jobs/{id}`（含 `command`、recipe 的模型任務 `task`，以及工作已寫出的報告檔 `artifacts`；訓練另有 `checkpoint`，即最佳或最後的權重）、`POST /jobs/{id}/{action}`（cancel / pause / resume）、`GET /jobs/{id}/log`、`/metrics`、`/result`、`/files/{name}` |
+| 工作 | `GET /jobs`、`POST /jobs`、`POST /sweeps`、`GET /jobs/{id}`（含 `command`、recipe 的模型任務 `task`，以及工作已寫出的報告檔 `artifacts`；訓練另有 `checkpoint`，即最佳或最後的權重）、`POST /jobs/{id}/{action}`（cancel / pause / resume）、`GET /jobs/{id}/log`、`/metrics`、`/result`、`/files/{name}`、`/pictures/{name}`（一項輸出的圖片；輸出是一張圖片或一個資料夾） |
 | 分類報告 | `GET /jobs/{id}/classification`（混淆矩陣、各類別數量、每張驗證圖片的預測；`include_predictions=false` 省略預測）、`GET /jobs/{id}/classification/samples/{index}`（某個預測的圖片） |
 | 分割報告 | `GET /jobs/{id}/segmentation`（指標、各類別 IoU、mIoU 規則、每張驗證圖片的分數；`include_samples=false` 省略各圖片）、`GET /jobs/{id}/segmentation/samples/{index}/{kind}`（PNG：`image`、`gt`、`pred`、`error`、`overlay`） |
 | 關鍵點報告 | `GET /jobs/{id}/keypoints`（整體與各關鍵點的 PCK、PCK 規則、框的來源、有設定時的 OKS 與 sigma、每個驗證實例；`include_samples=false` 省略各實例）、`GET /jobs/{id}/keypoints/samples/{index}/image`（某個樣本的原圖） |

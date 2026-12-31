@@ -84,7 +84,7 @@ cvlib daemon stop         # 執行中的工作會繼續；由下一個排程器�
 | `train` | `--work-dir`；接續時加 `--resume last.pt`；多於一張 GPU 時用 `torch.distributed.run` |
 | `eval` | `--save result.json --errors` |
 | `bench` | `--save result.json` |
-| `predict` | `--output output.<ext> --save detections.json` |
+| `predict` | `--output output.<ext> --save detections.json`；來源是圖片資料夾時為 `--output output`，也是資料夾 |
 | `export` | `--output model.onnx` |
 | `prelabel` | `--db <url> --progress metrics.jsonl --save result.json` |
 | `pipeline` | `pipeline run <yaml> --out <work_dir> --progress metrics.jsonl`（從第一格重新開始） |

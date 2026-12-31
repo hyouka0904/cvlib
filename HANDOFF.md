@@ -47,8 +47,6 @@ On `claude`, not merged into `main` yet: the seven points of an architecture rev
 - Zooming the keypoint editor with 300 persons takes about 450 ms per step.
 - An ONNX file with a fixed input size changes results; `--dynamic size` avoids it where the task allows it.
 - No licence check of the dependencies in CI.
-- A queued `predict` of a folder ends with `done`, but its page has an empty result and a dead download link: `_predict` in `cvlib/job_kinds.py` names the
-  output `output.jpg`, which becomes a folder. To see it: `cvlib queue add yolox_synthetic_smoke --kind predict -- FOLDER`. `cvlib predict FOLDER` is fine.
 - Six routes of `cvlib/server/app.py` still parse the reports of a job themselves instead of asking `run_folder.read`.
 - A job queued with the model of another job uses that job's recipe file as it is now ([D66](docs/en/design/decisions.md#d66-one-rule-says-which-model-a-job-is-about)).
 
