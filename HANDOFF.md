@@ -47,7 +47,7 @@ On `claude`, not merged into `main` yet: the seven points of an architecture rev
 - Zooming the keypoint editor with 300 persons takes about 450 ms per step.
 - An ONNX file with a fixed input size changes results; `--dynamic size` avoids it where the task allows it.
 - No licence check of the dependencies in CI.
-- Seven routes of `cvlib/server/app.py` still parse the reports of a job themselves instead of asking `run_folder.read`.
+- Six routes of `cvlib/server/app.py` still parse the reports of a job themselves instead of asking `run_folder.read`.
 - A job queued with the model of another job uses that job's recipe file as it is now ([D66](docs/en/design/decisions.md#d66-one-rule-says-which-model-a-job-is-about)).
 
 ## Key decisions
