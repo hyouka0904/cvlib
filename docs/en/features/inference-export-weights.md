@@ -68,7 +68,7 @@ flowchart LR
 - A detection recipe without `num_classes` takes the number from its `class_names` or the annotation files of its data,
   else 80. `cvlib export` refuses weights that do not fit the whole model.
 - `cvlib predict <recipe> <image|folder|video> --weights … [--output annotated] [--save all.json] [--conf 0.3]`
-  prints one JSON line per frame, or writes them all with `--save`. Without `--weights` the model is random
+  prints one JSON line per image or frame, or writes them all with `--save`. `--conf` replaces the threshold of the recipe. Without `--weights` the model is random
   and a warning is printed.
 - GUI: `POST /api/predict` (multipart: `file`, `recipe`, `weights`, `conf`) goes through `InferenceService`,
   which keeps the last two loaded models (`cache_size=2`). Videos run as `predict` jobs in the

@@ -46,7 +46,7 @@ flowchart LR
 
 - `Predictor(recipe_path, weights, overrides=None, device=None, conf=0.05, num_classes=None)`：以 BGR `uint8` 圖片呼叫會回傳 `(Detections, polygons)`；只有實例分割才有多邊形。
 - 沒有 `num_classes` 的偵測 recipe 會從 `class_names` 或資料的標註檔取得類別數，都沒有時為 80。`cvlib export` 會拒絕不能完整對應模型的權重。
-- `cvlib predict <recipe> <image|folder|video> --weights … [--output annotated] [--save all.json] [--conf 0.3]` 每格印出一行 JSON，或用 `--save` 全部寫入檔案。沒有 `--weights` 時模型是隨機的，並會印出警告。
+- `cvlib predict <recipe> <image|folder|video> --weights … [--output annotated] [--save all.json] [--conf 0.3]` 每張圖片或每格印出一行 JSON，或用 `--save` 全部寫入檔案。`--conf` 取代 recipe 的門檻。沒有 `--weights` 時模型是隨機的，並會印出警告。
 - 介面：`POST /api/predict`（multipart：`file`、`recipe`、`weights`、`conf`）透過 `InferenceService`，它保留最近載入的兩個模型（`cache_size=2`）。影片在[排程器](scheduler.md)中以 `predict` 工作執行。
 
 ## ONNX 匯出

@@ -95,6 +95,7 @@ cvlib bench configs/recipes/yolox_s_coco.yaml --save benchmarks/results/local   
 cvlib report benchmarks/results --output benchmarks/TABLE.md
 
 cvlib predict configs/recipes/yolox_s_coco.yaml image.jpg --weights yolox_s --output out.jpg
+cvlib predict configs/recipes/yolox_s_coco.yaml images/ --weights yolox_s --output drawn/   # one JSON line and one drawn image per file
 cvlib predict configs/recipes/yolox_s_coco.yaml clip.mp4 --weights yolox_s --output out.mp4 --save dets.json
 ```
 
