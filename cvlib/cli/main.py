@@ -242,8 +242,16 @@ def cmd_external(args: argparse.Namespace) -> int:
     return 0
 
 
-def _predict_segmenter(args: argparse.Namespace) -> int:
+def _pictures(source: Path) -> list[Path]:
+    """The picture, or those in a folder and its sub-folders."""
     from cvlib.data.classification import IMAGE_SUFFIXES
+
+    if not source.is_dir():
+        return [source]
+    return sorted(f for f in source.rglob("*") if f.suffix.lower() in IMAGE_SUFFIXES)
+
+
+def _predict_segmenter(args: argparse.Namespace) -> int:
     from cvlib.data.segmentation import overlay, write_mask
     from cvlib.engine.predictor import SegmentationPredictor
     from cvlib.imageio import imread, imwrite
@@ -261,7 +269,7 @@ def _predict_segmenter(args: argparse.Namespace) -> int:
     if src.suffix.lower() in VIDEO_SUFFIXES:
         print("error: video segmentation is not supported (still images only)", file=sys.stderr)
         return 2
-    files = sorted(f for f in src.rglob("*") if f.suffix.lower() in IMAGE_SUFFIXES) if src.is_dir() else [src]
+    files = _pictures(src)
     out = Path(args.output) if args.output else None
     records = []
     used: set[Path] = set()
@@ -301,7 +309,6 @@ def _predict_segmenter(args: argparse.Namespace) -> int:
 
 
 def _predict_classifier(args: argparse.Namespace) -> int:
-    from cvlib.data.classification import IMAGE_SUFFIXES
     from cvlib.engine.predictor import ClassifierPredictor
     from cvlib.imageio import imread, imwrite
 
@@ -315,7 +322,7 @@ def _predict_classifier(args: argparse.Namespace) -> int:
         print("error: video classification is not supported (static images only); use a pipeline with "
               "image input", file=sys.stderr)
         return 2
-    files = sorted(f for f in src.rglob("*") if f.suffix.lower() in IMAGE_SUFFIXES) if src.is_dir() else [src]
+    files = _pictures(src)
     out = Path(args.output) if args.output else None
     if out and src.is_dir():
         out.mkdir(parents=True, exist_ok=True)
@@ -375,7 +382,6 @@ def _load_boxes(path: str) -> dict[str, list[list[float]]]:
 def _predict_keypoints(args: argparse.Namespace) -> int:
     import numpy as np
 
-    from cvlib.data.classification import IMAGE_SUFFIXES
     from cvlib.engine.predictor import KeypointPredictor, Predictor
     from cvlib.imageio import imread, imwrite
     from cvlib.viz import draw_keypoints
@@ -397,7 +403,7 @@ def _predict_keypoints(args: argparse.Namespace) -> int:
     print(f"weights: {pred.report.summary()}", file=sys.stderr)
     boxes = _load_boxes(args.boxes) if args.boxes else None
     det = Predictor(args.det_recipe, args.det_weights, None, args.device, args.conf) if args.det_recipe else None
-    files = sorted(f for f in src.rglob("*") if f.suffix.lower() in IMAGE_SUFFIXES) if src.is_dir() else [src]
+    files = _pictures(src)
     out = Path(args.output) if args.output else None
     if out and src.is_dir():
         out.mkdir(parents=True, exist_ok=True)
@@ -770,14 +776,10 @@ def cmd_annotate(args: argparse.Namespace) -> int:
 
 def cmd_predict(args: argparse.Namespace) -> int:
     import cv2
-    import torch
 
-    from cvlib.api import detector_from_recipe, load_pretrained
     from cvlib.core.config import load_recipe
-    from cvlib.data.names import fill_num_classes, recipe_class_names
-    from cvlib.data.transforms import resize_image
-    from cvlib.engine.inference import detection_polygons
-    from cvlib.engine.predictor import input_size, weights_spec
+    from cvlib.engine.inference import describe_detections
+    from cvlib.engine.predictor import Predictor
     from cvlib.imageio import imread, imwrite
     from cvlib.tasks import recipe_task
     from cvlib.viz import draw_detections, video_writer
@@ -795,26 +797,11 @@ def cmd_predict(args: argparse.Namespace) -> int:
              "keypoint": _predict_keypoints}.get(recipe_task(recipe).name)
     if other:
         return other(args)
-    if args.num_classes is not None:
-        recipe.setdefault("num_classes", args.num_classes)
-    fill_num_classes(recipe)
-    recipe["postprocess"] = {**recipe.get("postprocess", {}), "score_thr": args.conf}
-    device = torch.device(args.device or ("cuda" if torch.cuda.is_available() else "cpu"))
-    det = detector_from_recipe(recipe, with_criterion=False).to(device).eval()
-    if args.weights:
-        print(f"weights: {load_pretrained(det, weights_spec(args.weights)).summary()}", file=sys.stderr)
-    else:
-        print("warning: no --weights given, the model is randomly initialised", file=sys.stderr)
-    names = recipe_class_names(recipe)
-    size = input_size(recipe)
-
-    @torch.inference_mode()
-    def run(frame):
-        img, r = resize_image(frame, size, det.input_spec.resize, det.input_spec.resize_pad_value())
-        x = torch.from_numpy(img).permute(2, 0, 1).float()[None].to(device)
-        d = det.predict(x)[0].to("cpu").unresize(r)
-        return d, detection_polygons(d, r, frame.shape[:2])
-
+    given = args.num_classes if recipe.get("num_classes") is None else None
+    pred = Predictor(args.recipe, args.weights, args.set, args.device, args.conf, given)
+    print(f"weights: {pred.summary}" if args.weights else
+          "warning: no --weights given, the model is randomly initialised", file=sys.stderr)
+    names = pred.names
     src = Path(args.source)
     out = Path(args.output) if args.output else None
     records: list[dict] = []
@@ -831,12 +818,12 @@ def cmd_predict(args: argparse.Namespace) -> int:
             ok, frame = cap.read()
             if not ok:
                 break
-            d, polys = run(frame)
+            d, polys = pred(frame)
             if out:
                 if writer is None:
                     writer = video_writer(out, fps, (frame.shape[1], frame.shape[0]))
                 writer.write(draw_detections(frame, d, names, polys))
-            rec = {"frame": idx, "time": round(idx / fps, 3), "detections": _det_json(d, names, polys)}
+            rec = {"frame": idx, "time": round(idx / fps, 3), "detections": describe_detections(d, names, polys)}
             records.append(rec)
             if not args.save:
                 print(json.dumps(rec))
@@ -847,34 +834,30 @@ def cmd_predict(args: argparse.Namespace) -> int:
         if writer:
             writer.release()
     else:
-        frame = imread(str(src))
-        if frame is None:
-            print(f"cannot read {src}", file=sys.stderr)
-            return 1
-        d, polys = run(frame)
-        if out and not imwrite(str(out), draw_detections(frame, d, names, polys)):
-            print(f"cannot write {out}", file=sys.stderr)
-            return 1
-        records.append({"detections": _det_json(d, names, polys)})
-        print(json.dumps(records[0], indent=2))
+        for f in _pictures(src):
+            frame = imread(str(f))
+            if frame is None:
+                print(f"cannot read {f}", file=sys.stderr)
+                return 1
+            d, polys = pred(frame)
+            if out:
+                target = out / f.relative_to(src) if src.is_dir() else out
+                target.parent.mkdir(parents=True, exist_ok=True)
+                if not imwrite(str(target), draw_detections(frame, d, names, polys)):
+                    print(f"cannot write {target}", file=sys.stderr)
+                    return 1
+            rec = {"detections": describe_detections(d, names, polys)}
+            records.append({"file": str(f), **rec} if src.is_dir() else rec)
+            if not src.is_dir():
+                print(json.dumps(rec, indent=2))
+            elif not args.save:
+                print(json.dumps(records[-1]))
     if args.save:
         Path(args.save).parent.mkdir(parents=True, exist_ok=True)
         Path(args.save).write_text(json.dumps({"source": str(src), "class_names": names, "results": records}),
                                    encoding="utf-8")
         print(f"saved {args.save}", file=sys.stderr)
     return 0
-
-
-def _det_json(d, names: list[str] | None = None, polygons: list | None = None) -> list[dict]:
-    out = []
-    for i, (b, s, lab) in enumerate(zip(d.boxes.tolist(), d.scores.tolist(), d.labels.tolist())):
-        rec = {"box": [round(v, 1) for v in b], "score": round(s, 4), "label": int(lab)}
-        if names and 0 <= int(lab) < len(names):
-            rec["name"] = names[int(lab)]
-        if polygons is not None:
-            rec["polygon"] = polygons[i]
-        out.append(rec)
-    return out
 
 
 def cmd_stream(args: argparse.Namespace) -> int:

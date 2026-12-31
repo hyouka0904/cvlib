@@ -539,28 +539,9 @@ def explainer(recipe: str, weights: str | None, overrides: list[str] | None, ima
         raise AnalysisError("an action model reads poses, not a picture: there is no heat map for it")
     service = service or InferenceService(device)
     m = service.load(Path(recipe), weights, overrides)
-    image = images[0]
-    if m.kit is not None:
-        kit = m.kit.kit
-        if kit.inputs not in ("image", "pair") or getattr(kit, "task", "") == "pose3d":
-            reads = "a video" if "video" in kit.inputs else "poses"
-            raise AnalysisError(f"a model of the task {kit.task} reads {reads}, not a picture: there is no heat map "
-                                "for it")
-        if kit.inputs == "pair" and len(images) < 2:
-            raise AnalysisError("this model compares two pictures: give a second one")
-
-        def predict() -> Any:
-            return m.kit.predict(images[:2] if kit.inputs == "pair" else image)
-    elif m.classifier is not None:
-        def predict() -> Any:
-            return m.classifier.classify([image])
-    elif m.segmenter is not None:
-        def predict() -> Any:
-            return m.segmenter.segment(image)
-    elif m.keypointer is not None:
-        def predict() -> Any:
-            return m.keypointer.predict(image, [[0.0, 0.0, float(image.shape[1]), float(image.shape[0])]])
-    else:
-        def predict() -> Any:
-            return service._detect(m, image, 0.3)
-    return Explainer(m.det, predict, m.names, m.keypointer is not None, m.lock)
+    if m.reads not in ("image", "pair") or m.task == "pose3d":
+        reads = "a video" if "video" in m.reads else "poses"
+        raise AnalysisError(f"a model of the task {m.task} reads {reads}, not a picture: there is no heat map for it")
+    if m.reads == "pair" and len(images) < 2:
+        raise AnalysisError("this model compares two pictures: give a second one")
+    return Explainer(m.det, lambda: m.run(images), m.names, m.task == "keypoint", m.lock)

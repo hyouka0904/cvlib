@@ -802,3 +802,17 @@ Add a new record at the end when a choice is made or changed; keep superseded re
 - **Trade-offs**: a new job names the recipe file of the old one, because results are grouped by it; a recipe edited since then is read as it is
   now. Only the analyses read the copy in the folder of the training. `/train 7` may still start from the weights job 7 started from, and
   `/bench 7` needs none.
+
+## D67. One loaded model reads a picture, for every task
+
+- **Background**: the loaded model of the GUI was a record with one field per task, and every caller asked which one was set. A detector's way
+  from picture to boxes was written three times. One of them kept the threshold of the recipe, so an FCOS model asked for boxes from 0.1 gave
+  none below 0.2: pre-labelling of videos never saw the weak boxes that hold a track together.
+- **Decision**: `LoadedModel` (`cvlib/engine/inference.py`) answers for one picture, draws live pictures and runs once for the heat maps; a class
+  for each kind of model stands behind it. All detectors go through `Predictor`: the confidence a caller asks for replaces the recipe's
+  threshold, and weights that leave a part of the model random are refused, as for the other tasks.
+- **Alternatives**: only passing the threshold on in the third copy (the next difference would come); one class for evaluation and prediction
+  (an evaluation needs batches and raw scores, [D64](#d64-an-evaluation-is-a-value-the-command-line-prints-it)).
+- **Trade-offs**: pipelines, evaluations and the command line keep the typed predictors, because they need crops, boxes per picture or pixels.
+  The threshold is set on the shared model right before it runs, so a model is asked under its lock. The time shown for a segmentation of objects
+  includes tracing the outlines.

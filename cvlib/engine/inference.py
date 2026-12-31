@@ -12,9 +12,6 @@ from typing import Any
 
 import numpy as np
 
-from cvlib.data.names import fill_num_classes
-from cvlib.data.names import recipe_class_names as class_names
-
 
 def parse_boxes(boxes: Any) -> list[list[float]]:
     """Instance boxes ``[[x, y, w, h], ...]`` of finite numbers with positive width and height (ValueError)."""
@@ -33,25 +30,227 @@ def parse_boxes(boxes: Any) -> list[list[float]]:
     return out
 
 
-class _Loaded:
-    def __init__(self, det: Any, size: tuple[int, int], names: list[str] | None, device: Any, weights: str) -> None:
-        self.det, self.size, self.names, self.device, self.weights = det, size, names, device, weights
-        self.lock = threading.RLock()
+class LoadedModel:
+    """A model with weights that reads one picture. The classes below are the kinds there are; callers do not ask which
+    one they hold. Pictures are BGR; the results are in their pixels."""
+
+    task = "detect"
+    needs = ""  # why it cannot do without weights
+    reads = "image"  # as the ``inputs`` of a kit
+
+    def __init__(self, pred: Any, size: tuple[int, int], weights: str) -> None:
+        self.pred, self.det, self.device, self.size, self.weights = pred, pred.det, pred.device, size, weights
+        self.names: list[str] | None = None
         self.num_classes: int | None = None
-        self.classifier: Any = None  # a ClassifierPredictor when the recipe is an image classifier
-        self.segmenter: Any = None  # a SegmentationPredictor when the recipe is a semantic segmenter
-        self.keypointer: Any = None  # a KeypointPredictor when the recipe is a keypoint model
-        self.kit: Any = None  # a KitModel when the task is a kit (cvlib.kits)
+        self.lock = threading.RLock()
+
+    def run(self, images: list[np.ndarray]) -> Any:
+        """One ordinary pass through the network, for those who watch it (:mod:`cvlib.analysis.explain`)."""
+        raise NotImplementedError
+
+    def answer(self, image: np.ndarray, conf: float, boxes: list[list[float]] | None, second: np.ndarray | None
+               ) -> dict[str, Any]:
+        """What the task adds to the record of :meth:`InferenceService.predict`."""
+        raise NotImplementedError
+
+    def live(self, conf: float) -> Callable[[np.ndarray], tuple[np.ndarray, dict[str, Any]]]:
+        """A function from a picture to the annotated picture and the result."""
+        raise NotImplementedError
+
+
+class _Detector(LoadedModel):
+    def __init__(self, recipe: Path, weights: str | None, overrides: list[str] | None, device: str) -> None:
+        from cvlib.engine.predictor import Predictor
+
+        p = Predictor(recipe, weights, overrides, device)
+        super().__init__(p, p.size, p.summary)
+        self.names, self.num_classes = p.names, p.num_classes
+
+    def run(self, images: list[np.ndarray]) -> Any:
+        return self.pred(images[0], 0.3)
+
+    def answer(self, image: np.ndarray, conf: float, boxes: Any, second: Any) -> dict[str, Any]:
+        with self.lock:
+            d, polygons = self.pred(image, conf)
+        return {"detections": describe_detections(d, self.names, polygons),
+                "task": "instance_seg" if d.masks is not None else "detect"}
+
+    def live(self, conf: float) -> Callable[[np.ndarray], tuple[np.ndarray, dict[str, Any]]]:
+        from cvlib.viz import draw_detections
+
+        def f(image: np.ndarray) -> tuple[np.ndarray, dict[str, Any]]:
+            with self.lock:
+                d, polygons = self.pred(image, conf)
+            return (draw_detections(image, d, self.names, polygons),
+                    {"detections": describe_detections(d, self.names, polygons)})
+
+        return f
+
+
+class _Classifier(LoadedModel):
+    task, needs = "classify", "a classifier needs weights: its classes come from the checkpoint"
+
+    def __init__(self, recipe: Path, weights: str, overrides: list[str] | None, device: str) -> None:
+        from cvlib.engine.predictor import ClassifierPredictor
+
+        p = ClassifierPredictor(recipe, weights, overrides, device)
+        super().__init__(p, p.size, p.report.summary())
+        self.names, self.num_classes = p.names, p.num_classes
+
+    def run(self, images: list[np.ndarray]) -> Any:
+        return self.pred.classify(images[:1])
+
+    def _classes(self, image: np.ndarray) -> dict[str, Any]:
+        with self.lock:
+            return self.pred.describe(self.pred.classify([image])[0], 5)
+
+    def answer(self, image: np.ndarray, conf: float, boxes: Any, second: Any) -> dict[str, Any]:
+        return {"classification": self._classes(image)}
+
+    def live(self, conf: float) -> Callable[[np.ndarray], tuple[np.ndarray, dict[str, Any]]]:
+        from cvlib.viz import draw_classification
+
+        def f(image: np.ndarray) -> tuple[np.ndarray, dict[str, Any]]:
+            res = self._classes(image)
+            return draw_classification(image, res), res
+
+        return f
+
+
+class _Segmenter(LoadedModel):
+    task, needs = "semantic_seg", "a segmenter needs weights: its classes come from the checkpoint"
+
+    def __init__(self, recipe: Path, weights: str, overrides: list[str] | None, device: str) -> None:
+        from cvlib.engine.predictor import SegmentationPredictor
+
+        p = SegmentationPredictor(recipe, weights, overrides, device)
+        super().__init__(p, p.size, p.report.summary())
+        self.names, self.num_classes = p.names, p.num_classes
+
+    def run(self, images: list[np.ndarray]) -> Any:
+        return self.pred.segment(images[0])
+
+    def _ids(self, image: np.ndarray) -> np.ndarray:
+        with self.lock:
+            return self.pred.to_ids(self.pred.segment(image)[0])
+
+    def answer(self, image: np.ndarray, conf: float, boxes: Any, second: Any) -> dict[str, Any]:
+        from cvlib.data.segmentation import colorize
+
+        ids = self._ids(image)
+        return {"segmentation": {**self.pred.describe(ids), "color_png": _encoded(colorize(ids, self.pred.classes),
+                                                                                  ".png")}}
+
+    def live(self, conf: float) -> Callable[[np.ndarray], tuple[np.ndarray, dict[str, Any]]]:
+        from cvlib.data.segmentation import overlay
+
+        def f(image: np.ndarray) -> tuple[np.ndarray, dict[str, Any]]:
+            ids = self._ids(image)
+            return overlay(image, ids, self.pred.classes), self.pred.describe(ids)
+
+        return f
+
+
+class _Keypoints(LoadedModel):
+    """Without boxes the whole picture is one instance."""
+
+    task, needs = "keypoint", "a keypoint model needs weights: its skeleton comes from the checkpoint"
+
+    def __init__(self, recipe: Path, weights: str, overrides: list[str] | None, device: str) -> None:
+        from cvlib.engine.predictor import KeypointPredictor
+
+        p = KeypointPredictor(recipe, weights, overrides, device)
+        super().__init__(p, p.cfg.input_size, p.report.summary())
+        self.names = p.names
+
+    def _points(self, image: np.ndarray, boxes: list[list[float]] | None = None) -> tuple[list[Any], list[Any]]:
+        boxes = boxes or [[0.0, 0.0, float(image.shape[1]), float(image.shape[0])]]
+        with self.lock:
+            return boxes, self.pred.predict(image, boxes)
+
+    def run(self, images: list[np.ndarray]) -> Any:
+        return self._points(images[0])
+
+    def answer(self, image: np.ndarray, conf: float, boxes: Any, second: Any) -> dict[str, Any]:
+        used, points = self._points(image, parse_boxes(boxes) if boxes else None)
+        return {"keypoints": [{"index": i, "box": [round(v, 2) for v in b], **self.pred.describe(k)}
+                              for i, (b, k) in enumerate(zip(used, points))],
+                "skeleton": self.pred.skeleton.to_dict(), "whole_image_box": not boxes}
+
+    def live(self, conf: float) -> Callable[[np.ndarray], tuple[np.ndarray, dict[str, Any]]]:
+        from cvlib.viz import draw_keypoints
+
+        def f(image: np.ndarray) -> tuple[np.ndarray, dict[str, Any]]:
+            k = self._points(image)[1][0]
+            return (draw_keypoints(image, [{"keypoints": k.tolist()}], self.pred.skeleton.edges, conf),
+                    self.pred.describe(k))
+
+        return f
+
+
+class _Kit(LoadedModel):
+    """A task kit (:mod:`cvlib.kits`) or an own experiment."""
+
+    def __init__(self, recipe: dict[str, Any], weights: str | None, device: str) -> None:
+        from cvlib.kits.run import kit_model
+
+        p = kit_model(recipe, weights, device)
+        super().__init__(p, p.kit.size, p.summary)
+        self.names, self.task, self.reads = p.kit.names() or None, p.kit.task, p.kit.inputs
+
+    def _predict(self, source: Any, conf: float) -> Any:
+        with self.lock:
+            self.pred.kit.conf = conf
+            return self.pred.predict(source)
+
+    def run(self, images: list[np.ndarray]) -> Any:
+        return self.pred.predict(images[:2] if self.reads == "pair" else images[0])
+
+    def answer(self, image: np.ndarray, conf: float, boxes: Any, second: np.ndarray | None) -> dict[str, Any]:
+        if self.reads not in ("image", "pair"):
+            raise ValueError(f"the task '{self.task}' reads a video, not one image: use the video mode")
+        if self.reads == "pair" and second is None:
+            raise ValueError("this model compares two images: choose a second one")
+        p = self._predict([image, second] if self.reads == "pair" else image, conf)
+        return {"output": {"data": p.data, "tables": p.tables,
+                           "image_jpg": _encoded(p.image, ".jpg") if p.image is not None else None}}
+
+    def live(self, conf: float) -> Callable[[np.ndarray], tuple[np.ndarray, dict[str, Any]]]:
+        if self.reads not in ("image", "pair"):
+            raise ValueError(f"the task '{self.task}' needs a whole video or pose tracks, not a live picture")
+        before: list[np.ndarray] = []
+
+        def f(image: np.ndarray) -> tuple[np.ndarray, dict[str, Any]]:
+            source: Any = image
+            if self.reads == "pair":  # with the picture before
+                source = [before[0] if before and before[0].shape == image.shape else image, image]
+                before[:] = [image]
+            p = self._predict(source, conf)
+            return (p.image if p.image is not None else image), p.data
+
+        return f
+
+
+_KINDS: dict[str, Any] = {k.task: k for k in (_Classifier, _Segmenter, _Keypoints)}
+
+
+def _encoded(image: np.ndarray, suffix: str) -> str | None:
+    import base64
+
+    import cv2
+
+    ok, buf = cv2.imencode(suffix, image, [cv2.IMWRITE_JPEG_QUALITY, 92] if suffix == ".jpg" else [])
+    return base64.b64encode(buf.tobytes()).decode("ascii") if ok else None
 
 
 class InferenceService:
     def __init__(self, device: str | None = None, cache_size: int = 2) -> None:
         self.device = device
         self.cache_size = cache_size
-        self._cache: OrderedDict[tuple, _Loaded] = OrderedDict()
+        self._cache: OrderedDict[tuple, LoadedModel] = OrderedDict()
         self._lock = threading.Lock()
 
-    def load(self, recipe_path: Path, weights: str | None, overrides: list[str] | None = None) -> _Loaded:
+    def load(self, recipe_path: Path, weights: str | None, overrides: list[str] | None = None) -> LoadedModel:
         from cvlib.custom.sources import files_stamp
 
         # a checkpoint path is rewritten during training (best.pt), so its mtime is part of the key
@@ -63,37 +262,16 @@ class InferenceService:
             if key in self._cache:
                 self._cache.move_to_end(key)
                 return self._cache[key]
-        from cvlib.api import detector_from_recipe, load_pretrained
         from cvlib.core.config import load_recipe
-        from cvlib.engine import predictor as P  # noqa: N812
+        from cvlib.engine.predictor import pick_device
         from cvlib.tasks import recipe_task
 
-        recipe = load_recipe(recipe_path, overrides, weights)
-        task, device = recipe_task(recipe).name, P.pick_device(self.device)
-        if recipe_task(recipe).kit:
-            from cvlib.kits.run import kit_model
-
-            pred = kit_model(recipe, weights, str(device))
-            loaded = _Loaded(pred.det, pred.kit.size, pred.kit.names() or None, pred.device, pred.summary)
-            loaded.kit = pred
-        elif task in ("keypoint", "semantic_seg", "classify"):  # their classes or skeleton are in the checkpoint
-            cls, attr, noun, held = {
-                "keypoint": (P.KeypointPredictor, "keypointer", "keypoint model", "skeleton comes"),
-                "semantic_seg": (P.SegmentationPredictor, "segmenter", "segmenter", "classes come"),
-                "classify": (P.ClassifierPredictor, "classifier", "classifier", "classes come")}[task]
-            if not weights:
-                raise ValueError(f"a {noun} needs weights: its {held} from the checkpoint")
-            pred = cls(recipe_path, weights, overrides, str(device))
-            size = pred.cfg.input_size if task == "keypoint" else pred.size
-            loaded = _Loaded(pred.det, size, pred.names, pred.device, pred.report.summary())
-            loaded.num_classes = None if task == "keypoint" else pred.num_classes
-            setattr(loaded, attr, pred)
-        else:
-            loaded_classes = fill_num_classes(recipe)
-            det = detector_from_recipe(recipe, with_criterion=False)
-            report = load_pretrained(det, P.weights_spec(weights)).summary() if weights else "random initialisation"
-            loaded = _Loaded(det.to(device).eval(), P.input_size(recipe), class_names(recipe), device, report)
-            loaded.num_classes = loaded_classes
+        recipe, device = load_recipe(recipe_path, overrides, weights), str(pick_device(self.device))
+        task = recipe_task(recipe)
+        kind = _KINDS.get(task.name, _Detector)
+        if kind.needs and not weights:
+            raise ValueError(kind.needs)
+        loaded = _Kit(recipe, weights, device) if task.kit else kind(recipe_path, weights, overrides, device)
         with self._lock:
             self._cache[key] = loaded
             while len(self._cache) > self.cache_size:
@@ -107,74 +285,10 @@ class InferenceService:
         ``second``: the second image of a model that compares two (optical flow)."""
         m = self.load(recipe_path, weights, overrides)
         t0 = time.perf_counter()
-        if m.kit is not None:
-            return self._predict_kit(m, image, second, conf, t0)
-        if m.keypointer is not None:
-            h, w = image.shape[:2]
-            whole = not boxes
-            boxes = [[0.0, 0.0, float(w), float(h)]] if whole else parse_boxes(boxes)
-            with m.lock:
-                kps = m.keypointer.predict(image, boxes)
-            inst = [{"index": i, "box": [round(v, 2) for v in b], **m.keypointer.describe(k)}
-                    for i, (b, k) in enumerate(zip(boxes, kps))]
-            return {"width": int(w), "height": int(h), "detections": [], "keypoints": inst,
-                    "skeleton": m.keypointer.skeleton.to_dict(), "whole_image_box": whole,
-                    "time_ms": round((time.perf_counter() - t0) * 1000, 1), "device": str(m.device),
-                    "weights": m.weights, "class_names": m.names, "task": "keypoint"}
-        if m.segmenter is not None:
-            import base64
-
-            import cv2
-
-            from cvlib.data.segmentation import colorize
-
-            with m.lock:
-                idx, _ = m.segmenter.segment(image)
-                ids = m.segmenter.to_ids(idx)
-            ok, png = cv2.imencode(".png", colorize(ids, m.segmenter.classes))
-            return {"width": int(image.shape[1]), "height": int(image.shape[0]), "detections": [],
-                    "segmentation": {**m.segmenter.describe(ids),
-                                     "color_png": base64.b64encode(png.tobytes()).decode("ascii")},
-                    "time_ms": round((time.perf_counter() - t0) * 1000, 1), "device": str(m.device),
-                    "weights": m.weights, "class_names": m.names, "task": "semantic_seg"}
-        if m.classifier is not None:
-            with m.lock:
-                res = m.classifier.describe(m.classifier.classify([image])[0], 5)
-            return {"width": int(image.shape[1]), "height": int(image.shape[0]), "detections": [],
-                    "classification": res, "time_ms": round((time.perf_counter() - t0) * 1000, 1),
-                    "device": str(m.device), "weights": m.weights, "class_names": m.names, "task": "classify"}
-        d, polygons, ms = self._detect(m, image, conf)
-        dets = self._detections(m, d, polygons)
-        return {"width": int(image.shape[1]), "height": int(image.shape[0]), "detections": dets,
-                "time_ms": round(ms, 1), "device": str(m.device), "weights": m.weights, "class_names": m.names,
-                "task": "instance_seg" if d.masks is not None else "detect"}
-
-    @staticmethod
-    def _detect(m: _Loaded, image: np.ndarray, conf: float) -> tuple[Any, list[list[float] | None] | None, float]:
-        """``(Detections, mask outlines or None, milliseconds without the outlines)``."""
-        import torch
-
-        from cvlib.data.transforms import resize_image
-
-        t0 = time.perf_counter()
-        with m.lock, torch.inference_mode():
-            img, r = resize_image(image, m.size, m.det.input_spec.resize, m.det.input_spec.resize_pad_value())
-            x = torch.from_numpy(img).permute(2, 0, 1).float()[None].to(m.device)
-            d = m.det.predict(x)[0].to("cpu").unresize(r)
-        ms = (time.perf_counter() - t0) * 1000
-        d = d.pick(d.scores >= conf)
-        return d, detection_polygons(d, r, image.shape[:2]), ms
-
-    @staticmethod
-    def _detections(m: _Loaded, d: Any, polygons: list[list[float] | None] | None) -> list[dict[str, Any]]:
-        dets = []
-        for i, (b, s, lab) in enumerate(zip(d.boxes.tolist(), d.scores.tolist(), d.labels.tolist())):
-            lab = int(lab)
-            name = m.names[lab] if m.names and 0 <= lab < len(m.names) else str(lab)
-            dets.append({"box": [round(v, 1) for v in b], "score": round(s, 4), "label": lab, "name": name})
-            if polygons is not None:  # instance segmentation: the mask outline, or None when it is empty
-                dets[-1]["polygon"] = polygons[i]
-        return dets
+        found = m.answer(image, conf, boxes, second)
+        return {"width": int(image.shape[1]), "height": int(image.shape[0]), "detections": [],
+                "time_ms": round((time.perf_counter() - t0) * 1000, 1), "device": str(m.device), "weights": m.weights,
+                "class_names": m.names, "task": m.task, **found}
 
     def renderer(self, recipe_path: Path, weights: str | None, conf: float = 0.3, overrides: list[str] | None = None
                  ) -> Callable[[np.ndarray], tuple[np.ndarray, dict[str, Any]]]:
@@ -182,72 +296,20 @@ class InferenceService:
         the whole picture as one instance; optical flow compares a picture with the one before."""
         import torch
 
-        from cvlib.data.segmentation import overlay
-        from cvlib.viz import draw_classification, draw_detections, draw_keypoints
+        return torch.no_grad()(self.load(recipe_path, weights, overrides).live(conf))
 
-        m = self.load(recipe_path, weights, overrides)
-        before: list[np.ndarray] = []
 
-        def kit(image: np.ndarray) -> tuple[np.ndarray, dict[str, Any]]:
-            source: Any = image
-            if m.kit.kit.inputs == "pair":
-                source = [before[0] if before and before[0].shape == image.shape else image, image]
-                before[:] = [image]
-            with m.lock:
-                m.kit.kit.conf = conf
-                p = m.kit.predict(source)
-            return (p.image if p.image is not None else image), p.data
-
-        def keypoints(image: np.ndarray) -> tuple[np.ndarray, dict[str, Any]]:
-            box = [0.0, 0.0, float(image.shape[1]), float(image.shape[0])]
-            with m.lock:
-                k = m.keypointer.predict(image, [box])[0]
-            sk = m.keypointer.skeleton
-            return draw_keypoints(image, [{"keypoints": k.tolist()}], sk.edges, conf), m.keypointer.describe(k)
-
-        def segments(image: np.ndarray) -> tuple[np.ndarray, dict[str, Any]]:
-            with m.lock:
-                ids = m.segmenter.to_ids(m.segmenter.segment(image)[0])
-            return overlay(image, ids, m.segmenter.classes), m.segmenter.describe(ids)
-
-        def classes(image: np.ndarray) -> tuple[np.ndarray, dict[str, Any]]:
-            with m.lock:
-                res = m.classifier.describe(m.classifier.classify([image])[0], 5)
-            return draw_classification(image, res), res
-
-        def detections(image: np.ndarray) -> tuple[np.ndarray, dict[str, Any]]:
-            d, polygons, _ = self._detect(m, image, conf)
-            return draw_detections(image, d, m.names, polygons), {"detections": self._detections(m, d, polygons)}
-
-        if m.kit is not None and m.kit.kit.inputs not in ("image", "pair"):
-            raise ValueError(f"the task '{m.kit.kit.task}' needs a whole video or pose tracks, not a live picture")
-        f = (kit if m.kit is not None else keypoints if m.keypointer is not None else segments
-             if m.segmenter is not None else classes if m.classifier is not None else detections)
-        return torch.no_grad()(f)
-
-    @staticmethod
-    def _predict_kit(m: _Loaded, image: np.ndarray, second: np.ndarray | None, conf: float, t0: float
-                     ) -> dict[str, Any]:
-        import base64
-
-        import cv2
-
-        kit = m.kit.kit
-        if kit.inputs not in ("image", "pair"):
-            raise ValueError(f"the task '{kit.task}' reads a video, not one image: use the video mode")
-        if kit.inputs == "pair" and second is None:
-            raise ValueError("this model compares two images: choose a second one")
-        with m.lock:
-            kit.conf = conf
-            p = m.kit.predict([image, second] if kit.inputs == "pair" else image)
-        png = None
-        if p.image is not None:
-            ok, buf = cv2.imencode(".jpg", p.image, [cv2.IMWRITE_JPEG_QUALITY, 92])
-            png = base64.b64encode(buf.tobytes()).decode("ascii") if ok else None
-        return {"width": int(image.shape[1]), "height": int(image.shape[0]), "detections": [],
-                "output": {"data": p.data, "tables": p.tables, "image_jpg": png},
-                "time_ms": round((time.perf_counter() - t0) * 1000, 1), "device": str(m.device),
-                "weights": m.weights, "class_names": m.names, "task": kit.task}
+def describe_detections(d: Any, names: list[str] | None, polygons: list[list[float] | None] | None
+                        ) -> list[dict[str, Any]]:
+    """The JSON records of detections; ``polygons``: of :func:`detection_polygons`."""
+    out = []
+    for i, (b, s, lab) in enumerate(zip(d.boxes.tolist(), d.scores.tolist(), d.labels.tolist())):
+        lab = int(lab)
+        name = names[lab] if names and 0 <= lab < len(names) else str(lab)
+        out.append({"box": [round(v, 1) for v in b], "score": round(s, 4), "label": lab, "name": name})
+        if polygons is not None:  # instance segmentation: the mask outline, or None when it is empty
+            out[-1]["polygon"] = polygons[i]
+    return out
 
 
 def detection_polygons(d: Any, ratio: Any, orig_size: tuple[int, int]) -> list[list[float] | None] | None:

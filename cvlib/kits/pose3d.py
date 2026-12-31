@@ -183,14 +183,13 @@ class PersonKeypoints:
     detector's class of people), ``score`` and ``max``."""
 
     def __init__(self, cfg: dict[str, Any], device: torch.device) -> None:
-        from cvlib.engine.predictor import KeypointPredictor, Predictor, check_whole_load
+        from cvlib.engine.predictor import KeypointPredictor, Predictor
 
         for k in ("detector", "keypoints"):
             if not all((cfg.get(k) or {}).get(v) for v in ("recipe", "weights")):
                 raise ValueError(f"person.{k} needs a recipe and weights")
         d, k = cfg["detector"], cfg["keypoints"]
         self.detector = Predictor(d["recipe"], d["weights"], device=str(device), conf=float(cfg.get("score", 0.5)))
-        check_whole_load(self.detector.report, Path(d["recipe"]).name, "detector")
         self.model = KeypointPredictor(k["recipe"], k["weights"], device=str(device))
         self.cls, self.max = int(cfg.get("class", 0)), int(cfg.get("max", 20))
 

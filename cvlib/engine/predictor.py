@@ -131,19 +131,21 @@ def input_size(recipe: dict[str, Any], default: int = 640) -> tuple[int, int]:
     return (size, size) if isinstance(size, int) else tuple(size)
 
 
-def _load(recipe: dict[str, Any], weights: str, device: Any) -> tuple[Any, Any]:
-    """``(detector in eval mode on device, load report)``."""
+def _load(recipe: dict[str, Any], weights: str | None, device: Any) -> tuple[Any, Any]:
+    """``(detector in eval mode on device, load report)``; random without weights."""
     from cvlib.api import detector_from_recipe, load_pretrained
+    from cvlib.weights.convert import LoadReport
 
     det = detector_from_recipe(recipe, with_criterion=False)
-    report = load_pretrained(det, weights_spec(weights))
+    report = load_pretrained(det, weights_spec(weights)) if weights else LoadReport()
     return det.to(device).eval(), report
 
 
 class Predictor:
-    """A detector or instance-segmentation model loaded for inference on single BGR images."""
+    """A detector or instance-segmentation model loaded for inference on single BGR images. ``conf`` decides what is
+    kept, not the threshold of the recipe, which is made for evaluations."""
 
-    def __init__(self, recipe_path: str | Path, weights: str, overrides: list[str] | None = None,
+    def __init__(self, recipe_path: str | Path, weights: str | None, overrides: list[str] | None = None,
                  device: str | None = None, conf: float = 0.05, num_classes: int | None = None) -> None:
 
         from cvlib.core.config import load_recipe
@@ -159,23 +161,32 @@ class Predictor:
         self.task = recipe_task(recipe).name
         self.device = pick_device(device)
         self.det, self.report = _load(recipe, weights, self.device)
+        if weights:
+            check_whole_load(self.report, Path(recipe_path).name, "detector")
+        self.summary = self.report.summary() if weights else "random initialisation"
         self.size = input_size(recipe)
         self.names = recipe_class_names(recipe)
         self.num_classes = int(recipe["num_classes"])
         self.signature = model_signature(recipe)
 
-    def __call__(self, image: np.ndarray) -> tuple[Any, list[list[float] | None] | None]:
-        """``(Detections in original pixels on the CPU, mask polygons or None)``."""
+    def __call__(self, image: np.ndarray, conf: float | None = None
+                 ) -> tuple[Any, list[list[float] | None] | None]:
+        """``(Detections in original pixels on the CPU, mask polygons or None)``. ``conf`` replaces the confidence
+        the model was loaded with, from now on."""
         import torch
 
         from cvlib.data.transforms import resize_image
         from cvlib.engine.inference import detection_polygons
 
+        if conf is not None:
+            self.det.postprocess.score_thr = float(conf)
         with torch.inference_mode():
             img, r = resize_image(image, self.size, self.det.input_spec.resize,
                                   self.det.input_spec.resize_pad_value())
             x = torch.from_numpy(img).permute(2, 0, 1).float()[None].to(self.device)
             d = self.det.predict(x)[0].to("cpu").unresize(r)
+        if conf is not None:  # the postprocess of an own module may know no threshold
+            d = d.pick(d.scores >= conf)
         return d, detection_polygons(d, r, image.shape[:2])
 
 

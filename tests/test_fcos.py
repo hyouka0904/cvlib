@@ -163,3 +163,53 @@ def test_torchvision_resnet_converter():
     report = load_into(det.model, CONVERTERS["torchvision_resnet"](sd))
     assert not report.unexpected and not report.shape_mismatch
     assert all(not k.startswith(("nodes.stem", "nodes.res")) for k in report.missing)
+
+
+def test_every_way_to_a_picture_keeps_the_confidence_asked_for(tmp_path, capsys):
+    """The threshold of a recipe is for evaluations: weaker boxes that a caller asks for are not lost to it."""
+    import json
+
+    import cv2
+
+    from cvlib.cli.main import main
+    from cvlib.engine.inference import InferenceService
+
+    recipe, folder = ROOT / "configs/recipes" / "fcos_synthetic_smoke.yaml", tmp_path / "pictures"
+    (folder / "sub").mkdir(parents=True)
+    image = np.random.default_rng(0).integers(0, 255, (96, 128, 3), np.uint8)
+    for f in (folder / "a.png", folder / "sub" / "b.png"):
+        cv2.imwrite(str(f), image)
+    low, high = ["num_classes=3", "postprocess.score_thr=1.0e-6"], ["num_classes=3", "postprocess.score_thr=0.99"]
+    torch.manual_seed(0)
+    det = detector_from_recipe(load_recipe(recipe, low), with_criterion=False)
+    weights = str(tmp_path / "w.pt")
+    torch.save({"model": det.state_dict()}, weights)
+    service = InferenceService("cpu")
+    scores = [d["score"] for d in service.predict(image, recipe, weights, 0.0, low)["detections"]]
+    conf = sorted(scores)[len(scores) // 2]
+    wanted = service.predict(image, recipe, weights, conf, low)["detections"]
+    assert 0 < len(wanted) and all(d["score"] >= round(conf, 4) for d in wanted)
+    assert service.predict(image, recipe, weights, conf, high)["detections"] == wanted
+    assert service.renderer(recipe, weights, conf, high)(image)[1]["detections"] == wanted
+    assert service.predict(image, recipe, weights, 0.9999, low)["detections"] == []  # and not kept for the next one
+    assert service.predict(image, recipe, weights, conf, low)["detections"] == wanted
+    args = ["--weights", weights, "--conf", str(conf), "--device", "cpu", "--set", *high]
+    assert main(["predict", str(recipe), str(folder / "a.png"), *args]) == 0
+    assert json.loads(capsys.readouterr().out)["detections"] == wanted
+    out = tmp_path / "out"  # a folder, as for the other tasks
+    assert main(["predict", str(recipe), str(folder), "--output", str(out), *args]) == 0
+    rows = [json.loads(x) for x in capsys.readouterr().out.splitlines()]
+    assert [(r["file"], r["detections"]) for r in rows] == [(str(folder / "a.png"), wanted),
+                                                            (str(folder / "sub" / "b.png"), wanted)]
+    assert (out / "a.png").is_file() and (out / "sub" / "b.png").is_file()
+
+
+def test_weights_of_another_model_are_refused(tmp_path):
+    from cvlib.engine.predictor import Predictor
+
+    recipe, weights = ROOT / "configs/recipes" / "fcos_synthetic_smoke.yaml", str(tmp_path / "w.pt")
+    torch.save({"model": detector_from_recipe(load_recipe(recipe, ["num_classes=3"]),
+                                              with_criterion=False).state_dict()}, weights)
+    Predictor(recipe, weights, ["num_classes=3"], "cpu")
+    with pytest.raises(ValueError, match="do not fit the detector"):  # its class scores would be random
+        Predictor(recipe, weights, ["num_classes=4"], "cpu")

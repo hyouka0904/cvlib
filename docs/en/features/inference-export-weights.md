@@ -17,7 +17,7 @@ converting official checkpoints.
 |---|---|
 | [`cvlib/api.py`](../../../cvlib/api.py) | `detector_from_recipe`, `load_pretrained` |
 | [`cvlib/engine/predictor.py`](../../../cvlib/engine/predictor.py) | `Predictor`, `weights_spec`, `weights_identity`, `model_signature`, `file_sha256` |
-| [`cvlib/engine/inference.py`](../../../cvlib/engine/inference.py) | `InferenceService` (GUI, LRU cache of loaded models), `detection_polygons` |
+| [`cvlib/engine/inference.py`](../../../cvlib/engine/inference.py) | `LoadedModel`: a model of any task that reads one picture; `InferenceService` (GUI, live pictures, pre-labelling; LRU cache of loaded models), `detection_polygons` |
 | [`cvlib/export/onnx.py`](../../../cvlib/export/onnx.py) | `export_onnx`, `check_onnx`, `describe`, `load_for_export` |
 | [`cvlib/export/runtime.py`](../../../cvlib/export/runtime.py) | `OnnxModel`: run an exported file without PyTorch |
 | [`cvlib/weights/download.py`](../../../cvlib/weights/download.py) | `SOURCES`, `WeightSource`, `fetch`, `cvlib_home` |
@@ -67,7 +67,7 @@ flowchart LR
   BGR `uint8` image returns `(Detections, polygons)`, with polygons only for instance segmentation.
 - A detection recipe without `num_classes` takes the number from its `class_names` or the annotation files of its data,
   else 80. `cvlib export` refuses weights that do not fit the whole model.
-- `cvlib predict <recipe> <image|video> --weights … [--output annotated] [--save all.json] [--conf 0.3]`
+- `cvlib predict <recipe> <image|folder|video> --weights … [--output annotated] [--save all.json] [--conf 0.3]`
   prints one JSON line per frame, or writes them all with `--save`. Without `--weights` the model is random
   and a warning is printed.
 - GUI: `POST /api/predict` (multipart: `file`, `recipe`, `weights`, `conf`) goes through `InferenceService`,
