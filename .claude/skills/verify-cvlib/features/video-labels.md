@@ -5,8 +5,8 @@ frame.
 
 ## Sub-features
 
-- `video-track` draws a box on two frames; the frames between follow.
-- `video-class` gives a video its class, and stretches of it their own.
+- `video-track` draws a box on two frames; the frames between follow. A track can be split.
+- `video-class` gives a whole video its class, or stretches of it their own.
 - `video-masks` paints objects on frames and confirms them.
 - `video-propagate` lets a model carry the masks of a frame on through the video.
 
@@ -39,8 +39,10 @@ Preconditions: a fresh run.
   B press , ,
   B wait --role complementary --has "50, 35, 90, 70"
   B screenshot video/track
+  B click --role button --name "Split here"
+  B wait --testid track-list --has "#2"
   ```
-- **Classes.** The whole video is `run`; frames 1 to 7 are `jump`, also after a reload.
+- **Classes.** The whole video is `run`. Marking frames 1 to 7 as `jump` takes that class away: only the stretch is stored, also after a reload.
   ```bash
   B open /data
   B click --role button --name "New project"
@@ -62,7 +64,8 @@ Preconditions: a fresh run.
   B wait --testid cuts-lane --has "jump"
   B open /annotate/2
   B wait --role button --name "jump 1–7"
-  B api /api/annotate/items/2 --get annotations.*.geometry
+  B api /api/annotate/items/2 --get annotations.*.geometry --is '[[0,6]]'
+  B api /api/annotate/items/2 --get annotations.*.label_id --is '[2]'
   ```
 - **Masks.** Two objects on frame 1, no object on frame 2; both frames count as confirmed, and the video can be finished.
   ```bash
@@ -112,6 +115,7 @@ Preconditions: a fresh run.
 ## Gotchas
 
 - Frames count from 1 on the page and from 0 in the stored data.
-- `.` and `,` step through the video; a mask is saved on the frame it was drawn on when the user leaves it.
+- `.` and `,` step through the video; a mask is saved on the frame it was drawn on, shortly after the edit and when the user
+  leaves the frame.
 - `Propagate` starts with `STCN, published weights`, which are downloaded. The steps choose the model trained here instead; it has seen a few
   seconds of made-up shapes, so its masks are poor. The step shows that they arrive and can be confirmed.

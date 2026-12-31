@@ -8,14 +8,15 @@ exports the table.
 - `compare-own` compares marked experiments.
 - `compare-paper` adds a published model.
 - `compare-fair` says what differs, and that other data or metrics cannot be ranked.
-- `compare-export` saves the table as Markdown.
-- `compare-cli` prints the same table.
+- `compare-samples` lists what changed sample by sample between two runs.
+- `compare-export` saves the table as Markdown or CSV.
+- `compare-cli` prints the same table, and the samples.
 
 ## How to get to it (user POV)
 
-- GUI: `Experiments` → mark runs → `Compare selected (N)`; a finished experiment → `Compare with published models or other experiments →`;
+- GUI: `Experiments` → mark runs → `Compare selected (N)`; a finished training → `Compare with published models or other experiments →`;
   `Compare` in the menu.
-- `cvlib compare JOB JOB` in a terminal; `/compare JOB JOB` in the terminal interface.
+- `cvlib compare JOB JOB [MODEL]` and `cvlib analyze compare JOB JOB` in a terminal; `/compare JOB JOB` in the terminal interface.
 
 ## Driving it with control.py
 
@@ -43,19 +44,26 @@ B job 2
   B wait --role region --name "Can they be compared?" --has "different metrics"
   B screenshot compare/page
   ```
-- **Export.** The file has one row per run and one for the model.
+- **Sample by sample.** The card says how many samples got better and worse; two equal trainings have no difference.
+  ```bash
+  B wait --testid samples --has action-
+  ```
+- **Export.** The files have one row per run and one for the model.
   ```bash
   B download --role link --name "Export Markdown" --to compare/comparison.md
+  B download --role link --name "Export CSV" --to compare/comparison.csv
   ```
-- **Command line.** The rows of the runs equal those of the file.
+- **Command line.** The rows equal those of the file.
   ```bash
-  CLI compare 1 2
+  CLI --has "different metrics" -- compare 1 2 resnet50_imagenet
+  CLI --has "samples:" -- analyze compare 1 2
   ```
 - **Proof.** `compare/page.png`, `compare/comparison.md` and the output in `steps.jsonl`.
 
 ## Gotchas
 
-- The names of the checkboxes start with the number of the job; `#1` also fits `#10`. Use `--nth` in a run with many jobs.
+- The names of the checkboxes are `Select #1` and so on; `#1` also fits `#10`. Use `--nth` in a run with many jobs.
 - The menu of published models shows titles; `--option` also takes the recipe's name.
-- `Input size: unknown` is right for this recipe: it has no pictures.
+- `Input size` with `unknown` is right for this recipe: it has no pictures.
 - The scores come from made-up data. The proof is that page, file and command agree.
+- The board of published models below on the page can queue evaluations of them; those download weights and data and are not driven.

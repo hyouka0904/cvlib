@@ -6,7 +6,7 @@ itself and is there again after a reload.
 ## Sub-features
 
 - `label-project` makes a project with its classes and opens it.
-- `label-add` adds files and lists them.
+- `label-add` adds files, or a folder of the server, and lists them.
 - `label-draw` stores a drawn box in pixels of the picture.
 - `label-undo` takes the last change back, in the stored data too.
 - `label-done` finishes a picture and goes to the next one.
@@ -14,7 +14,8 @@ itself and is there again after a reload.
 
 ## How to get to it (user POV)
 
-- GUI: `Data & labels` in the menu (`/data`) → `New project`; a project → a picture in the list `Images`.
+- GUI: `Data & labels` in the menu (`/data`) → `New project`; a project's dataset → a picture in the list `Images`, or
+  `Annotate` for the first unfinished one.
 - `cvlib annotate new`, `cvlib annotate add-images` and `cvlib annotate ls` in a terminal.
 
 ## Driving it with control.py
@@ -44,12 +45,13 @@ Preconditions: a fresh run.
   B drag 40 30 130 100
   B wait --role heading --name "1 object"
   B api /api/annotate/items/1 --get annotations.*.label_id --is '[1]'
-  B api /api/annotate/items/1 --get annotations.0.geometry
+  B api /api/annotate/items/1 --get annotations.0.geometry --is '[40,30,90,70]' --within 1.5
   ```
-- **Reload.** The box is on the picture again.
+- **Reload.** The box is on the picture again, with the same numbers.
   ```bash
   B open /annotate/1
   B wait --css '[role=application] rect'
+  B api /api/annotate/items/1 --get annotations.0.geometry --is '[40,30,90,70]' --within 1.5
   B screenshot annotate/box
   ```
 - **Finish.** `Enter` opens the next picture; the first one has `"status":"done"`.
@@ -65,6 +67,20 @@ Preconditions: a fresh run.
   B press Control+z
   B wait --role heading --name "0 objects"
   B api /api/annotate/items/2 --get item.n_ann --is 0
+  ```
+- **Go on later.** `Annotate` passes over the finished picture.
+  ```bash
+  B open /data/1
+  B click --role button --name Annotate --exact
+  B wait-url 'annotate/2'
+  ```
+- **A folder of the server.** Its pictures are listed without an upload.
+  ```bash
+  B open /data/1
+  B click --role button --name "Add images or videos" --nth 0
+  B fill --label "Folder path" --value '{home}/datasets/synthetic_action/pose/images'
+  B click --role button --name "Add folder"
+  B wait --role status --has Added
   ```
 - **Command line.** `annotate ls` lists both projects with their numbers of items. `new` prints the number of the dataset.
   ```bash

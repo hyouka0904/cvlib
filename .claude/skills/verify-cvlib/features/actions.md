@@ -6,7 +6,7 @@ single points of a pose, and use both as training data.
 ## Sub-features
 
 - `action-recognise` classifies the tracks of a finished run and lists the stretches.
-- `action-label` labels a stretch of a track by hand and finishes the video.
+- `action-label` labels a stretch of a track by hand, deletes one, and finishes the video.
 - `action-points` corrects a point of a tracked object in the annotation editor.
 
 ## How to get to it (user POV)
@@ -39,7 +39,8 @@ Preconditions: `$C up $RUN --models`, for the pipeline `e2e-poses`.
   B download --testid act-jsonl --to actions/segments.jsonl
   B screenshot actions/segments
   ```
-- **Label by hand.** Frames 4 to 12 of the first track are `wave`; the dataset counts one segment and one finished video.
+- **Label by hand.** Frames 4 to 12 of the first track are `wave`, frames 14 to 20 `jump`. After `jump` is deleted the dataset counts one segment and
+  one finished video.
   ```bash
   B open /data
   B click --role button --name "New project"
@@ -56,6 +57,13 @@ Preconditions: `$C up $RUN --models`, for the pipeline `e2e-poses`.
   B click --role radio --name wave
   B click --testid act-save
   B wait --testid label-list --has wave
+  B fill --testid act-start --value 14
+  B fill --testid act-end --value 20
+  B click --role radio --name jump
+  B click --testid act-save
+  B wait --testid label-list --has jump
+  B api /api/annotate/datasets/1/actions --get classes.*.segments --is '[1,1]'
+  B click --role button --name "frames 14–20"
   B click --testid act-finished
   B click --testid act-open-dataset
   B wait --testid act-classes-table --has wave
@@ -73,6 +81,7 @@ Preconditions: `$C up $RUN --models`, for the pipeline `e2e-poses`.
   B drag-by --css '[data-testid=kpt-point-0-0] circle' --nth 0 24 16
   B press Control+s
   B wait --testid kpt-save --has Saved
+  B wait --css '[data-testid=kpt-point-0-0][data-state=manual] circle'
   B screenshot actions/corrected
   ```
 - **Proof.** `actions/segments.jsonl` has the stretches that `actions/segments.png` shows.
@@ -81,5 +90,5 @@ Preconditions: `$C up $RUN --models`, for the pipeline `e2e-poses`.
 
 - The models were trained for seconds: which action they name says nothing.
 - The table stays away until a track is chosen in the list.
-- `Recognise actions` offers only finished action trainings with the same points as the run.
-- A stretch counts for training only when the video is marked as finished, so that unlabelled parts are known to be without an action.
+- `Recognise actions` offers every finished action training. If it was trained on other points than those of the run, the job fails and says so.
+- Stretches count for training before the video is finished, too. A training needs labels from at least two videos; this run has one.

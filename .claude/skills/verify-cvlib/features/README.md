@@ -46,14 +46,14 @@ control.py` starts with `Preconditions:`. No implementation details.
 - [Use modules, losses and trainings of one's own](own-code.md): blocks in the editor, a loss, a training loop, one batch tried first.
 - [Plan experiments and look before training](studies.md): seeds and ablation, input, speed, data.
 - [Compare results](compare.md): own runs and published models side by side, what makes them hard to compare, export.
-- [Track objects and poses](tracking.md): check and run a pipeline, a template, read the result frame by frame; also from the command line. Needs `--models`.
+- [Track objects and poses](tracking.md): check and run a pipeline, a template, read the result frame by frame, tracks as labels; also from the command line. Needs `--models`.
 - [Recognise and label actions](actions.md): classes of tracks over time, labelling them, correcting a point. Needs `--models`.
-- [Watch a camera or a video live](live.md): a file as a stream, and pictures from the command line.
+- [Watch a camera or a video live](live.md): a file as a stream, pictures and a video through a model.
 - [3-D scenes](scenes.md): cameras, test photos, export, scoring rendered pictures.
 - [Terminal interface](terminal.md): the queue without a browser.
 
 `$C replay FEATURE …` runs all steps of these files in fresh runs, `$C replay all` the whole map. The workflow `verify-map.yml` does so on Linux and
 Windows when the map changes.
 
-Not driven, with the reason: a camera or a network stream (`live.md`), COLMAP (`scenes.md`): the machine has none. The window of the desktop app itself is
+Not driven, with the reason: a camera or a network stream (`live.md`): the machine has none. COLMAP (`scenes.md`): not every machine has it. The window of the desktop app itself is
 opened by `tests/test_app_window.py`; it shows the pages driven here.

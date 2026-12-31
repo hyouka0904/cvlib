@@ -5,18 +5,19 @@ One click on an object, or a box around it, gives its shape: Segment Anything (S
 ## Sub-features
 
 - `smart-box` makes a box or an outline of an object.
-- `smart-correct` adds a part with `Shift`, leaves one out with the right button.
-- `smart-mask` fills the pixels of an object in a segmentation project.
+- `smart-correct` adds a part with `Shift`, leaves one out with the right button (or `Alt`), takes the last click back with `Backspace`.
+- `smart-mask` fills the pixels of an object in a segmentation project, or keeps them as a prediction.
 
 ## How to get to it (user POV)
 
-- GUI: a picture of a `Detection / segmentation` project → `Smart` (`S`), with `What a click makes` beside it.
+- GUI: a picture of a `Detection / segmentation` project → `Smart` (`S`), with `What a click makes` beside it. Projects with
+  turned boxes, texts and defects have `Smart` too, without that choice.
 - GUI: a picture of a segmentation or video mask project → `Selection` → `Smart` (`G`).
 
 ## Driving it with control.py
 
-Preconditions: a fresh run on a machine that can fetch the official weights from `dl.fbaipublicfiles.com` once (375 MB, then kept in the cache of
-cvlib). On a CPU the first click on a picture takes some ten seconds.
+Preconditions: a fresh run on a machine that can fetch the official weights from `dl.fbaipublicfiles.com` (375 MB). They are kept in the data
+folder of cvlib, and every run has a new one: each run downloads them again. On a CPU the first click on a picture takes some ten seconds.
 
 - **Box around an object.** The kite at the top right gives a box of about 30 × 52 pixels, marked as made by SAM.
   ```bash
@@ -34,16 +35,21 @@ cvlib). On a CPU the first click on a picture takes some ten seconds.
   B api /api/annotate/items/1 --get annotations.*.source --is '["sam"]' --timeout 900
   B api /api/annotate/items/1 --get annotations.0.geometry
   ```
-- **Outline, then a correction.** The second click with `Shift` changes the same shape instead of adding one.
+- **Outline, then corrections.** A click with `Shift` and one with the right button change the same shape instead of adding one. Each leaves a mark.
   ```bash
   B select --label "What a click makes" --option Polygon
   B click-at 88 150
   B api /api/annotate/items/1 --get annotations.*.shape_type --is '["bbox","polygon"]' --timeout 120
   B click-at 81 160 --hold Shift
+  B wait --testid smart-click --nth 1
+  B wait --text "Finding the object" --gone --timeout 120
+  B click-at 60 120 --button right
+  B wait --testid smart-click --nth 2
+  B wait --text "Finding the object" --gone --timeout 120
   B wait --role heading --name "2 objects"
   B screenshot smart/outline
   ```
-- **Pixels.** The page says how many pixels will change; `Enter` fills them.
+- **Pixels.** The page says how many pixels will change; `Enter` fills them, and some 1 % of the picture has a class.
   ```bash
   B open /data
   B click --role button --name "New project"
@@ -59,7 +65,8 @@ cvlib). On a CPU the first click on a picture takes some ten seconds.
   B drag 235 5 270 62
   B wait --text "become kite" --timeout 300
   B press Enter
-  B wait --role button --name Undo
+  B wait --css '[data-testid=mask-preview]' --gone
+  B wait --testid mask-unlabelled --has 99
   B screenshot smart/pixels
   B press Enter
   B api /api/annotate/items/3 --get item.status --is '"done"'

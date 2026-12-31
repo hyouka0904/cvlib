@@ -8,12 +8,13 @@ recipes. One batch can be tried before anything is queued.
 - `own-module` puts a block of one's own into a model and shows its output shape.
 - `own-loss` adds a loss to a training and checks its arguments with one batch.
 - `own-training` queues a training loop of one's own and shows its numbers and pictures.
-- `own-cli` tries and queues the same from the command line.
+- `own-cli` tries, checks and queues the same from the command line.
 
 ## How to get to it (user POV)
 
-- GUI: `Models` → the editor (`/editor`) → `My modules`; `My components` (`/components`); `Experiments` → `New experiment` → `+ Add a loss of my own`.
-- `cvlib try RECIPE` and `cvlib queue add RECIPE --try` in a terminal.
+- GUI: `Models` → `Open in editor` (`/editor`) → `My modules`; `My components` (`/components`); `Experiments` →
+  `New experiment` → `+ Add a loss of my own` or `+ Add a metric of my own`.
+- `cvlib modules ls|add|check|recipe|rm`, `cvlib try RECIPE` and `cvlib queue add RECIPE --try` in a terminal.
 
 ## Driving it with control.py
 
@@ -79,6 +80,9 @@ Preconditions: a fresh run. The example files are in `examples/` of the reposito
   ```
 - **Command line.** A wrong setting is refused before it is queued.
   ```bash
+  CLI --has losses.focal -- modules ls
+  CLI --has DownBlock -- modules add examples/own_modules/blocks.py
+  CLI --has "output 0" -- modules check blocks.DownBlock --in 3/1 --set out_channels=32
   CLI --has "one batch went through" -- try examples/own_training/blobs.yaml
   CLI --fails --has colour -- queue add examples/own_training/blobs.yaml --set args.colour=1 --try
   B api /api/jobs --get jobs.*.id --is '[1]'
@@ -89,5 +93,5 @@ Preconditions: a fresh run. The example files are in `examples/` of the reposito
 
 - The overrides in the dialog go one per line; on one line the dialog answers `This will not train.`
 - The server runs the code of an added file. Only add files you know.
-- `Queue` in the dialog tries one batch first, so the page changes after some seconds.
-- After an edit of a file the page shows it as changed; a queued job keeps the code it was queued with.
+- With own code or changed losses, metrics or arguments `Queue` in the dialog tries one batch first, so the page changes after some seconds.
+- The page reads an edited file again when its window gets the focus, or with `Read the files again`. A queued job keeps the code it was queued with.

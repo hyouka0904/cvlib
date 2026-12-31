@@ -6,6 +6,7 @@ another program rendered.
 ## Sub-features
 
 - `scene-make` makes a practice scene and shows cameras, points and surface.
+- `scene-find` finds the cameras of photos with COLMAP, as a job.
 - `scene-check` says whether cameras and photos fit.
 - `scene-split` chooses test photos and freezes them in a snapshot.
 - `scene-export` writes the scene for another program.
@@ -14,7 +15,7 @@ another program rendered.
 
 ## How to get to it (user POV)
 
-- GUI: `Data & labels` → card `3-D scenes`; `Compare` → `Evaluate an external model`; `/3d?path=FILE`.
+- GUI: `Data & labels` → card `3-D scenes` → `Make a practice scene`, `Add a scene`; `Compare` → `Evaluate an external model`; `/3d?path=FILE`.
 - `cvlib scene …` in a terminal.
 
 ## Driving it with control.py
@@ -39,7 +40,8 @@ Preconditions: a fresh run. WebGL of the browser runs on the CPU.
   B wait --text "24 photos: 18 training, 6 test"
   B click --role button --name "Make a snapshot"
   B api /api/scenes/practice --get snapshots.*.name --is '["v1"]'
-  B api '/api/scenes/practice?snapshot=v1' --get counts
+  B api '/api/scenes/practice?snapshot=v1' --get train --is 18
+  B api '/api/scenes/practice?snapshot=v1' --get test --is 6
   ```
 - **Export and score.** The test photos themselves score 100 dB, the best possible: that shows that the files are matched one to one.
   ```bash
@@ -59,6 +61,14 @@ Preconditions: a fresh run. WebGL of the browser runs on the CPU.
   B wait --testid report-PSNR --has 100
   B wait --testid report-SSIM --has 1
   ```
+- **Find the cameras**, on a machine with COLMAP (`cvlib scene colmap` says so). The job ends with a scene of its own.
+  ```sh
+  CLI scene estimate '{home}/exported/images' --name found --queue
+  B job 2
+  B open /experiments/2
+  B click --role link --name "Open the scene"
+  B wait-url '/scenes/found'
+  ```
 - **Two files side by side.** Turning the wheel over the first zooms both.
   ```bash
   B open '/3d?path={home}/scenes/practice/mesh.ply&path={home}/scenes/practice/mesh.ply'
@@ -71,5 +81,6 @@ Preconditions: a fresh run. WebGL of the browser runs on the CPU.
 
 ## Gotchas
 
-- Finding the cameras of one's own photos needs COLMAP on the machine. Without it the page says `COLMAP is missing.`; report that entry as not driven.
+- Finding the cameras of one's own photos needs COLMAP on the machine, so `replay` leaves these steps out. Without it the page says
+  `COLMAP is missing.`; report that entry as not driven.
 - LPIPS is switched off here because its network has to be downloaded.

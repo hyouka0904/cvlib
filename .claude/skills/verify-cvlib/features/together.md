@@ -1,7 +1,7 @@
 # Work with several people
 
 Several people label one dataset, each in a browser of their own. The work is shared out, a second person labels the same files, the two answers are
-compared and settled, and nobody overwrites the work of somebody else without being asked.
+compared and settled, and whoever saves over newer labels of somebody else in an editor is asked first.
 
 ## Sub-features
 
@@ -10,10 +10,13 @@ compared and settled, and nobody overwrites the work of somebody else without be
 - `people-agree` lets a second person label the same files and measures the agreement.
 - `people-settle` decides the differences one by one.
 - `people-split` keeps chosen files out of every training, as the test part.
+- `people-cli` does all but the first from the command line.
 
 ## How to get to it (user POV)
 
-- GUI: a dataset (`/data/N`) → card `People` → `Your name`, `Assign…`, `Agreement…`; card `Split` → `Change…`.
+- GUI: a dataset (`/data/N`) → card `People` → `Your name`, `Assign…`, `Agreement…`; card `Split` → `Change…` (not for actions and
+  anomalies).
+- `cvlib annotate assign|second|agree|settle|split` in a terminal.
 
 ## Driving it with control.py
 
@@ -103,6 +106,22 @@ Preconditions: a fresh run. `--who bo` does a step in the browser of a second pe
   B api /api/annotate/items/2 --get annotations.*.label_id --is '[2]'
   B api /api/annotate/items/3 --get annotations.*.label_id --is '[2]'
   ```
+- **Take it back, and settle from a terminal.** A decision can be undone. `settle --take` then decides all open files; a name that cannot be used
+  stops it before anything is written.
+  ```bash
+  B open /data/1/settle/2
+  B click --role button --name "Take the decision back"
+  B wait --text "1 of 2 decided"
+  B api /api/annotate/items/2 --get annotations.*.label_id --is '[1]'
+  CLI --has "1 files are open" -- annotate settle 1 2
+  CLI --fails --has "is not a name" -- annotate settle 1 2 --take second --by -
+  B api /api/annotate/items/2 --get annotations.*.label_id --is '[1]'
+  CLI --has "1 files settled" -- annotate settle 1 2 --take second --by Cy
+  B api /api/annotate/items/2 --get annotations.*.label_id --is '[2]'
+  B api /api/annotate/items/2 --get item.reviewed_by --is '"Cy"'
+  CLI --has "3 files compared" -- annotate agree 1 2
+  CLI --has Ann -- annotate assign 1
+  ```
 - **A fixed test part.** One file goes into the test for good.
   ```bash
   B open /data/1
@@ -114,6 +133,7 @@ Preconditions: a fresh run. `--who bo` does a step in the browser of a second pe
   B press Escape
   B wait --testid split --has Test
   B api /api/annotate/items/4 --get item.split --is '"test"'
+  CLI --has "test 1" -- annotate split 1
   ```
 - **Proof.** `together/conflict.png`, `together/agreement.png` and the stored classes after the decisions.
 
@@ -122,3 +142,5 @@ Preconditions: a fresh run. `--who bo` does a step in the browser of a second pe
 - Names are kept in the browser: use `--who` and never two pages of one browser, or both people have the same name.
 - The second dataset has files with numbers of its own (5 to 8 here) and no labels.
 - The agreement counts only files that both sides finished.
+- `settle --by` is looked at only when `--take` is given and a file is open.
+- Videos of an action project and `settle` in a terminal overwrite without asking.

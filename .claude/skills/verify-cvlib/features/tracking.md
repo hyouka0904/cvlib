@@ -9,11 +9,14 @@ the metrics and errors.
 - `track-run` queues it and opens the result page.
 - `track-view` steps through frames and shows the points of a track.
 - `track-errors` lists the errors against the ground truth.
+- `track-send` puts the tracks into a labelling project, as boxes to review.
+- `track-cli` runs a tracker or a pipeline without the server.
 
 ## How to get to it (user POV)
 
-- GUI: `Pipelines` (`/pipelines`) → a saved pipeline → `Check`, `Run`; the result later from `Experiments`.
-- Not driven here: `cvlib pipeline run FILE`, `cvlib track run`, and a new pipeline from a template.
+- GUI: `Pipelines` (`/pipelines`) → a saved pipeline, a template or `Import` → `Check`, `Run`; the result later from `Recent runs` there or from
+  `Experiments`; on the result `Send to annotation`.
+- `cvlib track run VIDEO`, `cvlib pipeline template|validate|run` in a terminal.
 
 ## Driving it with control.py
 
@@ -54,7 +57,20 @@ Preconditions: `$C up $RUN --models`. That run has the pipeline `e2e-poses` (vid
   ```bash
   B snapshot tracking/page
   ```
-- **From a template.** Video, detector and weights are filled in on the page; the check finds nothing missing and the pipeline is saved.
+- **Tracks as labels.** Without the points the tracks become boxes on keyframes that wait for a review.
+  ```bash
+  B open /tracking/1
+  B click --role button --name "Send to annotation"
+  B uncheck --role checkbox --name "With keypoints"
+  B fill --css '#sd-name' --value "verify tracks"
+  B click --role button --name Send --exact
+  B wait --css '[role=dialog] [role=status]' --has "waiting for review"
+  B click --role link --name "Open in the annotation editor"
+  B wait --testid track-list --has kite
+  B api /api/annotate/items/1 --get annotations.0.source --is '"tracker"'
+  B screenshot tracking/sent
+  ```
+- **From a template.** Opened on the page, a template says what is still missing. Filled in on the command line and imported as a file, it is ready.
   ```bash
   CLI pipeline template track-video --video '{home}/datasets/synthetic_action/videos/action-000.mp4' --recipe yolox_tiny_pose_synthetic --weights '{home}/models/det/best.pt' -o '{home}/boxes.yaml'
   B open /pipelines

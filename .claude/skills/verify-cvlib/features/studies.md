@@ -14,8 +14,9 @@ speed.
 
 ## How to get to it (user POV)
 
-- GUI: `Experiments` → `New experiment` → `Seeds and ablation`; in the same dialog `Preview input` and `Measure speed`; a dataset → `Explore data`.
-- `cvlib study`, `cvlib preview` and `cvlib analyze` in a terminal.
+- GUI: `Experiments` → `New experiment` → `Seeds and ablation`; in the same dialog, for a single run,
+  `Preview input`, `Measure speed` and `Explore data`; a dataset → `Explore data`; the card `Studies` on `Experiments`.
+- `cvlib study`, `cvlib preview` and `cvlib analyze` in a terminal; `/study`, `/preview` and `/analyze` in the terminal interface.
 
 ## Driving it with control.py
 
@@ -75,10 +76,28 @@ Preconditions: a fresh run.
   B wait --role heading --name "What is in the data" --timeout 180
   B screenshot studies/data
   ```
+- **Export, and the way back.** The study is in the card `Studies`, and each of its trainings links to it.
+  ```bash
+  B open /studies/1
+  B download --role link --name LaTeX --to studies/table.tex
+  B open /experiments
+  B wait --testid studies --has "verify ablation"
+  B open /experiments/1
+  B click --role link --name "Part of a study"
+  B wait-url '/studies/1'
+  ```
+- **The same in a terminal.** Checking a study queues nothing.
+  ```bash
+  CLI --has "6 trainings" -- study check pose_tcn_action_synthetic_smoke --seeds 3 --vary optim.lr=0.0001
+  CLI --has "a batch:" -- preview configs/recipes/pose_tcn_action_synthetic_smoke.yaml --output '{home}/preview.png'
+  CLI --has "ms per step" -- analyze profile configs/recipes/pose_tcn_action_synthetic_smoke.yaml --out '{home}/profile'
+  CLI --has "features: pixels" -- analyze explore dataset:1 --out '{home}/explore'
+  ```
 - **Proof.** `studies/*.png` and the table on the command line, which has the same numbers as the page.
 
 ## Gotchas
 
 - The numbers come from seconds of training on made-up data. They show that the table works, not that a variant is better.
 - `Explore data` compares pixels unless a model is chosen; the choice with DINOv2 downloads weights.
+- `cvlib preview` and `cvlib analyze` write into the current folder unless told where: give `--output` or `--out`.
 - A study counts as finished when all its jobs ended, failed ones too: read `3/3` in the table.

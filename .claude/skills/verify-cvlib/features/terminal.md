@@ -8,11 +8,13 @@ same queue as the GUI.
 - `tui-view` shows the five panels and the jobs.
 - `tui-train` queues a training with `/train`.
 - `tui-compare` compares jobs with `/compare`.
+- `tui-data` makes a dataset and trains on it with `/data`.
+- `tui-refused` says why a job cannot be used.
 - `tui-shared` shows jobs from the GUI, and the other way round.
 
 ## How to get to it (user POV)
 
-- `cvlib` (or `cvlib ui`) in a terminal, also over SSH.
+- `cvlib` (or `cvlib ui`) in a terminal, also over SSH. `/` opens the command line; `/help` or `?` lists all commands and keys.
 
 ## Driving it with control.py
 
@@ -46,12 +48,28 @@ Preconditions: a fresh run; `tmux`, or Windows with its own console.
   B wait --role main --has verify-tui
   B job 3
   ```
+- **A dataset and a training on it.** The run panel shows the job that `/data train` queued.
+  ```bash
+  $C tui $RUN send / "data practice" Enter
+  $C tui $RUN show "dataset 1: Practice shapes, 66 images"
+  $C tui $RUN send / "data train 1 yolox_synthetic_smoke --name verify-data --set schedule.epochs=1" Enter
+  $C tui $RUN show "queued job 4: verify-data"
+  $C tui $RUN show "#4 verify-data"
+  B job 4
+  ```
+- **A job without a model.** Job 5 asks for a GPU that the run does not have and fails, so it cannot be evaluated.
+  ```bash
+  $C tui $RUN send / "train pose_tcn_action_synthetic_smoke --name verify-none --gpus 1" Enter
+  $C tui $RUN show "queued job 5"
+  $C tui $RUN send / "eval 5" Enter
+  $C tui $RUN show "job 5 has no trained model yet"
+  ```
 - **Proof.** The screens are in `steps.jsonl` (`tui_screen`).
 
 ## Gotchas
 
 - `/` opens the command line and is sent on its own; the line follows without it.
-- On a page such as the comparison, `Escape` goes back first.
+- On a page such as the comparison, `Escape` goes back; `/` does so too and opens the command line. In `/new` and in a question only `Escape` leaves.
 - While the command line has the focus, letters are text and not shortcuts.
 - `show` finds text only on the visible 160 × 48 screen; long names are cut.
-- A GPU panel cannot be verified here: the run hides GPUs.
+- The run hides GPUs from its jobs, not from the GPU panel, which asks `nvidia-smi`. Without a GPU the panel says `no NVIDIA GPU found`.

@@ -5,16 +5,18 @@ in.
 
 ## Sub-features
 
-- `prelabel-run` queues a model on the unfinished pictures; its boxes stay suggestions.
+- `prelabel-run` queues a model on the pictures without labels; its boxes stay suggestions.
 - `prelabel-review` sorts by doubt and accepts the suggestions of a picture.
+- `prelabel-errors` lets a model look for mistakes in finished pictures.
 - `labels-export` writes finished labels as COCO, YOLO, VOC or MOT.
 - `labels-import` reads such a file into a project.
 - `prelabel-cli` does the same from the command line.
 
 ## How to get to it (user POV)
 
-- GUI: a dataset → `Pre-label`, filter `Least sure`, `Export`, `Import labels`.
-- `cvlib queue add RECIPE --kind prelabel -- --dataset N`, `cvlib annotate export` and `cvlib annotate import` in a terminal.
+- GUI: a dataset → `Pre-label`, filters `Least sure` and `Errors`, `Export`, `Import labels`.
+- `cvlib queue add RECIPE --kind prelabel -- --dataset N`, `cvlib prelabel RECIPE --dataset N` (without the queue),
+  `cvlib annotate export` and `cvlib annotate import` in a terminal.
 
 ## Driving it with control.py
 
@@ -72,9 +74,25 @@ Preconditions: `$C up $RUN --models`, for a detector that knows the kites.
   CLI queue add yolox_tiny_pose_synthetic --kind prelabel --name "verify cli" -- --dataset 1 --weights '{home}/models/det/best.pt'
   B job 2
   ```
+- **Error analysis.** The model runs on the finished picture. Only boxes it is 95 % sure of count, so that some labels have no partner.
+  ```bash
+  B open /data/1
+  B click --role button --name "Pre-label"
+  B select --css '#pl-recipe' --option yolox_tiny_pose_synthetic
+  B fill --css '#pl-weights' --value '{home}/models/det/best.pt'
+  B fill --css '#pl-conf' --value 0.95
+  B select --css '#pl-mode' --option analyze
+  B click --css '[role=dialog] button[type=submit]'
+  B wait --role dialog --has "#3"
+  B job 3
+  B open /data/1
+  B click --role radio --name Errors
+  B wait --css '[aria-label="Images"] button'
+  B screenshot prelabel/errors
+  ```
 - **Proof.** `prelabel/suggested.png` shows dashed boxes on the kites.
 
 ## Gotchas
 
-- Pre-labelling runs on unfinished pictures; your own boxes stay.
+- Pre-labelling runs on pictures without any label; `Run on` can also take those in progress, where your own boxes stay.
 - Suggestions do not count for training or export until somebody accepts them.

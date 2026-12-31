@@ -1,7 +1,8 @@
 # Label more than boxes
 
 The type chosen for a project decides what its editor draws: outlines, turned boxes, texts, classes of whole files, coloured pixels, segments or
-the points of a skeleton. Every type saves by itself and finishes a picture with `Enter`.
+the points of a skeleton. Every type saves by itself and finishes a picture with `Enter`,
+once nothing is open or selected in it.
 
 ## Sub-features
 
@@ -17,11 +18,12 @@ the points of a skeleton. Every type saves by itself and finishes a picture with
 ## How to get to it (user POV)
 
 - GUI: `Data & labels` (`/data`) → `New project` → a type → a picture. Videos: [label videos](video-labels.md).
-- `cvlib annotate new NAME --task TYPE --labels …` makes the same projects from a terminal.
+- `cvlib annotate new NAME --task TYPE --labels …` makes the same projects from a terminal; `keypoint` also needs `--skeleton`, areas `--stuff`.
 
 ## Driving it with control.py
 
-Preconditions: a fresh run. The steps depend on each other through the numbers of the pictures (two per project).
+Preconditions: a fresh run. The steps depend on each other through the numbers of the pictures (two per project) and
+the tool, which the browser remembers.
 
 - **Outline.** The stored shape is a `polygon` with the three corners.
   ```bash
@@ -193,6 +195,12 @@ Preconditions: a fresh run. The steps depend on each other through the numbers o
   B press Control+s
   B api /api/annotate/items/15 --get annotations.0.attributes.keypoints --is '[80,60,2,160,60,2,160,140,2,80,140,2,120,100,1]'
   ```
+- **Command line.** A project for points names its skeleton; without one it is refused.
+  ```bash
+  CLI --fails --has skeleton -- annotate new "cli points" --task keypoint --labels kite
+  CLI annotate new "cli points" --task keypoint --labels kite --skeleton kite5
+  CLI --has "cli points" -- annotate ls
+  ```
 - **Proof.** The screenshots in `labels/`, and the stored shapes in `steps.jsonl`.
 
 ## Gotchas
@@ -200,6 +208,7 @@ Preconditions: a fresh run. The steps depend on each other through the numbers o
 - Clicks and drags count in pixels of the picture (320 × 192 here).
 - In the pixel and segment editors the first `Enter` closes the polygon, the second applies it, and one more with nothing selected finishes the
   picture.
-- The class field of a project is `#pj-labels` for every type; panoptic projects have `#pj-stuff` for areas.
+- The class field of a project is `#pj-labels`; panoptic projects also have `#pj-stuff` for areas, texts and video masks have no classes.
+- `Enter` on a selected word goes to its text. A picture with one class is finished only once it has it.
 - The points of keypoints are saved on `Ctrl+S`, when leaving the picture and shortly after an edit.
 - Unlabelled pixels are no background: they are left out of training.
