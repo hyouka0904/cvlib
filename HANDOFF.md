@@ -19,8 +19,6 @@ feature: [DEVELOPMENT.md](docs/en/DEVELOPMENT.md).
 ## Completed items
 Milestones M1 to M6 and M8 to M13 of the [delivery plan](docs/en/design/delivery-plan.md) are merged into `main`; one document per feature: [DEVELOPMENT.md](docs/en/DEVELOPMENT.md).
 
-On `claude`, not merged into `main` yet: the seven points of an architecture review, D66 to D70 and additions to D51 and D61.
-
 ## Unfinished items
 **Waiting for a GPU (M7)**: commands and data per item in [gpu-verification.md](docs/en/guides/gpu-verification.md).
 - No published number is reproduced yet, for any task; speed, AMP, NCCL and TensorRT are unmeasured.
