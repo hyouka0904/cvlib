@@ -70,6 +70,7 @@ flowchart TB
 | `server`, `web/` | REST API、WebSocket、React 介面 | [伺服器與介面](features/server-and-gui.md) |
 | `tui` | 直接使用排程器資料庫的終端介面；不開連接埠 | [終端介面](features/terminal-interface.md) |
 | `projects.py` | 每種標註專案的格式、適用模型與第一個 recipe；由 `annotate`、`cli` 與 `server` 使用 | [伺服器與介面](features/server-and-gui.md) |
+| `first_steps.py` | 第一次使用的四個步驟完成了哪些；由 `server`、`tui` 與 `cli` 使用 | [伺服器與介面](features/server-and-gui.md) |
 | `evaluation.py` | `evaluate`：各任務模型的分數，以值回傳；由 `cli` 與 `analysis` 使用 | [評估](features/evaluation-and-benchmarks.md) |
 | `run_folder.py` | 工作在其資料夾中留下的內容：該用哪份權重，以及可能不存在或只寫到一半的紀錄；由所有介面使用 | |
 | `job_model.py` | 一個工作對應哪個模型，或為什麼沒有；由 `tui`、`annotate`、`analysis` 與 `pipeline` 使用 | [排程器](features/scheduler.md) |

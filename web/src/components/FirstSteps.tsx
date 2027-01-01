@@ -7,7 +7,7 @@ import { ann } from "../lib/annotate";
 import { api } from "../lib/api";
 import { Button, Card, ErrorBox } from "./ui";
 
-const HIDDEN = "cvlib.steps.hidden", COMPARED = "cvlib.steps.compared";
+const HIDDEN = "cvlib.steps.hidden";
 
 function read(key: string): boolean {
   try {
@@ -31,35 +31,29 @@ export const useSteps = create<{ hidden: boolean; hide: () => void; show: () => 
   show: () => { write(HIDDEN, false); set({ hidden: false }); },
 }));
 
-/** The comparison page was opened with an experiment. */
-export const markCompared = () => write(COMPARED, true);
-
-/** The way from data to a comparison. What is done is read from the projects and the queue, so a step may be done
- * anywhere, in the terminal too. */
+/** The way from data to a comparison. The server says what is done, so a step may be done anywhere, in the terminal too. */
 export function FirstSteps() {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const qc = useQueryClient();
   const { hidden, hide } = useSteps();
-  const projects = useQuery({ queryKey: ["ann", "projects"], queryFn: ann.projects, enabled: !hidden });
-  const jobs = useQuery({ queryKey: ["jobs", "steps"], queryFn: () => api.jobs({ limit: 200 }), enabled: !hidden, refetchInterval: 15000 });
+  // under "jobs": asked again when a job changes
+  const state = useQuery({ queryKey: ["jobs", "first-steps"], queryFn: api.firstSteps, enabled: !hidden, refetchInterval: 15000, staleTime: 0 });
   const practice = useMutation({
     mutationFn: ann.practice,
     onSuccess: (d) => { void qc.invalidateQueries({ queryKey: ["ann"] }); navigate(`/data/${d.id}`); },
   });
-  if (hidden || !projects.data || !jobs.data?.jobs) return null;
-  const project = projects.data.filter((p) => (p.items ?? 0) > 0).sort((a, b) => b.id - a.id)[0];
-  const trained = jobs.data.jobs.filter((j) => j.kind === "train");
-  const finished = trained.find((j) => j.status === "done");
+  if (hidden || !state.data) return null;
+  const { data, dataset, trained, finished, compared } = state.data;
   const steps = [
-    { id: "data", done: !!project, actions: <>
-      <Button variant={project ? "outline" : "primary"} disabled={practice.isPending} onClick={() => practice.mutate()}>{t("steps.practice")}</Button>
+    { id: "data", done: data, actions: <>
+      <Button variant={data ? "outline" : "primary"} disabled={practice.isPending} onClick={() => practice.mutate()}>{t("steps.practice")}</Button>
       <Link to="/data">{t("steps.own")}</Link></> },
-    { id: "train", done: trained.length > 0, actions: <>
-      <Link to={project?.datasets?.[0] ? `/data/${project.datasets[0].id}` : "/data"}>{t("steps.open_data")}</Link>
+    { id: "train", done: !!trained, actions: <>
+      <Link to={dataset ? `/data/${dataset}` : "/data"}>{t("steps.open_data")}</Link>
       <Link to="/models">{t("steps.own_model")}</Link></> },
-    { id: "watch", done: !!finished, actions: <Link to={trained[0] ? `/experiments/${trained[0].id}` : "/experiments"}>{t("steps.open_job")}</Link> },
-    { id: "compare", done: !!finished && read(COMPARED), actions: <Link to={`/compare?jobs=${finished?.id ?? ""}`}>{t("steps.open_compare")}</Link> },
+    { id: "watch", done: !!finished, actions: <Link to={trained ? `/experiments/${trained}` : "/experiments"}>{t("steps.open_job")}</Link> },
+    { id: "compare", done: compared, actions: <Link to={`/compare?jobs=${finished ?? ""}`}>{t("steps.open_compare")}</Link> },
   ];
   const now = steps.findIndex((s) => !s.done);
   return (

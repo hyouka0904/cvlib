@@ -293,6 +293,9 @@ export interface Installation {
   busy: string | null; result: { action: string; ok: boolean; text: string } | null;
 }
 
+/** Which of the first steps are done (cvlib/first_steps.py): the dataset and the trainings are ids. */
+export interface FirstStepsState { data: boolean; dataset: number | null; trained: number | null; finished: number | null; compared: boolean }
+
 /** One model of a comparison report (cvlib/fairness.py). Models with the same `group` have scores that compare. */
 export interface CompareRow {
   id: number | null; label: string; kind: string; recipe: string | null; status: JobStatus; task: string | null; metric: string | null; score: string; paper_score: string;
@@ -363,6 +366,7 @@ export const api = {
   externalData: () => request<ExternalData[]>("/external/data"),
   checkExternal: (body: ExternalBody) => post<ExternalCheck>("/external/check", body),
   addExternal: (body: ExternalBody) => post<Job>("/external", body),
+  firstSteps: () => request<FirstStepsState>("/first-steps"),
   install: () => request<Installation>("/install"),
   latestVersion: () => request<{ version: string }>("/install/latest"),
   changeInstall: (action: "update" | "add" | "remove", pkg = "") => post<Installation>("/install", { action, package: pkg }),

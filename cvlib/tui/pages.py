@@ -254,8 +254,10 @@ class ComparePage(Page):
 
     def load(self) -> Any:
         from cvlib.fairness import report
+        from cvlib.first_steps import mark_compared
 
         rep = report(self.app.backend.results, self.ids, self.papers, self.app.t.lang)
+        mark_compared(self.app.backend.sch, self.ids)
         return rep, [self.app.backend.metric_curve(i) for i in self.ids]
 
     def rows(self, data: Any, width: int, height: int) -> list[Text]:

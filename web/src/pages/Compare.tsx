@@ -1,5 +1,5 @@
 import { useQueries, useQuery } from "@tanstack/react-query";
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useSearchParams } from "react-router-dom";
 
@@ -7,7 +7,6 @@ import { AnalyzeButton } from "../components/AnalyzeDialog";
 import { BenchmarkBoard } from "../components/Benchmark";
 import { LineChartView, type Series } from "../components/Chart";
 import { CompareReport } from "../components/CompareReport";
-import { markCompared } from "../components/FirstSteps";
 import { ExternalCard } from "../components/ExternalModels";
 import { SampleChanges } from "../components/SampleChanges";
 import { Card, Empty, Loading, PageHeader, compactCls } from "../components/ui";
@@ -54,7 +53,6 @@ export function Compare() {
   const [params, setParams] = useSearchParams();
   const ids = (params.get("jobs") ?? "").split(",").map(Number).filter((n) => Number.isInteger(n) && n > 0);
   const papers = (params.get("papers") ?? "").split(",").filter(Boolean);
-  useEffect(() => { if (ids.length) markCompared(); }, [ids.length]);
   const jobs = useQueries({ queries: ids.map((id) => ({ queryKey: ["job", id], queryFn: () => api.job(id) })) }).flatMap((q) => (q.data ? [q.data] : []));
   const recipes = useQuery({ queryKey: ["recipes"], queryFn: api.recipes, enabled: ids.length > 0 });
   const task = recipes.data?.find((r) => r.id === jobs[0]?.recipe_id)?.task ?? undefined;

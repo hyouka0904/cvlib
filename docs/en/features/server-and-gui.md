@@ -122,8 +122,10 @@ computer the button opens the system's file window instead.
 
 First steps and installation:
 
-- The overview shows four steps (`FirstSteps.tsx`), ticked from the projects and jobs on the server. `POST
-  /api/annotate/practice` makes the practice dataset once and returns it.
+- The overview shows four steps (`FirstSteps.tsx`). `GET /api/first-steps` says which are done
+  ([`cvlib/first_steps.py`](../../../cvlib/first_steps.py), the same rule as `/guide` in the terminal): a project holds something, a
+  training was queued, one is done, and a comparison showed a finished one. The last step of the guided tour points at this card.
+- `POST /api/annotate/practice` makes the practice dataset once and returns it.
 - `GET /api/install` says whether the [installer](../guides/install.md) made this cvlib, `GET /api/install/latest` asks for the
   newest release, `POST /api/install {action: update|add|remove, package}` runs `cvlib self …` in the background; the result
   is in `GET /api/install`.

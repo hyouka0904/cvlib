@@ -221,6 +221,9 @@
     "path": false
    }
   },
+  "GET /first-steps": {
+   "query": {}
+  },
   "GET /graphs": {
    "query": {}
   },

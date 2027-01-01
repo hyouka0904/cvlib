@@ -58,6 +58,7 @@ class Job(Base):
     seed: Mapped[int | None] = mapped_column(Integer, nullable=True)
     stop_reason: Mapped[str] = mapped_column(Text, default="")  # why the scheduler ended it early
     stop_exempt: Mapped[bool] = mapped_column(Boolean, default=False)  # the user let it go on after that
+    compared: Mapped[bool] = mapped_column(Boolean, default=False)  # a comparison showed it (cvlib.first_steps)
     metrics_offset: Mapped[int] = mapped_column(Integer, default=0)  # bytes of metrics.jsonl already read
 
     def to_dict(self) -> dict[str, Any]:

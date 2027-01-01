@@ -76,7 +76,7 @@ From 120 columns on, all panels are visible; below that one at a time. The word 
 | `/modules [ls\|add FILE\|rm NAME\|check COMPONENT]` | [own modules](own-modules.md) |
 | `/models [TASK or NAME]`, `/weights [list\|fetch NAME]` | recipes with published results, official weights |
 | `/gpu`, `/service [status\|start\|stop]` | processes on the GPUs, the background service |
-| `/guide` | the first steps, with a mark on those that are done |
+| `/guide` | the first steps, with the same marks as on the overview of the GUI |
 | `/theme`, `/lang`, `/help`, `/exit` | settings, help, leave |
 
 A recipe is a name (`yolox_s_coco`) or a YAML file. `/eval`, `/predict`, `/bench` and `/export` also take the number of a

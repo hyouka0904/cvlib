@@ -792,6 +792,7 @@ def cmd_compare(args: argparse.Namespace) -> int:
     """Jobs and published models side by side: ``/compare`` of the terminal interface as text."""
     from cvlib.compare import Results
     from cvlib.fairness import markdown, report, write
+    from cvlib.first_steps import mark_compared
     from cvlib.scheduler import Scheduler
 
     results = Results(Scheduler())
@@ -804,6 +805,7 @@ def cmd_compare(args: argparse.Namespace) -> int:
             results.sch.get(int(m))
             ids.append(int(m))
     rep = report(results, list(dict.fromkeys(ids)), list(dict.fromkeys(papers)), args.lang)
+    mark_compared(results.sch, ids)
     print(write(rep, args.export).resolve() if args.export else markdown(rep))
     return 0
 

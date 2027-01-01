@@ -28,7 +28,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.requests import HTTPConnection
 from starlette.websockets import WebSocketDisconnect
 
-from cvlib import catalog, run_folder
+from cvlib import catalog, first_steps, run_folder
 from cvlib.annotate import AnnotationStore
 from cvlib.annotate.holdout import holdout_overrides
 from cvlib.assist.assistant import SamAssistant
@@ -506,9 +506,11 @@ def create_app(cfg: ServerConfig | None = None) -> FastAPI:
         if len(ids) + len(names) > 50 or any(not 0 < i < 2**63 for i in ids):
             raise HTTPException(422, "at most 50 existing jobs and published models")
         try:
-            return report(Results(sch, paper_file, results_dir), ids, names, lang)
+            rep = report(Results(sch, paper_file, results_dir), ids, names, lang)
         except KeyError as e:
             raise HTTPException(404, str(e.args[0])) from None
+        first_steps.mark_compared(sch, ids)
+        return rep
 
     @api.get("/compare")
     def compare(jobs: str = "", papers: str = "", lang: Literal["en", "zh-TW"] = "en") -> dict[str, Any]:
@@ -1041,6 +1043,12 @@ def create_app(cfg: ServerConfig | None = None) -> FastAPI:
 
     store = AnnotationStore(sch.Session, cfg.annotate_dir)
     app.state.annotations = store
+
+    @api.get("/first-steps")
+    def steps() -> dict[str, Any]:
+        """Which of the first steps are done, and the dataset and the trainings they lead to."""
+        return first_steps.state(sch, store)
+
     api.include_router(annotate_router(store, sch, _recipe_path, _job, assistant))
     api.include_router(analysis_router(sch, infer, _recipe_path, _job))
     api.include_router(scenes_router(sch, _job, _job_path))

@@ -105,7 +105,8 @@ cvlib serve                     # 印出 http://127.0.0.1:8765/?token=…
 
 第一次使用與安裝：
 
-- 總覽頁顯示四個步驟（`FirstSteps.tsx`），依伺服器上的專案與工作打勾。`POST /api/annotate/practice` 建立一次練習資料集並回傳它。
+- 總覽頁顯示四個步驟（`FirstSteps.tsx`）。`GET /api/first-steps` 說明完成了哪些（[`cvlib/first_steps.py`](../../../cvlib/first_steps.py)，與終端的 `/guide` 是同一條規則）：有專案放了資料、排入過訓練、有訓練完成、比較中出現過完成的訓練。導覽的最後一步會指向這張卡片。
+- `POST /api/annotate/practice` 建立一次練習資料集並回傳它。
 - `GET /api/install` 說明這份 cvlib 是否由[安裝程式](../guides/install.md)安裝，`GET /api/install/latest` 查詢最新版本，`POST /api/install {action: update|add|remove, package}` 在背景執行 `cvlib self …`；結果在 `GET /api/install`。
 
 ### 速度

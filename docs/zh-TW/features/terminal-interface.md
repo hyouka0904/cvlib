@@ -73,7 +73,7 @@ cvlib
 | `/modules [ls\|add FILE\|rm NAME\|check COMPONENT]` | [自己的模組](own-modules.md) |
 | `/models [TASK or NAME]`, `/weights [list\|fetch NAME]` | recipe 與已發表的結果、官方權重 |
 | `/gpu`, `/service [status\|start\|stop]` | GPU 上的程序、背景服務 |
-| `/guide` | 第一輪步驟，完成的會打勾 |
+| `/guide` | 第一輪步驟，打勾與網頁總覽頁一致 |
 | `/theme`, `/lang`, `/help`, `/exit` | 設定、說明、離開 |
 
 recipe 可以是名稱（`yolox_s_coco`）或 YAML 檔。`/eval`、`/predict`、`/bench` 與 `/export` 也接受訓練工作的編號：會使用它的 recipe、覆寫設定與 `best.pt`。路徑相對於啟動 `cvlib` 的目錄。

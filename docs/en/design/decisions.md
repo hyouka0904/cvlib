@@ -852,3 +852,14 @@ Add a new record at the end when a choice is made or changed; keep superseded re
 - **Alternatives**: a column with the dataset in every job (the arguments already say it, and jobs from before would still need this rule).
 - **Trade-offs**: a dataset with few jobs makes the server read every job of the queue (0.3 s for 5000 on 4 cores). A training on a snapshot of several datasets
   belongs to the one the snapshot was made in.
+
+## D71. One rule says which first steps are done
+
+- **Background**: the GUI and `/guide` of the terminal each worked out the four steps. The GUI remembered an opened comparison in the browser, the
+  terminal waited for a second finished training, so the same work had a tick in one and none in the other.
+- **Decision**: `cvlib/first_steps.py` answers for every interface. A comparison (GUI, terminal, `cvlib compare`, exported files) sets `compared` on
+  the finished trainings it shows.
+- **Alternatives**: two finished trainings as the rule (a comparison with a published model would not count); a file beside the database (it would
+  not follow the jobs, nor work with a database server).
+- **Trade-offs**: reading a comparison writes to the database, once per training. Comparisons from before this change are not known: the step
+  gets its tick when one is opened again.

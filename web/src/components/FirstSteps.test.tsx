@@ -6,12 +6,12 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { setLang } from "../i18n";
 import { ann } from "../lib/annotate";
 import { api } from "../lib/api";
-import { FirstSteps, markCompared, useSteps } from "./FirstSteps";
+import { FirstSteps, useSteps } from "./FirstSteps";
 import { InstallCard } from "./InstallCard";
 
 const Where = () => <output>{useLocation().pathname}</output>;
 const show = (node: React.ReactNode) => render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><MemoryRouter>{node}<Where /></MemoryRouter></QueryClientProvider>);
-const job = (id: number, status: string) => ({ id, kind: "train", status, name: "x" });
+const nothing = { data: false, dataset: null, trained: null, finished: null, compared: false };
 
 describe("the first steps", () => {
   beforeEach(() => {
@@ -22,8 +22,7 @@ describe("the first steps", () => {
   });
 
   it("makes the practice data and opens it", async () => {
-    vi.spyOn(ann, "projects").mockResolvedValue([]);
-    vi.spyOn(api, "jobs").mockResolvedValue({ jobs: [], next: null });
+    vi.spyOn(api, "firstSteps").mockResolvedValue(nothing);
     vi.spyOn(ann, "practice").mockResolvedValue({ id: 5 } as never);
     show(<FirstSteps />);
     expect((await screen.findByText("Make a dataset")).closest("li")!.getAttribute("aria-current")).toBe("step");
@@ -33,13 +32,13 @@ describe("the first steps", () => {
   });
 
   it("ticks what is done, and can be hidden", async () => {
-    vi.spyOn(ann, "projects").mockResolvedValue([{ id: 1, items: 3, datasets: [{ id: 8 }] }] as never);
-    vi.spyOn(api, "jobs").mockResolvedValue({ jobs: [job(4, "running"), job(3, "done")], next: null } as never);
+    const state = vi.spyOn(api, "firstSteps").mockResolvedValue({ data: true, dataset: 8, trained: 4, finished: 3, compared: false });
     const first = show(<FirstSteps />);
     expect((await screen.findByRole("link", { name: "Compare the result" })).getAttribute("href")).toBe("/compare?jobs=3");
     expect(screen.getAllByRole("img", { name: "Done" })).toHaveLength(3);
     expect(screen.getByRole("link", { name: "Open the dataset" }).getAttribute("href")).toBe("/data/8");
-    markCompared();
+    expect(screen.getByRole("link", { name: "Open the experiment" }).getAttribute("href")).toBe("/experiments/4");
+    state.mockResolvedValue({ data: true, dataset: 8, trained: 4, finished: 3, compared: true });
     first.unmount();
     show(<FirstSteps />);
     expect(await screen.findByText(/That is the whole way/)).toBeTruthy();

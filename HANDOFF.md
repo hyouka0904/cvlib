@@ -49,7 +49,7 @@ Milestones M1 to M6 and M8 to M13 of the [delivery plan](docs/en/design/delivery
 - A job queued with the model of another job uses that job's recipe file as it is now ([D66](docs/en/design/decisions.md#d66-one-rule-says-which-model-a-job-is-about)).
 
 ## Key decisions
-Technical, with reasons and trade-offs: [decisions.md](docs/en/design/decisions.md) (the last one is D70). Product: [PLAN.md](docs/en/PLAN.md).
+Technical, with reasons and trade-offs: [decisions.md](docs/en/design/decisions.md) (the last one is D71). Product: [PLAN.md](docs/en/PLAN.md).
 
 ## Verification results
 CPU only. Comparisons with other code; numbers of papers wait for a GPU.
@@ -64,14 +64,14 @@ CPU only. Comparisons with other code; numbers of papers wait for a GPU.
 | Action recognition on two real videos | macro F1 0.820 |
 
 ## Test commands and results
-Last full run on 2026-12-31 on the last change of code, all green (see the [testing guide](docs/en/guides/testing.md)).
-CI last passed at 13c9183, before the changes on `claude`.
+Last full run on 2027-01-01 on the last change of code, all green; of the browser flows only `training.spec.ts` ran again (see the [testing guide](docs/en/guides/testing.md)).
+CI last passed at dc40883, before the last changes on `claude`.
 
 | Command | Result |
 |---|---|
-| `uv run --no-sync pytest -n 4 --dist worksteal` (about 6 min, several GB of disk) | 1604 passed, 4 skipped |
+| `uv run --no-sync pytest -n 4 --dist worksteal` (about 6 min, several GB of disk) | passed |
 | `uvx ruff check .` | passed |
-| `cd web && npm run typecheck && npm test && npm run build` | 357 passed |
+| `cd web && npm run typecheck && npm test && npm run build` | 360 passed |
 | `cd web && npm run e2e` (after a build) | 27 passed |
 | `pytest tests/test_docs.py` (after changing a document) | passed |
 

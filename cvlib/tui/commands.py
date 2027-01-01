@@ -497,8 +497,11 @@ def _compare(ctx: Context, args: list[str]) -> list[str]:
         raise CommandError(ctx.t("nothing_to_compare"))
     if target:
         from cvlib.fairness import report, write
+        from cvlib.first_steps import mark_compared
 
-        return [ctx.t("wrote", path=write(report(ctx.backend.results, ids, papers, ctx.t.lang), target).resolve())]
+        path = write(report(ctx.backend.results, ids, papers, ctx.t.lang), target).resolve()
+        mark_compared(ctx.backend.sch, ids)
+        return [ctx.t("wrote", path=path)]
     for i in ids:
         ctx.backend.sch.get(i)
     ctx.ui.open_compare(ids, papers)
@@ -796,15 +799,12 @@ def _new(ctx: Context, args: list[str]) -> list[str]:
 def _guide(ctx: Context, args: list[str]) -> list[str]:
     """The four first steps, with a mark on those that are done."""
     from cvlib.annotate import AnnotationStore
+    from cvlib.first_steps import state
 
-    jobs = ctx.backend.sch.list(limit=1000)
-    trained = [j for j in jobs if j.kind == "train"]
-    done = [j for j in trained if j.status == "done"]
-    have = any(p["items"] for p in AnnotationStore(ctx.backend.db).list_projects())
-    last = done[0].id if done else trained[0].id if trained else 1
+    now = state(ctx.backend.sch, AnnotationStore(ctx.backend.db))
+    values = {"id": now["finished"] or now["trained"] or 1}
     lines = [ctx.t("guide_intro"), ""]
-    for n, (ok, values) in enumerate(((have, {}), (bool(trained), {}), (bool(done), {"id": last}),
-                                      (len(done) > 1, {"id": last})), 1):
+    for n, ok in enumerate((now["data"], now["trained"], now["finished"], now["compared"]), 1):
         lines += [f"[{'x' if ok else ' '}] {ctx.t(f'guide_{n}', **values)}",
                   *(f"      {x}" for x in ctx.t(f"guide_{n}_how", **values).split("\n")), ""]
     ctx.ui.show_text("/guide", [*lines, ctx.t("guide_end")])
