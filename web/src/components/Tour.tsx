@@ -8,7 +8,8 @@ import { Button } from "./ui";
 /** localStorage key: set once the tour was finished or skipped, so it never starts by itself again. */
 export const TOUR_KEY = "cvlib.tour.done";
 
-/** Each step points at an element marked with data-tour="<target>"; steps without one are centred. */
+/** Each step points at an element marked with data-tour="<target>"; steps without one, or whose
+ * element is not on the page, are centred. */
 export const TOUR_STEPS: { id: string; target?: string }[] = [
   { id: "welcome" },
   { id: "quick", target: "quick" },
@@ -19,7 +20,7 @@ export const TOUR_STEPS: { id: string; target?: string }[] = [
   { id: "experiments", target: "nav-experiments" },
   { id: "palette", target: "palette" },
   { id: "settings", target: "nav-settings" },
-  { id: "done" },
+  { id: "done", target: "steps" },
 ];
 
 function tourDone(): boolean {

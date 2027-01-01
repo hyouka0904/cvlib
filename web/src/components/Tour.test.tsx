@@ -81,6 +81,19 @@ describe("guided tour", () => {
     expect(localStorage.getItem(TOUR_KEY)).toBe("1");
   });
 
+  it("ends at the first steps, which it talks about", async () => {
+    const scrolled = vi.fn(function (this: HTMLElement) { return this.dataset.tour; });
+    HTMLElement.prototype.scrollIntoView = scrolled;
+    const state = { data: false, dataset: null, trained: null, finished: null, compared: false };
+    const other = fetch;
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => (url.startsWith("/api/first-steps") ? new Response(JSON.stringify(state), { headers: { "content-type": "application/json" } }) : other(url))));
+    renderAt("/");
+    await screen.findByRole("heading", { name: "First steps" });
+    act(() => useTour.getState().go(TOUR_STEPS.length - 1));
+    expect(scrolled).toHaveLastReturnedWith("steps");
+    act(() => useTour.getState().end());
+  });
+
   it("restarts from Settings and opens on the overview", async () => {
     renderAt("/settings");
     expect(screen.queryByTestId("tour")).not.toBeInTheDocument();

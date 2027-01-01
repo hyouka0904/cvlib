@@ -57,7 +57,7 @@ export function FirstSteps() {
   ];
   const now = steps.findIndex((s) => !s.done);
   return (
-    <Card title={t("steps.title")} extra={<button type="button" className="text-sm text-muted hover:underline" onClick={hide}>{t("steps.hide")}</button>}>
+    <Card tour="steps" className="scroll-mt-4" title={t("steps.title")} extra={<button type="button" className="text-sm text-muted hover:underline" onClick={hide}>{t("steps.hide")}</button>}>
       <p className="mb-3 mt-0 text-sm text-muted">{t(now < 0 ? "steps.all_done" : "steps.intro")}</p>
       <ol className="m-0 grid list-none gap-3 p-0 sm:grid-cols-2 xl:grid-cols-4">
         {steps.map((s, i) => (
