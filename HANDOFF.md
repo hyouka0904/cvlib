@@ -64,8 +64,8 @@ CPU only. Comparisons with other code; numbers of papers wait for a GPU.
 | Action recognition on two real videos | macro F1 0.820 |
 
 ## Test commands and results
-Last full run on 2027-01-01 on the last change of code, all green; of the browser flows only `training.spec.ts` ran again (see the [testing guide](docs/en/guides/testing.md)).
-CI last passed at dc40883, before the last changes on `claude`.
+Last full run on 2027-01-01 on the last change of code, all green (see the [testing guide](docs/en/guides/testing.md)).
+CI last passed at 8627fdc, with all browser flows.
 
 | Command | Result |
 |---|---|
@@ -88,7 +88,6 @@ Tracking metrics against TrackEval need a separate Python 3.10 environment with 
   `https://s3.amazonaws.com/images.cocodataset.org/`, GluonCV weights on `apache-mxnet.s3-accelerate.dualstack.amazonaws.com`, GitHub releases.
 
 ## Next steps
-1. With the user: merge `claude` into `main`.
-2. With a GPU: work through [gpu-verification.md](docs/en/guides/gpu-verification.md), G1 first.
-3. With the user: the release, then try-outs.
-4. At any time: export a graph as standalone PyTorch code; a licence check in CI.
+1. With a GPU: work through [gpu-verification.md](docs/en/guides/gpu-verification.md), G1 first.
+2. With the user: the release, then try-outs.
+3. At any time: export a graph as standalone PyTorch code; a licence check in CI.
